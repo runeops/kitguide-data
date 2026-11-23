@@ -229,8 +229,8 @@
       "surname": "Runestorm",
       "tracked_items": [
         {
-          "bag": 0,
-          "bag_scanned_ct": "2026-11-22 20:40 CT",
+          "bags": 0,
+          "bags_scanned_ct": "2026-11-22 20:40 CT",
           "bank": 0,
           "bank_scanned_ct": "2026-11-22 19:09 CT",
           "bank_stale": false,
@@ -330,8 +330,8 @@
       "surname": "Soulmender",
       "tracked_items": [
         {
-          "bag": 0,
-          "bag_scanned_ct": "2026-11-22 23:41 CT",
+          "bags": 0,
+          "bags_scanned_ct": "2026-11-22 23:41 CT",
           "bank": null,
           "bank_scanned_ct": null,
           "bank_stale": null,
@@ -397,50 +397,102 @@
       "zone": "Teldrassil"
     },
     {
-      "class": "Rogue",
+      "class": null,
       "commerce_authority": null,
-      "display_name": "Arcanet Veilwind",
-      "faction": "Alliance",
+      "display_name": null,
+      "faction": null,
       "gear": null,
-      "gold_copper": 40,
+      "gold_copper": null,
       "guild": null,
       "ilvl": null,
-      "last_seen_ct": "2026-11-08 23:07 CT",
-      "level": 3,
+      "last_seen_ct": null,
+      "level": null,
       "lockouts": null,
       "missing": {
-        "commerce_authority": "Not in Mastercraft SavedVariables (only Mastercraft saves this).",
-        "gear": "Not in Mastercraft SavedVariables (only Mastercraft saves this).",
-        "guild": "Not in Mastercraft SavedVariables (only Mastercraft saves this).",
+        "class": "Character not in Mastercraft or Polestar SavedVariables.",
+        "commerce_authority": "Character not in Mastercraft or Polestar SavedVariables.",
+        "display_name": "Character not in Mastercraft or Polestar SavedVariables.",
+        "faction": "Character not in Mastercraft or Polestar SavedVariables.",
+        "gear": "Character not in Mastercraft or Polestar SavedVariables.",
+        "gold_copper": "Character not in Mastercraft or Polestar SavedVariables.",
+        "guild": "Character not in Mastercraft or Polestar SavedVariables.",
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
+        "last_seen_ct": "Character not in Mastercraft or Polestar SavedVariables.",
+        "level": "Character not in Mastercraft or Polestar SavedVariables.",
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
-        "played_seconds": "Not in Mastercraft SavedVariables (only Mastercraft saves this).",
-        "professions": "No profession list saved by Mastercraft or Polestar.",
-        "tracked_items": "Not in Mastercraft SavedVariables (only Mastercraft saves this).",
-        "writs": "Not in Mastercraft SavedVariables (only Mastercraft saves this)."
+        "played_seconds": "Character not in Mastercraft or Polestar SavedVariables.",
+        "professions": "Character not in Mastercraft or Polestar SavedVariables.",
+        "race": "Character not in Mastercraft or Polestar SavedVariables.",
+        "rested_xp": "Character not in Mastercraft or Polestar SavedVariables.",
+        "tracked_items": "Character not in Mastercraft or Polestar SavedVariables.",
+        "writs": "Character not in Mastercraft or Polestar SavedVariables.",
+        "xp": "Character not in Mastercraft or Polestar SavedVariables.",
+        "xp_max": "Character not in Mastercraft or Polestar SavedVariables.",
+        "zone": "Character not in Mastercraft or Polestar SavedVariables."
       },
       "name": "Arcanet",
       "played_seconds": null,
       "professions": null,
-      "race": "Skyborne",
-      "rested_xp": 0,
-      "slug": "arcanet-veilwind",
-      "sources": [
-        "Polestar"
-      ],
-      "surname": "Veilwind",
+      "race": null,
+      "rested_xp": null,
+      "slug": "arcanet-galefang",
+      "sources": [],
+      "surname": "Galefang",
       "tracked_items": null,
       "writs": null,
-      "xp": 0,
-      "xp_max": 1400,
-      "zone": "Zephras Isle"
+      "xp": null,
+      "xp_max": null,
+      "zone": null
+    },
+    {
+      "class": "Paladin",
+      "commerce_authority": null,
+      "display_name": "Arcanet Oathforge",
+      "faction": null,
+      "gear": null,
+      "gold_copper": 12,
+      "guild": null,
+      "ilvl": null,
+      "last_seen_ct": "2026-11-07 19:06 CT",
+      "level": 2,
+      "lockouts": null,
+      "missing": {
+        "commerce_authority": "No reputation scan saved by Mastercraft for this character.",
+        "faction": "Not saved by Mastercraft.",
+        "gear": "No Mastercraft gear scan saved for this character.",
+        "guild": "Mastercraft saved no guild (not in one, or not read yet).",
+        "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
+        "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "played_seconds": "Mastercraft has no /played answer saved yet.",
+        "professions": "No profession list saved by Mastercraft or Polestar.",
+        "race": "Not saved by Mastercraft.",
+        "rested_xp": "Not saved by Mastercraft.",
+        "tracked_items": "No Mastercraft inventory scan saved for this character (log in once with Mastercraft on).",
+        "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on).",
+        "xp": "Not saved by Mastercraft.",
+        "xp_max": "Not saved by Mastercraft.",
+        "zone": "Not saved by Mastercraft."
+      },
+      "name": "Arcanet",
+      "played_seconds": null,
+      "professions": null,
+      "race": null,
+      "rested_xp": null,
+      "slug": "arcanet-oathforge",
+      "sources": [
+        "Mastercraft"
+      ],
+      "surname": "Oathforge",
+      "tracked_items": null,
+      "writs": null,
+      "xp": null,
+      "xp_max": null,
+      "zone": null
     }
   ],
   "date": "2026-11-23",
   "day_diff": {
-    "added": [
-      "arcanet-veilwind"
-    ],
+    "added": [],
     "characters": [
       {
         "changed": true,
@@ -550,10 +602,29 @@
         "slug": "arcanet-rootweaver",
         "tracked_items": [],
         "xp": null
+      },
+      {
+        "changed": false,
+        "commerce_authority": null,
+        "display_name": "Arcanet Oathforge",
+        "gear": [],
+        "gold": null,
+        "level": null,
+        "not_compared": [
+          "xp",
+          "professions",
+          "commerce_authority",
+          "gear",
+          "tracked_items"
+        ],
+        "professions": [],
+        "slug": "arcanet-oathforge",
+        "tracked_items": [],
+        "xp": null
       }
     ],
     "previous_date": "2026-11-21",
-    "previous_sha256": "d5790009424b1bc4adfa6dd87b79ba0859781251cf41bcbf6c0cce8e79bb6bba",
+    "previous_sha256": "a850ee3620aa19702743a3dcb0a2e799659cd5abb5bdb9b5acc9325843f6f597",
     "removed": [],
     "skipped_previous": [
       "2026-11-22"
@@ -586,6 +657,17 @@
     }
   ],
   "timezone": "America/Chicago",
+  "tracked_characters_config": {
+    "characters": [
+      "Arcanet Runestorm",
+      "Arcanet Soulmender",
+      "Arcanet Rootweaver",
+      "Arcanet Galefang",
+      "Arcanet Oathforge"
+    ],
+    "file": "tracked_characters.json (default)",
+    "sha256": "52481dd483481dc68293ef8bb2d3195b7db77076e4b9d3559846b0a66ef6b389"
+  },
   "tracked_items_config": {
     "file": "tracked_items.json (default)",
     "item_ids": [
@@ -593,5 +675,11 @@
     ],
     "sha256": "9df57ec4481432f69dcc5149a960f2c50b5bd1478d8537081225e4dd5d3e6cbb"
   },
-  "warnings": []
+  "warnings": [
+    {
+      "code": "tracked_character_not_found",
+      "section": "characters",
+      "text": "Arcanet Galefang is in the tracked-characters config but neither Mastercraft nor Polestar saved it (not logged in with the addons yet, or the name differs)."
+    }
+  ]
 }

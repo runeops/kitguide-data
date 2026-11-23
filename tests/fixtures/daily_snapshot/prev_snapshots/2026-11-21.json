@@ -357,9 +357,54 @@
       "professions": null,
       "race": null,
       "rested_xp": null,
-      "slug": "arcanet-veilwind",
+      "slug": "arcanet-galefang",
       "sources": [],
-      "surname": "Veilwind",
+      "surname": "Galefang",
+      "tracked_items": null,
+      "writs": null,
+      "xp": null,
+      "xp_max": null,
+      "zone": null
+    },
+    {
+      "class": "Paladin",
+      "commerce_authority": null,
+      "display_name": "Arcanet Oathforge",
+      "faction": null,
+      "gear": null,
+      "gold_copper": 12,
+      "guild": null,
+      "ilvl": null,
+      "last_seen_ct": "2026-11-07 19:06 CT",
+      "level": 2,
+      "lockouts": null,
+      "missing": {
+        "commerce_authority": "No reputation scan saved by Mastercraft for this character.",
+        "faction": "Not saved by Mastercraft.",
+        "gear": "No Mastercraft gear scan saved for this character.",
+        "guild": "Mastercraft saved no guild (not in one, or not read yet).",
+        "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
+        "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "played_seconds": "Mastercraft has no /played answer saved yet.",
+        "professions": "No profession list saved by Mastercraft or Polestar.",
+        "race": "Not saved by Mastercraft.",
+        "rested_xp": "Not saved by Mastercraft.",
+        "tracked_items": "No Mastercraft inventory scan saved for this character (log in once with Mastercraft on).",
+        "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on).",
+        "xp": "Not saved by Mastercraft.",
+        "xp_max": "Not saved by Mastercraft.",
+        "zone": "Not saved by Mastercraft."
+      },
+      "name": "Arcanet",
+      "played_seconds": null,
+      "professions": null,
+      "race": null,
+      "rested_xp": null,
+      "slug": "arcanet-oathforge",
+      "sources": [
+        "Mastercraft"
+      ],
+      "surname": "Oathforge",
       "tracked_items": null,
       "writs": null,
       "xp": null,
@@ -396,6 +441,17 @@
     }
   ],
   "timezone": "America/Chicago",
+  "tracked_characters_config": {
+    "characters": [
+      "Arcanet Runestorm",
+      "Arcanet Soulmender",
+      "Arcanet Rootweaver",
+      "Arcanet Galefang",
+      "Arcanet Oathforge"
+    ],
+    "file": "tracked_characters.json (default)",
+    "sha256": "52481dd483481dc68293ef8bb2d3195b7db77076e4b9d3559846b0a66ef6b389"
+  },
   "tracked_items_config": {
     "file": "tracked_items.json (default)",
     "item_ids": [
@@ -403,5 +459,11 @@
     ],
     "sha256": "9df57ec4481432f69dcc5149a960f2c50b5bd1478d8537081225e4dd5d3e6cbb"
   },
-  "warnings": []
+  "warnings": [
+    {
+      "code": "tracked_character_not_found",
+      "section": "characters",
+      "text": "Arcanet Galefang is in the tracked-characters config but neither Mastercraft nor Polestar saved it (not logged in with the addons yet, or the name differs)."
+    }
+  ]
 }

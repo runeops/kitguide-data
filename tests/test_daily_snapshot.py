@@ -71,7 +71,9 @@ class ExpectedOutputs(Base):
     def test_full_hand_checked_values(self):
         doc = json.loads(self.snap("full"))
         by = {c["slug"]: c for c in doc["characters"]}
-        self.assertEqual(list(by), ["arcanet-runestorm", "arcanet-soulmender", "arcanet-rootweaver", "arcanet-veilwind"])
+        # config/tracked_characters.json (WAYPOINT.md roster): Veilwind (deleted) and Tenacra are not tracked
+        self.assertEqual(list(by), ["arcanet-runestorm", "arcanet-soulmender", "arcanet-rootweaver",
+                                    "arcanet-galefang", "arcanet-oathforge"])
         rs = by["arcanet-runestorm"]
         self.assertEqual((rs["level"], rs["gold_copper"], rs["xp"], rs["played_seconds"]), (47, 268426, 17898, 688707))
         self.assertEqual(rs["commerce_authority"], {"faction_id": 2586, "standing": "Neutral", "value": 2650, "next_at": 3000, "to_next": 350})
@@ -85,16 +87,23 @@ class ExpectedOutputs(Base):
         self.assertEqual((sm["level"], sm["gold_copper"], sm["xp"], sm["xp_max"]), (9, 1165, 393, 6500))
         self.assertEqual(sm["played_seconds"], 6229)
         self.assertEqual(by["arcanet-rootweaver"]["professions"], [])
-        vw = by["arcanet-veilwind"]
-        self.assertEqual((vw["level"], vw["gold_copper"], vw["class"], vw["sources"]), (3, 40, "Rogue", ["Polestar"]))
-        self.assertIsNone(vw["professions"])
-        self.assertNotIn("Oathforge", json.dumps(doc)); self.assertNotIn("Tenacra", json.dumps(doc))
+        of = by["arcanet-oathforge"]
+        self.assertEqual((of["level"], of["gold_copper"], of["class"], of["sources"]), (2, 12, "Paladin", ["Mastercraft"]))
+        gf = by["arcanet-galefang"]  # in the roster, saved by neither addon in this fixture
+        self.assertEqual((gf["level"], gf["display_name"], gf["sources"]), (None, None, []))
+        self.assertEqual(doc["warnings"], [{"section": "characters", "code": "tracked_character_not_found",
+                                            "text": "Arcanet Galefang is in the tracked-characters config but neither "
+                                                    "Mastercraft nor Polestar saved it (not logged in with the addons "
+                                                    "yet, or the name differs)."}])
+        self.assertEqual(doc["tracked_characters_config"]["characters"],
+                         ["Arcanet Runestorm", "Arcanet Soulmender", "Arcanet Rootweaver", "Arcanet Galefang", "Arcanet Oathforge"])
+        self.assertNotIn("Veilwind", json.dumps(doc)); self.assertNotIn("Tenacra", json.dumps(doc))
         self.assertNotIn("Player-0000", json.dumps(doc))  # GUIDs never leave the parser
 
     def test_display_name_from_saves(self):
         by = {c["slug"]: c for c in json.loads(self.snap("full"))["characters"]}
         self.assertEqual([c["display_name"] for c in by.values()],
-                         ["Arcanet Runestorm", "Arcanet Soulmender", "Arcanet Rootweaver", "Arcanet Veilwind"])
+                         ["Arcanet Runestorm", "Arcanet Soulmender", "Arcanet Rootweaver", None, "Arcanet Oathforge"])
         self.assertEqual(by["arcanet-runestorm"]["name"], "Arcanet")  # name stays the first name
         shutil.rmtree(self.tmp); os.makedirs(self.tmp)
         sm = json.loads(self.snap("polestar_only"))["characters"][1]
@@ -111,7 +120,9 @@ class ExpectedOutputs(Base):
             ["Arcanet Veilwind"] = { ["name"] = "Arcanet Veilwind", ["seen"] = 5 },
             ["Arcanet Runestorm"] = { ["name"] = "Arcanet", ["seen"] = 4 },
         } } }''')
-        rows = sv_characters.build_characters({"Mastercraft": mc, "Polestar": ps}, ds._BundledCompanion.slug_of, writs=[])
+        rows = sv_characters.build_characters({"Mastercraft": mc, "Polestar": ps}, ds._BundledCompanion.slug_of, writs=[],
+                                              characters=(("Arcanet", "Runestorm"), ("Arcanet", "Soulmender"),
+                                                          ("Arcanet", "Rootweaver"), ("Arcanet", "Veilwind")))
         self.assertEqual({r["slug"]: r["display_name"] for r in rows},
                          {"arcanet-runestorm": "Arcanet Runestorm", "arcanet-soulmender": None,
                           "arcanet-rootweaver": "Arcanet Rootweaver", "arcanet-veilwind": "Arcanet Veilwind"})
@@ -127,7 +138,7 @@ class ExpectedOutputs(Base):
         sm = by["arcanet-soulmender"]["writs"]
         self.assertEqual((sm["held"], sm["bank_scanned_ct"]), ([], None))
         self.assertIn("bank", sm["note"])
-        for slug, why in (("arcanet-rootweaver", "No Mastercraft bag scan"), ("arcanet-veilwind", "Not in Mastercraft")):
+        for slug, why in (("arcanet-rootweaver", "No Mastercraft bag scan"), ("arcanet-galefang", "Character not in Mastercraft")):
             self.assertIsNone(by[slug]["writs"]); self.assertIn(why, by[slug]["missing"]["writs"])
         self.assertNotIn("T-002 item 2", json.dumps(by))  # the stale note is gone
 

@@ -46,17 +46,17 @@ class Counts(Base):
     def test_counts_and_scan_times(self):
         _, rows = self.rows()
         rl = self.item(rows, "testa-banker")
-        self.assertEqual((rl["bag"], rl["bank"], rl["mail"], rl["total"], rl["total_status"], rl["unknown"]),
+        self.assertEqual((rl["bags"], rl["bank"], rl["mail"], rl["total"], rl["total_status"], rl["unknown"]),
                          (40, 500, 20, 560, "ok", []))
-        self.assertEqual((rl["bag_scanned_ct"], rl["bank_scanned_ct"], rl["mail_scanned_ct"], rl["bank_stale"]),
+        self.assertEqual((rl["bags_scanned_ct"], rl["bank_scanned_ct"], rl["mail_scanned_ct"], rl["bank_stale"]),
                          ("2026-11-22 20:00 CT", "2026-11-21 10:00 CT", "2026-11-22 19:00 CT", False))
         tl = self.item(rows, "testa-banker", 4304)  # second configured item; scanned places give real zeros
-        self.assertEqual((tl["bag"], tl["bank"], tl["mail"], tl["total"], tl["target"]), (3, 0, 0, 3, None))
+        self.assertEqual((tl["bags"], tl["bank"], tl["mail"], tl["total"], tl["target"]), (3, 0, 0, 3, None))
 
     def test_unknown_bank_is_never_zero(self):
         _, rows = self.rows()
         rl = self.item(rows, "testi-nobank")
-        self.assertEqual((rl["bag"], rl["bank"], rl["mail"], rl["total"], rl["total_status"], rl["unknown"], rl["bank_stale"]),
+        self.assertEqual((rl["bags"], rl["bank"], rl["mail"], rl["total"], rl["total_status"], rl["unknown"], rl["bank_stale"]),
                          (7, None, 0, None, "unknown", ["bank"], None))
         self.assertIn("Total unknown", rl["note"]); self.assertIn("bank", rl["note"])
 
@@ -116,6 +116,50 @@ class Targets(Base):
                             if t["item_id"] == 8170 and r["slug"] in ("testi-nobank",)))
 
 
+ROSTER = os.path.join(FIX, "tracked_characters.json")
+
+
+class Roster(Base):
+    """config/tracked_characters.json replaces the hardcoded list (WAYPOINT.md roster)."""
+
+    def test_default_roster_is_waypoint_md(self):
+        self.assertEqual(tracked_items.load_characters(),
+                         (("Arcanet", "Runestorm"), ("Arcanet", "Soulmender"), ("Arcanet", "Rootweaver"),
+                          ("Arcanet", "Galefang"), ("Arcanet", "Oathforge")))
+
+    def test_cli_roster_override_and_not_found_warning(self):
+        code, out, err = run("--date", "2026-11-23", "--input", self.inp, "--tracked-items", CONFIG,
+                             "--tracked-characters", ROSTER, "--stdout")
+        self.assertEqual(code, 0, err)
+        doc = json.loads(out)
+        self.assertEqual([c["slug"] for c in doc["characters"]],
+                         ["testa-banker", "testo-stale", "testi-nobank", "testu-noinv", "testn-ever"])
+        self.assertEqual(doc["tracked_characters_config"]["file"], "tracked_characters.json")
+        self.assertEqual(doc["tracked_characters_config"]["characters"][-1], "Testn Ever")
+        nf = [w["text"] for w in doc["warnings"] if w["code"] == "tracked_character_not_found"]
+        self.assertEqual(len(nf), 1); self.assertTrue(nf[0].startswith("Testn Ever is in the tracked-characters config"))
+        never = doc["characters"][-1]
+        self.assertEqual((never["sources"], never["tracked_items"]), ([], None))
+
+    def test_bad_roster_fails(self):
+        bad = os.path.join(self.tmp, "roster.json")
+        for chars in ([], [{"name": "Testa", "surname": "Banker"}] * 2, [{"name": "Testa Banker", "surname": "X"}]):
+            with open(bad, "w") as fh:
+                json.dump({"format": "waypoint-tracked-characters", "schema_version": 1, "characters": chars}, fh)
+            code, _, err = run("--date", "2026-11-23", "--input", self.inp, "--tracked-characters", bad, "--stdout")
+            self.assertEqual(code, 2, chars); self.assertIn("tracked characters config roster.json", err)
+        code, _, err = run("--date", "2026-11-23", "--input", self.inp, "--tracked-characters", "/x/secret/r.json", "--stdout")
+        self.assertEqual(code, 2); self.assertIn("refusing --tracked-characters", err)
+
+    def test_roster_not_with_pc_json(self):
+        path = os.path.join(self.tmp, "pc.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(ds.dumps(self.build()))
+        code, _, err = run("--date", "2026-11-23", "--pc-json", path, "--tracked-characters", ROSTER,
+                           "--history", self.hist, "--stdout")
+        self.assertEqual(code, 2); self.assertIn("--tracked-characters applies where", err)
+
+
 class Config(Base):
     def test_default_config_is_rugged_leather_for_runestorm(self):
         cfg = tracked_items.load()
@@ -129,7 +173,8 @@ class Config(Base):
         doc = json.loads(out)
         self.assertEqual((doc["tracked_items_config"]["file"], doc["tracked_items_config"]["item_ids"]),
                          ("tracked_items.json", [8170, 4304]))
-        self.assertEqual({w["code"] for w in doc["warnings"]}, {"target_character_not_found"})  # synthetic names
+        self.assertEqual({w["code"] for w in doc["warnings"]},  # synthetic targets; Galefang not in this fixture
+                         {"target_character_not_found", "tracked_character_not_found"})
         code, out, _ = run("--date", "2026-11-23", "--input", inp, "--stdout")
         self.assertEqual(json.loads(out)["tracked_items_config"]["file"], "tracked_items.json (default)")
 
@@ -174,12 +219,20 @@ class DayDiff(Base):
         self.assertEqual(d["previous_date"], "2026-11-22")
         rows = {c["slug"]: c for c in d["characters"]}
         self.assertEqual(rows["testa-banker"]["tracked_items"],
-                         [{"item_id": 8170, "name": "Rugged Leather", "bag": {"from": 40, "to": 40},
+                         [{"item_id": 8170, "name": "Rugged Leather", "bags": {"from": 40, "to": 40},
                            "bank": {"from": 450, "to": 500}, "mail": {"from": 20, "to": 20},
                            "total": {"from": 510, "to": 560, "delta": 50}}])
         self.assertTrue(rows["testa-banker"]["changed"])
         self.assertEqual(rows["testi-nobank"]["tracked_items"], [])
         self.assertIn("tracked_items", rows["testu-noinv"]["not_compared"])
+
+    def test_added_and_removed_characters(self):
+        """'Present' = an addon saved the character that day; a roster row alone is not presence."""
+        ds.write(ds.build("2026-11-22", self.inp, history_dir=self.hist, tracked_items_path=CONFIG,
+                          characters=(("Testa", "Banker"), ("Testo", "Stale"), ("Testy", "Gone"))), self.hist)
+        d = ds.build("2026-11-23", self.inp, history_dir=self.hist, tracked_items_path=CONFIG,
+                     characters=(("Testa", "Banker"), ("Testi", "Nobank"), ("Testy", "Gone")))["day_diff"]
+        self.assertEqual((d["added"], d["removed"]), (["testi-nobank"], ["testo-stale"]))
 
     def test_v2_baseline_is_rejected(self):
         """A real v2 snapshot (T-002 code at 03c1494, synthetic input) is never diffed by v3."""
@@ -196,13 +249,16 @@ class PcZip(Base):
     def test_zip_carries_config_and_honours_override(self):
         import subprocess
         z = os.path.join(ROOT, "dist-pc", "waypoint-pc.zip")
-        for extra, want in (([], [8170]), (["--tracked-items", CONFIG], [8170, 4304])):
+        for extra, want in (([], [8170]), (["--tracked-items", CONFIG, "--tracked-characters", ROSTER], [8170, 4304])):
             r = subprocess.run([sys.executable, "-B", z, "--input", self.inp, "--date", "2026-11-23", *extra],
                                cwd=self.tmp, capture_output=True, env={"PATH": os.environ.get("PATH", "")})
             self.assertEqual(r.returncode, 0, r.stderr)
             doc = json.loads(r.stdout)
             self.assertEqual(doc["tracked_items_config"]["item_ids"], want)
             self.assertEqual(doc["schema_version"], 3)
+            self.assertEqual(len(doc["tracked_characters_config"]["characters"]), 5)
+            self.assertEqual(doc["tracked_characters_config"]["file"],
+                             "tracked_characters.json" if extra else "tracked_characters.json (default)")
 
 
 class SyntheticOnly(unittest.TestCase):

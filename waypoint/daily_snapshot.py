@@ -230,22 +230,44 @@ def _tracked(path):
                                        "item_ids": [i["item_id"] for i in config["items"]]}}
 
 
+def _tracked_characters(path, characters=None):
+    """T-003 tracked-characters config (WAYPOINT.md roster): default checked-in
+    file (bundled in the zip), --tracked-characters, or explicit (name, surname)
+    pairs from a caller (tests)."""
+    from . import tracked_items
+    if characters is not None:
+        chars, label = tuple(tuple(c) for c in characters), "characters argument"
+    else:
+        if path:
+            check_input_path(path, "--tracked-characters")
+        chars = tracked_items.load_characters(path)
+        label = os.path.basename(path) if path else "tracked_characters.json (default)"
+    names = [f"{n} {sn}" for n, sn in chars]
+    return chars, {"file": label, "sha256": hashlib.sha256(json.dumps(names).encode("utf-8")).hexdigest(),
+                   "characters": names}
+
+
 def build(report_date: str, input_dir: str, prices_path: str | None = None,
           history_dir: str | None = None, pc_json: str | None = None, tracked_items_path: str | None = None,
-          characters=sv_characters.TRACKED) -> dict:
-    """characters: (name, surname) pairs to report (tests pass synthetic ones)."""
+          characters=None, tracked_characters_path: str | None = None) -> dict:
+    """characters: (name, surname) pairs to report, overriding the tracked-characters
+    config (tests pass synthetic ones)."""
     comp = _companion()
     pc_doc = None
     if pc_json:
-        if tracked_items_path:
-            raise SchemaError("--tracked-items applies where the SavedVariables are read: pass it to the PC run, "
-                              "not with --pc-json")
+        for flag, value in (("--tracked-items", tracked_items_path),
+                            ("--tracked-characters", tracked_characters_path or characters)):
+            if value:
+                raise SchemaError(f"{flag} applies where the SavedVariables are read: pass it to the PC run, "
+                                  "not with --pc-json")
         pc_doc = load_pc_json(pc_json, report_date)
         status, reason, sources, docs = pc_doc["pc_status"], pc_doc["pc_reason"], pc_doc["sources"], {}
         tracked = {"config": None, "info": pc_doc["tracked_items_config"]}
+        characters, chars_info = (), pc_doc["tracked_characters_config"]
     else:
         check_input_path(input_dir)
         tracked = _tracked(tracked_items_path)
+        characters, chars_info = _tracked_characters(tracked_characters_path, characters)
         status, reason, sources, docs = read_input(input_dir)
     ctx = {"date": report_date, "pc_status": status, "docs": docs, "slug_of": comp.slug_of,
            "prices_path": prices_path, "history_dir": history_dir, "pc_doc": pc_doc,
@@ -263,6 +285,7 @@ def build(report_date: str, input_dir: str, prices_path: str | None = None,
     ctx["doc"] = doc
     for name, key, fn in SECTIONS:
         doc["sections"][name], doc[key] = fn(ctx)
+    doc["tracked_characters_config"] = chars_info
     doc["tracked_items_config"] = tracked["info"]
     doc["warnings"] = ctx["warnings"]
     validate_or_raise(doc, SCHEMA)
@@ -321,9 +344,12 @@ def pc_main(argv=None):
     ap.add_argument("--input", required=True, help="WTF\\Account\\<ACCOUNT> folder")
     ap.add_argument("--tracked-items", default=None,
                     help="tracked-items JSON (default: the copy inside the zip)")
+    ap.add_argument("--tracked-characters", default=None,
+                    help="tracked-characters JSON (default: the copy inside the zip)")
     args = ap.parse_args(argv)
     try:
-        doc = build(args.date, args.input, tracked_items_path=args.tracked_items)
+        doc = build(args.date, args.input, tracked_items_path=args.tracked_items,
+                    tracked_characters_path=args.tracked_characters)
     except (InputRefused, SavedVariablesError, sv_characters.DataError, SchemaError) + _late_errors() as exc:
         print(f"waypoint-pc: FAILED: {exc}", file=sys.stderr)
         return 2
@@ -348,14 +374,18 @@ def main(argv=None):
                     help="use characters from a snapshot the PC bundle printed instead of --input")
     ap.add_argument("--tracked-items", default=None,
                     help="tracked-items JSON (default: config/tracked_items.json); not with --pc-json")
+    ap.add_argument("--tracked-characters", default=None,
+                    help="tracked-characters JSON (default: config/tracked_characters.json); not with --pc-json")
     ap.add_argument("--stdout", action="store_true", help="print JSON, write no file")
     args = ap.parse_args(argv)
     try:
         for flag, value in (("--prices", args.prices), ("--pc-json", args.pc_json),
-                            ("--history", args.history), ("--out", args.out), ("--tracked-items", args.tracked_items)):
+                            ("--history", args.history), ("--out", args.out), ("--tracked-items", args.tracked_items),
+                            ("--tracked-characters", args.tracked_characters)):
             if value:
                 check_input_path(value, flag)
-        doc = build(args.date, args.input, args.prices, args.history or args.out, args.pc_json, args.tracked_items)
+        doc = build(args.date, args.input, args.prices, args.history or args.out, args.pc_json, args.tracked_items,
+                    tracked_characters_path=args.tracked_characters)
     except (InputRefused, SavedVariablesError, sv_characters.DataError, SchemaError) + _late_errors() as exc:
         print(f"daily_snapshot: FAILED, nothing written: {exc}", file=sys.stderr)
         return 2

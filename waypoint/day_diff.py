@@ -112,17 +112,17 @@ def _gear(prev, cur):
 
 
 def _tracked(prev, cur):
-    """Per tracked item present on both days: bag/bank/mail/total from -> to (null = unknown that day)."""
+    """Per tracked item present on both days: bags/bank/mail/total from -> to (null = unknown that day)."""
     p = {x["item_id"]: x for x in prev}
     out = []
     for c in cur:
         a = p.get(c["item_id"])
         if a is None:
             continue
-        if all(a[k] == c[k] for k in ("bag", "bank", "mail", "total")):
+        if all(a[k] == c[k] for k in ("bags", "bank", "mail", "total")):
             continue
         delta = c["total"] - a["total"] if a["total"] is not None and c["total"] is not None else None
-        out.append({"item_id": c["item_id"], "name": c["name"], "bag": _pair(a["bag"], c["bag"]),
+        out.append({"item_id": c["item_id"], "name": c["name"], "bags": _pair(a["bags"], c["bags"]),
                     "bank": _pair(a["bank"], c["bank"]), "mail": _pair(a["mail"], c["mail"]),
                     "total": {"from": a["total"], "to": c["total"], "delta": delta}})
     return out

@@ -40,7 +40,7 @@ class Diff(Base):
     def test_hand_checked_changes(self):
         d = self.diff()[1]["day_diff"]
         self.assertEqual((d["status"], d["previous_date"], d["skipped_previous"]), ("ok", "2026-11-21", ["2026-11-22"]))
-        self.assertEqual((d["added"], d["removed"]), (["arcanet-veilwind"], []))
+        self.assertEqual((d["added"], d["removed"]), ([], []))  # added/removed: test_tracked_items.DayDiff
         rs = {c["slug"]: c for c in d["characters"]}["arcanet-runestorm"]
         self.assertEqual(rs["level"], {"from": 46, "to": 47})
         self.assertEqual(rs["gold"], {"from": 914737, "to": 268426, "delta": -646311, "swing_over_20g": True})

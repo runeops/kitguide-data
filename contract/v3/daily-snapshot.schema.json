@@ -2,10 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://waypoint.local/contract/v3/daily-snapshot.schema.json",
   "title": "daily-snapshot",
-  "description": "schema_version 3 (T-003, 23 Nov 2026: characters[].tracked_items, warnings, tracked_items_config, day_diff tracked_items). v2: T-002 review (display_name, writs, ah_writs/day_diff objects). One day's deterministic data for the wow-forever-daily-report routine (T-002). Written by `python3 -m waypoint.daily_snapshot` to snapshots/<date>.json. Every tracked field is either data read from a source or null with a reason in `missing`; nothing is inferred. ah_writs (T-002 item 2) is always an object with ah_status; day_diff (item 3) compares with the newest earlier snapshot whose pc_status is ok.",
+  "description": "schema_version 3 (T-003, 23 Nov 2026: characters[].tracked_items, warnings, tracked_characters_config, tracked_items_config, day_diff tracked_items). v2: T-002 review (display_name, writs, ah_writs/day_diff objects). One day's deterministic data for the wow-forever-daily-report routine (T-002). Written by `python3 -m waypoint.daily_snapshot` to snapshots/<date>.json. Every tracked field is either data read from a source or null with a reason in `missing`; nothing is inferred. ah_writs (T-002 item 2) is always an object with ah_status; day_diff (item 3) compares with the newest earlier snapshot whose pc_status is ok.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["format", "schema_version", "date", "timezone", "pc_status", "pc_reason", "sources", "sections", "characters", "ah_writs", "day_diff", "tracked_items_config", "warnings"],
+  "required": ["format", "schema_version", "date", "timezone", "pc_status", "pc_reason", "sources", "sections", "characters", "ah_writs", "day_diff", "tracked_characters_config", "tracked_items_config", "warnings"],
   "properties": {
     "format": {"type": "string", "const": "waypoint-daily-snapshot"},
     "schema_version": {"type": "integer", "const": 3, "description": "Readers must reject other values. v2 is contract/v2/, v1 is contract/v1/."},
@@ -46,6 +46,12 @@
     "characters": {"type": "array", "items": {"$ref": "#/$defs/character"}},
     "ah_writs": {"$ref": "#/$defs/ah_writs"},
     "day_diff": {"$ref": "#/$defs/day_diff"},
+    "tracked_characters_config": {
+      "type": "object", "additionalProperties": false, "required": ["file", "sha256", "characters"],
+      "description": "Which tracked-characters config (WAYPOINT.md roster) chose characters[] (T-003).",
+      "properties": {"file": {"type": "string", "maxLength": 120}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                     "characters": {"type": "array", "items": {"type": "string", "minLength": 3, "maxLength": 60}}}
+    },
     "tracked_items_config": {
       "type": "object", "additionalProperties": false, "required": ["file", "sha256", "item_ids"],
       "description": "Which tracked-items config produced characters[].tracked_items (T-003).",
@@ -54,10 +60,10 @@
     },
     "warnings": {
       "type": "array",
-      "description": "Things the report should mention instead of silently skipping, e.g. a tracked-item target whose character is not in the saved data.",
+      "description": "Things the report should mention instead of silently skipping, e.g. a tracked character neither addon saved, or a tracked-item target whose character is not in the saved data.",
       "items": {"type": "object", "additionalProperties": false, "required": ["section", "code", "text"],
         "properties": {"section": {"type": "string", "enum": ["characters"]},
-                       "code": {"type": "string", "enum": ["target_character_not_found", "target_character_not_tracked"]},
+                       "code": {"type": "string", "enum": ["tracked_character_not_found", "target_character_not_found", "target_character_not_tracked"]},
                        "text": {"type": "string", "minLength": 1, "maxLength": 300}}}
     }
   },
@@ -116,10 +122,10 @@
               },
               "tracked_items": {
                 "type": "array",
-                "items": {"type": "object", "additionalProperties": false, "required": ["item_id", "name", "bag", "bank", "mail", "total"],
+                "items": {"type": "object", "additionalProperties": false, "required": ["item_id", "name", "bags", "bank", "mail", "total"],
                   "properties": {
                     "item_id": {"type": "integer"}, "name": {"type": "string"},
-                    "bag": {"$ref": "#/$defs/from_to_int"}, "bank": {"$ref": "#/$defs/from_to_int"}, "mail": {"$ref": "#/$defs/from_to_int"},
+                    "bags": {"$ref": "#/$defs/from_to_int"}, "bank": {"$ref": "#/$defs/from_to_int"}, "mail": {"$ref": "#/$defs/from_to_int"},
                     "total": {"type": "object", "additionalProperties": false, "required": ["from", "to", "delta"],
                       "properties": {"from": {"type": ["integer", "null"]}, "to": {"type": ["integer", "null"]}, "delta": {"type": ["integer", "null"]}}}
                   }}
@@ -134,17 +140,17 @@
     "count_or_unknown": {"type": ["integer", "null"], "minimum": 0},
     "tracked_item": {
       "type": "object", "additionalProperties": false,
-      "required": ["item_id", "name", "bag", "bank", "mail", "bag_scanned_ct", "bank_scanned_ct", "mail_scanned_ct", "bank_stale", "total", "total_status", "unknown", "target", "note"],
+      "required": ["item_id", "name", "bags", "bank", "mail", "bags_scanned_ct", "bank_scanned_ct", "mail_scanned_ct", "bank_stale", "total", "total_status", "unknown", "target", "note"],
       "properties": {
         "item_id": {"type": "integer", "minimum": 1}, "name": {"type": "string"},
-        "bag": {"$ref": "#/$defs/count_or_unknown"}, "bank": {"$ref": "#/$defs/count_or_unknown"}, "mail": {"$ref": "#/$defs/count_or_unknown"},
-        "bag_scanned_ct": {"oneOf": [{"$ref": "#/$defs/ct_time"}, {"type": "null"}]},
+        "bags": {"$ref": "#/$defs/count_or_unknown"}, "bank": {"$ref": "#/$defs/count_or_unknown"}, "mail": {"$ref": "#/$defs/count_or_unknown"},
+        "bags_scanned_ct": {"oneOf": [{"$ref": "#/$defs/ct_time"}, {"type": "null"}]},
         "bank_scanned_ct": {"oneOf": [{"$ref": "#/$defs/ct_time"}, {"type": "null"}]},
         "mail_scanned_ct": {"oneOf": [{"$ref": "#/$defs/ct_time"}, {"type": "null"}]},
         "bank_stale": {"type": ["boolean", "null"], "description": "null when the bank was never scanned."},
         "total": {"$ref": "#/$defs/count_or_unknown"},
         "total_status": {"type": "string", "enum": ["ok", "partial", "unknown"]},
-        "unknown": {"type": "array", "items": {"type": "string", "enum": ["bag", "bank", "mail"]}},
+        "unknown": {"type": "array", "items": {"type": "string", "enum": ["bags", "bank", "mail"]}},
         "target": {
           "type": ["object", "null"], "additionalProperties": false,
           "required": ["goal", "have", "remaining", "met", "text", "note"],

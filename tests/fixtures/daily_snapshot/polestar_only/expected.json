@@ -253,9 +253,57 @@
       "professions": null,
       "race": null,
       "rested_xp": null,
-      "slug": "arcanet-veilwind",
+      "slug": "arcanet-galefang",
       "sources": [],
-      "surname": "Veilwind",
+      "surname": "Galefang",
+      "tracked_items": null,
+      "writs": null,
+      "xp": null,
+      "xp_max": null,
+      "zone": null
+    },
+    {
+      "class": null,
+      "commerce_authority": null,
+      "display_name": null,
+      "faction": null,
+      "gear": null,
+      "gold_copper": null,
+      "guild": null,
+      "ilvl": null,
+      "last_seen_ct": null,
+      "level": null,
+      "lockouts": null,
+      "missing": {
+        "class": "Character not in Mastercraft or Polestar SavedVariables.",
+        "commerce_authority": "Character not in Mastercraft or Polestar SavedVariables.",
+        "display_name": "Character not in Mastercraft or Polestar SavedVariables.",
+        "faction": "Character not in Mastercraft or Polestar SavedVariables.",
+        "gear": "Character not in Mastercraft or Polestar SavedVariables.",
+        "gold_copper": "Character not in Mastercraft or Polestar SavedVariables.",
+        "guild": "Character not in Mastercraft or Polestar SavedVariables.",
+        "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
+        "last_seen_ct": "Character not in Mastercraft or Polestar SavedVariables.",
+        "level": "Character not in Mastercraft or Polestar SavedVariables.",
+        "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "played_seconds": "Character not in Mastercraft or Polestar SavedVariables.",
+        "professions": "Character not in Mastercraft or Polestar SavedVariables.",
+        "race": "Character not in Mastercraft or Polestar SavedVariables.",
+        "rested_xp": "Character not in Mastercraft or Polestar SavedVariables.",
+        "tracked_items": "Character not in Mastercraft or Polestar SavedVariables.",
+        "writs": "Character not in Mastercraft or Polestar SavedVariables.",
+        "xp": "Character not in Mastercraft or Polestar SavedVariables.",
+        "xp_max": "Character not in Mastercraft or Polestar SavedVariables.",
+        "zone": "Character not in Mastercraft or Polestar SavedVariables."
+      },
+      "name": "Arcanet",
+      "played_seconds": null,
+      "professions": null,
+      "race": null,
+      "rested_xp": null,
+      "slug": "arcanet-oathforge",
+      "sources": [],
+      "surname": "Oathforge",
       "tracked_items": null,
       "writs": null,
       "xp": null,
@@ -292,6 +340,17 @@
     }
   ],
   "timezone": "America/Chicago",
+  "tracked_characters_config": {
+    "characters": [
+      "Arcanet Runestorm",
+      "Arcanet Soulmender",
+      "Arcanet Rootweaver",
+      "Arcanet Galefang",
+      "Arcanet Oathforge"
+    ],
+    "file": "tracked_characters.json (default)",
+    "sha256": "52481dd483481dc68293ef8bb2d3195b7db77076e4b9d3559846b0a66ef6b389"
+  },
   "tracked_items_config": {
     "file": "tracked_items.json (default)",
     "item_ids": [
@@ -299,5 +358,26 @@
     ],
     "sha256": "9df57ec4481432f69dcc5149a960f2c50b5bd1478d8537081225e4dd5d3e6cbb"
   },
-  "warnings": []
+  "warnings": [
+    {
+      "code": "tracked_character_not_found",
+      "section": "characters",
+      "text": "Arcanet Soulmender is in the tracked-characters config but neither Mastercraft nor Polestar saved it (not logged in with the addons yet, or the name differs)."
+    },
+    {
+      "code": "tracked_character_not_found",
+      "section": "characters",
+      "text": "Arcanet Rootweaver is in the tracked-characters config but neither Mastercraft nor Polestar saved it (not logged in with the addons yet, or the name differs)."
+    },
+    {
+      "code": "tracked_character_not_found",
+      "section": "characters",
+      "text": "Arcanet Galefang is in the tracked-characters config but neither Mastercraft nor Polestar saved it (not logged in with the addons yet, or the name differs)."
+    },
+    {
+      "code": "tracked_character_not_found",
+      "section": "characters",
+      "text": "Arcanet Oathforge is in the tracked-characters config but neither Mastercraft nor Polestar saved it (not logged in with the addons yet, or the name differs)."
+    }
+  ]
 }

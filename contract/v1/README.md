@@ -96,6 +96,7 @@ python3 scripts/addonwell_export.py --generated-at 2026-11-23T15:40:00Z
 |---|---|---|---|
 | `waypoint-daily-snapshot` | `../v3/daily-snapshot.schema.json` | 3 | One day's data for the daily report (`python3 -m waypoint.daily_snapshot`). `../v2/` and `v1/daily-snapshot.schema.json` are superseded shapes, kept for reference. |
 | `waypoint-tracked-items` | `tracked-items.schema.json` | 1 | Items counted per character (T-003; default `config/tracked_items.json`, `--tracked-items` overrides). |
+| `waypoint-tracked-characters` | `tracked-characters.schema.json` | 1 | Characters the daily snapshot reports (T-003; WAYPOINT.md roster; default `config/tracked_characters.json`, `--tracked-characters` overrides). |
 | `waypoint-ah-prices` | `ah-prices.schema.json` | 1 | Cached us-111 auction prices (`python3 -m waypoint.ah_prices`). |
 
 **Version rule:** once a schema is merged to main, any change to it (a new

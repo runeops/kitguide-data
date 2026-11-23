@@ -32,13 +32,8 @@ try:  # Linux box: system tz database. Windows has none without the tzdata packa
 except Exception:  # noqa: BLE001 - ZoneInfoNotFoundError or a missing module
     CT = None
 
-# WAYPOINT.md "Tracked characters". Arcanet Oathforge and Tenacra Skyweaver are ignored.
-TRACKED = (
-    ("Arcanet", "Runestorm"),
-    ("Arcanet", "Soulmender"),
-    ("Arcanet", "Rootweaver"),
-    ("Arcanet", "Veilwind"),
-)
+# The characters to report come from config/tracked_characters.json (WAYPOINT.md
+# roster; tracked_items.load_characters), not from a list in this file.
 
 ACA_FACTION_ID = 2586  # Azeroth Commerce Authority (WAYPOINT.md)
 STANDINGS = {1: "Hated", 2: "Hostile", 3: "Unfriendly", 4: "Neutral",
@@ -285,7 +280,7 @@ def build_character(name, surname, mc, ps, slug_of, writs=(), tracked=None):
     row.update({k: None for k in NULLABLE})
     row["display_name"] = _saved_full_name(mc, ps)
     if tracked is not None:
-        # Targets match only the full name an addon saved, or the Mastercraft GUID; never the TRACKED list.
+        # Targets match only the full name an addon saved, or the Mastercraft GUID; never the tracked-characters config.
         from . import tracked_items as _ti
         _saved = {n for n in ((mc or {}).get("full"), (ps or {}).get("name"), row["display_name"])
                   if isinstance(n, str) and " " in n}
@@ -401,16 +396,20 @@ def build_character(name, surname, mc, ps, slug_of, writs=(), tracked=None):
     return row
 
 
-def build_characters(docs: dict, slug_of, writs=None) -> list[dict]:
+def build_characters(docs: dict, slug_of, writs=None, characters=None) -> list[dict]:
     """Rows only (no tracked items); see build_characters_full."""
-    return build_characters_full(docs, slug_of, writs)[0]
+    return build_characters_full(docs, slug_of, writs, characters=characters)[0]
 
 
 def build_characters_full(docs: dict, slug_of, writs=None, tracked_config=None, report_date=None,
-                          characters=TRACKED) -> tuple[list[dict], list[dict]]:
+                          characters=None) -> tuple[list[dict], list[dict]]:
     """docs: {"Mastercraft": parsed doc or None, "Polestar": parsed doc or None}.
     writs: the Craftsman's Writ list (default: ah_writs.load_writs()).
-    tracked_config + report_date: T-003 tracked items. -> (rows, warnings)."""
+    tracked_config + report_date: T-003 tracked items.
+    characters: (name, surname) pairs (default: config/tracked_characters.json). -> (rows, warnings)."""
+    from . import tracked_items
+    if characters is None:
+        characters = tracked_items.load_characters()
     if writs is None:
         from .ah_writs import load_writs
         writs = load_writs()[0]
@@ -422,10 +421,12 @@ def build_characters_full(docs: dict, slug_of, writs=None, tracked_config=None, 
     for name, surname in characters:
         full = f"{name} {surname}"
         rows.append(build_character(name, surname, mc.get(full), ps.get(full), slug_of, writs, tracked))
-    warnings = []
+    warnings = [{"section": "characters", "code": "tracked_character_not_found",
+                 "text": f"{n} {sn} is in the tracked-characters config but neither Mastercraft nor Polestar "
+                         "saved it (not logged in with the addons yet, or the name differs)."[:300]}
+                for n, sn in characters if f"{n} {sn}" not in mc and f"{n} {sn}" not in ps]
     if tracked is not None:
-        from . import tracked_items
-        warnings = tracked_items.target_warnings(tracked_config, matched, mc, ps)
+        warnings += tracked_items.target_warnings(tracked_config, matched, mc, ps)
     return rows, warnings
 
 

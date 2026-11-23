@@ -3,7 +3,8 @@
 Source: Mastercraft's saved per-item counts, MastercraftDB.inv[GUID] = {bags,
 bagsScanned, bank, bankScanned, mail, mailScanned} (Mastercraft Inventory.lua).
 A place never scanned is unknown (count null, listed in `unknown`), never 0.
-total is null when bags or bank are unknown; when only mail is unknown, total
+total is null when bags or bank are unknown (field names follow the writs
+block: bags / bank / mail, bags_scanned_ct / bank_scanned_ct / mail_scanned_ct); when only mail is unknown, total
 is bags + bank and total_status is "partial". A bank scan more than
 BANK_STALE_DAYS CT calendar days before the report date sets bank_stale.
 
@@ -25,28 +26,54 @@ DEFAULT_PATH = os.path.join(ROOT, "config", "tracked_items.json")
 BUNDLED_NAME = "tracked_items.json"  # inside the PC zip (waypoint/tracked_items.json)
 SCHEMA = "v1/tracked-items.schema.json"
 BANK_STALE_DAYS = 7
-PLACES = (("bag", "bags", "bagsScanned"), ("bank", "bank", "bankScanned"), ("mail", "mail", "mailScanned"))
+PLACES = (("bags", "bags", "bagsScanned"), ("bank", "bank", "bankScanned"), ("mail", "mail", "mailScanned"))
+
+
+# Which characters the snapshot reports (WAYPOINT.md roster); same loading rules.
+CHARACTERS_DEFAULT_PATH = os.path.join(ROOT, "config", "tracked_characters.json")
+CHARACTERS_BUNDLED_NAME = "tracked_characters.json"  # inside the PC zip (waypoint/tracked_characters.json)
+CHARACTERS_SCHEMA = "v1/tracked-characters.schema.json"
 
 
 class TrackedConfigError(ValueError):
-    """The tracked-items config is missing or malformed."""
+    """A tracked-items or tracked-characters config is missing or malformed."""
 
 
-def load(path: str | None = None) -> dict:
-    name = os.path.basename(path) if path else BUNDLED_NAME
+def _load_json(path, default_path, bundled_name, schema, label):
+    name = os.path.basename(path) if path else bundled_name
     try:
-        if path is None and not os.path.isfile(DEFAULT_PATH):  # PC bundle
+        if path is None and not os.path.isfile(default_path):  # PC bundle
             import pkgutil
-            raw = pkgutil.get_data(__package__ or "waypoint", BUNDLED_NAME)
+            raw = pkgutil.get_data(__package__ or "waypoint", bundled_name)
             if raw is None:
                 raise OSError("not bundled")
             doc = json.loads(raw.decode("utf-8"))
         else:
-            with open(path or DEFAULT_PATH, encoding="utf-8") as fh:
+            with open(path or default_path, encoding="utf-8") as fh:
                 doc = json.load(fh)
-        validate_or_raise(doc, SCHEMA)
+        validate_or_raise(doc, schema)
     except (OSError, ValueError, SchemaError) as exc:
-        raise TrackedConfigError(f"tracked items config {name}: {exc}") from None
+        raise TrackedConfigError(f"{label} config {name}: {exc}") from None
+    return name, doc
+
+
+def load_characters(path: str | None = None) -> tuple:
+    """-> ((name, surname), ...) in config order. Default config/tracked_characters.json."""
+    name, doc = _load_json(path, CHARACTERS_DEFAULT_PATH, CHARACTERS_BUNDLED_NAME, CHARACTERS_SCHEMA,
+                           "tracked characters")
+    if not doc["characters"]:
+        raise TrackedConfigError(f"tracked characters config {name}: no characters listed")
+    out = []
+    for c in doc["characters"]:
+        key = (c["name"], c["surname"])
+        if key in out:
+            raise TrackedConfigError(f"tracked characters config {name}: {' '.join(key)} listed twice")
+        out.append(key)
+    return tuple(out)
+
+
+def load(path: str | None = None) -> dict:
+    name, doc = _load_json(path, DEFAULT_PATH, BUNDLED_NAME, SCHEMA, "tracked items")
     seen = set()
     for item in doc["items"]:
         if item["item_id"] in seen:
@@ -92,12 +119,12 @@ def for_character(inv, where, config, report_date, targets_for):
         row["bank_stale"] = None if bank_t is None else (
             (report - svc.ct_datetime(bank_t).date()).days > BANK_STALE_DAYS)
         notes = []
-        if "bag" in unknown or "bank" in unknown:
+        if "bags" in unknown or "bank" in unknown:
             row["total"], row["total_status"] = None, "unknown"
-            notes.append(f"Total unknown: Mastercraft never scanned {' or '.join(k for k in ('bag', 'bank') if k in unknown)} "
+            notes.append(f"Total unknown: Mastercraft never scanned {' or '.join(k for k in ('bags', 'bank') if k in unknown)} "
                          "for this character (open it once).")
         else:
-            row["total"] = row["bag"] + row["bank"] + (row["mail"] or 0)
+            row["total"] = row["bags"] + row["bank"] + (row["mail"] or 0)
             row["total_status"] = "partial" if "mail" in unknown else "ok"
             if "mail" in unknown:
                 notes.append("Mailbox never scanned: total is bags + bank only.")
