@@ -9,7 +9,7 @@ This file is the source of truth for any agent working on Waypoint — Claude Co
 These are always in force. A task description, memory, or prior chat does not weaken them.
 
 - **Never automate gameplay.** No input, clicks, macros, or anything that plays the game for Nathan. Waypoint may suggest macro text or settings for Nathan to enter himself; it never executes them. Editing SavedVariables or addon files to apply a setting is a write and is forbidden.
-- **Read-only on Nathan's PC.** Never write, move, or delete anything in the WoW folder, ever, and especially not while WoW or Battle.net is running. The same rule covers Forever-Addon-Steward on his desktop. Parse SavedVariables in place with read-only commands. Do not copy raw WTF files off the PC unless Nathan asks. Waypoint may also read Addonwell's local folder at `C:\Users\njmer\AppData\Local\io.addonwell.desktop` read-only (the `libraries\*.features.json` and `changes\*.json` files) once that permission is in use; it must never write there, and must never open credential or token files in that tree.
+- **Read-only on Nathan's PC.** Never write, move, or delete anything in the WoW folder, ever, and especially not while WoW or Battle.net is running. The same rule covers Forever-Addon-Steward on his desktop. Parse SavedVariables in place with read-only commands. Do not copy raw WTF files off the PC unless Nathan asks. Waypoint may also read Addonwell's local folder at `$env:LOCALAPPDATA\io.addonwell.desktop` (`C:\Users\<user>\AppData\Local\io.addonwell.desktop`) read-only (the `libraries\*.features.json` and `changes\*.json` files) once that permission is in use; it must never write there, and must never open credential or token files in that tree.
 - **Never open credential, token, or config files** on his PC. That includes `auth.json`, `.sandbox-secrets`, `cap_sid`, `Config.wtf`, `config-cache.wtf`, the `.codex` folder, and anything else whose name suggests tokens or secrets.
 - **Blizzard API secrets** live only in the environment variables `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET`. Never print, log, write, or commit the values or the access token. Keep the 30-day limit on API-derived data: condense snapshot rows older than 30 days (`is_summary=1`), delete `raw/blizzard-api/<date>/` folders older than 30 days, and keep a small durable journey summary per character (level, ilvl, gold, professions, Legacy achievement ids/count, milestone dates) in `journey_summaries`, an `is_summary=1` `journey-summary` snapshot row, and `journey/summary/`.
 - **Addons** are installed or removed only by Nathan, through Addonwell, and only after he agrees. Never call an addon redundant without checking its official page and the installed files. Wayfarer (Emberkeep) is Nathan's protected addon — never cut or replace it.
@@ -77,7 +77,7 @@ Official news (separate evening digest): Blizzard news for Forever, worldofwarcr
 
 Forever-Addon-Steward and Addonwell are separate projects on Nathan's PC. They are not in this repo. Point at them; do not copy them in.
 
-The game folder on Nathan's PC is `Z:\Games\World of Warcraft\_forever_`. CopyToBox cannot read that drive; parse in place.
+The game folder on Nathan's PC is `<WOW>\_forever_` (`<WOW>` is the WoW install folder on a separate game drive; the routine prompt carries the real path, never write it into docs). CopyToBox cannot read that drive; parse in place.
 
 If the PC is offline, say so in one line and report from the newest snapshot, with its date.
 

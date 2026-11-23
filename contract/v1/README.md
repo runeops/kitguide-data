@@ -60,7 +60,7 @@ Text caps reused from Addonwell's `text()` helper: feature `name` 100, `scope` 5
 3. Nathan imports the proposal file in Addonwell (**Import Waypoint proposals**). Protected and hidden features are skipped. A mismatched `expect_before` is shown as a conflict and not applied. Addons that are not installed go to Suggested addons; the only action there opens the normal Install flow.
 4. Installs, updates, and removals stay Nathan's click. Waypoint never writes on the PC and never installs anything.
 
-Optional later (already approved as a permission, not built as a watcher): Waypoint may read Addonwell's local folder read-only at `C:\Users\njmer\AppData\Local\io.addonwell.desktop` (the `libraries\*.features.json` and `changes\*.json` files). That is never the WoW folder, and credential or token files in that tree must not be opened. Until a plan export (or that read) exists, `based_on_plan_revision` and every `expect_before` are `null`, meaning "new feature". Real conflict checks start after the first export.
+Optional later (already approved as a permission, not built as a watcher): Waypoint may read Addonwell's local folder read-only at `$env:LOCALAPPDATA\io.addonwell.desktop` (`C:\Users\<user>\AppData\Local\io.addonwell.desktop`) (the `libraries\*.features.json` and `changes\*.json` files). That is never the WoW folder, and credential or token files in that tree must not be opened. Until a plan export (or that read) exists, `based_on_plan_revision` and every `expect_before` are `null`, meaning "new feature". Real conflict checks start after the first export.
 
 `based_on_collection` / `collection_digest` is the SHA-256 (lowercase hex) of the **exact bytes** of the `addonwell-collection` file Waypoint saw, not a re-serialized copy.
 

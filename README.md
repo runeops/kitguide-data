@@ -56,7 +56,7 @@ Characters under level 10 return 404. That is expected on Forever.
 
 Waypoint and Addonwell share a versioned file contract in `contract/v1/` (JSON Schemas for `waypoint-suggestions`, `feature-owner-map`, `feature-plan-proposals`, and `addon-checks`). See `contract/v1/README.md` for the rules, limits, and ambiguities resolved for the matching Addonwell import.
 
-Nathan exports his feature plan from Addonwell and drops the file where Waypoint can read it. Optionally, Waypoint may read Addonwell's local folder at `C:\Users\njmer\AppData\Local\io.addonwell.desktop` read-only (never a write, never credential files, never the WoW folder). Then:
+Nathan exports his feature plan from Addonwell and drops the file where Waypoint can read it. Optionally, Waypoint may read Addonwell's local folder at `$env:LOCALAPPDATA\io.addonwell.desktop` (`C:\Users\<user>\AppData\Local\io.addonwell.desktop`) read-only (never a write, never credential files, never the WoW folder). Then:
 
 ```bash
 python3 scripts/addonwell_export.py

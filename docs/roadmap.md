@@ -16,7 +16,7 @@ Addonwell is the installer on Nathan’s PC. The three share versioned JSON file
 These follow `WAYPOINT.md`. This plan does not narrow them.
 
 - Never automate gameplay. Suggesting macro text is fine; executing it is not.
-- Read-only on Nathan’s PC. Never write, move, or delete anything in the WoW folder, ever, and especially not while WoW or Battle.net is running. The same rule covers Forever-Addon-Steward. Waypoint may also read `C:\Users\njmer\AppData\Local\io.addonwell.desktop`, and only `libraries\*.features.json` and `changes\*.json`. It must never write there, and must never open credential or token files.
+- Read-only on Nathan’s PC. Never write, move, or delete anything in the WoW folder, ever, and especially not while WoW or Battle.net is running. The same rule covers Forever-Addon-Steward. Waypoint may also read `$env:LOCALAPPDATA\io.addonwell.desktop`, and only `libraries\*.features.json` and `changes\*.json`. It must never write there, and must never open credential or token files.
 - A chat-approved exception, not yet in `WAYPOINT.md`: drop proposal files into `Downloads\Waypoint` for an Addonwell banner. Record that wording in the spec before any copy is made. Do not stretch the exception to `latest.json` or other file types without a new OK. `contract/v1/README.md` and `README.md` still say Waypoint never writes on the PC.
 - Never open credential, token, or config files. Blizzard secrets live only in environment variables. Keep the 30-day limit on API-derived data.
 - Addons are installed or removed only by Nathan, in Addonwell, after he agrees. Wayfarer (Emberkeep) is protected.
@@ -53,7 +53,7 @@ Nathan accepted this policy at 10:23 AM CT. Always pin the model. Never pass `-m
 | --- | --- | --- | --- | --- |
 | Blizzard pull, cleanup, companion export | Pure script | `blizzard_pull.py`, `export_companion.py` | Same | No model |
 | Addonwell proposals from the catalog | Pure script | `addonwell_export.py` | Same | No model |
-| SavedVariables, addon folders, “is it installed?” | Pure script (target) | An agent session parses on the PC | A tested parser. A box script cannot see `Z:\`; CopyToBox cannot read that drive. Decide where the parser runs before claiming “0 sessions.” | No model first. Do not send live PC files to a model; use a synthetic fixture if a parser breaks |
+| SavedVariables, addon folders, “is it installed?” | Pure script (target) | An agent session parses on the PC | A tested parser. A box script cannot see the PC's game drive (`<WOW>`); CopyToBox cannot read that drive. Decide where the parser runs before claiming “0 sessions.” | No model first. Do not send live PC files to a model; use a synthetic fixture if a parser breaks |
 | Daily report write-up (9:30 AM CT) | Script plus a short summary | One long session that gathers and writes | Scripts build the change list (SQL comparisons already specified in `WAYPOINT.md`), remaining rep, pace, and check lines. The model only writes the “do today” and the pushback | Haiku or Luna, after the scripts. Sonnet if the pushback quality slips |
 | Official news digest (5:00 PM CT) | Script plus a short summary | Model session; nothing sent if nothing new | Script fetches and dedupes (`url` and `content_hash`). A fetch failure is its own status, not “unchanged.” Model summarizes only when something is new | Haiku or Luna |
 | Addon trend scan (4:00 PM CT) | Unclear; prompt not in the repo | Described as a model session | Pause or commit the prompt (open decision 3). Emitting `waypoint-suggestions` is Later. A model must never set `forever_file_verified: true` | Haiku or Luna, only if the prompt is committed |
@@ -127,7 +127,7 @@ Do not build that desktop shell this week. First have Nathan manually open a `la
 - Merging PR #1 at `14fa8f4` would reject the first real proposals file.
 - Default protection can stall later proposals after the first accept.
 - The `Downloads\Waypoint` exception can silently expand to character files that include guildmate data. Route files by format so a proposal importer cannot ingest `latest.json`.
-- A box script cannot parse SavedVariables on `Z:\`. “0 model sessions” does not follow until that is solved. A scheduled pull also needs a place for Blizzard secrets that is not a model session and is not a committed file.
+- A box script cannot parse SavedVariables on the PC's game drive (`<WOW>`). “0 model sessions” does not follow until that is solved. A scheduled pull also needs a place for Blizzard secrets that is not a model session and is not a committed file.
 - The Forever Profile API is still undocumented; terms of use are unverified (`docs/operations.md`).
 - House id `us-111` was inferred from listing counts. A script should fail loudly if the mapping is later revised.
 - Dec 9 is a Wednesday; a guessed Tuesday reset would make the first lockout week short.

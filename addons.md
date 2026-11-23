@@ -277,7 +277,7 @@ GatherLite is NOT redundant with NodeSight. GatherLite (8.4.15, 14MB) is a node 
 
 ## ForeverLevelingBiS vs Polestar gear advice vs GearQuestForever
 
-Read-only comparison, Monday Nov 23, 2026, America/Chicago. Sources: the addons’ CurseForge/docs pages, and the installed TOC/Lua under `Z:\Games\World of Warcraft\_forever_\Interface\AddOns` on the PC. CopyToBox was refused (path outside the allowed copy root), so the files were read in place with Get-Content. Nothing on the PC was written, moved, or deleted.
+Read-only comparison, Monday Nov 23, 2026, America/Chicago. Sources: the addons’ CurseForge/docs pages, and the installed TOC/Lua under `<WOW>\_forever_\Interface\AddOns` on the PC. CopyToBox was refused (path outside the allowed copy root), so the files were read in place with Get-Content. Nothing on the PC was written, moved, or deleted.
 
 ### Verdict
 
