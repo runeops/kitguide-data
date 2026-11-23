@@ -98,7 +98,8 @@ class BlizzardPull(unittest.TestCase):
             sources = dict(con.execute("SELECT source, COUNT(*) FROM snapshots GROUP BY source"))
             con.close()
             self.assertEqual(sources.get('blizzard-api'), 1)
-            self.assertEqual(sources.get('journey-summary'), 1)
+            # T-005: a DB run seeds Galefang + Oathforge, so they get journey summaries too (no pulled data: 404).
+            self.assertEqual(sources.get('journey-summary'), 3)
 
     def test_last_login_is_central_time_regardless_of_tz(self):
         m = load()
