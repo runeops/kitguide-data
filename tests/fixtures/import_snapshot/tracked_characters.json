@@ -1,0 +1,12 @@
+{
+  "format": "waypoint-tracked-characters",
+  "schema_version": 1,
+  "source": "Synthetic T-005 test roster (matches days/2026-11-23.json).",
+  "characters": [
+    {"name": "Testa", "surname": "Banker"},
+    {"name": "Testa", "surname": "Second"},
+    {"name": "Testa", "surname": "Third"},
+    {"name": "Testa", "surname": "Fourth"},
+    {"name": "Testa", "surname": "Fifth"}
+  ]
+}

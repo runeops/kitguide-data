@@ -13,10 +13,11 @@ sys.path.insert(0, ROOT)
 from waypoint import import_snapshot as imp, roster  # noqa: E402
 
 FIX = os.path.join(HERE, "fixtures", "import_snapshot")
-SNAPS = os.path.join(FIX, "snapshots")
+SNAPS = os.path.join(FIX, "days")  # not "snapshots/": .gitignore ignores that name
 SCHEMA_SQL = os.path.join(ROOT, "db", "schema.sql")
 DATE = "2026-11-23"
-TAKEN = "2026-11-23 00:00:00"
+TAKEN = "2026-11-23 03:09:00"  # latest sources[].modified_ct in the fixture
+TC_FIX = os.path.join(FIX, "tracked_characters.json")
 
 COLS = "id,character_id,taken_at,source,level,ilvl,gold_copper,gear_json,talents_json,professions_json,is_summary,extra_json"
 
@@ -186,14 +187,16 @@ class Seed(Base):
         con.execute("INSERT INTO characters(name,surname,region,owner,class,race,faction) "
                     "VALUES('Arcanet','Veilwind','us','Nathan','Rogue','Skyborne','Alliance')")
         con.commit()
-        added = roster.seed(con); con.commit()
-        self.assertEqual(added, ["Arcanet Galefang", "Arcanet Oathforge"])
+        con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Arcanet','runestorm','us','Nathan')")
+        added = roster.seed(con, roster.load()); con.commit()  # roster = config/tracked_characters.json
+        self.assertEqual(added, ["Arcanet Soulmender", "Arcanet Rootweaver", "Arcanet Galefang", "Arcanet Oathforge"])
         rows = con.execute("SELECT name,surname,region,owner,class,race,faction FROM characters "
                            "WHERE surname IN ('Galefang','Oathforge') ORDER BY surname").fetchall()
-        self.assertEqual(rows, [("Arcanet", "Galefang", "us", "Nathan", "Hunter", "Skyborne", "Alliance"),
-                                ("Arcanet", "Oathforge", "us", "Nathan", "Paladin", "Human", "Alliance")])
+        self.assertEqual(rows, [("Arcanet", "Galefang", "us", "Nathan", None, None, None),
+                                ("Arcanet", "Oathforge", "us", "Nathan", None, None, None)])
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM characters WHERE lower(surname)='runestorm'").fetchone()[0], 1)
         before = con.execute("SELECT * FROM characters ORDER BY id").fetchall()
-        self.assertEqual(roster.seed(con), []); con.commit()
+        self.assertEqual(roster.seed(con, roster.load()), []); con.commit()
         self.assertEqual(con.execute("SELECT * FROM characters ORDER BY id").fetchall(), before)
         self.assertEqual(con.execute("SELECT COUNT(*) FROM characters WHERE surname IN ('Skyweaver')").fetchone()[0], 0)
         self.assertEqual(con.execute("SELECT COUNT(*) FROM characters WHERE surname='Veilwind'").fetchone()[0], 1)
@@ -203,8 +206,156 @@ class Seed(Base):
         con = sqlite3.connect(self.db)
         con.execute("INSERT INTO characters(name,surname,region,owner,class) VALUES('Arcanet','Galefang','us','Nathan',NULL)")
         con.commit()
-        self.assertEqual(roster.seed(con), ["Arcanet Oathforge"]); con.commit()
+        self.assertEqual(roster.seed(con, [("Arcanet", "Galefang"), ("Arcanet", "Oathforge")],
+                                     {("arcanet", "oathforge"): {"class": "Paladin", "race": "Human", "faction": "Alliance"}}),
+                         ["Arcanet Oathforge"]); con.commit()
+        self.assertEqual(con.execute("SELECT class,race,faction FROM characters WHERE surname='Oathforge'").fetchone(),
+                         ("Paladin", "Human", "Alliance"))
         self.assertIsNone(con.execute("SELECT class FROM characters WHERE surname='Galefang'").fetchone()[0])
+        con.close()
+
+
+
+def empty_db(path):
+    con = sqlite3.connect(path)
+    with open(SCHEMA_SQL, encoding="utf-8") as fh:
+        con.executescript(fh.read())
+    con.commit(); con.close()
+
+
+class ReviewFixes(Base):
+    """Sentinel T-005 review (2026-11-23 14:27 CT) findings #2-#9."""
+
+    def test_empty_db_twice_seeds_first_then_writes_nothing(self):  # #2
+        os.remove(self.db); empty_db(self.db)
+        code, out, err = self.run_imp("--tracked-characters", TC_FIX)
+        self.assertEqual(code, 0, err)
+        self.assertIn("4 rows written", out)  # Fourth has no saved data
+        self.assertIn("seeded characters: Testa Banker, Testa Second, Testa Third, Testa Fourth, Testa Fifth", out)
+        con = sqlite3.connect(self.db)
+        self.assertEqual(con.execute("SELECT class, race, faction FROM characters WHERE surname='Banker'").fetchone(),
+                         ("Shaman", "Dwarf", "Alliance"))  # filled from the snapshot at seed time
+        con.close()
+        snaps, chars = dump(self.db, "snapshots"), dump(self.db, "characters")
+        code, out, err = self.run_imp("--tracked-characters", TC_FIX)
+        self.assertEqual(code, 0, err)
+        self.assertIn("0 rows written", out); self.assertNotIn("seeded", out)
+        self.assertEqual((dump(self.db, "snapshots"), dump(self.db, "characters")), (snaps, chars))
+
+    def test_seed_character_in_snapshot_written_on_first_run(self):  # #2, Sentinel proof B
+        self.write_snap(lambda d: d["characters"][0].update(name="Arcanet", surname="Galefang", slug="arcanet-galefang",
+                                                            display_name="Arcanet Galefang"))
+        code, out, err = self.run_imp()  # default roster config (has Galefang); temp DB lacks it
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("arcanet-galefang", out.split("written")[-1])  # not in the "not written" list
+        con = sqlite3.connect(self.db)
+        n = con.execute("SELECT COUNT(*) FROM snapshots s JOIN characters c ON c.id=s.character_id "
+                        "WHERE c.surname='Galefang' AND s.source='pc-snapshot'").fetchone()[0]
+        con.close()
+        self.assertEqual(n, 1)
+        before = dump(self.db, "snapshots")
+        code, out, _ = self.run_imp()
+        self.assertIn("0 rows written", out); self.assertEqual(dump(self.db, "snapshots"), before)
+
+    def test_taken_at_from_sources_and_fallback(self):  # #3
+        doc = json.load(open(os.path.join(SNAPS, f"{DATE}.json"), encoding="utf-8"))
+        self.assertEqual(imp.taken_at(doc), "2026-11-23 03:09:00")
+        doc["sources"] = [dict(doc["sources"][0], modified_ct="2026-11-22 23:50 CT"),
+                          dict(doc["sources"][1], modified_ct="2026-11-23 10:15 CT")]
+        self.assertEqual(imp.taken_at(doc), "2026-11-23 10:15:00")
+        doc["sources"] = []
+        self.assertEqual(imp.taken_at(doc), "2026-11-23 00:00:00")
+
+    def test_pc_capture_after_api_pull_is_latest(self):  # #3, Sentinel proof-levelup repro
+        bp = load_bp()
+        con = sqlite3.connect(self.db)
+        cid = con.execute("SELECT id FROM characters WHERE surname='Banker'").fetchone()[0]
+        con.execute("DELETE FROM snapshots")  # temp DB setup only
+        con.commit(); con.close()
+        for day, lvl in (("2026-11-23", 47), ("2026-11-24", 48)):
+            def change(d, day=day, lvl=lvl):
+                d["date"] = day
+                d["sources"] = [dict(x, modified_ct=f"{day} 10:15 CT") for x in d["sources"]]
+                d["characters"][0]["level"] = lvl
+            self.write_snap(change, date=day)
+            self.assertEqual(self.run_imp(date=day)[0], 0)
+        con = sqlite3.connect(self.db)
+        for at, lvl in (("2026-11-23 09:38:00", 46), ("2026-11-24 09:30:00", 47)):
+            con.execute("INSERT INTO snapshots(character_id,taken_at,source,level) VALUES(?,?,'blizzard-api',?)", (cid, at, lvl))
+        latest = con.execute("SELECT taken_at, source, level FROM snapshots WHERE character_id=? AND source!='journey-summary' "
+                             "ORDER BY taken_at DESC, id DESC LIMIT 1", (cid,)).fetchone()
+        self.assertEqual(latest, ("2026-11-24 10:15:00", "pc-snapshot", 48))
+        r = bp.build_journey_row(con, cid, "Testa", "Banker", "Nathan", None, "2026-11-01 00:00:00")
+        self.assertEqual((r["level"], r["last_level_up_at"]), (48, "2026-11-24 10:15:00"))
+        con.close()
+
+    def test_changed_snapshot_warns(self):  # #4
+        self.assertEqual(self.run_imp()[0], 0)
+        before = dump(self.db, "snapshots")
+        self.write_snap(lambda d: d["characters"][1].update(level=10))
+        code, out, err = self.run_imp()
+        self.assertEqual(code, 0)
+        self.assertIn("WARNING", err); self.assertIn("changed since it was imported", err); self.assertIn("testa-second", err)
+        self.assertEqual(dump(self.db, "snapshots"), before)
+
+    def test_same_save_files_next_day_is_not_a_warning(self):  # #4: unchanged files, new report date
+        self.assertEqual(self.run_imp()[0], 0)
+        before = dump(self.db, "snapshots")
+        self.write_snap(lambda d: d.update(date="2026-11-24"), date="2026-11-24")
+        code, out, err = self.run_imp(date="2026-11-24")
+        self.assertEqual(code, 0); self.assertEqual(err, "")
+        self.assertIn("same save files already imported from 2026-11-23", out)
+        self.assertEqual(dump(self.db, "snapshots"), before)
+
+    def test_tracked_characters_path_guard(self):  # #5 (importer side)
+        code, _, err = self.run_imp("--tracked-characters", "/x/.codex/auth.json")
+        self.assertEqual(code, 2); self.assertIn("refusing --tracked-characters", err)
+
+    def test_case_insensitive_character_match(self):  # #6
+        con = sqlite3.connect(self.db)
+        con.execute("UPDATE characters SET name='TESTA', surname='banker' WHERE surname='Banker'")  # temp DB setup only
+        con.commit(); con.close()
+        code, out, err = self.run_imp("--tracked-characters", TC_FIX)
+        self.assertEqual(code, 0, err)
+        con = sqlite3.connect(self.db)
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM characters WHERE lower(surname)='banker'").fetchone()[0], 1)
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM snapshots s JOIN characters c ON c.id=s.character_id "
+                                     "WHERE c.surname='banker' AND s.source='pc-snapshot'").fetchone()[0], 1)
+        con.close()
+
+    def test_guildmate_row_never_gets_pc_data(self):  # Astra nit: owner check
+        con = sqlite3.connect(self.db)
+        con.execute("UPDATE characters SET owner='guildmate' WHERE surname='Third'")  # temp DB setup only
+        con.commit(); con.close()
+        code, out, err = self.run_imp()
+        self.assertEqual(code, 0)
+        self.assertIn("testa-third", err); self.assertIn("guildmate", err)
+        con = sqlite3.connect(self.db)
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM snapshots s JOIN characters c ON c.id=s.character_id "
+                                     "WHERE c.surname='Third' AND s.source='pc-snapshot'").fetchone()[0], 0)
+        con.close()
+
+    def test_write_lock_held_fails_cleanly(self):  # #9: BEGIN IMMEDIATE before the check
+        other = sqlite3.connect(self.db, isolation_level=None)
+        other.execute("BEGIN IMMEDIATE")
+        try:
+            before = None
+            with mock.patch.object(imp, "LOCK_TIMEOUT_S", 0.1):
+                code, _, err = self.run_imp()
+            self.assertEqual(code, 2); self.assertIn("locked", err)
+        finally:
+            other.execute("ROLLBACK"); other.close()
+        con = sqlite3.connect(self.db)
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM snapshots WHERE source='pc-snapshot'").fetchone()[0], 0)
+        con.close()
+
+    def test_insert_guard_skips_existing_key(self):  # #9: the INSERT itself refuses a duplicate key
+        con = sqlite3.connect(self.db)
+        cid = con.execute("SELECT id FROM characters WHERE surname='Banker'").fetchone()[0]
+        self.assertTrue(imp.insert_row(con, (cid, TAKEN, "pc-snapshot", 1, None, None, None, None, "{}")))
+        self.assertFalse(imp.insert_row(con, (cid, TAKEN, "pc-snapshot", 2, None, None, None, None, "{}")))
+        self.assertEqual(con.execute("SELECT level FROM snapshots WHERE character_id=? AND source='pc-snapshot'", (cid,)).fetchall(),
+                         [(1,)])
         con.close()
 
 
@@ -252,7 +403,7 @@ class BlizzardRoster(unittest.TestCase):
     def test_default_targets_roster(self):
         m = load_bp()
         con = bp_db(self.db)
-        roster.seed(con); con.commit()
+        roster.seed(con, roster.load()); con.commit()
         slugs = {s: o for _, s, o in m.default_targets(con, m.load_roster(None))}
         self.assertEqual(slugs, {"arcanet-runestorm": "Nathan", "arcanet-galefang": "Nathan",
                                  "arcanet-oathforge": "Nathan", "testg-guildmate": "guildmate"})
@@ -327,6 +478,72 @@ class BlizzardRoster(unittest.TestCase):
                 m.main()
         tok.assert_not_called()
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "raw")))
+
+
+class BlizzardReviewFixes(BlizzardRoster):
+    def tc(self, chars):
+        path = os.path.join(self.tmp, "tc.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({"format": "waypoint-tracked-characters", "schema_version": 1,
+                       "characters": [{"name": n, "surname": s} for n, s in chars]}, fh)
+        return path
+
+    def summary(self):
+        with open(os.path.join(self.tmp, "raw", "blizzard-api", "2026-11-23", "summary.json"), encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def test_tracked_characters_credential_path_refused(self):  # #5
+        m = load_bp(); bp_db(self.db).close()
+        m.BASE, m.DB = self.tmp, self.db
+        out = io.StringIO()
+        with mock.patch.object(m, "_token") as tok, redirect_stdout(out), \
+             mock.patch.object(sys, "argv", ["blizzard_pull.py", "--tracked-characters", "/x/.codex/auth.json"]):
+            with self.assertRaises(SystemExit) as cm:
+                m.main()
+        self.assertIn("refusing --tracked-characters", str(cm.exception))
+        tok.assert_not_called()
+
+    def test_roster_case_insensitive_and_missing_warned(self):  # #6
+        m = load_bp(); con = bp_db(self.db)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            got = m.default_targets(con, [("ARCANET", "runestorm"), ("Testa", "Nobody")])
+        con.close()
+        self.assertEqual({s for _, s, _ in got}, {"arcanet-runestorm", "testg-guildmate"})
+        self.assertIn("Testa Nobody", out.getvalue()); self.assertIn("not in characters", out.getvalue())
+
+    def test_no_db_explicit_slugs_ignore_roster(self):  # #7
+        m = load_bp(); bp_db(self.db).close()
+        self.run_main(m, ["--no-db", "--date", "2026-11-23", "--tracked-characters",
+                          os.path.join(self.tmp, "missing.json"), "arcanet-runestorm"])
+        self.assertEqual(set(self.summary()["characters"]), {"arcanet-runestorm"})
+
+    def test_off_roster_own_slug_keeps_owner(self):  # #8
+        m = load_bp(); bp_db(self.db).close()
+        self.run_main(m, ["--no-db", "--date", "2026-11-23", "arcanet-veilwind", "brand-new"])
+        ch = self.summary()["characters"]
+        self.assertEqual(ch["arcanet-veilwind"]["owner"], "Nathan")  # not the guildmate branch
+        self.assertEqual(ch["brand-new"]["owner"], "guildmate")  # unknown slug: as before
+
+    def test_off_roster_own_slug_uses_full_subdocs(self):  # #8
+        m = load_bp(); bp_db(self.db).close()
+        seen = []
+        def pull(slug, outdir, subdocs=None, slim_attunement_quests=False):
+            seen.append((slug, subdocs is m.SUBDOCS, slim_attunement_quests))
+            return 404, None
+        with mock.patch.object(m, "pull_char", side_effect=pull):
+            self.run_main(m, ["--no-db", "--date", "2026-11-23", "arcanet-veilwind"])
+        self.assertEqual(seen, [("arcanet-veilwind", True, False)])
+
+    def test_db_run_seeds_from_config_roster(self):  # roster.py reads the config, no second list
+        m = load_bp(); bp_db(self.db).close()
+        self.run_main(m, ["--date", "2026-11-23", "--tracked-characters", self.tc([("Arcanet", "Runestorm"), ("Testa", "Newalt")])])
+        con = sqlite3.connect(self.db)
+        names = {(n, s) for n, s in con.execute("SELECT name, surname FROM characters")}
+        con.close()
+        self.assertIn(("Testa", "Newalt"), names)
+        self.assertNotIn(("Arcanet", "Galefang"), names)  # not in this roster, so not seeded
+        self.assertEqual(self.summary()["characters"]["testa-newalt"]["status"], 404)
 
 
 if __name__ == "__main__":
