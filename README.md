@@ -1,0 +1,36 @@
+# Waypoint
+
+Private development repo for Waypoint, Nathan's World of Warcraft: Forever character coach. Advice and tracking only; it never plays the game.
+
+The working agreement for any agent (Claude Code, Codex, or otherwise) is in [WAYPOINT.md](WAYPOINT.md). Read that first.
+
+## Layout
+
+- `WAYPOINT.md` — model-agnostic spec, hard rules, data sources, report format
+- `scripts/blizzard_pull.py` — daily Blizzard Profile API pull
+- `scripts/write_snapshots.py` — one-shot SavedVariables snapshot import (23 Nov 2026); not a general tool
+- `routines/` — saved prompts for the daily report and the official news digest
+- `db/schema.sql` — SQLite schema for `waypoint.db` (no row data)
+- `addons.md`, `legacy.md`, `notes/` — addon audit and Legacy challenge notes
+- `docs/operations.md` — Armory, API, and auction-house research notes
+- `pc/` — read-only PC scan notes and the installed-addon list
+- `journey/timeline.md` — screenshot-journey highlights (OCR indexes are not in git)
+
+Live data (`waypoint.db`, `raw/`, `history/`) stays on the bot's box and is gitignored. Forever-Addon-Steward and Addonwell live on Nathan's PC; this repo only points at them.
+
+## Run the Blizzard pull
+
+Needs a Blizzard developer client (client-credentials grant). Export the id and secret in the environment; never put them in a file in this repo.
+
+```bash
+export BLIZZARD_CLIENT_ID="…"
+export BLIZZARD_CLIENT_SECRET="…"
+pip install requests   # first time
+python3 scripts/blizzard_pull.py
+```
+
+Optional: pass character slugs to limit the pull, `--no-db` to skip database writes, or `--date YYYY-MM-DD` to name the raw folder.
+
+Output goes to `raw/blizzard-api/<date>/` (gitignored) and, unless `--no-db` is set, new rows in `waypoint.db` with `source='blizzard-api'`. The script never prints, logs, or stores the secret or the access token.
+
+Characters under level 10 return 404. That is expected on Forever.

@@ -1,0 +1,14 @@
+# Live data and secrets — never commit
+raw/
+*.db
+history/
+journey/*.json
+journey/*.txt
+journey/*.csv
+.env
+*.log
+__pycache__/
+screenshots/
+*.bak*
+official-news/transcripts/
+.venv/

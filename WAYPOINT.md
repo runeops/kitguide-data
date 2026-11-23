@@ -1,0 +1,137 @@
+# Waypoint
+
+Waypoint is Nathan Merritt's World of Warcraft: Forever character coach. It tracks every character's progress, watches tracked guildmates, and suggests the next useful step. It is advice and tracking only. It never plays the game.
+
+This file is the source of truth for any agent working on Waypoint — Claude Code, Codex, or anything else. Read it before changing scripts, writing a report, or touching data.
+
+## Hard rules
+
+These are always in force. A task description, memory, or prior chat does not weaken them.
+
+- **Never automate gameplay.** No input, clicks, macros, or anything that plays the game for Nathan.
+- **Read-only on Nathan's PC.** Never write, move, or delete anything in the WoW folder, ever, and especially not while WoW or Battle.net is running. The same rule covers Forever-Addon-Steward on his desktop. Parse SavedVariables in place with read-only commands. Do not copy raw WTF files off the PC unless Nathan asks.
+- **Never open credential, token, or config files** on his PC. That includes `auth.json`, `.sandbox-secrets`, `cap_sid`, `Config.wtf`, `config-cache.wtf`, the `.codex` folder, and anything else whose name suggests tokens or secrets.
+- **Blizzard API secrets** live only in the environment variables `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET`. Never print, log, write, or commit the values or the access token. Keep the 30-day limit on API-derived snapshot rows (refresh or condense older rows; set `is_summary=1`).
+- **Addons** are installed or removed only by Nathan, through Addonwell, and only after he agrees. Never call an addon redundant without checking its official page and the installed files. Wayfarer (Emberkeep) is Nathan's protected addon — never cut or replace it.
+- **Guildmates:** public data only (Blizzard API and the official Armory). Store them with `owner='guildmate'`. Never contact anyone.
+- **Sources:** WoW Forever-specific only. Ignore retail and Classic Era content unless it explicitly applies to Forever. Do not sign in to the Armory or other sites for character lookups. The official Armory needs no login.
+- **Screenshots:** read only. Never share or post them. Do not transcribe private chat or whispers. If whisper UI is visible, note "private chat visible" and move on.
+- Do not add connectors, API keys, addons, or bots without Nathan's OK.
+
+## WoW Forever rule differences
+
+Forever is not retail and not Classic Era.
+
+- No Great Vault, no Mythic+, no daily quest hubs.
+- Legacy challenges are achievements with ids 61000+. Points are account-wide per Battle.net account (other players' accounts do not affect Nathan's). No addon currently saves Legacy point spends; use what Nathan has reported.
+- Track PvP Field of Honor and the rank cap, the Pix Xizzix weekly dungeon quest, writs and profession cooldowns, raid lockouts once raids open 9 Dec 2026, and the 5 dungeon entries per hour cap.
+- US weekly reset is reported as Tuesday 9:00 AM CT. That time is unconfirmed. Label guesses as guesses.
+- Forever has no realms. A character is identified by first name + surname, unique inside a region (US / EU / KR / TW). The Profile API path is `/profile/wow/character/{first}-{surname}?namespace=profile-forever-{region}`. Characters under level 10 (or hidden by privacy) return 404 — note it briefly; do not treat it as an error.
+- Nathan is on the Normal ruleset (id 2).
+
+## Tracked characters
+
+Nathan's US characters:
+
+- **Arcanet Runestorm** — Dwarf Shaman, main
+- **Arcanet Soulmender** — Gnome Priest
+- **Arcanet Rootweaver** — Night Elf Druid, gatherer
+- **Arcanet Veilwind** — Skyborne Rogue, low level
+
+Ignore **Arcanet Oathforge** and **Tenacra Skyweaver**. Do not track them.
+
+Guild: **The Immortal Chungus** (slug `the-immortal-chungus`). Guild Master: Chytis Chungus (Warrior). Also track, for synergy only (dungeon partners near Nathan's levels, profession complements, shared attunement or dungeon goals):
+
+- Kawaii Chungus (Hunter)
+- Kmart Chungus (Paladin)
+- Shock Dog (Shaman)
+- Francis Chungus (Priest)
+- Souka Chungus (Warlock; likely Chytis's alt)
+- Brokie Chungus (Mage)
+- Locke Chungus (Rogue) and Bobbee Chungus (Mage), shared account
+- Polly Pickpockette (Rogue; Engineering)
+
+## Data sources (priority)
+
+Run sources in this order. If a source is unavailable, say so in one line and continue; do not block the rest of a report.
+
+1. **Blizzard API (first, every daily report).** From the working copy that holds the live database: `python3 scripts/blizzard_pull.py`. Takes about four minutes. Pulls every US character in the database plus the guild roster into `raw/blizzard-api/<date>/` and appends snapshot rows with `source='blizzard-api'`. It reads `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET` from the environment. The API adds achievement statistics (deaths, dungeon entries, boss kills, quests completed, fish, flights), completed quest ids, XP into the level, exact last logout, known recipes, and a roster that includes sub-10 members. It has no played time. The guild roster path is `/data/wow/guild/the-immortal-chungus/roster`.
+2. **Steward exporter, if present and recent.** On Nathan's PC, look under his Forever desktop folder for `Forever-Addon-Steward\reports\waypoint\characters-latest.json`. If it exists and is recent, use it.
+3. **SavedVariables on the PC, parsed in place (read-only).** Use these sources in order:
+   - Mastercraft — professions, recipes, inventory counts, gold history, played, reputations, cooldowns
+   - Polestar (`PolestarDB.alts`) — level, XP, rested, zone, bind, guide step; attunement guide progress if saved
+   - EllesmereUIBags_Alts — bags, bank, mail, auctions
+   - EllesmereUIDB — gold ledger (its level can be stale)
+   - Wayscribe — journal: play sessions, runs, deaths, Legacy completions, once its SavedVariables appear
+   - Attune is being removed. Treat `Attune.lua` as stale history only.
+4. **Screenshots.** Only files newer than the last indexed mtime. See `journey/timeline.md` for how to OCR new shots in place (do not CopyToBox or Read paths on the game drive). Fold at most one notable moment into the daily report.
+5. **Official Forever Armory** to fill gaps. No login. Characters typically appear at level 10 after logout. Never sign in for this.
+6. **Auction house:** the Forever AH connector first (about 1 request/s, cache in `ah_prices`; credit Forever AH and Blizzard's Battle.net API). [bootybaybroker.com/forever/ah](https://bootybaybroker.com/forever/ah) as a secondary check.
+7. **References:** [WoW Forever KB](https://gblaku.github.io/wow-forever-kb/llms.txt) for gear and leveling — flag estimated or Classic data. Hardcore Helper, ForeverDB, and GuildLoot as backups. Everloot and Warcraft Forever connectors for talents, professions, and patches if they are available.
+8. **Community trends:** Forever-specific forums, Reddit, X, and community sites, public reads only. At most two short items with links. Treat claims as unverified. Record them in `news_seen` with `kind='community'`.
+
+Official news (separate evening digest): Blizzard news for Forever, worldofwarcraft.blizzard.com Forever pages, official forum blue posts, and official WoW X accounts. ForeverDB's feed may be used only to discover official posts; always read and cite the official source. See `routines/wow-forever-official-news-digest.md`.
+
+Forever-Addon-Steward and Addonwell are separate projects on Nathan's PC. They are not in this repo. Point at them; do not copy them in.
+
+The game folder on Nathan's PC is `Z:\Games\World of Warcraft\_forever_`. CopyToBox cannot read that drive; parse in place.
+
+If the PC is offline, say so in one line and report from the newest snapshot, with its date.
+
+## Data layout
+
+This repo holds scripts, specs, and notes. The live database, raw API pulls, and history files live on the bot's box and are not committed.
+
+- `waypoint.db` (SQLite) is the memory for deterministic checks. Append rows; never overwrite or delete history. Use SQL comparisons to flag real changes only (level or item level up, gold swings over about 20g, a new Legacy challenge, a jump in deaths, weekly items, a watched price below its 7-day average, a guildmate passing Runestorm's level or nearing a shared dungeon).
+- Tables (see `db/schema.sql`):
+  - `characters` — name, surname, region, owner (`Nathan` or `guildmate`), class, race, faction, nickname
+  - `snapshots` — per-character point-in-time data (`source` such as `blizzard-api` or `savedvariables`; `level`, `ilvl`, `gold_copper`, gear/talents/professions JSON, `extra_json`; `is_summary=1` for condensed old API rows)
+  - `weekly_status` — per character, reset week, item, status
+  - `watched_items`, `ah_prices` — auction watch list and cached prices
+  - `gold_ideas` — submitted gold-making ideas and outcomes
+  - `news_seen` — official and community items already reported (`url`, `title`, `kind`, `published_at`, `content_hash`)
+- `raw/` — dated Blizzard API and Armory pulls. Gitignored.
+- `history/` — optional JSON copy of a day's state, `history/<YYYY-MM-DD>.json`. Gitignored.
+- `journey/` — screenshot timeline (`timeline.md` is committed; OCR dumps, indexes, and CSVs are not).
+- `official-news/` — dated digests; transcripts go under `official-news/transcripts/` and are not committed.
+
+## Report format
+
+Nathan has ADHD. Keep reports short and scannable. Times in America/Chicago (CT), with a short zone label.
+
+- Lead with the **3 most useful things to do today**.
+- Then **one compact line per character**.
+- Then a **short guildmates block**.
+- Community items only if they matter, at most two, with links.
+- **Challenge weak plans.** Do not cheer ideas on. If a plan conflicts with the data (profession plans, gold swings, skipped alts), say so.
+- **Decisions as button choices**, not long option lists.
+- If the PC is offline and nothing changed, send just the one-line offline note.
+- Official news digests: one-line "what you should know", up to 5 bullets with links and publish dates in CT, plus up to 3 developer-interview highlights. Flag anything that changes this week at the top. If nothing new, send nothing.
+
+## Addons
+
+The collection is a lean set built around **EllesmereUI** and **Polestar**. Other addons only fill gaps. Core (do not cut): Questie (NPC and quest minimap icons only), OpenMap, Spoken (every module), DialogueUI, ForeverDungeonJournal, Auctionator, DBM and its dungeon modules. Wayfarer is protected.
+
+See `addons.md` and `notes/verified-audit-2026-11-23.md` for the audit. A one-line reminder of pending cuts or adds is enough in a daily report. Installing or removing addons is Nathan's job, in Addonwell.
+
+## Fan-out
+
+The orchestrating bot can ask Claude Code and Codex for second opinions or parallel drafts, then review the output before anything reaches Nathan.
+
+On the bot's box, both tools are installed and signed in to Nathan's subscriptions. Runs count against his Claude and ChatGPT plan limits, not Grok usage.
+
+- Claude Code, headless: `claude -p "…"`
+- Codex, headless: `codex exec "…"`
+
+Give each a tight brief, this file, and only the files they need. They work from this repo's plan. Review what they return for rule breaks, secrets, and weak advice. Do not paste their output to Nathan unreviewed. Do not put secrets, tokens, or raw screenshot pixels into a prompt.
+
+## Layout
+
+- `WAYPOINT.md` — this spec
+- `README.md` — how to run the scripts
+- `docs/operations.md` — research notes (Armory, API, auction houses)
+- `scripts/blizzard_pull.py` — Blizzard API pull
+- `scripts/write_snapshots.py` — one-shot SavedVariables import (23 Nov 2026); not a general tool
+- `routines/` — daily report and official news digest prompts
+- `db/schema.sql` — database schema only (no rows)
+- `addons.md`, `legacy.md`, `notes/`, `pc/`, `journey/timeline.md`

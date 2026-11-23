@@ -1,0 +1,13 @@
+Waypoint first PC scan — 2026-11-23 03:09 AM CT
+Machine: <pc-hostname> (<pc-machine-id>)
+Read-only. WoW and Battle.net were not running.
+Skipped: .codex, Config.wtf, all config-cache.wtf, auth/token/secret-named files.
+
+CopyToBox cannot read Z:\ (outside the local-exec root), so game SavedVariables
+were parsed in memory on the PC with Python/PowerShell and not copied as raw files.
+Forever-Addon-Steward docs under C:\Users\<windows-user>\Desktop were copied to
+/workspace/waypoint/context/steward/.
+
+Snapshots were written to /workspace/waypoint/waypoint.db
+source=savedvariables taken_at=2026-11-23 03:09:00
+characters: Runestorm #8, Soulmender #9, Rootweaver #10, Veilwind #11 (new row).
