@@ -1,0 +1,3382 @@
+{
+  "ah_writs": {
+    "ah_status": "ok",
+    "as_of_ct": "2026-11-23 09:25 CT",
+    "assumptions": [
+      {
+        "disputed": true,
+        "id": "one_of_each_order_per_day",
+        "text": "Each named order is taken at most once per daily reset; the one-writ-per-customer limit is disputed and not applied."
+      },
+      {
+        "disputed": false,
+        "id": "wowhead_coin_pouch_average",
+        "text": "Coin pouch value is the Wowhead average shipped in Craftman's Helper: 34s 90c / 75s 7c / 1g 51s 79c by tier."
+      },
+      {
+        "disputed": true,
+        "id": "artisan_pouch_average_disputed",
+        "text": "The Artisan pouch average (1g 51s 79c) is disputed; conquestcapped reports about 75s."
+      },
+      {
+        "disputed": false,
+        "id": "rep_per_tier_from_research",
+        "text": "Rep per tier 75/125/200 comes from research/writs-waylaid-crafting.md (Wowhead, conquestcapped), not the writ data file."
+      },
+      {
+        "disputed": false,
+        "id": "min_unit_times_count",
+        "text": "Item cost is the lowest unit buyout x count; a writ needing many items may cost more."
+      },
+      {
+        "disputed": false,
+        "id": "no_diplomat_bonus",
+        "text": "No Diplomat reputation bonus (Runestorm has none)."
+      }
+    ],
+    "house": "us-111",
+    "pouch_avg_copper": {
+      "ARTISAN": 15179,
+      "EXPERT": 7507,
+      "JOURNEYMAN": 3490
+    },
+    "prices_sha256": "8fcfca6cf10f352461b4e6768c98217809a2d8caa27e84e74922fbf82aabc226",
+    "ranked": [
+      {
+        "copper_per_rep": -6.1,
+        "customer": "Centaur Pariah",
+        "flags": [],
+        "item_copper": 1148,
+        "item_count": 1,
+        "item_id": 3823,
+        "name": "Lesser Invisibility Potion",
+        "net_copper": -768,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 1,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 5591,
+        "writ_id": 264057,
+        "zone": "Desolace"
+      },
+      {
+        "copper_per_rep": -4.1,
+        "customer": "Bullets Bigblast",
+        "flags": [],
+        "item_copper": 896,
+        "item_count": 1,
+        "item_id": 10514,
+        "name": "Mithril Frag Bomb",
+        "net_copper": -516,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 2,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 6095,
+        "writ_id": 264088,
+        "zone": "Contributed: recorded in-game by players (/writs export)"
+      },
+      {
+        "copper_per_rep": -1.7,
+        "customer": "Nergal",
+        "flags": [],
+        "item_copper": 3800,
+        "item_count": 1,
+        "item_id": 8218,
+        "name": "Thick Leather Ammo Pouch",
+        "net_copper": -207,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 3,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 3500,
+        "writ_id": 264103,
+        "zone": "From Wowhead (quest turn-in NPC and NPC page), 2026-11-19"
+      },
+      {
+        "copper_per_rep": -1.3,
+        "customer": "Dendrite Starblaze",
+        "flags": [],
+        "item_copper": 245,
+        "item_count": 1,
+        "item_id": 5633,
+        "name": "Great Rage Potion",
+        "net_copper": -165,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 4,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 7097,
+        "writ_id": 264061,
+        "zone": "Moonglade"
+      },
+      {
+        "copper_per_rep": 1.3,
+        "customer": "Spark Nilminer",
+        "flags": [],
+        "item_copper": 670,
+        "item_count": 1,
+        "item_id": 9144,
+        "name": "Wildvine Potion",
+        "net_copper": 163,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 5,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 7000,
+        "writ_id": 264067,
+        "zone": "Un'Goro Crater"
+      },
+      {
+        "copper_per_rep": 2.7,
+        "customer": null,
+        "flags": [],
+        "item_copper": 4475,
+        "item_count": 1,
+        "item_id": 3387,
+        "name": "Limited Invulnerability Potion",
+        "net_copper": 536,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 6,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 11240,
+        "writ_id": 264122,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 3.0,
+        "customer": "Jhordy Lapforge",
+        "flags": [],
+        "item_copper": 2800,
+        "item_count": 1,
+        "item_id": 10498,
+        "name": "Gyromatic Micro-Adjuster",
+        "net_copper": 371,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 7,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 5078,
+        "writ_id": 264089,
+        "zone": "Tanaris"
+      },
+      {
+        "copper_per_rep": 4.5,
+        "customer": "Scout Raroul",
+        "flags": [],
+        "item_copper": 368,
+        "item_count": 1,
+        "item_id": 10592,
+        "name": "Catseye Draught",
+        "net_copper": 560,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 8,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 7699,
+        "writ_id": 264060,
+        "zone": "Feralas"
+      },
+      {
+        "copper_per_rep": 5.4,
+        "customer": null,
+        "flags": [],
+        "item_copper": 9769,
+        "item_count": 1,
+        "item_id": 15084,
+        "name": "Wicked Leather Bracers",
+        "net_copper": 1073,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 9,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 6483,
+        "writ_id": 264147,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 5.6,
+        "customer": "Jessir Moonbow",
+        "flags": [],
+        "item_copper": 3200,
+        "item_count": 1,
+        "item_id": 4395,
+        "name": "Goblin Land Mine",
+        "net_copper": 703,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 10,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 5010,
+        "writ_id": 264083,
+        "zone": "Contributed: recorded in-game by players (/writs export)"
+      },
+      {
+        "copper_per_rep": 6.3,
+        "customer": "Master Smith Burninate",
+        "flags": [],
+        "item_copper": 220,
+        "item_count": 1,
+        "item_id": 7964,
+        "name": "Solid Sharpening Stone",
+        "net_copper": 789,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 11,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 8076,
+        "writ_id": 264075,
+        "zone": "Searing Gorge"
+      },
+      {
+        "copper_per_rep": 6.4,
+        "customer": "Greta Mosshoof",
+        "flags": [],
+        "item_copper": 300,
+        "item_count": 1,
+        "item_id": 6052,
+        "name": "Nature Protection Potion",
+        "net_copper": 804,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 12,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 8011,
+        "writ_id": 264059,
+        "zone": "Felwood"
+      },
+      {
+        "copper_per_rep": 6.7,
+        "customer": "Durganon",
+        "flags": [],
+        "item_copper": 648,
+        "item_count": 1,
+        "item_id": 6049,
+        "name": "Fire Protection Potion",
+        "net_copper": 839,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 13,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 7698,
+        "writ_id": 264063,
+        "zone": "From Wowhead (quest turn-in NPC and NPC page), 2026-11-19"
+      },
+      {
+        "copper_per_rep": 7.4,
+        "customer": null,
+        "flags": [],
+        "item_copper": 9588,
+        "item_count": 1,
+        "item_id": 15092,
+        "name": "Runic Leather Bracers",
+        "net_copper": 1480,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 14,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 7071,
+        "writ_id": 264150,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 8.7,
+        "customer": "Azore Aldamort",
+        "flags": [],
+        "item_copper": 5550,
+        "item_count": 1,
+        "item_id": 5965,
+        "name": "Guardian Cloak",
+        "net_copper": 1093,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 15,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 3050,
+        "writ_id": 264093,
+        "zone": "Desolace"
+      },
+      {
+        "copper_per_rep": 9.1,
+        "customer": "Juo",
+        "flags": [],
+        "item_copper": 649,
+        "item_count": 1,
+        "item_id": 8949,
+        "name": "Elixir of Agility",
+        "net_copper": 1139,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 16,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 7997,
+        "writ_id": 264066,
+        "zone": "The Hinterlands"
+      },
+      {
+        "copper_per_rep": 10.0,
+        "customer": "Lotwil Veriatus",
+        "flags": [],
+        "item_copper": 1760,
+        "item_count": 1,
+        "item_id": 6050,
+        "name": "Frost Protection Potion",
+        "net_copper": 1253,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 17,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 7000,
+        "writ_id": 264056,
+        "zone": "Badlands"
+      },
+      {
+        "copper_per_rep": 12.4,
+        "customer": "Gorgrash",
+        "flags": [],
+        "item_copper": 74,
+        "item_count": 1,
+        "item_id": 6712,
+        "name": "Practice Lock",
+        "net_copper": 933,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 18,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 4349,
+        "writ_id": 264033,
+        "zone": "Hillsbrad Foothills"
+      },
+      {
+        "copper_per_rep": 13.4,
+        "customer": "Razzeric",
+        "flags": [],
+        "item_copper": 544,
+        "item_count": 1,
+        "item_id": 4380,
+        "name": "Big Bronze Bomb",
+        "net_copper": 1004,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 19,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 3950,
+        "writ_id": 264036,
+        "zone": "Thousand Needles"
+      },
+      {
+        "copper_per_rep": 13.4,
+        "customer": "Kixxle",
+        "flags": [],
+        "item_copper": 1598,
+        "item_count": 1,
+        "item_id": 7284,
+        "name": "Red Whelp Gloves",
+        "net_copper": 1008,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 20,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 2900,
+        "writ_id": 264046,
+        "zone": "Wetlands"
+      },
+      {
+        "copper_per_rep": 13.5,
+        "customer": "Mudcrush Durtfeet",
+        "flags": [],
+        "item_copper": 995,
+        "item_count": 1,
+        "item_id": 4623,
+        "name": "Lesser Stoneshield Potion",
+        "net_copper": 1685,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 21,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 8197,
+        "writ_id": 264058,
+        "zone": "Contributed: recorded in-game by players (/writs export)"
+      },
+      {
+        "copper_per_rep": 13.5,
+        "customer": "The Ravenous",
+        "flags": [],
+        "item_copper": 3300,
+        "item_count": 1,
+        "item_id": 7378,
+        "name": "Dusky Bracers",
+        "net_copper": 1693,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 22,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 5900,
+        "writ_id": 264094,
+        "zone": "Dustwallow Marsh"
+      },
+      {
+        "copper_per_rep": 13.7,
+        "customer": "Alan Sneeks",
+        "flags": [],
+        "item_copper": 1475,
+        "item_count": 1,
+        "item_id": 5766,
+        "name": "Lesser Wizard's Robe",
+        "net_copper": 1027,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 23,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 3042,
+        "writ_id": 264047,
+        "zone": "Alterac Mountains"
+      },
+      {
+        "copper_per_rep": 14.1,
+        "customer": "Murache",
+        "flags": [],
+        "item_copper": 2648,
+        "item_count": 1,
+        "item_id": 7349,
+        "name": "Herbalist's Gloves",
+        "net_copper": 1057,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 24,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 1899,
+        "writ_id": 264040,
+        "zone": "Ashenvale"
+      },
+      {
+        "copper_per_rep": 14.3,
+        "customer": "Ivy Leafrunner",
+        "flags": [],
+        "item_copper": 8900,
+        "item_count": 1,
+        "item_id": 8214,
+        "name": "Wild Leather Helmet",
+        "net_copper": 1787,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 25,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 394,
+        "writ_id": 264095,
+        "zone": "Contributed: recorded in-game by players (/writs export)"
+      },
+      {
+        "copper_per_rep": 14.4,
+        "customer": "Bor'dorc",
+        "flags": [],
+        "item_copper": 10987,
+        "item_count": 1,
+        "item_id": 246948,
+        "name": "Distilled Firewater",
+        "net_copper": 2887,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 26,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 7079,
+        "writ_id": 264124,
+        "zone": "From Wowhead (quest turn-in NPC and NPC page), 2026-11-19"
+      },
+      {
+        "copper_per_rep": 14.6,
+        "customer": "Ziz Fizziks",
+        "flags": [
+          "horde_only_unverified"
+        ],
+        "item_copper": 500,
+        "item_count": 1,
+        "item_id": 3390,
+        "name": "Elixir of Lesser Agility",
+        "net_copper": 1098,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 27,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 4088,
+        "writ_id": 264016,
+        "zone": "Stonetalon Mountains"
+      },
+      {
+        "copper_per_rep": 15.8,
+        "customer": "Scout Raroul",
+        "flags": [],
+        "item_copper": 8789,
+        "item_count": 1,
+        "item_id": 10501,
+        "name": "Catseye Ultra Goggles",
+        "net_copper": 1980,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 28,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 698,
+        "writ_id": 264084,
+        "zone": "Feralas"
+      },
+      {
+        "copper_per_rep": 15.9,
+        "customer": "Scout Raroul",
+        "flags": [],
+        "item_copper": 9000,
+        "item_count": 1,
+        "item_id": 8210,
+        "name": "Wild Leather Shoulders",
+        "net_copper": 1993,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 29,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 500,
+        "writ_id": 264096,
+        "zone": "Feralas"
+      },
+      {
+        "copper_per_rep": 16.5,
+        "customer": "Alchemist Pestlezugg",
+        "flags": [],
+        "item_copper": 1489,
+        "item_count": 1,
+        "item_id": 9061,
+        "name": "Goblin Rocket Fuel",
+        "net_copper": 2062,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ALCHEMY",
+          "ENGINEERING"
+        ],
+        "rank": 30,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 8080,
+        "writ_id": 264065,
+        "zone": "Tanaris"
+      },
+      {
+        "copper_per_rep": 19.4,
+        "customer": "Garek",
+        "flags": [],
+        "item_copper": 8988,
+        "item_count": 1,
+        "item_id": 8174,
+        "name": "Comfortable Leather Hat",
+        "net_copper": 2427,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 31,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 946,
+        "writ_id": 264092,
+        "zone": "Badlands"
+      },
+      {
+        "copper_per_rep": 19.6,
+        "customer": "Adon",
+        "flags": [],
+        "item_copper": 4700,
+        "item_count": 1,
+        "item_id": 9088,
+        "name": "Gift of Arthas",
+        "net_copper": 3915,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 32,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 14394,
+        "writ_id": 264120,
+        "zone": "Contributed: recorded in-game by players (/writs export)"
+      },
+      {
+        "copper_per_rep": 19.9,
+        "customer": "Narianna",
+        "flags": [],
+        "item_copper": 6900,
+        "item_count": 1,
+        "item_id": 8217,
+        "name": "Quickdraw Quiver",
+        "net_copper": 2493,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 33,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 3100,
+        "writ_id": 264097,
+        "zone": "Contributed: recorded in-game by players (/writs export)"
+      },
+      {
+        "copper_per_rep": 20.4,
+        "customer": "Ziz Fizziks",
+        "flags": [],
+        "item_copper": 570,
+        "item_count": 1,
+        "item_id": 2865,
+        "name": "Rough Bronze Leggings",
+        "net_copper": 1529,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 34,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 4449,
+        "writ_id": 264025,
+        "zone": "Stonetalon Mountains"
+      },
+      {
+        "copper_per_rep": 20.6,
+        "customer": "Spigot Operator Luglunket",
+        "flags": [],
+        "item_copper": 3890,
+        "item_count": 1,
+        "item_id": 11144,
+        "name": "Truesilver Rod",
+        "net_copper": 2570,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 35,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 6187,
+        "writ_id": 264077,
+        "zone": "Contributed: recorded in-game by players (/writs export)"
+      },
+      {
+        "copper_per_rep": 20.7,
+        "customer": "Mukomonji",
+        "flags": [],
+        "item_copper": 8000,
+        "item_count": 1,
+        "item_id": 8201,
+        "name": "Big Voodoo Mask",
+        "net_copper": 2584,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 36,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 2091,
+        "writ_id": 264100,
+        "zone": "Swamp of Sorrows"
+      },
+      {
+        "copper_per_rep": 21.0,
+        "customer": "Cowardly Peon",
+        "flags": [],
+        "item_copper": 990,
+        "item_count": 1,
+        "item_id": 7048,
+        "name": "Azure Silk Hood",
+        "net_copper": 1576,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 37,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 4076,
+        "writ_id": 264049,
+        "zone": "Ashenvale"
+      },
+      {
+        "copper_per_rep": 22.4,
+        "customer": "Narianna",
+        "flags": [],
+        "item_copper": 2880,
+        "item_count": 1,
+        "item_id": 10560,
+        "name": "Unstable Trigger",
+        "net_copper": 2800,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 38,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 7427,
+        "writ_id": 264085,
+        "zone": "Contributed: recorded in-game by players (/writs export)"
+      },
+      {
+        "copper_per_rep": 22.9,
+        "customer": "Scooty",
+        "flags": [],
+        "item_copper": 3518,
+        "item_count": 1,
+        "item_id": 7506,
+        "name": "Gnomish Universal Remote",
+        "net_copper": 1715,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 39,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 1687,
+        "writ_id": 264035,
+        "zone": "Stranglethorn Vale"
+      },
+      {
+        "copper_per_rep": 23.3,
+        "customer": "Short John Mithril",
+        "flags": [],
+        "item_copper": 100,
+        "item_count": 1,
+        "item_id": 3388,
+        "name": "Lesser Troll's Blood Elixir",
+        "net_copper": 1749,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 40,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 5139,
+        "writ_id": 264017,
+        "zone": "Stranglethorn Vale"
+      },
+      {
+        "copper_per_rep": 23.9,
+        "customer": "Yeh'kinya",
+        "flags": [],
+        "item_copper": 9499,
+        "item_count": 1,
+        "item_id": 8200,
+        "name": "Big Voodoo Robe",
+        "net_copper": 2992,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 41,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 1000,
+        "writ_id": 264101,
+        "zone": "Tanaris"
+      },
+      {
+        "copper_per_rep": 24.3,
+        "customer": "Spek",
+        "flags": [],
+        "item_copper": 168,
+        "item_count": 1,
+        "item_id": 3827,
+        "name": "Mana Potion",
+        "net_copper": 3036,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 42,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 10375,
+        "writ_id": 264062,
+        "zone": "Riverglades"
+      },
+      {
+        "copper_per_rep": 25.5,
+        "customer": "Spek",
+        "flags": [],
+        "item_copper": 2900,
+        "item_count": 1,
+        "item_id": 4852,
+        "name": "Flash Bomb",
+        "net_copper": 3185,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 43,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 7792,
+        "writ_id": 264086,
+        "zone": "Riverglades"
+      },
+      {
+        "copper_per_rep": 25.5,
+        "customer": "Bibbly F'utzbuckle",
+        "flags": [],
+        "item_copper": 6900,
+        "item_count": 1,
+        "item_id": 9060,
+        "name": "Inlaid Mithril Cylinder",
+        "net_copper": 3193,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 44,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 3800,
+        "writ_id": 264069,
+        "zone": "Desolace"
+      },
+      {
+        "copper_per_rep": 26.3,
+        "customer": "Webbed Mudsnout Gnoll",
+        "flags": [],
+        "item_copper": 460,
+        "item_count": 1,
+        "item_id": 5634,
+        "name": "Free Action Potion",
+        "net_copper": 1970,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 45,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 5000,
+        "writ_id": 264015,
+        "zone": "Hillsbrad Foothills"
+      },
+      {
+        "copper_per_rep": 26.4,
+        "customer": "Ziz Fizziks",
+        "flags": [],
+        "item_copper": 1598,
+        "item_count": 1,
+        "item_id": 4373,
+        "name": "Shadow Goggles",
+        "net_copper": 1980,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 46,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 3872,
+        "writ_id": 264034,
+        "zone": "Stonetalon Mountains"
+      },
+      {
+        "copper_per_rep": 26.8,
+        "customer": "Alyce",
+        "flags": [],
+        "item_copper": 998,
+        "item_count": 1,
+        "item_id": 6263,
+        "name": "Blue Overalls",
+        "net_copper": 2008,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 47,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 4500,
+        "writ_id": 264048,
+        "zone": "Arathi Highlands"
+      },
+      {
+        "copper_per_rep": 27.6,
+        "customer": null,
+        "flags": [],
+        "item_copper": 19000,
+        "item_count": 1,
+        "item_id": 10504,
+        "name": "Green Lens",
+        "net_copper": 5515,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 48,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 1694,
+        "writ_id": 264135,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 28.3,
+        "customer": null,
+        "flags": [],
+        "item_copper": 10947,
+        "item_count": 1,
+        "item_id": 16005,
+        "name": "Dark Iron Bomb",
+        "net_copper": 3534,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 49,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 94,
+        "writ_id": 264091,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 28.4,
+        "customer": "Spek",
+        "flags": [],
+        "item_copper": 6060,
+        "item_count": 1,
+        "item_id": 9998,
+        "name": "Black Mageweave Vest",
+        "net_copper": 3553,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 50,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 5000,
+        "writ_id": 264110,
+        "zone": "Riverglades"
+      },
+      {
+        "copper_per_rep": 29.1,
+        "customer": null,
+        "flags": [],
+        "item_copper": 11500,
+        "item_count": 1,
+        "item_id": 18253,
+        "name": "Major Rejuvenation Potion",
+        "net_copper": 5816,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 51,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 9495,
+        "writ_id": 264123,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 29.3,
+        "customer": "Rigglefuzz",
+        "flags": [],
+        "item_copper": 7087,
+        "item_count": 1,
+        "item_id": 10050,
+        "name": "Mageweave Bag",
+        "net_copper": 3667,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 52,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 4087,
+        "writ_id": 264104,
+        "zone": "Badlands"
+      },
+      {
+        "copper_per_rep": 29.5,
+        "customer": null,
+        "flags": [],
+        "item_copper": 1800,
+        "item_count": 1,
+        "item_id": 3485,
+        "name": "Green Iron Gauntlets",
+        "net_copper": 2209,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 53,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 3899,
+        "writ_id": 264026,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 29.5,
+        "customer": "Kixxle",
+        "flags": [
+          "multi_item_min_unit_estimate"
+        ],
+        "item_copper": 800,
+        "item_count": 200,
+        "item_id": 8069,
+        "name": "Crafted Solid Shot",
+        "net_copper": 2210,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 54,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 4900,
+        "writ_id": 264037,
+        "zone": "Wetlands"
+      },
+      {
+        "copper_per_rep": 29.5,
+        "customer": "Sos'mol",
+        "flags": [],
+        "item_copper": 785,
+        "item_count": 1,
+        "item_id": 18662,
+        "name": "Heavy Leather Ball",
+        "net_copper": 2215,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 55,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 4920,
+        "writ_id": 264038,
+        "zone": "Alterac Mountains"
+      },
+      {
+        "copper_per_rep": 29.8,
+        "customer": "Rizzle Brassbolts",
+        "flags": [],
+        "item_copper": 400,
+        "item_count": 1,
+        "item_id": 8951,
+        "name": "Elixir of Defense",
+        "net_copper": 2232,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 56,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 5322,
+        "writ_id": 264018,
+        "zone": "Thousand Needles"
+      },
+      {
+        "copper_per_rep": 30.1,
+        "customer": null,
+        "flags": [],
+        "item_copper": 6498,
+        "item_count": 1,
+        "item_id": 13457,
+        "name": "Greater Fire Protection Potion",
+        "net_copper": 6019,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 57,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 14700,
+        "writ_id": 264118,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 30.3,
+        "customer": "Spek",
+        "flags": [],
+        "item_copper": 6300,
+        "item_count": 1,
+        "item_id": 7391,
+        "name": "Swift Boots",
+        "net_copper": 3787,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 58,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 4994,
+        "writ_id": 264098,
+        "zone": "Riverglades"
+      },
+      {
+        "copper_per_rep": 30.8,
+        "customer": "Narkk",
+        "flags": [],
+        "item_copper": 2500,
+        "item_count": 1,
+        "item_id": 4252,
+        "name": "Dark Leather Shoulders",
+        "net_copper": 2307,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 59,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 3297,
+        "writ_id": 264044,
+        "zone": "Stranglethorn Vale"
+      },
+      {
+        "copper_per_rep": 30.8,
+        "customer": null,
+        "flags": [],
+        "item_copper": 1999,
+        "item_count": 1,
+        "item_id": 3848,
+        "name": "Big Bronze Knife",
+        "net_copper": 2309,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 60,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 3800,
+        "writ_id": 264027,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 30.8,
+        "customer": "Alyce",
+        "flags": [],
+        "item_copper": 2000,
+        "item_count": 1,
+        "item_id": 4384,
+        "name": "Explosive Sheep",
+        "net_copper": 2309,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 61,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 3799,
+        "writ_id": 264030,
+        "zone": "Arathi Highlands"
+      },
+      {
+        "copper_per_rep": 31.2,
+        "customer": "Mukomonji",
+        "flags": [],
+        "item_copper": 1419,
+        "item_count": 1,
+        "item_id": 3824,
+        "name": "Shadow Oil",
+        "net_copper": 3906,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 62,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 9994,
+        "writ_id": 264064,
+        "zone": "Swamp of Sorrows"
+      },
+      {
+        "copper_per_rep": 31.3,
+        "customer": "Bath'rah the Windwatcher",
+        "flags": [],
+        "item_copper": 3839,
+        "item_count": 1,
+        "item_id": 4317,
+        "name": "Phoenix Pants",
+        "net_copper": 2351,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 63,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 2002,
+        "writ_id": 264051,
+        "zone": "Alterac Mountains"
+      },
+      {
+        "copper_per_rep": 33.2,
+        "customer": "Alan Sneeks",
+        "flags": [],
+        "item_copper": 4323,
+        "item_count": 1,
+        "item_id": 5540,
+        "name": "Pearl-Handled Dagger",
+        "net_copper": 2488,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 64,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 1655,
+        "writ_id": 264020,
+        "zone": "Alterac Mountains"
+      },
+      {
+        "copper_per_rep": 35.3,
+        "customer": "Kixxle",
+        "flags": [],
+        "item_copper": 3100,
+        "item_count": 1,
+        "item_id": 3484,
+        "name": "Green Iron Boots",
+        "net_copper": 2651,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 65,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 3041,
+        "writ_id": 264028,
+        "zone": "Wetlands"
+      },
+      {
+        "copper_per_rep": 35.6,
+        "customer": null,
+        "flags": [],
+        "item_copper": 20800,
+        "item_count": 1,
+        "item_id": 18631,
+        "name": "Truesilver Transformer",
+        "net_copper": 7116,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 66,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 1495,
+        "writ_id": 264140,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 36.7,
+        "customer": "The Ravenous",
+        "flags": [],
+        "item_copper": 7400,
+        "item_count": 1,
+        "item_id": 4393,
+        "name": "Craftsman's Monocle",
+        "net_copper": 4593,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 67,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 4700,
+        "writ_id": 264082,
+        "zone": "Dustwallow Marsh"
+      },
+      {
+        "copper_per_rep": 37.1,
+        "customer": "Ziz Fizziks",
+        "flags": [],
+        "item_copper": 2297,
+        "item_count": 1,
+        "item_id": 4313,
+        "name": "Red Woolen Boots",
+        "net_copper": 2781,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 68,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 3974,
+        "writ_id": 264052,
+        "zone": "Stonetalon Mountains"
+      },
+      {
+        "copper_per_rep": 37.3,
+        "customer": "Hermit Ortell",
+        "flags": [],
+        "item_copper": 22000,
+        "item_count": 1,
+        "item_id": 10025,
+        "name": "Shadoweave Mask",
+        "net_copper": 7466,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 69,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 645,
+        "writ_id": 264158,
+        "zone": "From Wowhead (quest turn-in NPC and NPC page), 2026-11-19"
+      },
+      {
+        "copper_per_rep": 38.2,
+        "customer": "Evonice Sootsmoker",
+        "flags": [],
+        "item_copper": 11385,
+        "item_count": 1,
+        "item_id": 8192,
+        "name": "Nightscape Shoulders",
+        "net_copper": 4778,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 70,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 900,
+        "writ_id": 264099,
+        "zone": "Searing Gorge"
+      },
+      {
+        "copper_per_rep": 39.1,
+        "customer": null,
+        "flags": [],
+        "item_copper": 12000,
+        "item_count": 1,
+        "item_id": 10500,
+        "name": "Fire Goggles",
+        "net_copper": 4893,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 71,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 400,
+        "writ_id": 264087,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 39.7,
+        "customer": "Ziz Fizziks",
+        "flags": [],
+        "item_copper": 1050,
+        "item_count": 1,
+        "item_id": 7371,
+        "name": "Heavy Quiver",
+        "net_copper": 2974,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 72,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 5414,
+        "writ_id": 264043,
+        "zone": "Stonetalon Mountains"
+      },
+      {
+        "copper_per_rep": 40.2,
+        "customer": "Rhapsody Shindigger",
+        "flags": [],
+        "item_copper": 9500,
+        "item_count": 1,
+        "item_id": 11590,
+        "name": "Mechanical Repair Kit",
+        "net_copper": 5027,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 73,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 3034,
+        "writ_id": 264090,
+        "zone": "Contributed: recorded in-game by players (/writs export)"
+      },
+      {
+        "copper_per_rep": 41.2,
+        "customer": null,
+        "flags": [],
+        "item_copper": 12560,
+        "item_count": 1,
+        "item_id": 8189,
+        "name": "Turtle Scale Breastplate",
+        "net_copper": 5153,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 74,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 100,
+        "writ_id": 264102,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 41.6,
+        "customer": "Hastings",
+        "flags": [],
+        "item_copper": 1000,
+        "item_count": 1,
+        "item_id": 9233,
+        "name": "Draught of Detect Demon",
+        "net_copper": 8318,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 75,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 22497,
+        "writ_id": 264119,
+        "zone": "Contributed: recorded in-game by players (/writs export)"
+      },
+      {
+        "copper_per_rep": 41.9,
+        "customer": null,
+        "flags": [],
+        "item_copper": 19996,
+        "item_count": 1,
+        "item_id": 10548,
+        "name": "Sniper Scope",
+        "net_copper": 8371,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 76,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 3554,
+        "writ_id": 264141,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 42.1,
+        "customer": "Lookout Captain Lolo Longstriker",
+        "flags": [],
+        "item_copper": 11500,
+        "item_count": 1,
+        "item_id": 10009,
+        "name": "Red Mageweave Pants",
+        "net_copper": 5263,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 77,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 1270,
+        "writ_id": 264111,
+        "zone": "Searing Gorge"
+      },
+      {
+        "copper_per_rep": 45.5,
+        "customer": "Bullets Bigblast",
+        "flags": [],
+        "item_copper": 12800,
+        "item_count": 1,
+        "item_id": 10052,
+        "name": "Orange Martial Shirt",
+        "net_copper": 5691,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 78,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 398,
+        "writ_id": 264112,
+        "zone": "Contributed: recorded in-game by players (/writs export)"
+      },
+      {
+        "copper_per_rep": 46.7,
+        "customer": "Hastings",
+        "flags": [],
+        "item_copper": 17000,
+        "item_count": 1,
+        "item_id": 15094,
+        "name": "Runic Leather Headband",
+        "net_copper": 9336,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 79,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 7515,
+        "writ_id": 264146,
+        "zone": "Contributed: recorded in-game by players (/writs export)"
+      },
+      {
+        "copper_per_rep": 47.9,
+        "customer": "Spek",
+        "flags": [],
+        "item_copper": 12497,
+        "item_count": 1,
+        "item_id": 3837,
+        "name": "Golden Scale Coif",
+        "net_copper": 5988,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 80,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 998,
+        "writ_id": 264074,
+        "zone": "Riverglades"
+      },
+      {
+        "copper_per_rep": 48.7,
+        "customer": "Goblin Pit Boss",
+        "flags": [],
+        "item_copper": 1940,
+        "item_count": 1,
+        "item_id": 4254,
+        "name": "Barbaric Gloves",
+        "net_copper": 3650,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 81,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 5200,
+        "writ_id": 264045,
+        "zone": "Thousand Needles"
+      },
+      {
+        "copper_per_rep": 50.3,
+        "customer": "Kixxle",
+        "flags": [],
+        "item_copper": 260,
+        "item_count": 1,
+        "item_id": 5996,
+        "name": "Draught of Water Breathing",
+        "net_copper": 3770,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 82,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 7000,
+        "writ_id": 264019,
+        "zone": "Wetlands"
+      },
+      {
+        "copper_per_rep": 51.2,
+        "customer": "Ash'alari",
+        "flags": [
+          "horde_only_unverified"
+        ],
+        "item_copper": 34,
+        "item_count": 1,
+        "item_id": 3385,
+        "name": "Lesser Mana Potion",
+        "net_copper": 3842,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 83,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 7298,
+        "writ_id": 264013,
+        "zone": "Ashenvale"
+      },
+      {
+        "copper_per_rep": 51.5,
+        "customer": "Sos'mol",
+        "flags": [],
+        "item_copper": 280,
+        "item_count": 1,
+        "item_id": 3391,
+        "name": "Elixir of Ogre's Strength",
+        "net_copper": 3864,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 84,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 7074,
+        "writ_id": 264011,
+        "zone": "Alterac Mountains"
+      },
+      {
+        "copper_per_rep": 53.5,
+        "customer": "Furious Shadowforge Digger",
+        "flags": [],
+        "item_copper": 9800,
+        "item_count": 1,
+        "item_id": 7922,
+        "name": "Steel Plate Helm",
+        "net_copper": 6687,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 85,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 4394,
+        "writ_id": 264068,
+        "zone": "Contributed: recorded in-game by players (/writs export)"
+      },
+      {
+        "copper_per_rep": 54.4,
+        "customer": "Grembly",
+        "flags": [],
+        "item_copper": 7400,
+        "item_count": 1,
+        "item_id": 4383,
+        "name": "Moonsight Rifle",
+        "net_copper": 4082,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 86,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 172,
+        "writ_id": 264031,
+        "zone": "Ashenvale"
+      },
+      {
+        "copper_per_rep": 60.1,
+        "customer": "Kzixx",
+        "flags": [],
+        "item_copper": 3500,
+        "item_count": 1,
+        "item_id": 4381,
+        "name": "Minor Recombobulator",
+        "net_copper": 4509,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 87,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 4499,
+        "writ_id": 264032,
+        "zone": "Duskwood"
+      },
+      {
+        "copper_per_rep": 60.7,
+        "customer": "Kixxle",
+        "flags": [],
+        "item_copper": 3899,
+        "item_count": 1,
+        "item_id": 4321,
+        "name": "Spider Silk Slippers",
+        "net_copper": 4556,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 88,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 4147,
+        "writ_id": 264055,
+        "zone": "Wetlands"
+      },
+      {
+        "copper_per_rep": 62.7,
+        "customer": "Torwa Pathfinder",
+        "flags": [],
+        "item_copper": 14999,
+        "item_count": 1,
+        "item_id": 7941,
+        "name": "Heavy Mithril Axe",
+        "net_copper": 7839,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 89,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 347,
+        "writ_id": 264079,
+        "zone": "Un'Goro Crater"
+      },
+      {
+        "copper_per_rep": 64.3,
+        "customer": "Alan Sneeks",
+        "flags": [],
+        "item_copper": 3410,
+        "item_count": 1,
+        "item_id": 5507,
+        "name": "Ornate Spyglass",
+        "net_copper": 4820,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 90,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 4900,
+        "writ_id": 264029,
+        "zone": "Alterac Mountains"
+      },
+      {
+        "copper_per_rep": 65.5,
+        "customer": "Gorgrash",
+        "flags": [],
+        "item_copper": 6900,
+        "item_count": 1,
+        "item_id": 3491,
+        "name": "Heavy Bronze Mace",
+        "net_copper": 4909,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 91,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 1499,
+        "writ_id": 264024,
+        "zone": "Hillsbrad Foothills"
+      },
+      {
+        "copper_per_rep": 65.7,
+        "customer": "Alyce",
+        "flags": [],
+        "item_copper": 1873,
+        "item_count": 1,
+        "item_id": 5958,
+        "name": "Fine Leather Pants",
+        "net_copper": 4927,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 92,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 6544,
+        "writ_id": 264039,
+        "zone": "Arathi Highlands"
+      },
+      {
+        "copper_per_rep": 66.6,
+        "customer": "Magus Tirth",
+        "flags": [],
+        "item_copper": 2399,
+        "item_count": 1,
+        "item_id": 6264,
+        "name": "Greater Adept's Robe",
+        "net_copper": 4996,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 93,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 6087,
+        "writ_id": 264054,
+        "zone": "Thousand Needles"
+      },
+      {
+        "copper_per_rep": 69.1,
+        "customer": "Hekshi",
+        "flags": [],
+        "item_copper": 2675,
+        "item_count": 1,
+        "item_id": 10048,
+        "name": "Colorful Kilt",
+        "net_copper": 5181,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 94,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 5996,
+        "writ_id": 264053,
+        "zone": "Stranglethorn Vale"
+      },
+      {
+        "copper_per_rep": 71.1,
+        "customer": "Kum'isha the Collector",
+        "flags": [],
+        "item_copper": 398,
+        "item_count": 1,
+        "item_id": 12190,
+        "name": "Dreamless Sleep Potion",
+        "net_copper": 14219,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 95,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 29000,
+        "writ_id": 264117,
+        "zone": "Contributed: recorded in-game by players (/writs export)"
+      },
+      {
+        "copper_per_rep": 72.1,
+        "customer": "Muggol Breezebeard",
+        "flags": [],
+        "item_copper": 1599,
+        "item_count": 1,
+        "item_id": 11128,
+        "name": "Golden Rod",
+        "net_copper": 5409,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 96,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 7300,
+        "writ_id": 264021,
+        "zone": "Arathi Highlands"
+      },
+      {
+        "copper_per_rep": 74.3,
+        "customer": "Mylentha Riverbend",
+        "flags": [],
+        "item_copper": 16700,
+        "item_count": 1,
+        "item_id": 4329,
+        "name": "Star Belt",
+        "net_copper": 9293,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 97,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 100,
+        "writ_id": 264109,
+        "zone": "From Wowhead (quest turn-in NPC and NPC page), 2026-11-19"
+      },
+      {
+        "copper_per_rep": 76.1,
+        "customer": "Gorzeeki Wildeyes",
+        "flags": [],
+        "item_copper": 27000,
+        "item_count": 1,
+        "item_id": 13864,
+        "name": "Runecloth Boots",
+        "net_copper": 15213,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 98,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 3392,
+        "writ_id": 264154,
+        "zone": "Contributed: recorded in-game by players (/writs export)"
+      },
+      {
+        "copper_per_rep": 76.1,
+        "customer": "Cowardly Peon",
+        "flags": [],
+        "item_copper": 5549,
+        "item_count": 1,
+        "item_id": 5541,
+        "name": "Iridescent Hammer",
+        "net_copper": 5709,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 99,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 3650,
+        "writ_id": 264022,
+        "zone": "Ashenvale"
+      },
+      {
+        "copper_per_rep": 79.1,
+        "customer": "Hastings",
+        "flags": [],
+        "item_copper": 20000,
+        "item_count": 1,
+        "item_id": 10036,
+        "name": "Tuxedo Jacket",
+        "net_copper": 15819,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 100,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 10998,
+        "writ_id": 264155,
+        "zone": "Contributed: recorded in-game by players (/writs export)"
+      },
+      {
+        "copper_per_rep": 80.5,
+        "customer": null,
+        "flags": [],
+        "item_copper": 17498,
+        "item_count": 1,
+        "item_id": 4396,
+        "name": "Mechanical Dragonling",
+        "net_copper": 10066,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 101,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 75,
+        "writ_id": 264080,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 83.1,
+        "customer": null,
+        "flags": [],
+        "item_copper": 31398,
+        "item_count": 1,
+        "item_id": 21340,
+        "name": "Soul Pouch",
+        "net_copper": 16619,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 102,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 400,
+        "writ_id": 264160,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 83.7,
+        "customer": null,
+        "flags": [],
+        "item_copper": 16969,
+        "item_count": 1,
+        "item_id": 9366,
+        "name": "Golden Scale Gauntlets",
+        "net_copper": 10457,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 103,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 995,
+        "writ_id": 264078,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 83.9,
+        "customer": "Eridan Bluewind",
+        "flags": [],
+        "item_copper": 17900,
+        "item_count": 1,
+        "item_id": 10004,
+        "name": "Shadoweave Robe",
+        "net_copper": 10493,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 104,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 100,
+        "writ_id": 264107,
+        "zone": "From Wowhead (quest turn-in NPC and NPC page), 2026-11-19"
+      },
+      {
+        "copper_per_rep": 86.6,
+        "customer": "Battered Trunk",
+        "flags": [],
+        "item_copper": 88,
+        "item_count": 1,
+        "item_id": 15869,
+        "name": "Silver Skeleton Key",
+        "net_copper": 6498,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 105,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 9900,
+        "writ_id": 264023,
+        "zone": "Duskwood"
+      },
+      {
+        "copper_per_rep": 86.7,
+        "customer": "Muggol Breezebeard",
+        "flags": [
+          "horde_only_unverified"
+        ],
+        "item_copper": 100,
+        "item_count": 1,
+        "item_id": 3383,
+        "name": "Elixir of Wisdom",
+        "net_copper": 6504,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 106,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 9894,
+        "writ_id": 264012,
+        "zone": "Arathi Highlands"
+      },
+      {
+        "copper_per_rep": 87.2,
+        "customer": "Vizzklick",
+        "flags": [],
+        "item_copper": 8624,
+        "item_count": 1,
+        "item_id": 10008,
+        "name": "White Bandit Mask",
+        "net_copper": 10900,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 107,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 9783,
+        "writ_id": 264113,
+        "zone": "Tanaris"
+      },
+      {
+        "copper_per_rep": 89.7,
+        "customer": "Impsy",
+        "flags": [],
+        "item_copper": 18597,
+        "item_count": 1,
+        "item_id": 22246,
+        "name": "Enchanted Mageweave Pouch",
+        "net_copper": 11210,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 108,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 120,
+        "writ_id": 264108,
+        "zone": "From Wowhead (quest turn-in NPC and NPC page), 2026-11-19"
+      },
+      {
+        "copper_per_rep": 90.2,
+        "customer": "Kris Legace",
+        "flags": [],
+        "item_copper": 6765,
+        "item_count": 1,
+        "item_id": 7358,
+        "name": "Pilferer's Gloves",
+        "net_copper": 6768,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 109,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 3493,
+        "writ_id": 264042,
+        "zone": "Hillsbrad Foothills"
+      },
+      {
+        "copper_per_rep": 92.7,
+        "customer": "Petra Grossen",
+        "flags": [],
+        "item_copper": 19000,
+        "item_count": 1,
+        "item_id": 7061,
+        "name": "Earthen Silk Belt",
+        "net_copper": 11593,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 110,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 100,
+        "writ_id": 264115,
+        "zone": "From Wowhead (quest turn-in NPC and NPC page), 2026-11-19"
+      },
+      {
+        "copper_per_rep": 94.1,
+        "customer": "Archmage Xylem",
+        "flags": [
+          "reported_bugged_unverified"
+        ],
+        "item_copper": 4000,
+        "item_count": 1,
+        "item_id": 9224,
+        "name": "Potion of Demonslaying",
+        "net_copper": 18818,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 111,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 29997,
+        "writ_id": 264116,
+        "zone": "Contributed: recorded in-game by players (/writs export)"
+      },
+      {
+        "copper_per_rep": 106.1,
+        "customer": "Kzixx",
+        "flags": [
+          "horde_only_unverified"
+        ],
+        "item_copper": 1349,
+        "item_count": 1,
+        "item_id": 2317,
+        "name": "Dark Leather Tunic",
+        "net_copper": 7956,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 112,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 10097,
+        "writ_id": 264041,
+        "zone": "Duskwood"
+      },
+      {
+        "copper_per_rep": 106.3,
+        "customer": "Bibbly F'utzbuckle",
+        "flags": [],
+        "item_copper": 12000,
+        "item_count": 1,
+        "item_id": 4392,
+        "name": "Advanced Target Dummy",
+        "net_copper": 13293,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 113,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 8800,
+        "writ_id": 264081,
+        "zone": "Desolace"
+      },
+      {
+        "copper_per_rep": 111.1,
+        "customer": null,
+        "flags": [],
+        "item_copper": 37000,
+        "item_count": 1,
+        "item_id": 12416,
+        "name": "Radiant Belt",
+        "net_copper": 22213,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 114,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 392,
+        "writ_id": 264126,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 117.7,
+        "customer": null,
+        "flags": [],
+        "item_copper": 38416,
+        "item_count": 1,
+        "item_id": 14108,
+        "name": "Felcloth Boots",
+        "net_copper": 23536,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 115,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 299,
+        "writ_id": 264156,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 118.3,
+        "customer": "Meliri",
+        "flags": [],
+        "item_copper": 21695,
+        "item_count": 1,
+        "item_id": 3853,
+        "name": "Moonsteel Broadsword",
+        "net_copper": 14787,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 116,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 599,
+        "writ_id": 264073,
+        "zone": "Moonglade"
+      },
+      {
+        "copper_per_rep": 120.1,
+        "customer": null,
+        "flags": [],
+        "item_copper": 39000,
+        "item_count": 1,
+        "item_id": 15071,
+        "name": "Frostsaber Boots",
+        "net_copper": 24021,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 117,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 200,
+        "writ_id": 264151,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 131.6,
+        "customer": "Willow",
+        "flags": [],
+        "item_copper": 22316,
+        "item_count": 1,
+        "item_id": 10023,
+        "name": "Shadoweave Gloves",
+        "net_copper": 16445,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 118,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 1636,
+        "writ_id": 264105,
+        "zone": "From Wowhead (quest turn-in NPC and NPC page), 2026-11-19"
+      },
+      {
+        "copper_per_rep": 137.8,
+        "customer": null,
+        "flags": [],
+        "item_copper": 42237,
+        "item_count": 1,
+        "item_id": 14130,
+        "name": "Wizardweave Turban",
+        "net_copper": 27558,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 119,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 500,
+        "writ_id": 264152,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 140.7,
+        "customer": "Kzixx",
+        "flags": [],
+        "item_copper": 2045,
+        "item_count": 1,
+        "item_id": 4245,
+        "name": "Small Silk Pack",
+        "net_copper": 10552,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 120,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 11997,
+        "writ_id": 264050,
+        "zone": "Duskwood"
+      },
+      {
+        "copper_per_rep": 141.5,
+        "customer": "Ugbert",
+        "flags": [],
+        "item_copper": 25000,
+        "item_count": 1,
+        "item_id": 6041,
+        "name": "Steel Weapon Chain",
+        "net_copper": 17691,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 121,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 198,
+        "writ_id": 264070,
+        "zone": "From Wowhead (quest turn-in NPC and NPC page), 2026-11-19"
+      },
+      {
+        "copper_per_rep": 146.6,
+        "customer": "Kum'isha the Collector",
+        "flags": [],
+        "item_copper": 41899,
+        "item_count": 1,
+        "item_id": 14046,
+        "name": "Runecloth Bag",
+        "net_copper": 29310,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 122,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 2590,
+        "writ_id": 264153,
+        "zone": "Contributed: recorded in-game by players (/writs export)"
+      },
+      {
+        "copper_per_rep": 150.0,
+        "customer": "Earthcaller Franzahl",
+        "flags": [],
+        "item_copper": 45000,
+        "item_count": 1,
+        "item_id": 15075,
+        "name": "Chimeric Vest",
+        "net_copper": 30001,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 123,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 180,
+        "writ_id": 264148,
+        "zone": "Contributed: recorded in-game by players (/writs export)"
+      },
+      {
+        "copper_per_rep": 150.6,
+        "customer": "Rayan Dawnrisen",
+        "flags": [],
+        "item_copper": 44900,
+        "item_count": 1,
+        "item_id": 16023,
+        "name": "Masterwork Target Dummy",
+        "net_copper": 30120,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 124,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 399,
+        "writ_id": 264134,
+        "zone": "Contributed: recorded in-game by players (/writs export)"
+      },
+      {
+        "copper_per_rep": 161.1,
+        "customer": null,
+        "flags": [],
+        "item_copper": 47300,
+        "item_count": 1,
+        "item_id": 7947,
+        "name": "Ebon Shiv",
+        "net_copper": 32220,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 125,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 99,
+        "writ_id": 264133,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 167.1,
+        "customer": null,
+        "flags": [],
+        "item_copper": 27999,
+        "item_count": 1,
+        "item_id": 10042,
+        "name": "Cindercloth Robe",
+        "net_copper": 20890,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 126,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 398,
+        "writ_id": 264114,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 179.7,
+        "customer": "Scout Raroul",
+        "flags": [],
+        "item_copper": 29880,
+        "item_count": 1,
+        "item_id": 7942,
+        "name": "Blue Glittering Axe",
+        "net_copper": 22468,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 127,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 95,
+        "writ_id": 264072,
+        "zone": "Feralas"
+      },
+      {
+        "copper_per_rep": 180.7,
+        "customer": "Tabetha",
+        "flags": [],
+        "item_copper": 30000,
+        "item_count": 1,
+        "item_id": 7063,
+        "name": "Crimson Silk Robe",
+        "net_copper": 22593,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 128,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 100,
+        "writ_id": 264106,
+        "zone": "From Wowhead (quest turn-in NPC and NPC page), 2026-11-19"
+      },
+      {
+        "copper_per_rep": 206.8,
+        "customer": "Kzixx",
+        "flags": [],
+        "item_copper": 200,
+        "item_count": 1,
+        "item_id": 6048,
+        "name": "Shadow Protection Potion",
+        "net_copper": 15507,
+        "pouch_avg_copper": 3490,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 129,
+        "rep": 75,
+        "tier": "JOURNEYMAN",
+        "writ_copper": 18797,
+        "writ_id": 264014,
+        "zone": "Duskwood"
+      },
+      {
+        "copper_per_rep": 212.7,
+        "customer": null,
+        "flags": [],
+        "item_copper": 57623,
+        "item_count": 1,
+        "item_id": 14141,
+        "name": "Ghostweave Vest",
+        "net_copper": 42544,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "TAILORING"
+        ],
+        "rank": 130,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 100,
+        "writ_id": 264159,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 215.1,
+        "customer": null,
+        "flags": [],
+        "item_copper": 56305,
+        "item_count": 1,
+        "item_id": 15996,
+        "name": "Lifelike Mechanical Toad",
+        "net_copper": 43020,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 131,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 1894,
+        "writ_id": 264136,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 216.6,
+        "customer": null,
+        "flags": [],
+        "item_copper": 34500,
+        "item_count": 1,
+        "item_id": 7943,
+        "name": "Wicked Mithril Blade",
+        "net_copper": 27073,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 132,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 80,
+        "writ_id": 264076,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 250.0,
+        "customer": null,
+        "flags": [],
+        "item_copper": 64588,
+        "item_count": 1,
+        "item_id": 18232,
+        "name": "Field Repair Bot 74A",
+        "net_copper": 50009,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 133,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 600,
+        "writ_id": 264139,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 408.2,
+        "customer": "Taronn Redfeather",
+        "flags": [],
+        "item_copper": 58284,
+        "item_count": 1,
+        "item_id": 7928,
+        "name": "Ornate Mithril Shoulders",
+        "net_copper": 51026,
+        "pouch_avg_copper": 7507,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 134,
+        "rep": 125,
+        "tier": "EXPERT",
+        "writ_copper": 249,
+        "writ_id": 264071,
+        "zone": "From Wowhead (quest turn-in NPC and NPC page), 2026-11-19"
+      },
+      {
+        "copper_per_rep": 521.6,
+        "customer": null,
+        "flags": [],
+        "item_copper": 119100,
+        "item_count": 1,
+        "item_id": 12775,
+        "name": "Huge Thorium Battleaxe",
+        "net_copper": 104315,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 135,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 394,
+        "writ_id": 264131,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 553.1,
+        "customer": null,
+        "flags": [],
+        "item_copper": 125600,
+        "item_count": 1,
+        "item_id": 12417,
+        "name": "Radiant Circlet",
+        "net_copper": 110621,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 136,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 200,
+        "writ_id": 264125,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 593.0,
+        "customer": null,
+        "flags": [],
+        "item_copper": 133500,
+        "item_count": 1,
+        "item_id": 18587,
+        "name": "Goblin Jumper Cables XL",
+        "net_copper": 118609,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 137,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 288,
+        "writ_id": 264138,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 612.0,
+        "customer": null,
+        "flags": [],
+        "item_copper": 137400,
+        "item_count": 1,
+        "item_id": 12422,
+        "name": "Imperial Plate Chest",
+        "net_copper": 122401,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "BLACKSMITHING"
+        ],
+        "rank": 138,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 180,
+        "writ_id": 264129,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 674.7,
+        "customer": null,
+        "flags": [],
+        "item_copper": 150000,
+        "item_count": 1,
+        "item_id": 18258,
+        "name": "Gordok Ogre Suit",
+        "net_copper": 134942,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "LEATHERWORKING",
+          "TAILORING"
+        ],
+        "rank": 139,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 121,
+        "writ_id": 264144,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 701.0,
+        "customer": null,
+        "flags": [],
+        "item_copper": 155099,
+        "item_count": 1,
+        "item_id": 13513,
+        "name": "Flask of Chromatic Resistance",
+        "net_copper": 140203,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "ALCHEMY"
+        ],
+        "rank": 140,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 283,
+        "writ_id": 264121,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 1426.6,
+        "customer": null,
+        "flags": [],
+        "item_copper": 299999,
+        "item_count": 1,
+        "item_id": 15053,
+        "name": "Volcanic Breastplate",
+        "net_copper": 285320,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 141,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 500,
+        "writ_id": 264145,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 2125.6,
+        "customer": null,
+        "flags": [],
+        "item_copper": 440000,
+        "item_count": 1,
+        "item_id": 15087,
+        "name": "Wicked Leather Pants",
+        "net_copper": 425118,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 142,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 297,
+        "writ_id": 264143,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 2454.0,
+        "customer": null,
+        "flags": [],
+        "item_copper": 500000,
+        "item_count": 1,
+        "item_id": 15080,
+        "name": "Heavy Scorpid Helm",
+        "net_copper": 490807,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "LEATHERWORKING"
+        ],
+        "rank": 143,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 5986,
+        "writ_id": 264149,
+        "zone": null
+      },
+      {
+        "copper_per_rep": 4926.4,
+        "customer": null,
+        "flags": [],
+        "item_copper": 1000000,
+        "item_count": 1,
+        "item_id": 21277,
+        "name": "Tranquil Mechanical Yeti",
+        "net_copper": 985280,
+        "pouch_avg_copper": 15179,
+        "professions": [
+          "ENGINEERING"
+        ],
+        "rank": 144,
+        "rep": 200,
+        "tier": "ARTISAN",
+        "writ_copper": 459,
+        "writ_id": 264142,
+        "zone": null
+      }
+    ],
+    "reason": null,
+    "rep_by_tier": {
+      "ARTISAN": 200,
+      "EXPERT": 125,
+      "JOURNEYMAN": 75
+    },
+    "source": "research/writs-cost-per-rep-us111-2026-11-23.csv (forever-ah, us-111 snapshot 23 Nov 2026 9:25 AM CT)",
+    "to_next_standing": [
+      {
+        "display_name": "Arcanet Runestorm",
+        "net_copper": -1491,
+        "note": "Cheapest priced writs, each order once; skips Horde-only/bugged flags; ignores travel.",
+        "reachable_today": true,
+        "rep": 375,
+        "slug": "arcanet-runestorm",
+        "standing": "Neutral",
+        "to_next": 350,
+        "writs": 3
+      }
+    ],
+    "unpriced": [
+      {
+        "name": "Orcish War Leggings",
+        "not_listed": [
+          "item"
+        ],
+        "tier": "ARTISAN",
+        "writ_id": 264127
+      },
+      {
+        "name": "Mithril Spurs",
+        "not_listed": [
+          "writ"
+        ],
+        "tier": "ARTISAN",
+        "writ_id": 264128
+      },
+      {
+        "name": "Darkrune Gauntlets",
+        "not_listed": [
+          "item"
+        ],
+        "tier": "ARTISAN",
+        "writ_id": 264130
+      },
+      {
+        "name": "Arcanite Skeleton Key",
+        "not_listed": [
+          "item"
+        ],
+        "tier": "ARTISAN",
+        "writ_id": 264132
+      },
+      {
+        "name": "Gnomish Alarm-O-Bot",
+        "not_listed": [
+          "item"
+        ],
+        "tier": "ARTISAN",
+        "writ_id": 264137
+      },
+      {
+        "name": "Cenarion Herb Bag",
+        "not_listed": [
+          "item"
+        ],
+        "tier": "ARTISAN",
+        "writ_id": 264157
+      }
+    ]
+  },
+  "characters": [
+    {
+      "class": "Shaman",
+      "commerce_authority": {
+        "faction_id": 2586,
+        "next_at": 3000,
+        "standing": "Neutral",
+        "to_next": 350,
+        "value": 2650
+      },
+      "display_name": "Arcanet Runestorm",
+      "faction": "Alliance",
+      "gear": [
+        {
+          "item_id": 275010,
+          "name": "Strongly Scented Hood",
+          "slot": "Head",
+          "slot_id": 1
+        },
+        {
+          "item_id": 10769,
+          "name": "Glowing Eye of Mordresh",
+          "slot": "Neck",
+          "slot_id": 2
+        },
+        {
+          "item_id": 273051,
+          "name": "Violet Sorcerer's Mantle",
+          "slot": "Shoulder",
+          "slot_id": 3
+        },
+        {
+          "item_id": 16059,
+          "name": "Common Brown Shirt",
+          "slot": "Shirt",
+          "slot_id": 4
+        },
+        {
+          "item_id": 273044,
+          "name": "Violet Sorcerer's Robes",
+          "slot": "Chest",
+          "slot_id": 5
+        },
+        {
+          "item_id": 286429,
+          "name": "Big-Belly Belt",
+          "slot": "Waist",
+          "slot_id": 6
+        },
+        {
+          "item_id": 9871,
+          "name": "Renegade Leggings of the Physician",
+          "slot": "Legs",
+          "slot_id": 7
+        },
+        {
+          "item_id": 286987,
+          "name": "Violet Sorcerer's Sandals",
+          "slot": "Feet",
+          "slot_id": 8
+        },
+        {
+          "item_id": 274932,
+          "name": "Coyote Hide Wraps",
+          "slot": "Wrist",
+          "slot_id": 9
+        },
+        {
+          "item_id": 10765,
+          "name": "Bonefingers",
+          "slot": "Hands",
+          "slot_id": 10
+        },
+        {
+          "item_id": 274295,
+          "name": "Band of Crimson Light",
+          "slot": "Finger 1",
+          "slot_id": 11
+        },
+        {
+          "item_id": 273031,
+          "name": "Runemender's Seal",
+          "slot": "Finger 2",
+          "slot_id": 12
+        },
+        {
+          "item_id": 280766,
+          "name": "Satchel of Potions",
+          "slot": "Trinket 1",
+          "slot_id": 13
+        },
+        {
+          "item_id": 274615,
+          "name": "Heart of the Primeval",
+          "slot": "Trinket 2",
+          "slot_id": 14
+        },
+        {
+          "item_id": 279855,
+          "name": "Torn Cultist Cloak",
+          "slot": "Back",
+          "slot_id": 15
+        },
+        {
+          "item_id": 280605,
+          "name": "Tidebringer's Claw",
+          "slot": "Main Hand",
+          "slot_id": 16
+        },
+        {
+          "item_id": 280696,
+          "name": "Elementalist's Guard",
+          "slot": "Off Hand",
+          "slot_id": 17
+        },
+        {
+          "item_id": 263412,
+          "name": "Totem of Charged Flames",
+          "slot": "Ranged",
+          "slot_id": 18
+        },
+        {
+          "item_id": 275042,
+          "name": "Farholde Keep Tabard",
+          "slot": "Tabard",
+          "slot_id": 19
+        }
+      ],
+      "gold_copper": 268426,
+      "guild": "The Immortal Chungus",
+      "ilvl": null,
+      "last_seen_ct": "2026-11-22 20:45 CT",
+      "level": 47,
+      "lockouts": null,
+      "missing": {
+        "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
+        "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026."
+      },
+      "name": "Arcanet",
+      "played_seconds": 688707,
+      "professions": [
+        {
+          "max": 300,
+          "name": "Cooking",
+          "skill": 300
+        },
+        {
+          "max": 225,
+          "name": "First Aid",
+          "skill": 225
+        },
+        {
+          "max": 300,
+          "name": "Fishing",
+          "skill": 251
+        },
+        {
+          "max": 225,
+          "name": "Leatherworking",
+          "skill": 197
+        },
+        {
+          "max": 300,
+          "name": "Skinning",
+          "skill": 286
+        }
+      ],
+      "race": "Dwarf",
+      "rested_xp": 2454,
+      "slug": "arcanet-runestorm",
+      "sources": [
+        "Mastercraft",
+        "Polestar"
+      ],
+      "surname": "Runestorm",
+      "writs": {
+        "bags_scanned_ct": "2026-11-22 20:40 CT",
+        "bank_scanned_ct": "2026-11-22 19:09 CT",
+        "held": [
+          {
+            "bags": 0,
+            "bank": 2,
+            "mail": 0,
+            "name": "Heavy Leather Ball",
+            "tier": "JOURNEYMAN",
+            "total": 2,
+            "writ_id": 264038
+          },
+          {
+            "bags": 1,
+            "bank": 0,
+            "mail": 0,
+            "name": "Fine Leather Pants",
+            "tier": "JOURNEYMAN",
+            "total": 1,
+            "writ_id": 264039
+          }
+        ],
+        "mail_scanned_ct": "2026-11-22 19:02 CT",
+        "note": null
+      },
+      "xp": 17898,
+      "xp_max": 129100,
+      "zone": "Stranglethorn Vale"
+    },
+    {
+      "class": "Priest",
+      "commerce_authority": null,
+      "display_name": "Arcanet Soulmender",
+      "faction": "Alliance",
+      "gear": null,
+      "gold_copper": 1165,
+      "guild": null,
+      "ilvl": null,
+      "last_seen_ct": "2026-11-22 23:42 CT",
+      "level": 9,
+      "lockouts": null,
+      "missing": {
+        "commerce_authority": "No reputation scan saved by Mastercraft for this character.",
+        "gear": "No Mastercraft gear scan saved for this character.",
+        "guild": "Mastercraft saved no guild (not in one, or not read yet).",
+        "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
+        "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026."
+      },
+      "name": "Arcanet",
+      "played_seconds": 6229,
+      "professions": [
+        {
+          "max": 75,
+          "name": "Cooking",
+          "skill": 4
+        },
+        {
+          "max": 75,
+          "name": "First Aid",
+          "skill": 1
+        },
+        {
+          "max": 75,
+          "name": "Herbalism",
+          "skill": 14
+        }
+      ],
+      "race": "Gnome",
+      "rested_xp": 0,
+      "slug": "arcanet-soulmender",
+      "sources": [
+        "Mastercraft",
+        "Polestar"
+      ],
+      "surname": "Soulmender",
+      "writs": {
+        "bags_scanned_ct": "2026-11-22 23:41 CT",
+        "bank_scanned_ct": null,
+        "held": [],
+        "mail_scanned_ct": "2026-11-22 22:04 CT",
+        "note": "Never scanned by Mastercraft: bank (open it once); those counts are null, not 0."
+      },
+      "xp": 393,
+      "xp_max": 6500,
+      "zone": "Dun Morogh"
+    },
+    {
+      "class": "Druid",
+      "commerce_authority": null,
+      "display_name": "Arcanet Rootweaver",
+      "faction": "Alliance",
+      "gear": null,
+      "gold_copper": 0,
+      "guild": null,
+      "ilvl": null,
+      "last_seen_ct": "2026-11-08 21:47 CT",
+      "level": 1,
+      "lockouts": null,
+      "missing": {
+        "commerce_authority": "No reputation scan saved by Mastercraft for this character.",
+        "gear": "No Mastercraft gear scan saved for this character.",
+        "guild": "Mastercraft saved no guild (not in one, or not read yet).",
+        "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
+        "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on)."
+      },
+      "name": "Arcanet",
+      "played_seconds": 5,
+      "professions": [],
+      "race": "Night Elf",
+      "rested_xp": 0,
+      "slug": "arcanet-rootweaver",
+      "sources": [
+        "Mastercraft"
+      ],
+      "surname": "Rootweaver",
+      "writs": null,
+      "xp": 0,
+      "xp_max": 400,
+      "zone": "Teldrassil"
+    },
+    {
+      "class": "Rogue",
+      "commerce_authority": null,
+      "display_name": "Arcanet Veilwind",
+      "faction": "Alliance",
+      "gear": null,
+      "gold_copper": 40,
+      "guild": null,
+      "ilvl": null,
+      "last_seen_ct": "2026-11-08 23:07 CT",
+      "level": 3,
+      "lockouts": null,
+      "missing": {
+        "commerce_authority": "Not in Mastercraft SavedVariables (only Mastercraft saves this).",
+        "gear": "Not in Mastercraft SavedVariables (only Mastercraft saves this).",
+        "guild": "Not in Mastercraft SavedVariables (only Mastercraft saves this).",
+        "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
+        "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "played_seconds": "Not in Mastercraft SavedVariables (only Mastercraft saves this).",
+        "professions": "No profession list saved by Mastercraft or Polestar.",
+        "writs": "Not in Mastercraft SavedVariables (only Mastercraft saves this)."
+      },
+      "name": "Arcanet",
+      "played_seconds": null,
+      "professions": null,
+      "race": "Skyborne",
+      "rested_xp": 0,
+      "slug": "arcanet-veilwind",
+      "sources": [
+        "Polestar"
+      ],
+      "surname": "Veilwind",
+      "writs": null,
+      "xp": 0,
+      "xp_max": 1400,
+      "zone": "Zephras Isle"
+    }
+  ],
+  "date": "2026-11-23",
+  "day_diff": {
+    "added": [],
+    "characters": [],
+    "previous_date": null,
+    "previous_sha256": null,
+    "removed": [],
+    "skipped_previous": [],
+    "status": "first_run"
+  },
+  "format": "waypoint-daily-snapshot",
+  "pc_reason": null,
+  "pc_status": "ok",
+  "schema_version": 2,
+  "sections": {
+    "ah_writs": "ok",
+    "characters": "ok",
+    "day_diff": "first_run"
+  },
+  "sources": [
+    {
+      "addon": "Mastercraft",
+      "bytes": 6367,
+      "file": "SavedVariables/Mastercraft.lua",
+      "modified_ct": "2026-11-23 03:09 CT",
+      "sha256": "e1ad28fc5b6e9a3376a4a1fcc60f5b21e0c07b3354b4c6a7b4a0002253dcaeb5"
+    },
+    {
+      "addon": "Polestar",
+      "bytes": 1691,
+      "file": "SavedVariables/Polestar.lua",
+      "modified_ct": "2026-11-23 03:09 CT",
+      "sha256": "d2bbb393a3cd34a015e18c471c74c916219bfc3c8e3fe21ae755485252a469b7"
+    }
+  ],
+  "timezone": "America/Chicago"
+}

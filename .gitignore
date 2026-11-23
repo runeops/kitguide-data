@@ -25,3 +25,9 @@ exchange/outbox/
 pc/wtf/
 reports/
 scripts-backup-*/
+
+# Daily report snapshots (live character data; T-002)
+snapshots/
+
+# Cached live auction prices (T-002 item 2)
+cache/

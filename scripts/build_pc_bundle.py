@@ -1,0 +1,194 @@
+"""Build the read-only PC bundle: dist-pc/waypoint-pc.zip (+ README.md with its sha256).
+
+    python3 scripts/build_pc_bundle.py [--check]
+
+The zip is reproducible: fixed timestamps and permissions, sorted entries and
+no compression (ZIP_STORED, so the hash does not depend on the local zlib), so
+the same source bytes always give the same sha256 (.gitattributes keeps those
+sources LF on every checkout). --check rebuilds in memory and
+fails if dist-pc/ is stale, and every build checks that the bundled modules
+only import bundled modules at load time (BOX_ONLY ones lazily, never on the PC
+path). Stdlib only; targets Python 3.12 on Nathan's PC. No real Windows user,
+account or drive names in this file or the README: PowerShell env vars and
+<placeholders> only.
+The bundle prints JSON to stdout and writes nothing (see waypoint.daily_snapshot.pc_main).
+"""
+from __future__ import annotations
+
+import argparse, ast, hashlib, io, os, sys, zipfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT_DIR = os.path.join(ROOT, "dist-pc")
+ZIP_NAME = "waypoint-pc.zip"
+# PowerShell forms: $env:LOCALAPPDATA / $env:USERPROFILE expand to C:\Users\<user>\... on the PC.
+PY = r"$env:LOCALAPPDATA\Programs\Python\Python312\python.exe"
+ENGINE = r"$env:USERPROFILE\Waypoint\engine"
+WOW_ACCOUNT = r"<WOW>\_forever_\WTF\Account\<ACCOUNT>"
+# Imported only inside box-side functions (--prices / --history); not in the zip.
+BOX_ONLY = {"ah_prices", "day_diff"}
+
+FILES = (  # (path in zip, source path under ROOT)
+    ("waypoint/__init__.py", "waypoint/__init__.py"),
+    ("waypoint/ah_writs.py", "waypoint/ah_writs.py"),  # reports ah_writs "unavailable" on the PC (no --prices there)
+    ("waypoint/daily_snapshot.py", "waypoint/daily_snapshot.py"),
+    ("waypoint/lua_sv.py", "waypoint/lua_sv.py"),
+    ("waypoint/schema_check.py", "waypoint/schema_check.py"),
+    ("waypoint/sv_characters.py", "waypoint/sv_characters.py"),
+    ("waypoint/daily-snapshot.schema.json", "contract/v2/daily-snapshot.schema.json"),
+    # Writ item ids for characters[].writs (held writs); read with pkgutil inside the zip.
+    ("waypoint/writs-data-craftmanshelper-1.11.1.json", "research/writs-data-craftmanshelper-1.11.1.json"),
+)
+MAIN = (
+    '"""Waypoint PC bundle: read-only daily snapshot, JSON to stdout. Writes nothing."""\n'
+    "import sys\n"
+    "if sys.version_info < (3, 10):\n"
+    '    sys.exit("waypoint-pc needs Python 3.10+ (built for 3.12)")\n'
+    "from waypoint.daily_snapshot import pc_main\n"
+    "sys.exit(pc_main())\n"
+)
+
+
+class BundleError(Exception):
+    pass
+
+
+def check_imports(entries) -> None:
+    """Every `from . import x` / `from .x import` in a bundled module must name a
+    bundled module, or a BOX_ONLY one imported inside a function (lazy)."""
+    bundled = {arc[len("waypoint/"):-3] for arc, _ in entries if arc.startswith("waypoint/") and arc.endswith(".py")}
+    for arc, data in entries:
+        if not arc.endswith(".py"):
+            continue
+        tree = ast.parse(data.decode("utf-8"), arc)
+        top = {id(n) for n in tree.body}
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ImportFrom) or node.level != 1:
+                continue
+            names = [node.module.split(".")[0]] if node.module else [a.name for a in node.names]
+            for name in names:
+                if name in bundled:
+                    continue
+                if name in BOX_ONLY and id(node) not in top:
+                    continue
+                raise BundleError(f"{arc}:{node.lineno} imports .{name}, which is not in the zip"
+                                  + (" (BOX_ONLY modules must be imported lazily)" if name in BOX_ONLY else ""))
+
+
+def build_bytes() -> bytes:
+    buf = io.BytesIO()
+    entries = [("__main__.py", MAIN.encode("utf-8"))]
+    for arc, src in FILES:
+        with open(os.path.join(ROOT, src), "rb") as fh:
+            entries.append((arc, fh.read()))
+    check_imports(entries)
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as zf:
+        for arc, data in sorted(entries):
+            info = zipfile.ZipInfo(arc, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_STORED
+            info.external_attr = 0o644 << 16
+            info.create_system = 3
+            zf.writestr(info, data)
+    return buf.getvalue()
+
+
+def readme(sha: str, size: int) -> str:
+    zip_path = ENGINE + "\\" + ZIP_NAME
+    return f"""# Waypoint PC bundle (T-002)
+
+Read-only daily snapshot for Nathan's PC. Stdlib only, Python 3.12, no pip, no
+network. It opens only `SavedVariables\\Mastercraft.lua` and
+`SavedVariables\\Polestar.lua` under `--input` (exact names; it does call
+`os.listdir` on the SavedVariables folder once as a readability probe and
+ignores the listing), refuses any `--input` path with a credential/config name
+in it (Config.wtf, config-cache.wtf, auth.json, cap_sid, .sandbox-secrets,
+.codex, token, secret, credential), and prints one JSON document to stdout.
+The output names input files only (`SavedVariables/Mastercraft.lua`), never
+the folder path. It writes no files: run from the zip it compiles in memory,
+and `-B` stops `.pyc` files in any case.
+
+- File: `{ZIP_NAME}` ({size} bytes, stored, not compressed)
+- sha256: `{sha}`
+- Install location: `{zip_path}` (copy the zip only; do not unzip)
+- Built by `python3 scripts/build_pc_bundle.py` (reproducible; `--check` verifies).
+
+`$env:USERPROFILE` / `$env:LOCALAPPDATA` are PowerShell's own variables for
+`C:\\Users\\<user>` and `C:\\Users\\<user>\\AppData\\Local`. Replace `<WOW>`
+with the WoW install folder and `<ACCOUNT>` with the account folder name; read
+both on the PC and never write them into the repo.
+
+## Verify
+
+```powershell
+(Get-FileHash "{zip_path}" -Algorithm SHA256).Hash.ToLower()
+```
+
+Must equal the sha256 above.
+
+## Run (PowerShell)
+
+Primary, full interpreter path:
+
+```powershell
+& "{PY}" -B "{zip_path}" --input "{WOW_ACCOUNT}"
+```
+
+Alternative, Python launcher:
+
+```powershell
+py -3.12 -B "{zip_path}" --input "{WOW_ACCOUNT}"
+```
+
+In cmd.exe drop the leading `& ` and use `%LOCALAPPDATA%` / `%USERPROFILE%`.
+`--date YYYY-MM-DD` is optional (default: today in CT).
+
+Exit 0: JSON on stdout (UTF-8), `pc_status` "ok", "offline" (folder missing or
+unreadable) or "no_data" (no Mastercraft.lua/Polestar.lua). Exit 2: malformed
+SavedVariables, unexpected data, or a refused path; message on stderr, nothing
+on stdout.
+
+## Back on the box
+
+The PC output has characters only (`ah_writs` unavailable, `day_diff`
+skipped). Do NOT save it as `snapshots/<date>.json`. Save it anywhere else on
+the box (e.g. `/workspace/waypoint/cache/pc/<date>.json`) and build the day's
+snapshot from it:
+
+```sh
+python3 -m waypoint.ah_prices --out /workspace/waypoint/cache/ah/us-111-latest.json
+python3 -m waypoint.daily_snapshot --date <date> --pc-json /workspace/waypoint/cache/pc/<date>.json \\
+    --prices /workspace/waypoint/cache/ah/us-111-latest.json
+```
+
+That writes `/workspace/waypoint/snapshots/<date>.json` with `ah_writs` and
+`day_diff` (against the newest earlier snapshot in `snapshots/`).
+"""
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--check", action="store_true")
+    args = ap.parse_args(argv)
+    data = build_bytes()
+    sha = hashlib.sha256(data).hexdigest()
+    text = readme(sha, len(data))
+    zpath, rpath = os.path.join(OUT_DIR, ZIP_NAME), os.path.join(OUT_DIR, "README.md")
+    if args.check:
+        def read(path, mode):
+            if not os.path.isfile(path):
+                return None
+            with open(path, mode, **({} if "b" in mode else {"encoding": "utf-8"})) as fh:
+                return fh.read()
+        ok = read(zpath, "rb") == data and read(rpath, "r") == text
+        print(f"dist-pc {'up to date' if ok else 'STALE: rerun scripts/build_pc_bundle.py'} (sha256 {sha})")
+        return 0 if ok else 1
+    os.makedirs(OUT_DIR, exist_ok=True)
+    with open(zpath, "wb") as fh:
+        fh.write(data)
+    with open(rpath, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    print(f"{zpath} {len(data)} bytes sha256 {sha}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

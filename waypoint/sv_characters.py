@@ -1,0 +1,400 @@
+"""T-002 item 1: per-character state from SavedVariables (read-only).
+
+Input is a WoW ``WTF/Account/<ACCOUNT>`` folder (or a box copy of one). Only
+two files are opened, by exact name: ``SavedVariables/Mastercraft.lua``
+(MastercraftDB) and ``SavedVariables/Polestar.lua`` (PolestarDB). Nothing
+else in the folder is listed or read, so Config.wtf, config-cache.wtf and
+other account files are never touched.
+
+Formats come from the addon sources on the box
+(research/shaman-addons/{mastercraft,polestar}):
+  MastercraftDB.chars[GUID] = {name, surname, class, race, faction, level, xp, xpMax,
+      rested, money, zone, guild, professions={{name,skill,max}}, played, updated,
+      rep={t, f={{id, s, v, lo, hi, n, h, p}}}}            (Data.lua, Reputation.lua)
+  MastercraftDB.gear[GUID] = {slots={[slot]=itemLink}, t}   (Inventory.lua ScanGear)
+  PolestarDB.alts.chars["Name Surname[-Realm]"] = {name, class, race, faction, level, xp,
+      xpMax, rested, zone, bind, money, profs={[skillLine]=rank}, seen}  (Alts/Snapshot.lua)
+
+Merge: level/xp/rested/gold/zone come from whichever addon saved the character
+most recently (Mastercraft ``updated`` vs Polestar ``seen``; a tie goes to
+Mastercraft). Professions with max skill, gear, played time and reputation are
+Mastercraft-only; Polestar professions (rank only) fill in when Mastercraft has
+none. Any field no source has is null with a reason in ``missing``.
+"""
+from __future__ import annotations
+
+import re
+from datetime import datetime, timedelta, timezone
+
+try:  # Linux box: system tz database. Windows has none without the tzdata package.
+    from zoneinfo import ZoneInfo
+    CT = ZoneInfo("America/Chicago")
+except Exception:  # noqa: BLE001 - ZoneInfoNotFoundError or a missing module
+    CT = None
+
+# WAYPOINT.md "Tracked characters". Arcanet Oathforge and Tenacra Skyweaver are ignored.
+TRACKED = (
+    ("Arcanet", "Runestorm"),
+    ("Arcanet", "Soulmender"),
+    ("Arcanet", "Rootweaver"),
+    ("Arcanet", "Veilwind"),
+)
+
+ACA_FACTION_ID = 2586  # Azeroth Commerce Authority (WAYPOINT.md)
+STANDINGS = {1: "Hated", 2: "Hostile", 3: "Unfriendly", 4: "Neutral",
+             5: "Friendly", 6: "Honored", 7: "Revered", 8: "Exalted"}
+
+# Polestar Core/Compat.lua SKILL_LINES (riding is excluded there too).
+SKILL_LINES = {171: "Alchemy", 164: "Blacksmithing", 333: "Enchanting", 202: "Engineering",
+               182: "Herbalism", 165: "Leatherworking", 186: "Mining", 393: "Skinning",
+               197: "Tailoring", 185: "Cooking", 356: "Fishing", 129: "First Aid"}
+
+SLOTS = {1: "Head", 2: "Neck", 3: "Shoulder", 4: "Shirt", 5: "Chest", 6: "Waist", 7: "Legs",
+         8: "Feet", 9: "Wrist", 10: "Hands", 11: "Finger 1", 12: "Finger 2", 13: "Trinket 1",
+         14: "Trinket 2", 15: "Back", 16: "Main Hand", 17: "Off Hand", 18: "Ranged", 19: "Tabard"}
+
+# Accepts both colour prefixes: legacy `|cffRRGGBB` and the newer quality form
+# `|cnIQ1:` (Waypoint saw cnIQ0/1/2 on Nathan's PC, 23 Nov 2026).
+ITEM_LINK = re.compile(r"(?:\|c(?:ff[0-9a-fA-F]{6}|nIQ\d+:))?\|Hitem:(\d+)[^|]*\|h\[([^\]]*)\]\|h")
+
+ALWAYS_MISSING = {
+    "ilvl": "SavedVariables keep gear links without item level; average item level comes from "
+            "the Blizzard API pull (level 10+).",
+    "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live "
+                "only). Forever raids open 9 Dec 2026.",
+}
+
+NULLABLE = ("display_name", "class", "race", "faction", "level", "xp", "xp_max", "rested_xp", "gold_copper",
+            "ilvl", "gear", "professions", "lockouts", "commerce_authority", "writs", "zone",
+            "guild", "last_seen_ct", "played_seconds")
+
+
+class DataError(ValueError):
+    """SavedVariables parsed but hold a shape this module does not understand."""
+
+
+def _nth_sunday_utc(year, month, nth, utc_hour):
+    first = datetime(year, month, 1, tzinfo=timezone.utc)
+    day = 1 + (6 - first.weekday()) % 7 + 7 * (nth - 1)
+    return datetime(year, month, day, utc_hour, tzinfo=timezone.utc)
+
+
+def ct_datetime(epoch) -> datetime:
+    """Epoch -> America/Chicago time, stdlib-only (US rules since 2007).
+
+    Used where the tz database is missing (Windows Python without tzdata);
+    tests check it against zoneinfo. DST starts 2nd Sunday of March 02:00 CST
+    (08:00 UTC) and ends 1st Sunday of November 02:00 CDT (07:00 UTC).
+    """
+    if CT is not None:
+        return datetime.fromtimestamp(epoch, CT)
+    utc = datetime.fromtimestamp(epoch, timezone.utc)
+    dst = _nth_sunday_utc(utc.year, 3, 2, 8) <= utc < _nth_sunday_utc(utc.year, 11, 1, 7)
+    return utc.astimezone(timezone(timedelta(hours=-5 if dst else -6)))
+
+
+def ct_time(epoch) -> str | None:
+    if not isinstance(epoch, (int, float)) or isinstance(epoch, bool) or epoch <= 0:
+        return None
+    return ct_datetime(epoch).strftime("%Y-%m-%d %H:%M CT")
+
+
+def _as_map(value, where):
+    """Lua tables come back as list (1..n) or dict; give {key: value} either way."""
+    if value is None:
+        return {}
+    if isinstance(value, list):
+        return {i: v for i, v in enumerate(value, 1)}
+    if isinstance(value, dict):
+        return value
+    raise DataError(f"{where}: expected a table, got {type(value).__name__}")
+
+
+def _int(value, where, minimum=None):
+    if value is None:
+        return None
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise DataError(f"{where}: expected an integer, got {value!r}")
+    if minimum is not None and value < minimum:
+        raise DataError(f"{where}: {value} is below {minimum}")
+    return value
+
+
+def _str(value, where):
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        raise DataError(f"{where}: expected a string, got {value!r}")
+    return value
+
+
+def _full_name(name, surname):
+    """Mastercraft saves name + surname (older saves: the full name in `name`)."""
+    name = (name or "").strip()
+    surname = (surname or "").strip()
+    if surname and not name.endswith(" " + surname):
+        return f"{name} {surname}"
+    return name
+
+
+def mastercraft_chars(doc: dict) -> dict:
+    db = doc.get("MastercraftDB")
+    if db is None:
+        return {}
+    db = _as_map(db, "MastercraftDB")
+    gear = _as_map(db.get("gear"), "MastercraftDB.gear")
+    inv = _as_map(db.get("inv"), "MastercraftDB.inv")
+    out = {}
+    for guid, c in _as_map(db.get("chars"), "MastercraftDB.chars").items():
+        if not isinstance(c, dict):
+            raise DataError(f"MastercraftDB.chars[{guid!r}]: expected a table")
+        full = _full_name(c.get("name"), c.get("surname"))
+        if full:
+            out[full] = {"c": c, "gear": gear.get(guid), "inv": inv.get(guid), "guid": guid, "full": full}
+    return out
+
+
+def polestar_chars(doc: dict) -> dict:
+    db = doc.get("PolestarDB")
+    if db is None:
+        return {}
+    alts = _as_map(_as_map(db, "PolestarDB").get("alts"), "PolestarDB.alts")
+    out = {}
+    for key, e in _as_map(alts.get("chars"), "PolestarDB.alts.chars").items():
+        if not isinstance(e, dict):
+            raise DataError(f"PolestarDB.alts.chars[{key!r}]: expected a table")
+        full = (e.get("name") or str(key).split("-")[0]).strip()
+        if full:
+            out[full] = e
+    return out
+
+
+def _mc_professions(c, where):
+    if c.get("professions") is None:
+        return None
+    profs = []
+    for i, p in _as_map(c["professions"], where).items():
+        p = _as_map(p, f"{where}[{i}]")
+        name = _str(p.get("name"), f"{where}[{i}].name")
+        if not name:
+            raise DataError(f"{where}[{i}]: profession without a name")
+        profs.append({"name": name, "skill": _int(p.get("skill"), f"{where}[{i}].skill", 0) or 0,
+                      "max": _int(p.get("max"), f"{where}[{i}].max", 0)})
+    return sorted(profs, key=lambda p: p["name"])
+
+
+def _ps_professions(e, where):
+    if e.get("profs") is None:
+        return None
+    profs = []
+    for line, rank in _as_map(e["profs"], where).items():
+        line = _int(line, f"{where} key")
+        profs.append({"name": SKILL_LINES.get(line, f"Unknown skill line {line}"),
+                      "skill": _int(rank, f"{where}[{line}]", 0), "max": None})
+    return sorted(profs, key=lambda p: p["name"])
+
+
+def _gear(g, where):
+    if not isinstance(g, dict) or g.get("slots") is None:
+        return None
+    items = []
+    for slot, link in _as_map(g["slots"], f"{where}.slots").items():
+        if link is None or link == "":
+            continue  # empty slot
+        slot = _int(slot, f"{where}.slots key", 1)
+        if slot not in SLOTS:
+            raise DataError(f"{where}.slots: unknown slot {slot}")
+        m = ITEM_LINK.search(link) if isinstance(link, str) else None
+        if not m:
+            raise DataError(f"{where}.slots[{slot}]: not an item link")
+        items.append({"slot": SLOTS[slot], "slot_id": slot, "item_id": int(m.group(1)),
+                      "name": m.group(2) or None})
+    return sorted(items, key=lambda i: i["slot_id"])
+
+
+def _aca(c, where):
+    rep = c.get("rep")
+    if not isinstance(rep, dict):
+        return None, "No reputation scan saved by Mastercraft for this character."
+    for i, f in _as_map(rep.get("f"), f"{where}.f").items():
+        if isinstance(f, dict) and f.get("id") == ACA_FACTION_ID and not f.get("h"):
+            s = _int(f.get("s"), f"{where}.f[{i}].s", 1)
+            if s not in STANDINGS:
+                raise DataError(f"{where}.f[{i}].s: standing {s} out of range")
+            value = _int(f.get("v"), f"{where}.f[{i}].v")
+            hi = _int(f.get("hi"), f"{where}.f[{i}].hi")
+            next_at = hi if s < 8 else None
+            to_next = max(0, hi - value) if (next_at is not None and value is not None) else None
+            return {"faction_id": ACA_FACTION_ID, "standing": STANDINGS[s], "value": value,
+                    "next_at": next_at, "to_next": to_next}, None
+    return None, "Reputation scan saved, but Azeroth Commerce Authority (2586) is not in it (not discovered yet)."
+
+
+_INV_AREAS = (("bags", "bagsScanned"), ("bank", "bankScanned"), ("mail", "mailScanned"))
+
+
+def _writs_held(inv, where, writs):
+    """Craftsman's Writ items this character holds, from Mastercraft's saved
+    MastercraftDB.inv[GUID] item counts (bags / bank / mailbox, each with its
+    scan time; source: Mastercraft Inventory.lua). -> (value, missing reason)."""
+    if not isinstance(inv, dict) or not inv.get("bagsScanned"):
+        return None, "No Mastercraft bag scan saved for this character (log in once with Mastercraft on)."
+    counts, scanned, unscanned = {}, {}, []
+    for area, stamp in _INV_AREAS:
+        t = _int(inv.get(stamp), f"{where}.{stamp}", 0)
+        scanned[area] = ct_time(t) if t else None
+        if not t:
+            unscanned.append(area)
+            continue
+        counts[area] = {}
+        for item, n in _as_map(inv.get(area), f"{where}.{area}").items():
+            counts[area][_int(item, f"{where}.{area} key", 1)] = _int(n, f"{where}.{area}[{item}]", 0)
+    held = []
+    for w in sorted(writs, key=lambda w: w["writ"]):
+        row = {"writ_id": w["writ"], "name": w["name"], "tier": w["tier"]}
+        for area, _ in _INV_AREAS:
+            row[area] = counts[area].get(w["writ"], 0) if area in counts else None
+        row["total"] = sum(row[a] or 0 for a, _ in _INV_AREAS)
+        if row["total"]:
+            held.append(row)
+    note = None
+    if unscanned:
+        note = (f"Never scanned by Mastercraft: {', '.join(unscanned)} (open it once); "
+                f"those counts are null, not 0.")
+    return {"held": held, "bags_scanned_ct": scanned["bags"], "bank_scanned_ct": scanned["bank"],
+            "mail_scanned_ct": scanned["mail"], "note": note}, None
+
+
+def _saved_full_name(mc, ps):
+    """The full name exactly as an addon saved it: Polestar's `name` (UnitFullName,
+    "First Surname" on Forever), else Mastercraft's name + surname. Never built
+    from the tracked list."""
+    if ps is not None and isinstance(ps.get("name"), str) and " " in ps["name"].strip():
+        return ps["name"].strip()
+    if mc is not None and " " in mc["full"]:
+        return mc["full"]
+    return None
+
+
+def build_character(name, surname, mc, ps, slug_of, writs=()):
+    full = f"{name} {surname}"
+    row = {"slug": slug_of(name, surname), "name": name, "surname": surname}
+    row.update({k: None for k in NULLABLE})
+    row["display_name"] = _saved_full_name(mc, ps)
+    missing = dict(ALWAYS_MISSING)
+    sources = []
+    c = mc["c"] if mc else None
+    where_c = f"MastercraftDB.chars[{full}]"
+    where_p = f"PolestarDB.alts.chars[{full}]"
+    if c is not None:
+        sources.append("Mastercraft")
+    if ps is not None:
+        sources.append("Polestar")
+
+    mc_t = c.get("updated") if c else None
+    ps_t = ps.get("seen") if ps else None
+    # Newest saved copy wins for fields that change every session; tie -> Mastercraft.
+    if c is not None and (ps is None or (mc_t or 0) >= (ps_t or 0)):
+        live, live_where = c, where_c
+    else:
+        live, live_where = ps, where_p
+    other = ps if live is c else c
+
+    def pick(field_c, field_p):
+        key = field_c if live is c else field_p
+        val = live.get(key) if live else None
+        if val is None and other is not None:
+            val = other.get(field_c if other is c else field_p)
+        return val
+
+    if live is not None:
+        row["level"] = _int(pick("level", "level"), f"{live_where}.level", 1)
+        row["xp"] = _int(pick("xp", "xp"), f"{live_where}.xp", 0)
+        row["xp_max"] = _int(pick("xpMax", "xpMax"), f"{live_where}.xpMax", 0)
+        rested = pick("rested", "rested")
+        # Polestar leaves `rested` out when there is none; Mastercraft saves 0.
+        row["rested_xp"] = _int(rested, f"{live_where}.rested", 0) if rested is not None else (0 if live is ps else None)
+        row["gold_copper"] = _int(pick("money", "money"), f"{live_where}.money", 0)
+        row["zone"] = _str(pick("zone", "zone"), f"{live_where}.zone")
+        for key in ("class", "race", "faction"):
+            val = (c or {}).get(key) if c else None
+            if val is None and ps is not None:
+                val = ps.get(key)
+                if key == "class" and isinstance(val, str):
+                    val = val.capitalize()  # Polestar saves the class file token (SHAMAN)
+            row[key] = _str(val, f"{full}.{key}")
+        row["last_seen_ct"] = ct_time(max(t for t in (mc_t, ps_t, 0) if isinstance(t, (int, float))))
+    if c is not None:
+        row["guild"] = _str(c.get("guild"), f"{where_c}.guild")
+        row["played_seconds"] = _int(c.get("played"), f"{where_c}.played", 0)
+        row["professions"] = _mc_professions(c, f"{where_c}.professions")
+        try:
+            row["gear"] = _gear(mc.get("gear"), f"MastercraftDB.gear[{full}]")
+        except DataError as exc:  # a bad gear scan costs the gear field, not the snapshot
+            row["gear"] = None
+            missing["gear"] = f"Gear scan unreadable: {exc}"[:300]
+        row["commerce_authority"], why = _aca(c, f"{where_c}.rep")
+        if why:
+            missing["commerce_authority"] = why
+        try:
+            row["writs"], why = _writs_held(mc.get("inv"), f"MastercraftDB.inv[{full}]", writs)
+        except DataError as exc:  # like gear: a bad inventory scan costs this field only
+            row["writs"], why = None, f"Mastercraft inventory scan unreadable: {exc}"[:300]
+        if why:
+            missing["writs"] = why
+    if row["professions"] is None and ps is not None:
+        row["professions"] = _ps_professions(ps, f"{where_p}.profs")
+        if row["professions"] is not None:
+            missing["professions.max"] = "Polestar saves skill rank only; max skill needs Mastercraft."
+
+    if not sources:
+        why = "Character not in Mastercraft or Polestar SavedVariables."
+        for key in NULLABLE:
+            missing.setdefault(key, why)
+    else:
+        mc_only = "Not in Mastercraft SavedVariables (only Mastercraft saves this)."
+        defaults = {
+            "gear": "No Mastercraft gear scan saved for this character." if c is not None else mc_only,
+            "played_seconds": "Mastercraft has no /played answer saved yet." if c is not None else mc_only,
+            "guild": "Mastercraft saved no guild (not in one, or not read yet)." if c is not None else mc_only,
+            "commerce_authority": mc_only,
+            "writs": mc_only,
+            "professions": "No profession list saved by Mastercraft or Polestar.",
+            "last_seen_ct": "No save time recorded.",
+            "display_name": "No saved full name (Polestar name or Mastercraft surname) for this character.",
+        }
+        for key in NULLABLE:
+            if row[key] is None and key not in missing:
+                missing[key] = defaults.get(key, f"Not saved by {' or '.join(sources)}.")
+    row["sources"] = sources
+    row["missing"] = dict(sorted(missing.items()))
+    return row
+
+
+def build_characters(docs: dict, slug_of, writs=None) -> list[dict]:
+    """docs: {"Mastercraft": parsed doc or None, "Polestar": parsed doc or None}.
+    writs: the Craftsman's Writ list (default: ah_writs.load_writs())."""
+    if writs is None:
+        from .ah_writs import load_writs
+        writs = load_writs()[0]
+    mc = mastercraft_chars(docs.get("Mastercraft") or {})
+    ps = polestar_chars(docs.get("Polestar") or {})
+    rows = []
+    for name, surname in TRACKED:
+        full = f"{name} {surname}"
+        rows.append(build_character(name, surname, mc.get(full), ps.get(full), slug_of, writs))
+    return rows
+
+
+def check_missing_reasons(rows) -> list[str]:
+    """Every null tracked field must say why."""
+    errors = []
+    for r in rows:
+        for key in NULLABLE:
+            if r.get(key) is None and key not in r["missing"]:
+                errors.append(f"{r['slug']}.{key} is null without a reason")
+            if r.get(key) is not None and key in r["missing"]:
+                errors.append(f"{r['slug']}.{key} has data and a missing reason")
+    return errors

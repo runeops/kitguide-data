@@ -1,0 +1,533 @@
+{
+  "ah_writs": {
+    "ah_status": "unavailable",
+    "as_of_ct": null,
+    "assumptions": [
+      {
+        "disputed": true,
+        "id": "one_of_each_order_per_day",
+        "text": "Each named order is taken at most once per daily reset; the one-writ-per-customer limit is disputed and not applied."
+      },
+      {
+        "disputed": false,
+        "id": "wowhead_coin_pouch_average",
+        "text": "Coin pouch value is the Wowhead average shipped in Craftman's Helper: 34s 90c / 75s 7c / 1g 51s 79c by tier."
+      },
+      {
+        "disputed": true,
+        "id": "artisan_pouch_average_disputed",
+        "text": "The Artisan pouch average (1g 51s 79c) is disputed; conquestcapped reports about 75s."
+      },
+      {
+        "disputed": false,
+        "id": "rep_per_tier_from_research",
+        "text": "Rep per tier 75/125/200 comes from research/writs-waylaid-crafting.md (Wowhead, conquestcapped), not the writ data file."
+      },
+      {
+        "disputed": false,
+        "id": "min_unit_times_count",
+        "text": "Item cost is the lowest unit buyout x count; a writ needing many items may cost more."
+      },
+      {
+        "disputed": false,
+        "id": "no_diplomat_bonus",
+        "text": "No Diplomat reputation bonus (Runestorm has none)."
+      }
+    ],
+    "house": "us-111",
+    "pouch_avg_copper": {
+      "ARTISAN": 15179,
+      "EXPERT": 7507,
+      "JOURNEYMAN": 3490
+    },
+    "prices_sha256": null,
+    "ranked": [],
+    "reason": "No --prices file given.",
+    "rep_by_tier": {
+      "ARTISAN": 200,
+      "EXPERT": 125,
+      "JOURNEYMAN": 75
+    },
+    "source": null,
+    "to_next_standing": [],
+    "unpriced": []
+  },
+  "characters": [
+    {
+      "class": "Shaman",
+      "commerce_authority": {
+        "faction_id": 2586,
+        "next_at": 3000,
+        "standing": "Neutral",
+        "to_next": 350,
+        "value": 2650
+      },
+      "display_name": "Arcanet Runestorm",
+      "faction": "Alliance",
+      "gear": [
+        {
+          "item_id": 275010,
+          "name": "Strongly Scented Hood",
+          "slot": "Head",
+          "slot_id": 1
+        },
+        {
+          "item_id": 10769,
+          "name": "Glowing Eye of Mordresh",
+          "slot": "Neck",
+          "slot_id": 2
+        },
+        {
+          "item_id": 273051,
+          "name": "Violet Sorcerer's Mantle",
+          "slot": "Shoulder",
+          "slot_id": 3
+        },
+        {
+          "item_id": 16059,
+          "name": "Common Brown Shirt",
+          "slot": "Shirt",
+          "slot_id": 4
+        },
+        {
+          "item_id": 273044,
+          "name": "Violet Sorcerer's Robes",
+          "slot": "Chest",
+          "slot_id": 5
+        },
+        {
+          "item_id": 286429,
+          "name": "Big-Belly Belt",
+          "slot": "Waist",
+          "slot_id": 6
+        },
+        {
+          "item_id": 9871,
+          "name": "Renegade Leggings of the Physician",
+          "slot": "Legs",
+          "slot_id": 7
+        },
+        {
+          "item_id": 286987,
+          "name": "Violet Sorcerer's Sandals",
+          "slot": "Feet",
+          "slot_id": 8
+        },
+        {
+          "item_id": 274932,
+          "name": "Coyote Hide Wraps",
+          "slot": "Wrist",
+          "slot_id": 9
+        },
+        {
+          "item_id": 10765,
+          "name": "Bonefingers",
+          "slot": "Hands",
+          "slot_id": 10
+        },
+        {
+          "item_id": 274295,
+          "name": "Band of Crimson Light",
+          "slot": "Finger 1",
+          "slot_id": 11
+        },
+        {
+          "item_id": 273031,
+          "name": "Runemender's Seal",
+          "slot": "Finger 2",
+          "slot_id": 12
+        },
+        {
+          "item_id": 280766,
+          "name": "Satchel of Potions",
+          "slot": "Trinket 1",
+          "slot_id": 13
+        },
+        {
+          "item_id": 274615,
+          "name": "Heart of the Primeval",
+          "slot": "Trinket 2",
+          "slot_id": 14
+        },
+        {
+          "item_id": 279855,
+          "name": "Torn Cultist Cloak",
+          "slot": "Back",
+          "slot_id": 15
+        },
+        {
+          "item_id": 280605,
+          "name": "Tidebringer's Claw",
+          "slot": "Main Hand",
+          "slot_id": 16
+        },
+        {
+          "item_id": 280696,
+          "name": "Elementalist's Guard",
+          "slot": "Off Hand",
+          "slot_id": 17
+        },
+        {
+          "item_id": 263412,
+          "name": "Totem of Charged Flames",
+          "slot": "Ranged",
+          "slot_id": 18
+        },
+        {
+          "item_id": 275042,
+          "name": "Farholde Keep Tabard",
+          "slot": "Tabard",
+          "slot_id": 19
+        }
+      ],
+      "gold_copper": 268426,
+      "guild": "The Immortal Chungus",
+      "ilvl": null,
+      "last_seen_ct": "2026-11-22 20:45 CT",
+      "level": 47,
+      "lockouts": null,
+      "missing": {
+        "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
+        "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026."
+      },
+      "name": "Arcanet",
+      "played_seconds": 688707,
+      "professions": [
+        {
+          "max": 300,
+          "name": "Cooking",
+          "skill": 300
+        },
+        {
+          "max": 225,
+          "name": "First Aid",
+          "skill": 225
+        },
+        {
+          "max": 300,
+          "name": "Fishing",
+          "skill": 251
+        },
+        {
+          "max": 225,
+          "name": "Leatherworking",
+          "skill": 197
+        },
+        {
+          "max": 300,
+          "name": "Skinning",
+          "skill": 286
+        }
+      ],
+      "race": "Dwarf",
+      "rested_xp": 2454,
+      "slug": "arcanet-runestorm",
+      "sources": [
+        "Mastercraft",
+        "Polestar"
+      ],
+      "surname": "Runestorm",
+      "writs": {
+        "bags_scanned_ct": "2026-11-22 20:40 CT",
+        "bank_scanned_ct": "2026-11-22 19:09 CT",
+        "held": [
+          {
+            "bags": 0,
+            "bank": 2,
+            "mail": 0,
+            "name": "Heavy Leather Ball",
+            "tier": "JOURNEYMAN",
+            "total": 2,
+            "writ_id": 264038
+          },
+          {
+            "bags": 1,
+            "bank": 0,
+            "mail": 0,
+            "name": "Fine Leather Pants",
+            "tier": "JOURNEYMAN",
+            "total": 1,
+            "writ_id": 264039
+          }
+        ],
+        "mail_scanned_ct": "2026-11-22 19:02 CT",
+        "note": null
+      },
+      "xp": 17898,
+      "xp_max": 129100,
+      "zone": "Stranglethorn Vale"
+    },
+    {
+      "class": "Priest",
+      "commerce_authority": null,
+      "display_name": "Arcanet Soulmender",
+      "faction": "Alliance",
+      "gear": null,
+      "gold_copper": 1165,
+      "guild": null,
+      "ilvl": null,
+      "last_seen_ct": "2026-11-22 23:42 CT",
+      "level": 9,
+      "lockouts": null,
+      "missing": {
+        "commerce_authority": "No reputation scan saved by Mastercraft for this character.",
+        "gear": "No Mastercraft gear scan saved for this character.",
+        "guild": "Mastercraft saved no guild (not in one, or not read yet).",
+        "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
+        "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026."
+      },
+      "name": "Arcanet",
+      "played_seconds": 6229,
+      "professions": [
+        {
+          "max": 75,
+          "name": "Cooking",
+          "skill": 4
+        },
+        {
+          "max": 75,
+          "name": "First Aid",
+          "skill": 1
+        },
+        {
+          "max": 75,
+          "name": "Herbalism",
+          "skill": 14
+        }
+      ],
+      "race": "Gnome",
+      "rested_xp": 0,
+      "slug": "arcanet-soulmender",
+      "sources": [
+        "Mastercraft",
+        "Polestar"
+      ],
+      "surname": "Soulmender",
+      "writs": {
+        "bags_scanned_ct": "2026-11-22 23:41 CT",
+        "bank_scanned_ct": null,
+        "held": [],
+        "mail_scanned_ct": "2026-11-22 22:04 CT",
+        "note": "Never scanned by Mastercraft: bank (open it once); those counts are null, not 0."
+      },
+      "xp": 393,
+      "xp_max": 6500,
+      "zone": "Dun Morogh"
+    },
+    {
+      "class": "Druid",
+      "commerce_authority": null,
+      "display_name": "Arcanet Rootweaver",
+      "faction": "Alliance",
+      "gear": null,
+      "gold_copper": 0,
+      "guild": null,
+      "ilvl": null,
+      "last_seen_ct": "2026-11-08 21:47 CT",
+      "level": 1,
+      "lockouts": null,
+      "missing": {
+        "commerce_authority": "No reputation scan saved by Mastercraft for this character.",
+        "gear": "No Mastercraft gear scan saved for this character.",
+        "guild": "Mastercraft saved no guild (not in one, or not read yet).",
+        "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
+        "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on)."
+      },
+      "name": "Arcanet",
+      "played_seconds": 5,
+      "professions": [],
+      "race": "Night Elf",
+      "rested_xp": 0,
+      "slug": "arcanet-rootweaver",
+      "sources": [
+        "Mastercraft"
+      ],
+      "surname": "Rootweaver",
+      "writs": null,
+      "xp": 0,
+      "xp_max": 400,
+      "zone": "Teldrassil"
+    },
+    {
+      "class": "Rogue",
+      "commerce_authority": null,
+      "display_name": "Arcanet Veilwind",
+      "faction": "Alliance",
+      "gear": null,
+      "gold_copper": 40,
+      "guild": null,
+      "ilvl": null,
+      "last_seen_ct": "2026-11-08 23:07 CT",
+      "level": 3,
+      "lockouts": null,
+      "missing": {
+        "commerce_authority": "Not in Mastercraft SavedVariables (only Mastercraft saves this).",
+        "gear": "Not in Mastercraft SavedVariables (only Mastercraft saves this).",
+        "guild": "Not in Mastercraft SavedVariables (only Mastercraft saves this).",
+        "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
+        "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "played_seconds": "Not in Mastercraft SavedVariables (only Mastercraft saves this).",
+        "professions": "No profession list saved by Mastercraft or Polestar.",
+        "writs": "Not in Mastercraft SavedVariables (only Mastercraft saves this)."
+      },
+      "name": "Arcanet",
+      "played_seconds": null,
+      "professions": null,
+      "race": "Skyborne",
+      "rested_xp": 0,
+      "slug": "arcanet-veilwind",
+      "sources": [
+        "Polestar"
+      ],
+      "surname": "Veilwind",
+      "writs": null,
+      "xp": 0,
+      "xp_max": 1400,
+      "zone": "Zephras Isle"
+    }
+  ],
+  "date": "2026-11-23",
+  "day_diff": {
+    "added": [
+      "arcanet-veilwind"
+    ],
+    "characters": [
+      {
+        "changed": true,
+        "commerce_authority": {
+          "delta": 250,
+          "standing": {
+            "from": "Neutral",
+            "to": "Neutral"
+          },
+          "value": {
+            "from": 2400,
+            "to": 2650
+          }
+        },
+        "display_name": "Arcanet Runestorm",
+        "gear": [
+          {
+            "from": null,
+            "slot": "Head",
+            "slot_id": 1,
+            "to": {
+              "item_id": 275010,
+              "name": "Strongly Scented Hood"
+            }
+          },
+          {
+            "from": {
+              "item_id": 4999,
+              "name": "Test Old Belt"
+            },
+            "slot": "Waist",
+            "slot_id": 6,
+            "to": {
+              "item_id": 286429,
+              "name": "Big-Belly Belt"
+            }
+          }
+        ],
+        "gold": {
+          "delta": -646311,
+          "from": 914737,
+          "swing_over_20g": true,
+          "to": 268426
+        },
+        "level": {
+          "from": 46,
+          "to": 47
+        },
+        "not_compared": [],
+        "professions": [
+          {
+            "from": 195,
+            "name": "Leatherworking",
+            "to": 197
+          }
+        ],
+        "slug": "arcanet-runestorm",
+        "xp": {
+          "from": 120000,
+          "to": 17898
+        }
+      },
+      {
+        "changed": true,
+        "commerce_authority": null,
+        "display_name": "Arcanet Soulmender",
+        "gear": [],
+        "gold": {
+          "delta": 265,
+          "from": 900,
+          "swing_over_20g": false,
+          "to": 1165
+        },
+        "level": {
+          "from": 8,
+          "to": 9
+        },
+        "not_compared": [
+          "commerce_authority",
+          "gear"
+        ],
+        "professions": [],
+        "slug": "arcanet-soulmender",
+        "xp": {
+          "from": 4100,
+          "to": 393
+        }
+      },
+      {
+        "changed": false,
+        "commerce_authority": null,
+        "display_name": "Arcanet Rootweaver",
+        "gear": [],
+        "gold": null,
+        "level": null,
+        "not_compared": [
+          "commerce_authority",
+          "gear"
+        ],
+        "professions": [],
+        "slug": "arcanet-rootweaver",
+        "xp": null
+      }
+    ],
+    "previous_date": "2026-11-21",
+    "previous_sha256": "5d0ec712664c3cfc8b22d56c165fafc4c62599e899c1735a3ea1910b488dfb41",
+    "removed": [],
+    "skipped_previous": [
+      "2026-11-22"
+    ],
+    "status": "ok"
+  },
+  "format": "waypoint-daily-snapshot",
+  "pc_reason": null,
+  "pc_status": "ok",
+  "schema_version": 2,
+  "sections": {
+    "ah_writs": "unavailable",
+    "characters": "ok",
+    "day_diff": "ok"
+  },
+  "sources": [
+    {
+      "addon": "Mastercraft",
+      "bytes": 6367,
+      "file": "SavedVariables/Mastercraft.lua",
+      "modified_ct": "2026-11-23 03:09 CT",
+      "sha256": "e1ad28fc5b6e9a3376a4a1fcc60f5b21e0c07b3354b4c6a7b4a0002253dcaeb5"
+    },
+    {
+      "addon": "Polestar",
+      "bytes": 1691,
+      "file": "SavedVariables/Polestar.lua",
+      "modified_ct": "2026-11-23 03:09 CT",
+      "sha256": "d2bbb393a3cd34a015e18c471c74c916219bfc3c8e3fe21ae755485252a469b7"
+    }
+  ],
+  "timezone": "America/Chicago"
+}

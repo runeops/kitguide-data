@@ -1,0 +1,72 @@
+# daily_snapshot fixtures (T-002 item 1)
+
+Input folders mimic `WTF/Account/<ACCOUNT>/` with only the two files the
+script opens: `SavedVariables/Mastercraft.lua` and `SavedVariables/Polestar.lua`.
+
+Provenance: the box has no raw SavedVariables copies (`pc/wtf/` holds empty
+folders; the 23 Nov 03:09 CT scan parsed in place on the PC). These files are
+written in the exact Lua shape the addons save (from their source under
+`/workspace/research/shaman-addons/`) and carry the real values imported on
+23 Nov 2026 (`scripts/write_snapshots.py`), the Blizzard API pull for
+Runestorm's gear and Azeroth Commerce Authority standing (2,650 / 3,000
+Neutral), and nothing else.
+
+Stripped / replaced: account folder name (none), character GUIDs
+(`Player-0000-0000000A`..`E`), no battletag, email, token or realm values.
+
+Test-only changes, marked so nobody mistakes them for game data:
+- Soulmender's Mastercraft entry is an older save (level 8, 23:40 CT) than
+  Polestar's (level 9, 23:42 CT) to prove the newest save wins.
+- Polestar Runestorm xp/money differ slightly and are older, to prove
+  Mastercraft wins on a newer save.
+- Oathforge and Tenacra Skyweaver entries exist to prove they are ignored.
+- `malformed/` is the first 1,500 bytes of `full/` Mastercraft.lua (a
+  truncated save) and must fail with exit 2.
+
+`expected.json` was produced once, then checked value by value against the
+inputs above and the 23 Nov import (Runestorm 47 / 26g 84s 26c, Soulmender 9 /
+11s 65c, Rootweaver 1 / 0, Veilwind 3 / 40c). Tests set the input files' mtime
+to 1795424940 (2026-11-23 03:09 CT) so `modified_ct` is stable.
+
+`gear_real_shape/` (added after the first live PC run failed): Mastercraft gear
+exactly as Waypoint read it on Nathan's PC, 23 Nov 2026 — keyed by GUID,
+`slots` a mixed Lua array (positional `nil` for empty slots, then `[10] =`,
+`[15] =`), links in the `|cnIQ1:` quality form. The shirt link is the real
+line; the [10]/[15] items (2400 "Test Gloves", 2401 "Test Cloak") are test
+values in the same format. Rootweaver's slot 1 is deliberately not a link to
+prove a bad gear scan nulls `gear` with a note and the snapshot still succeeds.
+
+`prices/us-111-2026-11-23.json` (item 2): the real us-111 pass from
+`research/writs-cost-per-rep-us111-2026-11-23.csv` (forever-ah, 23 Nov 2026
+9:25 AM CT) turned into the prices-file format: writ and item min unit buyout;
+median/quantity were not recorded then (null). Crafted Solid Shot's 800c is
+for 200 shots, so 4c a unit. `us-110-wrong-house.json` is the same data
+relabelled us-110 and must be rejected. Every ranked net in the expected output
+equals the research CSV's net_copper.
+
+`day_before/` + `prev_snapshots/` (item 3): `prev_snapshots/2026-11-21.json` is the tool's own
+output on `day_before/` (the `full/` Mastercraft save one day earlier, no
+Polestar). Real values: gold 914,737c (Mastercraft gold history for 21 Nov) and
+Leatherworking 195 (first value seen 22 Nov). Test values: level 46, xp
+120,000/124,300, Commerce Authority 2,400, no head item, "Test Old Belt" (item
+4999) in the waist, Soulmender 900c. `prev_snapshots/2026-11-22.json` is a no_data day
+that must be skipped.
+
+(The folder is not named history/ because .gitignore ignores every history/ folder.)
+
+`v1_baseline/2026-11-23.json` (review #2): `full/expected.json` as committed in
+177c40f, i.e. the schema_version 1 shape of the first live PC run. It must
+still validate against `contract/v1/` and must make a v2 diff exit 2 naming
+both versions. `prev_snapshots/regen.sh` regenerates `prev_snapshots/`.
+
+`full/` `MastercraftDB.inv` (review #5, writs held): the shape Mastercraft
+saves (`Inventory.lua`: `inv[GUID] = {bags={[itemID]=n}, bagsScanned, bank,
+bankScanned, mail, mailScanned, bagGear}`). Real values from the 23 Nov
+import: scan times (Runestorm bags 22 Nov 8:40 PM, bank 7:09 PM, mail 7:02 PM
+empty; Soulmender bags 11:41 PM, mail 10:04 PM empty, bank never scanned) and
+Runestorm's Iron Bar 12 / Heavy Leather 1+161 / Thick Leather 7+66 / Heavy
+Hide 28. Test values: one Fine Leather Pants writ (264039) in Runestorm's
+bags, two Heavy Leather Ball writs (264038) in the bank, Soulmender's 2
+Refreshing Spring Water (159), and the bag item 4500. Nathan held no writs in
+the real import. Rootweaver has no `inv` entry on purpose.
+`regen.sh` regenerates every expected output.

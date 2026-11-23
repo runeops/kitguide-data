@@ -1,0 +1,338 @@
+"""Daily report data snapshot (T-002).
+
+    python3 -m waypoint.daily_snapshot --date YYYY-MM-DD [--input DIR] [--out DIR] [--stdout]
+
+Run from the repo root. Writes <out>/<date>.json (default
+/workspace/waypoint/snapshots/), validated against
+contract/v2/daily-snapshot.schema.json (schema_version 2). Idempotent: the output depends only
+on --date and the input files (no wall-clock time), and an unchanged file is
+not rewritten.
+
+--input is a WoW ``WTF/Account/<ACCOUNT>`` folder or a copy of one (default:
+$WAYPOINT_SV_DIR, else /workspace/waypoint/pc/wtf/account). Only
+SavedVariables/Mastercraft.lua and SavedVariables/Polestar.lua are opened.
+A missing or unreadable folder gives pc_status "offline"; a readable folder
+without those files gives "no_data". Either way nothing is guessed.
+Malformed SavedVariables or a schema failure exit with status 2 and write
+nothing. --stdout prints the JSON and writes no file (for read-only runs).
+
+Sections: characters (item 1); ah_writs (item 2, offline from --prices, a
+cached us-111 prices file written by `python3 -m waypoint.ah_prices`);
+day_diff (item 3, against the newest earlier snapshot in --history, default
+--out). Live flow: the PC bundle prints the characters; save that and pass
+it as --pc-json so the box adds ah_writs and day_diff.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import sys
+import tempfile
+from datetime import date as _date, datetime
+
+from . import sv_characters
+from .lua_sv import SavedVariablesError, parse_file
+from .schema_check import DAILY_FORMAT, DAILY_SCHEMA, DAILY_VERSION, SchemaError, validate_or_raise
+
+
+def _late_errors():
+    """Errors from the AH modules, imported only when present (the PC bundle has no ah_prices)."""
+    errs = []
+    try:
+        from .day_diff import DiffError
+        errs.append(DiffError)
+    except ImportError:
+        pass
+    try:
+        from .ah_prices import PricesError
+        errs.append(PricesError)
+    except ImportError:
+        pass
+    try:
+        from .ah_writs import PricesInvalid, WritsDataError
+        errs += [WritsDataError, PricesInvalid]
+    except ImportError:
+        pass
+    return tuple(errs)
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LIVE_ROOT = "/workspace/waypoint"
+DEFAULT_INPUT = os.path.join(LIVE_ROOT, "pc", "wtf", "account")
+DEFAULT_OUT = os.path.join(LIVE_ROOT, "snapshots")
+SCHEMA = DAILY_SCHEMA
+
+# addon -> SavedVariables file, opened by exact name only.
+SV_FILES = (("Mastercraft", "Mastercraft.lua"), ("Polestar", "Polestar.lua"))
+
+
+class _BundledCompanion:
+    """Same slug_of/_dump as scripts/export_companion.py, for the PC bundle (a zip
+    without scripts/). tests/test_daily_snapshot.py checks they stay identical."""
+
+    @staticmethod
+    def slug_of(name, surname):
+        return f"{name}-{surname}".lower().replace(" ", "-") if surname else (name or "").lower()
+
+    @staticmethod
+    def _dump(obj):
+        return json.dumps(obj, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+
+
+def _companion():
+    """Reuse slug_of/_dump from scripts/export_companion.py (one naming + JSON style)."""
+    path = os.path.join(ROOT, "scripts", "export_companion.py")
+    if not os.path.isfile(path):
+        return _BundledCompanion
+    spec = importlib.util.spec_from_file_location("export_companion", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+# Path parts that mark credential/config locations. An --input path containing
+# any of them is refused before anything is opened.
+FORBIDDEN_PATH_PARTS = ("config.wtf", "config-cache.wtf", "auth.json", "cap_sid",
+                        ".sandbox-secrets", ".codex", "token", "secret", "credential")
+
+
+class InputRefused(ValueError):
+    """A path argument points at (or through) a credential/config location."""
+
+
+def check_input_path(path, flag="--input"):
+    """Refuse any path argument (--input, --prices, --pc-json, --history, --out)
+    with a credential/config name in it, before anything is opened."""
+    parts = [p.lower() for p in re.split(r"[\\/]+", os.path.normpath(path)) if p]
+    for part in parts:
+        for bad in FORBIDDEN_PATH_PARTS:
+            if bad in part:
+                raise InputRefused(f"refusing {flag}: path part {part!r} looks like a credential/config location")
+
+
+def read_input(input_dir):
+    """-> (pc_status, pc_reason, sources, docs). Raises SavedVariablesError on bad files."""
+    check_input_path(input_dir)
+    if not os.path.isdir(input_dir):
+        return "offline", "Input folder not found (--input).", [], {}  # never the path: it holds the Windows user and account names
+    sv_dir = os.path.join(input_dir, "SavedVariables")
+    try:
+        if os.path.isdir(sv_dir):
+            os.listdir(sv_dir)  # readability probe; the listing is not used
+        else:
+            os.listdir(input_dir)
+    except OSError as exc:
+        return "offline", f"Input folder unreadable (--input): {exc.strerror}.", [], {}
+    sources, docs = [], {}
+    for addon, fname in SV_FILES:
+        path = os.path.join(sv_dir, fname)
+        if not os.path.isfile(path):
+            continue
+        with open(path, "rb") as fh:
+            raw = fh.read()
+        docs[addon] = parse_file(path)
+        sources.append({
+            "addon": addon,
+            "file": f"SavedVariables/{fname}",
+            "sha256": hashlib.sha256(raw).hexdigest(),
+            "bytes": len(raw),
+            "modified_ct": sv_characters.ct_time(int(os.path.getmtime(path))),
+        })
+    if not sources:
+        return "no_data", "No Mastercraft.lua or Polestar.lua under SavedVariables/.", [], {}
+    return "ok", None, sources, docs
+
+
+def section_characters(ctx):
+    if ctx.get("pc_doc") is not None:  # characters computed on the PC by the bundle
+        return ctx["pc_doc"]["sections"]["characters"], ctx["pc_doc"]["characters"]
+    if ctx["pc_status"] != "ok":
+        return ctx["pc_status"], []
+    rows = sv_characters.build_characters(ctx["docs"], ctx["slug_of"])
+    errors = sv_characters.check_missing_reasons(rows)
+    if errors:
+        raise SchemaError("characters: " + "; ".join(errors))
+    return "ok", rows
+
+
+def section_ah_writs(ctx):
+    """Item 2. Offline: reads a cached prices file (waypoint.ah_prices writes it).
+    No --prices -> "unavailable". A --prices file that is missing or malformed,
+    or for a house other than us-111, is an error (exit 2), never a guess."""
+    from . import ah_writs
+    path = ctx.get("prices_path")
+    if not path:
+        return "unavailable", ah_writs.unavailable("No --prices file given.")
+    if not os.path.isfile(path):
+        raise ah_writs.PricesInvalid(f"--prices file not found: {os.path.basename(path)} "
+                                     "(fix the path, or leave --prices / WAYPOINT_AH_PRICES unset for 'unavailable')")
+    from .ah_prices import load_prices
+    doc, raw = load_prices(path)
+    section = ah_writs.build(doc, raw, ctx["date"], ctx["doc"].get("characters") or [])
+    return section["ah_status"], section
+
+
+def section_day_diff(ctx):
+    """Item 3. Diff against the newest earlier snapshot in --history (default: --out)."""
+    if not ctx.get("history_dir"):
+        return "skipped", {"status": "skipped", "previous_date": None, "previous_sha256": None,
+                           "skipped_previous": [], "characters": [], "added": [], "removed": []}
+    from . import day_diff
+    return day_diff.build(ctx["history_dir"], ctx["date"], ctx["doc"])
+
+
+def load_pc_json(path, report_date):
+    """A snapshot the PC bundle printed (characters only). Validated, same date."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise SchemaError(f"--pc-json {os.path.basename(path)}: unreadable ({exc})") from exc
+    if not isinstance(doc, dict) or doc.get("format") != DAILY_FORMAT:
+        raise SchemaError(f"--pc-json {os.path.basename(path)}: not a {DAILY_FORMAT} document")
+    if doc.get("schema_version") != DAILY_VERSION:
+        raise SchemaError(f"--pc-json {os.path.basename(path)} is schema_version {doc.get('schema_version')!r}; "
+                          f"this build reads schema_version {DAILY_VERSION}. Rebuild the PC bundle output with the current zip.")
+    validate_or_raise(doc, SCHEMA)
+    if doc["date"] != report_date:
+        raise SchemaError(f"--pc-json is for {doc['date']}, not {report_date}")
+    return doc
+
+
+# section name -> (output key, builder). Items 2 and 3 replace their builders.
+SECTIONS = (
+    ("characters", "characters", section_characters),
+    ("ah_writs", "ah_writs", section_ah_writs),
+    ("day_diff", "day_diff", section_day_diff),
+)
+
+
+def build(report_date: str, input_dir: str, prices_path: str | None = None,
+          history_dir: str | None = None, pc_json: str | None = None) -> dict:
+    comp = _companion()
+    pc_doc = None
+    if pc_json:
+        pc_doc = load_pc_json(pc_json, report_date)
+        status, reason, sources, docs = pc_doc["pc_status"], pc_doc["pc_reason"], pc_doc["sources"], {}
+    else:
+        check_input_path(input_dir)
+        status, reason, sources, docs = read_input(input_dir)
+    ctx = {"date": report_date, "pc_status": status, "docs": docs, "slug_of": comp.slug_of,
+           "prices_path": prices_path, "history_dir": history_dir, "pc_doc": pc_doc}
+    doc = {
+        "format": DAILY_FORMAT,
+        "schema_version": DAILY_VERSION,
+        "date": report_date,
+        "timezone": "America/Chicago",
+        "pc_status": status,
+        "pc_reason": reason,
+        "sources": sources,
+        "sections": {},
+    }
+    ctx["doc"] = doc
+    for name, key, fn in SECTIONS:
+        doc["sections"][name], doc[key] = fn(ctx)
+    validate_or_raise(doc, SCHEMA)
+    return doc
+
+
+def dumps(doc) -> str:
+    return _companion()._dump(doc)
+
+
+def write(doc, out_dir) -> tuple[str, bool]:
+    """Atomic write; returns (path, changed). Unchanged content is left alone."""
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, f"{doc['date']}.json")
+    text = dumps(doc)
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as fh:
+            if fh.read() == text:
+                return path, False
+    fd, tmp = tempfile.mkstemp(dir=out_dir, prefix=f".{doc['date']}.", suffix=".tmp")
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+    return path, True
+
+
+def _iso_date(value):
+    try:
+        return _date.fromisoformat(value).isoformat()
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected YYYY-MM-DD")
+
+
+def _today_ct():
+    return sv_characters.ct_datetime(datetime.now().timestamp()).date().isoformat()
+
+
+def _emit(doc):
+    """UTF-8 to stdout regardless of the console code page (Windows cp1252)."""
+    data = dumps(doc).encode("utf-8")
+    buf = getattr(sys.stdout, "buffer", None)
+    if buf is None:
+        sys.stdout.write(data.decode("utf-8"))
+    else:
+        sys.stdout.flush(); buf.write(data); buf.flush()
+
+
+def pc_main(argv=None):
+    """Read-only PC entry (the zip's __main__): JSON to stdout, writes nothing.
+
+    python -B waypoint-pc.zip --input "<WOW>\\_forever_\\WTF\\Account\\<ACCOUNT>" [--date YYYY-MM-DD]
+    """
+    ap = argparse.ArgumentParser(prog="waypoint-pc", description="Waypoint daily snapshot, read-only, JSON to stdout.")
+    ap.add_argument("--date", type=_iso_date, default=_today_ct())
+    ap.add_argument("--input", required=True, help="WTF\\Account\\<ACCOUNT> folder")
+    args = ap.parse_args(argv)
+    try:
+        doc = build(args.date, args.input)
+    except (InputRefused, SavedVariablesError, sv_characters.DataError, SchemaError) + _late_errors() as exc:
+        print(f"waypoint-pc: FAILED: {exc}", file=sys.stderr)
+        return 2
+    _emit(doc)
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="python3 -m waypoint.daily_snapshot", description=__doc__.split("\n\n")[0])
+    ap.add_argument("--date", type=_iso_date,
+                    default=_today_ct(),
+                    help="report date YYYY-MM-DD (default: today in America/Chicago)")
+    ap.add_argument("--input", default=os.environ.get("WAYPOINT_SV_DIR", DEFAULT_INPUT),
+                    help="WTF/Account/<ACCOUNT> folder or a copy of one")
+    ap.add_argument("--out", default=os.environ.get("WAYPOINT_SNAPSHOT_DIR", DEFAULT_OUT))
+    ap.add_argument("--prices", default=os.environ.get("WAYPOINT_AH_PRICES"),
+                    help="cached us-111 prices JSON from `python3 -m waypoint.ah_prices` (offline read)")
+    ap.add_argument("--history", default=None,
+                    help="folder of earlier <date>.json snapshots for day_diff (default: --out, i.e. snapshots/); "
+                         "must exist (missing -> exit 2)")
+    ap.add_argument("--pc-json", default=None,
+                    help="use characters from a snapshot the PC bundle printed instead of --input")
+    ap.add_argument("--stdout", action="store_true", help="print JSON, write no file")
+    args = ap.parse_args(argv)
+    try:
+        for flag, value in (("--prices", args.prices), ("--pc-json", args.pc_json),
+                            ("--history", args.history), ("--out", args.out)):
+            if value:
+                check_input_path(value, flag)
+        doc = build(args.date, args.input, args.prices, args.history or args.out, args.pc_json)
+    except (InputRefused, SavedVariablesError, sv_characters.DataError, SchemaError) + _late_errors() as exc:
+        print(f"daily_snapshot: FAILED, nothing written: {exc}", file=sys.stderr)
+        return 2
+    if args.stdout:
+        _emit(doc)
+        return 0
+    path, changed = write(doc, args.out)
+    print(f"daily_snapshot: {path} ({'written' if changed else 'unchanged'}; pc_status={doc['pc_status']}; "
+          f"{len(doc['characters'])} characters)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

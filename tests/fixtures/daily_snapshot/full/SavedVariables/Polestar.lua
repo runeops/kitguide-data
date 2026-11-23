@@ -1,0 +1,77 @@
+
+PolestarDB = {
+	["profileKeys"] = {
+		["Arcanet Runestorm"] = "Default",
+	},
+	["alts"] = {
+		["sort"] = "seen",
+		["chars"] = {
+			["Arcanet Runestorm"] = {
+				["key"] = "Arcanet Runestorm",
+				["name"] = "Arcanet Runestorm",
+				["class"] = "SHAMAN",
+				["race"] = "Dwarf",
+				["faction"] = "Alliance",
+				["level"] = 47,
+				["xp"] = 17500,
+				["xpMax"] = 129100,
+				["rested"] = 2454,
+				["resting"] = true,
+				["zone"] = "Stranglethorn Vale",
+				["bind"] = "Farholde Keep",
+				["money"] = 268000,
+				["profs"] = {
+					[165] = 197,
+					[393] = 286,
+					[185] = 300,
+					[356] = 251,
+					[129] = 225,
+				},
+				["tabs"] = {
+					{
+						["id"] = "forever/alliance/40-50/01b-riverglades",
+						["title"] = "Riverglades",
+						["step"] = 65,
+						["count"] = 112,
+					}, -- [1]
+				},
+				["active"] = 1,
+				["seen"] = 1795401600,
+			},
+			["Arcanet Soulmender"] = {
+				["key"] = "Arcanet Soulmender",
+				["name"] = "Arcanet Soulmender",
+				["class"] = "PRIEST",
+				["race"] = "Gnome",
+				["faction"] = "Alliance",
+				["level"] = 9,
+				["xp"] = 393,
+				["xpMax"] = 6500,
+				["resting"] = true,
+				["zone"] = "Dun Morogh",
+				["bind"] = "Thunderbrew Distillery",
+				["money"] = 1165,
+				["profs"] = {
+					[182] = 14,
+					[185] = 4,
+					[129] = 1,
+				},
+				["seen"] = 1795412520,
+			},
+			["Arcanet Veilwind"] = {
+				["key"] = "Arcanet Veilwind",
+				["name"] = "Arcanet Veilwind",
+				["class"] = "ROGUE",
+				["race"] = "Skyborne",
+				["faction"] = "Alliance",
+				["level"] = 3,
+				["xp"] = 0,
+				["xpMax"] = 1400,
+				["zone"] = "Zephras Isle",
+				["bind"] = "Thendal Village",
+				["money"] = 40,
+				["seen"] = 1794200820,
+			},
+		},
+	},
+}

@@ -1,0 +1,8 @@
+# The PC bundle's sha256 is built from these files' bytes; keep them LF on
+# every checkout (a CRLF checkout would change the hash). See scripts/build_pc_bundle.py.
+waypoint/*.py text eol=lf
+contract/**/*.json text eol=lf
+research/writs-data-*.json text eol=lf
+scripts/build_pc_bundle.py text eol=lf
+dist-pc/README.md text eol=lf
+dist-pc/*.zip binary

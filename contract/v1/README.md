@@ -89,3 +89,18 @@ python3 scripts/addonwell_export.py --generated-at 2026-11-23T15:40:00Z
 ```
 
 `scripts/addonwell_export.py` has a built-in validator for the rules above. If the `jsonschema` package is installed, the tests also check documents against the `.schema.json` files (Draft 2020-12).
+
+## Waypoint-internal formats (T-002)
+
+| Format | Schema | Version | Purpose |
+|---|---|---|---|
+| `waypoint-daily-snapshot` | `../v2/daily-snapshot.schema.json` | 2 | One day's data for the daily report (`python3 -m waypoint.daily_snapshot`). `v1/daily-snapshot.schema.json` is the superseded v1 shape, kept for reference. |
+| `waypoint-ah-prices` | `ah-prices.schema.json` | 1 | Cached us-111 auction prices (`python3 -m waypoint.ah_prices`). |
+
+**Version rule:** once a schema is merged to main, any change to it (a new
+required field, a narrowed type, a renamed key, even a new optional field)
+bumps that format's `schema_version` and adds the new schema under
+`contract/v<N>/`; the old file stays for reference. Readers reject any version
+they were not built for, with a message naming both versions, rather than
+reading an older shape. "Ignore unknown optional fields" above applies to the
+exchange formats only, not to these.

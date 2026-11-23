@@ -19,6 +19,10 @@ The working agreement for any agent (Claude Code, Codex, or otherwise) is in [WA
 - `contract/v1/` — shared Addonwell / companion JSON schemas, seed catalog, and examples
 - `scripts/addonwell_export.py` — builds Addonwell plan proposals and install suggestions
 - `exchange/outbox/` — generated exchange files (gitignored; examples are committed)
+- `waypoint/` — daily report data snapshot (`python3 -m waypoint.daily_snapshot`), data-only SavedVariables reader; schema `contract/v1/daily-snapshot.schema.json`; output `snapshots/<date>.json` (gitignored)
+- `waypoint/ah_prices.py`, `waypoint/ah_writs.py` — T-002 item 2: `python3 -m waypoint.ah_prices --out cache/ah/us-111-latest.json` (forever-ah.com /v1, us-111 only, ~1 req/s), then `daily_snapshot --prices <file>` ranks writs by copper per Commerce Authority rep offline; schema `contract/v1/ah-prices.schema.json`; `cache/` is gitignored
+- `waypoint/day_diff.py` — T-002 item 3: `day_diff` against the newest earlier ok snapshot in `--history` (default `--out`); live flow: save the PC bundle's stdout and run `python3 -m waypoint.daily_snapshot --date D --pc-json <file> --prices <cache>`
+- `dist-pc/` — read-only PC bundle of the same snapshot (`waypoint-pc.zip`, run command + sha256 in `dist-pc/README.md`); rebuild with `python3 scripts/build_pc_bundle.py`
 
 Live data (`waypoint.db`, `raw/`, `history/`) stays on the bot's box and is gitignored. Forever-Addon-Steward and Addonwell live on Nathan's PC; this repo only points at them.
 
@@ -71,6 +75,16 @@ python3 -m unittest discover -s tests
 ```
 
 Contract tests also use the `jsonschema` package when it is installed (`pip install jsonschema`). They still run without it, using the built-in validator in `scripts/addonwell_export.py`.
+
+On the box, run the suite with the test venv so the schema tests run instead of skipping (the system Python is PEP 668 managed):
+
+```sh
+python3 -m venv --system-site-packages /workspace/venvs/waypoint-test   # once
+/workspace/venvs/waypoint-test/bin/pip install jsonschema               # once
+/workspace/venvs/waypoint-test/bin/python -m unittest discover -s tests
+```
+
+The PC bundle never needs jsonschema: `waypoint/schema_check.py` falls back to its stdlib validator, and `JsonSchemaAgreement` checks the two agree. Tests clear `WAYPOINT_AH_PRICES`, `WAYPOINT_SNAPSHOT_DIR` and `WAYPOINT_SV_DIR` and never read the live `snapshots/`.
 
 For a live dry run that cannot write to the database, add `--no-db` (it opens `waypoint.db` read-only, or skips it if missing).
 
