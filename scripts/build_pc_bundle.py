@@ -34,7 +34,14 @@ FILES = (  # (path in zip, source path under ROOT)
     ("waypoint/lua_sv.py", "waypoint/lua_sv.py"),
     ("waypoint/schema_check.py", "waypoint/schema_check.py"),
     ("waypoint/sv_characters.py", "waypoint/sv_characters.py"),
-    ("waypoint/daily-snapshot.schema.json", "contract/v2/daily-snapshot.schema.json"),
+    ("waypoint/daily-snapshot.schema.json", "contract/v3/daily-snapshot.schema.json"),
+    ("waypoint/tracked_items.py", "waypoint/tracked_items.py"),
+    # T-003 tracked items: the default config and its schema, read with pkgutil inside the zip.
+    ("waypoint/tracked_items.json", "config/tracked_items.json"),
+    ("waypoint/tracked-items.schema.json", "contract/v1/tracked-items.schema.json"),
+    # T-003 tracked characters (WAYPOINT.md roster): default config and its schema.
+    ("waypoint/tracked_characters.json", "config/tracked_characters.json"),
+    ("waypoint/tracked-characters.schema.json", "contract/v1/tracked-characters.schema.json"),
     # Writ item ids for characters[].writs (held writs); read with pkgutil inside the zip.
     ("waypoint/writs-data-craftmanshelper-1.11.1.json", "research/writs-data-craftmanshelper-1.11.1.json"),
 )
@@ -93,14 +100,17 @@ def build_bytes() -> bytes:
 
 def readme(sha: str, size: int) -> str:
     zip_path = ENGINE + "\\" + ZIP_NAME
-    return f"""# Waypoint PC bundle (T-002)
+    return f"""# Waypoint PC bundle (T-002, tracked items and roster T-003)
 
-Read-only daily snapshot for Nathan's PC. Stdlib only, Python 3.12, no pip, no
-network. It opens only `SavedVariables\\Mastercraft.lua` and
-`SavedVariables\\Polestar.lua` under `--input` (exact names; it does call
-`os.listdir` on the SavedVariables folder once as a readability probe and
-ignores the listing), refuses any `--input` path with a credential/config name
-in it (Config.wtf, config-cache.wtf, auth.json, cap_sid, .sandbox-secrets,
+Read-only daily snapshot for Nathan's PC, schema_version 3. Stdlib only,
+Python 3.12, no pip, no network. From `--input` it opens only
+`SavedVariables\\Mastercraft.lua` and `SavedVariables\\Polestar.lua` (exact
+names; it does call `os.listdir` on the SavedVariables folder once as a
+readability probe and ignores the listing). The roster and tracked-items
+configs are read from inside the zip; the only other file it opens is one you
+name with `--tracked-characters` / `--tracked-items`. It refuses any
+`--input`, `--tracked-characters` or `--tracked-items` path with a
+credential/config name in it (Config.wtf, config-cache.wtf, auth.json, cap_sid, .sandbox-secrets,
 .codex, token, secret, credential), and prints one JSON document to stdout.
 The output names input files only (`SavedVariables/Mastercraft.lua`), never
 the folder path. It writes no files: run from the zip it compiles in memory,
@@ -139,7 +149,10 @@ py -3.12 -B "{zip_path}" --input "{WOW_ACCOUNT}"
 ```
 
 In cmd.exe drop the leading `& ` and use `%LOCALAPPDATA%` / `%USERPROFILE%`.
-`--date YYYY-MM-DD` is optional (default: today in CT).
+`--date YYYY-MM-DD` is optional (default: today in CT). The characters
+reported (WAYPOINT.md roster) and the tracked items (T-003, e.g. Rugged
+Leather 8170) come from the configs inside the zip; `--tracked-characters
+<file>` and `--tracked-items <file>` override them (same credential-name guard).
 
 Exit 0: JSON on stdout (UTF-8), `pc_status` "ok", "offline" (folder missing or
 unreadable) or "no_data" (no Mastercraft.lua/Polestar.lua). Exit 2: malformed

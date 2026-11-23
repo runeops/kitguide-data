@@ -1,18 +1,21 @@
-# Waypoint PC bundle (T-002)
+# Waypoint PC bundle (T-002, tracked items and roster T-003)
 
-Read-only daily snapshot for Nathan's PC. Stdlib only, Python 3.12, no pip, no
-network. It opens only `SavedVariables\Mastercraft.lua` and
-`SavedVariables\Polestar.lua` under `--input` (exact names; it does call
-`os.listdir` on the SavedVariables folder once as a readability probe and
-ignores the listing), refuses any `--input` path with a credential/config name
-in it (Config.wtf, config-cache.wtf, auth.json, cap_sid, .sandbox-secrets,
+Read-only daily snapshot for Nathan's PC, schema_version 3. Stdlib only,
+Python 3.12, no pip, no network. From `--input` it opens only
+`SavedVariables\Mastercraft.lua` and `SavedVariables\Polestar.lua` (exact
+names; it does call `os.listdir` on the SavedVariables folder once as a
+readability probe and ignores the listing). The roster and tracked-items
+configs are read from inside the zip; the only other file it opens is one you
+name with `--tracked-characters` / `--tracked-items`. It refuses any
+`--input`, `--tracked-characters` or `--tracked-items` path with a
+credential/config name in it (Config.wtf, config-cache.wtf, auth.json, cap_sid, .sandbox-secrets,
 .codex, token, secret, credential), and prints one JSON document to stdout.
 The output names input files only (`SavedVariables/Mastercraft.lua`), never
 the folder path. It writes no files: run from the zip it compiles in memory,
 and `-B` stops `.pyc` files in any case.
 
-- File: `waypoint-pc.zip` (106898 bytes, stored, not compressed)
-- sha256: `a38850ad537a81c08eea858a37c828924db41afbdcbafc86ed3707b62a83d775`
+- File: `waypoint-pc.zip` (138202 bytes, stored, not compressed)
+- sha256: `584c21b8cbb38bacfbd9be7ee5f8610496956fc583ca9b005c34041fbe2b9720`
 - Install location: `$env:USERPROFILE\Waypoint\engine\waypoint-pc.zip` (copy the zip only; do not unzip)
 - Built by `python3 scripts/build_pc_bundle.py` (reproducible; `--check` verifies).
 
@@ -44,7 +47,10 @@ py -3.12 -B "$env:USERPROFILE\Waypoint\engine\waypoint-pc.zip" --input "<WOW>\_f
 ```
 
 In cmd.exe drop the leading `& ` and use `%LOCALAPPDATA%` / `%USERPROFILE%`.
-`--date YYYY-MM-DD` is optional (default: today in CT).
+`--date YYYY-MM-DD` is optional (default: today in CT). The characters
+reported (WAYPOINT.md roster) and the tracked items (T-003, e.g. Rugged
+Leather 8170) come from the configs inside the zip; `--tracked-characters
+<file>` and `--tracked-items <file>` override them (same credential-name guard).
 
 Exit 0: JSON on stdout (UTF-8), `pc_status` "ok", "offline" (folder missing or
 unreadable) or "no_data" (no Mastercraft.lua/Polestar.lua). Exit 2: malformed

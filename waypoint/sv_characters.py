@@ -32,13 +32,8 @@ try:  # Linux box: system tz database. Windows has none without the tzdata packa
 except Exception:  # noqa: BLE001 - ZoneInfoNotFoundError or a missing module
     CT = None
 
-# WAYPOINT.md "Tracked characters". Arcanet Oathforge and Tenacra Skyweaver are ignored.
-TRACKED = (
-    ("Arcanet", "Runestorm"),
-    ("Arcanet", "Soulmender"),
-    ("Arcanet", "Rootweaver"),
-    ("Arcanet", "Veilwind"),
-)
+# The characters to report come from config/tracked_characters.json (WAYPOINT.md
+# roster; tracked_items.load_characters), not from a list in this file.
 
 ACA_FACTION_ID = 2586  # Azeroth Commerce Authority (WAYPOINT.md)
 STANDINGS = {1: "Hated", 2: "Hostile", 3: "Unfriendly", 4: "Neutral",
@@ -66,7 +61,7 @@ ALWAYS_MISSING = {
 
 NULLABLE = ("display_name", "class", "race", "faction", "level", "xp", "xp_max", "rested_xp", "gold_copper",
             "ilvl", "gear", "professions", "lockouts", "commerce_authority", "writs", "zone",
-            "guild", "last_seen_ct", "played_seconds")
+            "guild", "last_seen_ct", "played_seconds", "tracked_items")
 
 
 class DataError(ValueError):
@@ -156,19 +151,37 @@ def mastercraft_chars(doc: dict) -> dict:
     return out
 
 
-def polestar_chars(doc: dict) -> dict:
+def polestar_chars(doc: dict, collisions: list | None = None) -> dict:
     db = doc.get("PolestarDB")
     if db is None:
         return {}
     alts = _as_map(_as_map(db, "PolestarDB").get("alts"), "PolestarDB.alts")
-    out = {}
+    groups = {}
     for key, e in _as_map(alts.get("chars"), "PolestarDB.alts.chars").items():
         if not isinstance(e, dict):
             raise DataError(f"PolestarDB.alts.chars[{key!r}]: expected a table")
-        full = (e.get("name") or str(key).split("-")[0]).strip()
-        if full:
-            out[full] = e
+        # Keyed by the saved full name (`name`, "First Surname") when Polestar saved one:
+        # older entries are keyed "Name-Realm" but carry the name. Otherwise the raw key,
+        # for exact lookup only: never split into a name, never a display_name (that and
+        # target matching read the `name` field only).
+        name = e.get("name")
+        full = name.strip() if isinstance(name, str) and " " in name.strip() else str(key)
+        groups.setdefault(full, []).append((str(key), e))
+    out = {}
+    for full, entries in groups.items():
+        # Two entries for one name (e.g. a "Name-Realm" leftover next to "Name"): keep the
+        # newest `seen` (ties: the lowest key), report it, never merge.
+        entries.sort(key=lambda ke: ke[0])
+        keep = max(entries, key=lambda ke: _seen(ke[1]))  # max() keeps the first (lowest key) on ties
+        out[full] = keep[1]
+        if len(entries) > 1 and collisions is not None:
+            collisions.append((full, keep[0], [k for k, _ in entries if k != keep[0]]))
     return out
+
+
+def _seen(e):
+    t = e.get("seen")
+    return t if isinstance(t, (int, float)) and not isinstance(t, bool) else -1
 
 
 def _mc_professions(c, where):
@@ -278,11 +291,34 @@ def _saved_full_name(mc, ps):
     return None
 
 
-def build_character(name, surname, mc, ps, slug_of, writs=()):
+def build_character(name, surname, mc, ps, slug_of, writs=(), tracked=None):
+    """tracked: (config, report_date, matched set, warnings list) for T-003 tracked items, or None."""
     full = f"{name} {surname}"
     row = {"slug": slug_of(name, surname), "name": name, "surname": surname}
     row.update({k: None for k in NULLABLE})
     row["display_name"] = _saved_full_name(mc, ps)
+    if tracked is not None:
+        # Targets match only the full name an addon saved, or the Mastercraft GUID; never the tracked-characters config.
+        from . import tracked_items as _ti
+        _saved = {n for n in ((mc or {}).get("full"), (ps or {}).get("name"), row["display_name"])
+                  if isinstance(n, str) and " " in n}
+        _guid = (mc or {}).get("guid")
+
+        def targets_for(item):
+            hits = []
+            for i, t in enumerate(item["targets"]):
+                if _ti.match(t, _saved, _guid):
+                    tracked[2].add((item["item_id"], i))
+                    hits.append(t)
+            return hits
+        for item in tracked[0]["items"]:  # record matches even when this character has no inventory scan
+            hits = targets_for(item)
+            if len(hits) > 1:
+                used = hits[0].get("character") or hits[0].get("guid")
+                tracked[3].append({"section": "characters", "code": "target_duplicate", "text": (
+                    f"{item['name']} ({item['item_id']}): {len(hits)} targets match {full}; using the first "
+                    f"({used}, goal {hits[0]['goal']}), ignoring "
+                    + ", ".join(f"{h.get('character') or h.get('guid')} goal {h['goal']}" for h in hits[1:]))[:300]})
     missing = dict(ALWAYS_MISSING)
     sources = []
     c = mc["c"] if mc else None
@@ -344,6 +380,16 @@ def build_character(name, surname, mc, ps, slug_of, writs=()):
             row["writs"], why = None, f"Mastercraft inventory scan unreadable: {exc}"[:300]
         if why:
             missing["writs"] = why
+        if tracked is not None:
+            from . import tracked_items
+            config, report_date = tracked[0], tracked[1]
+            try:
+                row["tracked_items"], why = tracked_items.for_character(
+                    mc.get("inv"), f"MastercraftDB.inv[{full}]", config, report_date, targets_for)
+            except DataError as exc:  # a bad inventory scan costs this field only
+                row["tracked_items"], why = None, f"Mastercraft inventory scan unreadable: {exc}"[:300]
+            if why:
+                missing["tracked_items"] = why
     if row["professions"] is None and ps is not None:
         row["professions"] = _ps_professions(ps, f"{where_p}.profs")
         if row["professions"] is not None:
@@ -361,6 +407,7 @@ def build_character(name, surname, mc, ps, slug_of, writs=()):
             "guild": "Mastercraft saved no guild (not in one, or not read yet)." if c is not None else mc_only,
             "commerce_authority": mc_only,
             "writs": mc_only,
+            "tracked_items": mc_only if tracked is not None else "No tracked-items config given.",
             "professions": "No profession list saved by Mastercraft or Polestar.",
             "last_seen_ct": "No save time recorded.",
             "display_name": "No saved full name (Polestar name or Mastercraft surname) for this character.",
@@ -373,19 +420,43 @@ def build_character(name, surname, mc, ps, slug_of, writs=()):
     return row
 
 
-def build_characters(docs: dict, slug_of, writs=None) -> list[dict]:
+def build_characters(docs: dict, slug_of, writs=None, characters=None) -> list[dict]:
+    """Rows only (no tracked items); see build_characters_full."""
+    return build_characters_full(docs, slug_of, writs, characters=characters)[0]
+
+
+def build_characters_full(docs: dict, slug_of, writs=None, tracked_config=None, report_date=None,
+                          characters=None) -> tuple[list[dict], list[dict]]:
     """docs: {"Mastercraft": parsed doc or None, "Polestar": parsed doc or None}.
-    writs: the Craftsman's Writ list (default: ah_writs.load_writs())."""
+    writs: the Craftsman's Writ list (default: ah_writs.load_writs()).
+    tracked_config + report_date: T-003 tracked items.
+    characters: (name, surname) pairs (default: config/tracked_characters.json). -> (rows, warnings)."""
+    from . import tracked_items
+    if characters is None:
+        characters = tracked_items.load_characters()
     if writs is None:
         from .ah_writs import load_writs
         writs = load_writs()[0]
     mc = mastercraft_chars(docs.get("Mastercraft") or {})
-    ps = polestar_chars(docs.get("Polestar") or {})
+    collisions = []
+    ps = polestar_chars(docs.get("Polestar") or {}, collisions)
+    matched = set()
+    dup_warnings = []
+    tracked = (tracked_config, report_date, matched, dup_warnings) if tracked_config is not None else None
     rows = []
-    for name, surname in TRACKED:
+    for name, surname in characters:
         full = f"{name} {surname}"
-        rows.append(build_character(name, surname, mc.get(full), ps.get(full), slug_of, writs))
-    return rows
+        rows.append(build_character(name, surname, mc.get(full), ps.get(full), slug_of, writs, tracked))
+    warnings = [{"section": "characters", "code": "tracked_character_not_found",
+                 "text": f"{n} {sn} is in the tracked-characters config but neither Mastercraft nor Polestar "
+                         "saved it (not logged in with the addons yet, or the name differs)."[:300]}
+                for n, sn in characters if f"{n} {sn}" not in mc and f"{n} {sn}" not in ps]
+    warnings += [{"section": "characters", "code": "polestar_name_collision", "text": (
+        f"Polestar saved {len(drop) + 1} entries named {full}: using the newest ({keep!r}), "
+        f"ignoring {', '.join(repr(k) for k in drop)}.")[:300]} for full, keep, drop in collisions]
+    if tracked is not None:
+        warnings += dup_warnings + tracked_items.target_warnings(tracked_config, matched, mc, ps)
+    return rows, warnings
 
 
 def check_missing_reasons(rows) -> list[str]:

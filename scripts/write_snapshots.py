@@ -99,7 +99,7 @@ ins(
     268426,
     runestorm_profs,
     {
-        "guid": "Player-6931-0033E895",
+        "guid": "Player-0000-000000A1",
         "last_seen": "2026-11-22 08:45 PM CT",
         "zone": "Stranglethorn Vale",
         "bind": "Farholde Keep",
@@ -235,7 +235,7 @@ ins(
     1165,
     soul_profs,
     {
-        "guid": "Player-6931-04948DC5",
+        "guid": "Player-0000-000000A2",
         "last_seen": "2026-11-22 11:42 PM CT",
         "zone": "Dun Morogh",
         "bind": "Thunderbrew Distillery",
@@ -282,7 +282,7 @@ ins(
     0,
     root_profs,
     {
-        "guid": "Player-6931-01A2CDA7",
+        "guid": "Player-0000-000000A3",
         "last_seen": "2026-11-08 09:47 PM CT",
         "zone": "Teldrassil",
         "bind": "Shadowglen",
@@ -322,7 +322,7 @@ ins(
     40,
     veil_profs,
     {
-        "guid": "Player-6931-01BB019F",
+        "guid": "Player-0000-000000A4",
         "last_seen": "2026-11-08 11:07 PM CT",
         "zone": "Zephras Isle",
         "bind": "Thendal Village",

@@ -1,0 +1,32 @@
+{
+  "format": "waypoint-tracked-characters",
+  "schema_version": 1,
+  "source": "WAYPOINT.md roster on main c51eb24 (2026-11-23), same order. Not tracked: Arcanet Veilwind (deleted 2026-11-23, history only), Tenacra Skyweaver (ignored).",
+  "characters": [
+    {
+      "name": "Arcanet",
+      "surname": "Runestorm",
+      "note": "Main. Seen in the live PC run's saved data on 2026-11-23 (Waypoint's report)."
+    },
+    {
+      "name": "Arcanet",
+      "surname": "Soulmender",
+      "note": "Seen in the live PC run's saved data on 2026-11-23 (Waypoint's report)."
+    },
+    {
+      "name": "Arcanet",
+      "surname": "Rootweaver",
+      "note": "Seen in the live PC run's saved data on 2026-11-23 (Waypoint's report)."
+    },
+    {
+      "name": "Arcanet",
+      "surname": "Galefang",
+      "note": "Created 2026-11-23; full name from WAYPOINT.md, not yet seen in live saved data (a tracked_character_not_found warning shows until it is)."
+    },
+    {
+      "name": "Arcanet",
+      "surname": "Oathforge",
+      "note": "Created 2026-11-23; full name from WAYPOINT.md, not yet seen in live saved data (a tracked_character_not_found warning shows until it is)."
+    }
+  ]
+}

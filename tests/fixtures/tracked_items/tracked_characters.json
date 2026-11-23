@@ -1,0 +1,12 @@
+{
+  "format": "waypoint-tracked-characters",
+  "schema_version": 1,
+  "source": "Synthetic roster for tests (T-003).",
+  "characters": [
+    {"name": "Testa", "surname": "Banker"},
+    {"name": "Testo", "surname": "Stale"},
+    {"name": "Testi", "surname": "Nobank"},
+    {"name": "Testu", "surname": "Noinv"},
+    {"name": "Testn", "surname": "Ever", "note": "In the roster, saved by neither addon."}
+  ]
+}

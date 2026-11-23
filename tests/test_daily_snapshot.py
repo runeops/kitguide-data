@@ -71,7 +71,9 @@ class ExpectedOutputs(Base):
     def test_full_hand_checked_values(self):
         doc = json.loads(self.snap("full"))
         by = {c["slug"]: c for c in doc["characters"]}
-        self.assertEqual(list(by), ["arcanet-runestorm", "arcanet-soulmender", "arcanet-rootweaver", "arcanet-veilwind"])
+        # config/tracked_characters.json (WAYPOINT.md roster): Veilwind (deleted) and Tenacra are not tracked
+        self.assertEqual(list(by), ["arcanet-runestorm", "arcanet-soulmender", "arcanet-rootweaver",
+                                    "arcanet-galefang", "arcanet-oathforge"])
         rs = by["arcanet-runestorm"]
         self.assertEqual((rs["level"], rs["gold_copper"], rs["xp"], rs["played_seconds"]), (47, 268426, 17898, 688707))
         self.assertEqual(rs["commerce_authority"], {"faction_id": 2586, "standing": "Neutral", "value": 2650, "next_at": 3000, "to_next": 350})
@@ -85,16 +87,23 @@ class ExpectedOutputs(Base):
         self.assertEqual((sm["level"], sm["gold_copper"], sm["xp"], sm["xp_max"]), (9, 1165, 393, 6500))
         self.assertEqual(sm["played_seconds"], 6229)
         self.assertEqual(by["arcanet-rootweaver"]["professions"], [])
-        vw = by["arcanet-veilwind"]
-        self.assertEqual((vw["level"], vw["gold_copper"], vw["class"], vw["sources"]), (3, 40, "Rogue", ["Polestar"]))
-        self.assertIsNone(vw["professions"])
-        self.assertNotIn("Oathforge", json.dumps(doc)); self.assertNotIn("Tenacra", json.dumps(doc))
+        of = by["arcanet-oathforge"]
+        self.assertEqual((of["level"], of["gold_copper"], of["class"], of["sources"]), (2, 12, "Paladin", ["Mastercraft"]))
+        gf = by["arcanet-galefang"]  # in the roster, saved by neither addon in this fixture
+        self.assertEqual((gf["level"], gf["display_name"], gf["sources"]), (None, None, []))
+        self.assertEqual(doc["warnings"], [{"section": "characters", "code": "tracked_character_not_found",
+                                            "text": "Arcanet Galefang is in the tracked-characters config but neither "
+                                                    "Mastercraft nor Polestar saved it (not logged in with the addons "
+                                                    "yet, or the name differs)."}])
+        self.assertEqual(doc["tracked_characters_config"]["characters"],
+                         ["Arcanet Runestorm", "Arcanet Soulmender", "Arcanet Rootweaver", "Arcanet Galefang", "Arcanet Oathforge"])
+        self.assertNotIn("Veilwind", json.dumps(doc)); self.assertNotIn("Tenacra", json.dumps(doc))
         self.assertNotIn("Player-0000", json.dumps(doc))  # GUIDs never leave the parser
 
     def test_display_name_from_saves(self):
         by = {c["slug"]: c for c in json.loads(self.snap("full"))["characters"]}
         self.assertEqual([c["display_name"] for c in by.values()],
-                         ["Arcanet Runestorm", "Arcanet Soulmender", "Arcanet Rootweaver", "Arcanet Veilwind"])
+                         ["Arcanet Runestorm", "Arcanet Soulmender", "Arcanet Rootweaver", None, "Arcanet Oathforge"])
         self.assertEqual(by["arcanet-runestorm"]["name"], "Arcanet")  # name stays the first name
         shutil.rmtree(self.tmp); os.makedirs(self.tmp)
         sm = json.loads(self.snap("polestar_only"))["characters"][1]
@@ -111,7 +120,9 @@ class ExpectedOutputs(Base):
             ["Arcanet Veilwind"] = { ["name"] = "Arcanet Veilwind", ["seen"] = 5 },
             ["Arcanet Runestorm"] = { ["name"] = "Arcanet", ["seen"] = 4 },
         } } }''')
-        rows = sv_characters.build_characters({"Mastercraft": mc, "Polestar": ps}, ds._BundledCompanion.slug_of, writs=[])
+        rows = sv_characters.build_characters({"Mastercraft": mc, "Polestar": ps}, ds._BundledCompanion.slug_of, writs=[],
+                                              characters=(("Arcanet", "Runestorm"), ("Arcanet", "Soulmender"),
+                                                          ("Arcanet", "Rootweaver"), ("Arcanet", "Veilwind")))
         self.assertEqual({r["slug"]: r["display_name"] for r in rows},
                          {"arcanet-runestorm": "Arcanet Runestorm", "arcanet-soulmender": None,
                           "arcanet-rootweaver": "Arcanet Rootweaver", "arcanet-veilwind": "Arcanet Veilwind"})
@@ -127,7 +138,7 @@ class ExpectedOutputs(Base):
         sm = by["arcanet-soulmender"]["writs"]
         self.assertEqual((sm["held"], sm["bank_scanned_ct"]), ([], None))
         self.assertIn("bank", sm["note"])
-        for slug, why in (("arcanet-rootweaver", "No Mastercraft bag scan"), ("arcanet-veilwind", "Not in Mastercraft")):
+        for slug, why in (("arcanet-rootweaver", "No Mastercraft bag scan"), ("arcanet-galefang", "Character not in Mastercraft")):
             self.assertIsNone(by[slug]["writs"]); self.assertIn(why, by[slug]["missing"]["writs"])
         self.assertNotIn("T-002 item 2", json.dumps(by))  # the stale note is gone
 
@@ -240,7 +251,8 @@ class Schema(unittest.TestCase):
     def test_rejects_bad_values(self):
         for mutate in (
             lambda d: d.__setitem__("schema_version", 1),
-            lambda d: d.__setitem__("schema_version", 3),
+            lambda d: d.__setitem__("schema_version", 2),
+            lambda d: d.__setitem__("schema_version", 4),
             lambda d: d["characters"][0].__setitem__("level", 0),
             lambda d: d["characters"][0].__setitem__("invented", 1),
             lambda d: d.__setitem__("pc_status", "maybe"),
@@ -285,7 +297,8 @@ class JsonSchemaAgreement(unittest.TestCase):
         self.V = Draft202012Validator
 
     def test_schemas_valid_and_validators_agree(self):
-        for name in ("v1/daily-snapshot.schema.json", "v2/daily-snapshot.schema.json", "v1/ah-prices.schema.json"):
+        for name in ("v1/daily-snapshot.schema.json", "v2/daily-snapshot.schema.json", "v3/daily-snapshot.schema.json",
+                     "v1/ah-prices.schema.json", "v1/tracked-items.schema.json", "v1/tracked-characters.schema.json"):
             self.V.check_schema(schema_check.load_schema(name))
         v2 = schema_check.load_schema(ds.SCHEMA)
         docs = []
@@ -298,7 +311,9 @@ class JsonSchemaAgreement(unittest.TestCase):
                        lambda d: d["characters"][0]["writs"]["held"][0].__setitem__("total", 0),
                        lambda d: d["ah_writs"]["assumptions"].append("free text"),
                        lambda d: d["day_diff"].__setitem__("status", "maybe"),
-                       lambda d: d.__setitem__("schema_version", 1)):
+                       lambda d: d.__setitem__("schema_version", 1),
+                       lambda d: d["characters"][0].pop("tracked_items"),  # review T-003 #1: required in v3
+                       lambda d: d["characters"][0]["tracked_items"][0]["target"].__setitem__("text", "x" * 161)):
             d = json.loads(json.dumps(base)); mutate(d); docs.append(d)
         for i, d in enumerate(docs):
             stdlib = []
@@ -344,7 +359,7 @@ class StdlibFallbacks(unittest.TestCase):
         import importlib.util
         spec = importlib.util.spec_from_file_location("ec", os.path.join(ROOT, "scripts", "export_companion.py"))
         ec = importlib.util.module_from_spec(spec); spec.loader.exec_module(ec)
-        for n, s in (("Arcanet", "Runestorm"), ("Polly", "Pickpockette"), ("Shock Dog", None)):
+        for n, s in (("Arcanet", "Runestorm"), ("Testp", "Guildmate"), ("Test Dog", None)):
             self.assertEqual(ds._BundledCompanion.slug_of(n, s), ec.slug_of(n, s))
         doc = {"b": [1, {"é": None}], "a": "ü"}
         self.assertEqual(ds._BundledCompanion._dump(doc), ec._dump(doc))
@@ -373,7 +388,9 @@ class NoPrivatePaths(unittest.TestCase):
 
     def test_shipped_files_are_clean(self):
         paths = [os.path.join(ROOT, "dist-pc", "README.md"), os.path.join(ROOT, "scripts", "build_pc_bundle.py")]
-        for top in (os.path.join(ROOT, "waypoint"), FIX, os.path.join(ROOT, "contract", "v2")):
+        for top in (os.path.join(ROOT, "waypoint"), FIX, os.path.join(ROOT, "contract", "v2"),
+                    os.path.join(ROOT, "contract", "v3"), os.path.join(ROOT, "config"),
+                    os.path.join(HERE, "fixtures", "tracked_items")):
             for d, _, files in os.walk(top):
                 paths += [os.path.join(d, f) for f in files if not f.endswith(".pyc")]
         import zipfile

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://waypoint.local/contract/v1/tracked-characters.schema.json",
+  "title": "tracked-characters",
+  "description": "Characters the daily snapshot reports (T-003), from WAYPOINT.md's roster. Default file: config/tracked_characters.json (inside the PC zip as waypoint/tracked_characters.json); override with --tracked-characters. name + surname are the saved full name split at the first space; a character neither addon saved shows as a row with null fields plus a tracked_character_not_found warning.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "schema_version", "characters"],
+  "properties": {
+    "format": {"type": "string", "const": "waypoint-tracked-characters"},
+    "schema_version": {"type": "integer", "const": 1},
+    "source": {"type": "string", "maxLength": 300},
+    "characters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "surname"],
+        "properties": {
+          "name": {"type": "string", "pattern": "^[^ ]{2,24}$"},
+          "surname": {"type": "string", "pattern": "^[^ ]{2,30}$"},
+          "note": {"type": "string", "maxLength": 300}
+        }
+      }
+    }
+  }
+}

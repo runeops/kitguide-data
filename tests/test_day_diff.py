@@ -40,7 +40,7 @@ class Diff(Base):
     def test_hand_checked_changes(self):
         d = self.diff()[1]["day_diff"]
         self.assertEqual((d["status"], d["previous_date"], d["skipped_previous"]), ("ok", "2026-11-21", ["2026-11-22"]))
-        self.assertEqual((d["added"], d["removed"]), (["arcanet-veilwind"], []))
+        self.assertEqual((d["added"], d["removed"]), ([], []))  # added/removed: test_tracked_items.DayDiff
         rs = {c["slug"]: c for c in d["characters"]}["arcanet-runestorm"]
         self.assertEqual(rs["level"], {"from": 46, "to": 47})
         self.assertEqual(rs["gold"], {"from": 914737, "to": 268426, "delta": -646311, "swing_over_20g": True})
@@ -93,10 +93,10 @@ class PreviousMustMatch(Base):
             json.dump(doc, fh)
 
     def test_version_mismatch_fails(self):
-        for v in (1, 3):
+        for v in (1, 2, 4):
             self.rewrite_prev(lambda d: d.__setitem__("schema_version", v))
             code, _, err = self.diff()
-            self.assertEqual(code, 2); self.assertIn(f"is schema_version {v}; this build reads and writes schema_version 2", err)
+            self.assertEqual(code, 2); self.assertIn(f"is schema_version {v}; this build reads and writes schema_version 3", err)
 
     def test_real_v1_snapshot_fails_with_both_versions(self):
         """The shape the first live PC run produced (177c40f): valid v1, never diffed by v2."""
@@ -107,7 +107,7 @@ class PreviousMustMatch(Base):
         self.assertEqual(schema_check.errors_for(doc, schema_check.load_schema("v1/daily-snapshot.schema.json")), [])
         code, _, err = run("--date", "2026-11-24", "--input", self.inp, "--history", v1, "--stdout")
         self.assertEqual(code, 2)
-        self.assertIn("2026-11-23.json is schema_version 1; this build reads and writes schema_version 2", err)
+        self.assertIn("2026-11-23.json is schema_version 1; this build reads and writes schema_version 3", err)
 
     def test_pc_json_other_version_fails(self):
         doc = self.diff()[1]; doc["schema_version"] = 1
@@ -115,7 +115,15 @@ class PreviousMustMatch(Base):
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(doc, fh)
         code, _, err = run("--date", "2026-11-23", "--pc-json", path, "--history", self.hist, "--stdout")
-        self.assertEqual(code, 2); self.assertIn("schema_version 1; this build reads schema_version 2", err)
+        self.assertEqual(code, 2); self.assertIn("schema_version 1; this build reads schema_version 3", err)
+
+    def test_v2_pc_json_is_rejected(self):
+        """Review T-003 #11: the real deploy case, output of the old (v2) PC zip."""
+        v2 = os.path.join(HERE, "fixtures", "tracked_items", "v2_baseline", "2026-11-22.json")
+        code, _, err = run("--date", "2026-11-22", "--pc-json", v2, "--history", self.hist, "--stdout")
+        self.assertEqual(code, 2)
+        self.assertIn("2026-11-22.json is schema_version 2; this build reads schema_version 3. "
+                      "Rebuild the PC bundle output with the current zip.", err)
 
     def test_old_shape_same_version_fails(self):
         self.rewrite_prev(lambda d: d.__setitem__("ah_writs", None))  # pre-item-2 shape

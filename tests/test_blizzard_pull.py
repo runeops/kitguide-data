@@ -17,7 +17,7 @@ def load():
 
 def fake_get(path, ns, **params):
     if path.endswith('/roster'):
-        return 200, {'members': [{'character': {'slug': 'chytis-chungus', 'level': 50, 'id': 1}, 'rank': 0}]}, None
+        return 200, {'members': [{'character': {'slug': 'testg-guildmate', 'level': 50, 'id': 1}, 'rank': 0}]}, None
     if path.startswith('/data/wow/guild/'):
         return 200, {'member_count': 1}, None
     if path == '/data/wow/achievement-category/index':
@@ -188,34 +188,34 @@ class BlizzardPull(unittest.TestCase):
                 return 200, {'member_count': 0}, None
             if path == '/data/wow/achievement-category/index':
                 return 200, {'root_categories': []}, None
-            if path == '/profile/wow/character/chytis-chungus':
-                return 200, {'id': 9, 'name': 'Chytis', 'surname': 'Chungus', 'level': 47,
+            if path == '/profile/wow/character/testg-guildmate':
+                return 200, {'id': 9, 'name': 'Testg', 'surname': 'Guildmate', 'level': 47,
                              'equipped_item_level': 40, 'last_login_timestamp': 1763884800000,
                              'character_class': {'name': 'Warrior'},
                              'faction': {'name': 'Alliance'}}, None
-            if path == '/profile/wow/character/chytis-chungus/professions':
+            if path == '/profile/wow/character/testg-guildmate/professions':
                 return 200, {'primaries': [{'profession': {'name': 'Mining'}, 'skill_points': 10,
                                             'max_skill_points': 75}]}, None
-            if path == '/profile/wow/character/chytis-chungus/quests/completed':
+            if path == '/profile/wow/character/testg-guildmate/quests/completed':
                 return 200, {'quests': [{'id': 4182}, {'id': 99}, {'id': 4183}]}, None
-            if path.startswith('/profile/wow/character/chytis-chungus/'):
+            if path.startswith('/profile/wow/character/testg-guildmate/'):
                 self.fail(f'guildmate pull requested forbidden subdoc {path}')
             return 404, None, None
         with Tmp() as t:
             con = __import__('sqlite3').connect(t.db)
-            con.execute("INSERT INTO characters(name,surname,region,owner,class) VALUES('Chytis','Chungus','us','guildmate','Warrior')")
+            con.execute("INSERT INTO characters(name,surname,region,owner,class) VALUES('Testg','Guildmate','us','guildmate','Warrior')")
             con.commit(); con.close()
             m.BASE, m.DB = t.d, t.db
             with mock.patch.object(m, '_token'), mock.patch.object(m, 'get', side_effect=g), \
                  mock.patch.object(__import__('sys'), 'argv', ['b', '--date=2026-01-10']), mock.patch('builtins.print'):
                 m.main()
-            paths = [x for x in called if 'chytis-chungus' in x]
+            paths = [x for x in called if 'testg-guildmate' in x]
             self.assertEqual(paths, [
-                '/profile/wow/character/chytis-chungus',
-                '/profile/wow/character/chytis-chungus/professions',
-                '/profile/wow/character/chytis-chungus/quests/completed',
+                '/profile/wow/character/testg-guildmate',
+                '/profile/wow/character/testg-guildmate/professions',
+                '/profile/wow/character/testg-guildmate/quests/completed',
             ])
-            raw_dir = __import__('os').path.join(t.d, 'raw', 'blizzard-api', '2026-01-10', 'chytis-chungus')
+            raw_dir = __import__('os').path.join(t.d, 'raw', 'blizzard-api', '2026-01-10', 'testg-guildmate')
             files = sorted(__import__('os').listdir(raw_dir))
             self.assertEqual(files, ['attunement.json', 'professions.json', 'profile.json'])
             att = __import__('json').load(open(__import__('os').path.join(raw_dir, 'attunement.json')))
@@ -271,7 +271,7 @@ class BlizzardPull(unittest.TestCase):
         with Tmp() as t:
             m.BASE, m.DB = t.d, t.db
             con = __import__('sqlite3').connect(t.db)
-            con.execute("INSERT INTO characters(name,surname,region,owner,class) VALUES('Chytis','Chungus','us','guildmate','Warrior')")
+            con.execute("INSERT INTO characters(name,surname,region,owner,class) VALUES('Testg','Guildmate','us','guildmate','Warrior')")
             con.execute("""INSERT INTO snapshots(character_id,taken_at,source,level,ilvl,gold_copper,gear_json,talents_json,professions_json,extra_json)
                            VALUES(1,'2026-11-23 03:00:00','blizzard-api',47,39,100,'[]','{}',
                                   '[{"name":"Mining","kind":"primaries","skill":10,"max":75,"recipes":0}]',
@@ -281,12 +281,12 @@ class BlizzardPull(unittest.TestCase):
                                   '[{"name":"Blacksmithing","kind":"primaries","skill":1,"max":75,"recipes":0}]',
                                   '{"id":9,"quests_completed":3,"legacy_completed":[{"id":61002}],"last_login_ct":"2026-11-23 02:00 CT"}')""")
             con.commit()
-            raw = __import__('os').path.join(t.d, 'raw', 'blizzard-api', '2026-11-23', 'chytis-chungus')
+            raw = __import__('os').path.join(t.d, 'raw', 'blizzard-api', '2026-11-23', 'testg-guildmate')
             __import__('os').makedirs(raw)
             for fn in ('profile.json', 'professions.json', 'equipment.json', 'quests.json'):
                 open(__import__('os').path.join(raw, fn), 'w').write('{}')
             # leftover old folder should be pruned
-            old = __import__('os').path.join(t.d, 'raw', 'blizzard-api', '2020-01-01', 'chytis-chungus')
+            old = __import__('os').path.join(t.d, 'raw', 'blizzard-api', '2020-01-01', 'testg-guildmate')
             __import__('os').makedirs(old)
             open(__import__('os').path.join(old, 'equipment.json'), 'w').write('{}')
             now = __import__('datetime').datetime(2026, 11, 23, 12, 0, tzinfo=m.CT)

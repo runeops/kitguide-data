@@ -1,0 +1,17 @@
+{
+  "format": "waypoint-tracked-items",
+  "schema_version": 1,
+  "items": [
+    {
+      "item_id": 8170,
+      "name": "Rugged Leather",
+      "targets": [
+        {
+          "character": "Arcanet Runestorm",
+          "goal": 600,
+          "note": "Banked for Galefang's Leatherworking 225-300 before Runestorm drops Skinning (WAYPOINT.md Tracked goals). Nathan set 600 on 2026-11-23, following Wowhead's leveling route (was 800 from fan routes 778-808)."
+        }
+      ]
+    }
+  ]
+}

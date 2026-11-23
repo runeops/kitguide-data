@@ -175,7 +175,7 @@
         }
       ],
       "gold_copper": 914737,
-      "guild": "The Immortal Chungus",
+      "guild": "Test Guild Synthetic",
       "ilvl": null,
       "last_seen_ct": "2026-11-21 21:00 CT",
       "level": 46,
@@ -221,6 +221,35 @@
         "Mastercraft"
       ],
       "surname": "Runestorm",
+      "tracked_items": [
+        {
+          "bags": null,
+          "bags_scanned_ct": null,
+          "bank": null,
+          "bank_scanned_ct": null,
+          "bank_stale": null,
+          "item_id": 8170,
+          "mail": null,
+          "mail_scanned_ct": null,
+          "name": "Rugged Leather",
+          "note": "No Mastercraft inventory scan saved for this character (log in once with Mastercraft on); all counts unknown.",
+          "target": {
+            "goal": 600,
+            "have": null,
+            "met": null,
+            "note": "Banked for Galefang's Leatherworking 225-300 before Runestorm drops Skinning (WAYPOINT.md Tracked goals). Nathan set 600 on 2026-11-23, following Wowhead's leveling route (was 800 from fan routes 778-808).",
+            "remaining": null,
+            "text": "Rugged Leather banked: unknown / 600"
+          },
+          "total": null,
+          "total_status": "unknown",
+          "unknown": [
+            "bags",
+            "bank",
+            "mail"
+          ]
+        }
+      ],
       "writs": null,
       "xp": 120000,
       "xp_max": 124300,
@@ -272,6 +301,28 @@
         "Mastercraft"
       ],
       "surname": "Soulmender",
+      "tracked_items": [
+        {
+          "bags": null,
+          "bags_scanned_ct": null,
+          "bank": null,
+          "bank_scanned_ct": null,
+          "bank_stale": null,
+          "item_id": 8170,
+          "mail": null,
+          "mail_scanned_ct": null,
+          "name": "Rugged Leather",
+          "note": "No Mastercraft inventory scan saved for this character (log in once with Mastercraft on); all counts unknown.",
+          "target": null,
+          "total": null,
+          "total_status": "unknown",
+          "unknown": [
+            "bags",
+            "bank",
+            "mail"
+          ]
+        }
+      ],
       "writs": null,
       "xp": 4100,
       "xp_max": 5500,
@@ -307,6 +358,28 @@
         "Mastercraft"
       ],
       "surname": "Rootweaver",
+      "tracked_items": [
+        {
+          "bags": null,
+          "bags_scanned_ct": null,
+          "bank": null,
+          "bank_scanned_ct": null,
+          "bank_stale": null,
+          "item_id": 8170,
+          "mail": null,
+          "mail_scanned_ct": null,
+          "name": "Rugged Leather",
+          "note": "No Mastercraft inventory scan saved for this character (log in once with Mastercraft on); all counts unknown.",
+          "target": null,
+          "total": null,
+          "total_status": "unknown",
+          "unknown": [
+            "bags",
+            "bank",
+            "mail"
+          ]
+        }
+      ],
       "writs": null,
       "xp": 0,
       "xp_max": 400,
@@ -340,6 +413,7 @@
         "professions": "Character not in Mastercraft or Polestar SavedVariables.",
         "race": "Character not in Mastercraft or Polestar SavedVariables.",
         "rested_xp": "Character not in Mastercraft or Polestar SavedVariables.",
+        "tracked_items": "Character not in Mastercraft or Polestar SavedVariables.",
         "writs": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp_max": "Character not in Mastercraft or Polestar SavedVariables.",
@@ -350,9 +424,75 @@
       "professions": null,
       "race": null,
       "rested_xp": null,
-      "slug": "arcanet-veilwind",
+      "slug": "arcanet-galefang",
       "sources": [],
-      "surname": "Veilwind",
+      "surname": "Galefang",
+      "tracked_items": null,
+      "writs": null,
+      "xp": null,
+      "xp_max": null,
+      "zone": null
+    },
+    {
+      "class": "Paladin",
+      "commerce_authority": null,
+      "display_name": "Arcanet Oathforge",
+      "faction": null,
+      "gear": null,
+      "gold_copper": 12,
+      "guild": null,
+      "ilvl": null,
+      "last_seen_ct": "2026-11-07 19:06 CT",
+      "level": 2,
+      "lockouts": null,
+      "missing": {
+        "commerce_authority": "No reputation scan saved by Mastercraft for this character.",
+        "faction": "Not saved by Mastercraft.",
+        "gear": "No Mastercraft gear scan saved for this character.",
+        "guild": "Mastercraft saved no guild (not in one, or not read yet).",
+        "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
+        "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "played_seconds": "Mastercraft has no /played answer saved yet.",
+        "professions": "No profession list saved by Mastercraft or Polestar.",
+        "race": "Not saved by Mastercraft.",
+        "rested_xp": "Not saved by Mastercraft.",
+        "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on).",
+        "xp": "Not saved by Mastercraft.",
+        "xp_max": "Not saved by Mastercraft.",
+        "zone": "Not saved by Mastercraft."
+      },
+      "name": "Arcanet",
+      "played_seconds": null,
+      "professions": null,
+      "race": null,
+      "rested_xp": null,
+      "slug": "arcanet-oathforge",
+      "sources": [
+        "Mastercraft"
+      ],
+      "surname": "Oathforge",
+      "tracked_items": [
+        {
+          "bags": null,
+          "bags_scanned_ct": null,
+          "bank": null,
+          "bank_scanned_ct": null,
+          "bank_stale": null,
+          "item_id": 8170,
+          "mail": null,
+          "mail_scanned_ct": null,
+          "name": "Rugged Leather",
+          "note": "No Mastercraft inventory scan saved for this character (log in once with Mastercraft on); all counts unknown.",
+          "target": null,
+          "total": null,
+          "total_status": "unknown",
+          "unknown": [
+            "bags",
+            "bank",
+            "mail"
+          ]
+        }
+      ],
       "writs": null,
       "xp": null,
       "xp_max": null,
@@ -372,7 +512,7 @@
   "format": "waypoint-daily-snapshot",
   "pc_reason": null,
   "pc_status": "ok",
-  "schema_version": 2,
+  "schema_version": 3,
   "sections": {
     "ah_writs": "unavailable",
     "characters": "ok",
@@ -384,8 +524,33 @@
       "bytes": 5681,
       "file": "SavedVariables/Mastercraft.lua",
       "modified_ct": "2026-11-22 01:00 CT",
-      "sha256": "c6ae601666de6637afe7461f4e621f98bba24658df215dbc6ed69705193f3711"
+      "sha256": "06bb123ee26f847cd54f424a1e471214cd74ed3bb2b7b339f27beccb09713019"
     }
   ],
-  "timezone": "America/Chicago"
+  "timezone": "America/Chicago",
+  "tracked_characters_config": {
+    "characters": [
+      "Arcanet Runestorm",
+      "Arcanet Soulmender",
+      "Arcanet Rootweaver",
+      "Arcanet Galefang",
+      "Arcanet Oathforge"
+    ],
+    "file": "tracked_characters.json (default)",
+    "sha256": "52481dd483481dc68293ef8bb2d3195b7db77076e4b9d3559846b0a66ef6b389"
+  },
+  "tracked_items_config": {
+    "file": "tracked_items.json (default)",
+    "item_ids": [
+      8170
+    ],
+    "sha256": "49838f3e410393b1edc22848d39a0e7c68317a396e7e81e7185689b90899e0b2"
+  },
+  "warnings": [
+    {
+      "code": "tracked_character_not_found",
+      "section": "characters",
+      "text": "Arcanet Galefang is in the tracked-characters config but neither Mastercraft nor Polestar saved it (not logged in with the addons yet, or the name differs)."
+    }
+  ]
 }
