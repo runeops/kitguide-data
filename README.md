@@ -97,7 +97,13 @@ Guildmates are stored with level, class, professions, last login, item level, an
 
 ## Official Forever news (T-006)
 
-`waypoint/news_feed.py` polls Blizzard's public Forever news feed (`news.blizzard.com/en-us/api/news/blizzard?feedCxpProductIds[]=world-of-warcraft-forever`, no sign-in, no key) into `news_seen`. Each poll makes one request and reads page 1 only (the newest 24 items); the feed ignores offset parameters, so there is no paging. It stores only items that name WoW: Forever, with the official `newsUrl`, `kind='official'`, and `reported_at` NULL. A changed living page (e.g. the hotfixes article) gets a new row.
+`waypoint/news_feed.py` polls Blizzard's public Forever news feed (`news.blizzard.com/en-us/api/news/blizzard?feedCxpProductIds[]=world-of-warcraft-forever`, no sign-in, no key) into `news_seen`.
+
+- **Page 1 only.** Each poll makes one request and reads the newest 24 items. The feed ignores offset parameters, so there is no paging. When the feed says `hasNextPage` (it always does today), the poll logs a warning on stderr and still exits 0.
+- **Forever only.** An item is stored only if its title or summary names the game: "WoW: Forever", "WoW Forever", "World of Warcraft®: Forever", "WoW – Forever" and similar.
+- **Official URLs only.** The stored url is the item's `newsUrl`, and only if it is https on exactly `news.blizzard.com` or `worldofwarcraft.blizzard.com`, with no userinfo, port, whitespace or backslash.
+- **One row per version.** The content hash covers url, title and summary, not `lastUpdated`. A living page such as the hotfixes article gets a new row only when its text changes, and `unreported` marks it `is_update: true`.
+- **New rows are unreported.** The poller writes `reported_at` as NULL on purpose. The column's default would stamp the current time, so a row someone appends by hand looks already reported.
 
 What the 5 PM digest routine should run:
 
@@ -108,4 +114,8 @@ python3 -m waypoint.news_feed unreported --db waypoint.db  # JSON rows in publis
 python3 -m waypoint.news_feed mark-reported --db waypoint.db --ids <ids from unreported>
 ```
 
-If `unreported` prints nothing, send nothing. Any error exits 2 with a `news_feed:` line on stderr. Podcasts and livestream transcripts are still the routine's own job.
+If `unreported` prints nothing, send nothing. The routine should stop appending to `news_seen` itself; the script owns official rows. Running `mark-reported` again on ids that are already reported exits 0 and changes nothing. Unknown or non-official ids exit 2 and change nothing.
+
+First run: `python3 -m waypoint.news_feed seed --db waypoint.db` polls page 1 and marks every current feed item reported without listing it, so the first digest skips the backlog. Running it again changes nothing.
+
+Any error exits 2 with a `news_feed:` line on stderr: a missing `--db` file (it is never created), an empty or oversized feed (over 2 MB), an unparsable URL, a redirect off the official host, bad `--ids` or bad `--now`. Podcasts and livestream transcripts are still the routine's own job.
