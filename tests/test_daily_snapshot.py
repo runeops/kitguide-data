@@ -359,7 +359,7 @@ class StdlibFallbacks(unittest.TestCase):
         import importlib.util
         spec = importlib.util.spec_from_file_location("ec", os.path.join(ROOT, "scripts", "export_companion.py"))
         ec = importlib.util.module_from_spec(spec); spec.loader.exec_module(ec)
-        for n, s in (("Arcanet", "Runestorm"), ("Polly", "Pickpockette"), ("Shock Dog", None)):
+        for n, s in (("Arcanet", "Runestorm"), ("Testp", "Guildmate"), ("Test Dog", None)):
             self.assertEqual(ds._BundledCompanion.slug_of(n, s), ec.slug_of(n, s))
         doc = {"b": [1, {"é": None}], "a": "ü"}
         self.assertEqual(ds._BundledCompanion._dump(doc), ec._dump(doc))

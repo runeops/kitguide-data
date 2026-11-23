@@ -21,7 +21,7 @@ class Tmp:
         con.execute("INSERT INTO characters(name,surname,region,owner,class,race,faction) "
                     "VALUES('Arcanet','Runestorm','us','Nathan','Shaman','Dwarf','Alliance')")
         con.execute("INSERT INTO characters(name,surname,region,owner,class) "
-                    "VALUES('Chytis','Chungus','us','guildmate','Warrior')")
+                    "VALUES('Testg','Guildmate','us','guildmate','Warrior')")
         con.execute("""INSERT INTO snapshots(character_id,taken_at,source,level,ilvl,gold_copper,gear_json,professions_json,extra_json)
                        VALUES(1,'2026-11-22 20:00:00','armory',46,38,500,NULL,NULL,NULL)""")
         con.execute("""INSERT INTO snapshots(character_id,taken_at,source,level,ilvl,gold_copper,gear_json,professions_json,extra_json)
@@ -78,7 +78,7 @@ class CompanionExport(unittest.TestCase):
                         'weekly_items', 'professions', 'guildmate_synergy'):
                 self.assertIn(key, data)
             slugs = [c['slug'] for c in data['characters']]
-            self.assertEqual(slugs, ['chytis-chungus', 'arcanet-runestorm'] if slugs[0].startswith('c') and False else slugs)
+            self.assertEqual(slugs, ['testg-guildmate', 'arcanet-runestorm'] if slugs[0].startswith('c') and False else slugs)
             # owner guildmate sorts before Nathan? 'guildmate' < 'Nathan' is False because uppercase N is before lowercase in ASCII? 
             # 'Nathan' < 'guildmate' because 'N' (78) < 'g' (103). Sort is owner, name, surname, id.
             owners = [c['owner'] for c in data['characters']]

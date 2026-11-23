@@ -3137,7 +3137,7 @@
         }
       ],
       "gold_copper": 268426,
-      "guild": "The Immortal Chungus",
+      "guild": "Test Guild Synthetic",
       "ilvl": null,
       "last_seen_ct": "2026-11-22 20:45 CT",
       "level": 47,
@@ -3511,7 +3511,7 @@
       "bytes": 6367,
       "file": "SavedVariables/Mastercraft.lua",
       "modified_ct": "2026-11-23 03:09 CT",
-      "sha256": "e1ad28fc5b6e9a3376a4a1fcc60f5b21e0c07b3354b4c6a7b4a0002253dcaeb5"
+      "sha256": "a216aa32d93822e48f62edc1299a1c2da4239da0463bc8a711f5cef6a7a16284"
     },
     {
       "addon": "Polestar",

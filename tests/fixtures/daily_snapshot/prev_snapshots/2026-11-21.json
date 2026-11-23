@@ -175,7 +175,7 @@
         }
       ],
       "gold_copper": 914737,
-      "guild": "The Immortal Chungus",
+      "guild": "Test Guild Synthetic",
       "ilvl": null,
       "last_seen_ct": "2026-11-21 21:00 CT",
       "level": 46,
@@ -524,7 +524,7 @@
       "bytes": 5681,
       "file": "SavedVariables/Mastercraft.lua",
       "modified_ct": "2026-11-22 01:00 CT",
-      "sha256": "c6ae601666de6637afe7461f4e621f98bba24658df215dbc6ed69705193f3711"
+      "sha256": "06bb123ee26f847cd54f424a1e471214cd74ed3bb2b7b339f27beccb09713019"
     }
   ],
   "timezone": "America/Chicago",
