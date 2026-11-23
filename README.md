@@ -94,3 +94,18 @@ For a live dry run that cannot write to the database, add `--no-db` (it opens `w
 
 Guildmates are stored with level, class, professions, last login, item level, and Onyxia attunement progress only. The pull fetches completed quests for them solely to score the Onyxia chain; the rest of the quest list is discarded and is not written to raw files or the database. Attunement quest ids live in `scripts/onyxia_attunement.py` and are currently unverified Forever ids (Classic ids, plus Forever community id 98325 for Blood and Thunder).
 
+
+## Official Forever news (T-006)
+
+`waypoint/news_feed.py` polls Blizzard's public Forever news feed (`news.blizzard.com/en-us/api/news/blizzard?feedCxpProductIds[]=world-of-warcraft-forever`, no sign-in, no key) into `news_seen`. It stores only items that name WoW: Forever, with the official `newsUrl`, `kind='official'`, and `reported_at` NULL. A changed living page (e.g. the hotfixes article) gets a new row.
+
+What the 5 PM digest routine should run:
+
+```bash
+python3 -m waypoint.news_feed poll --db waypoint.db        # JSON counts on stdout
+python3 -m waypoint.news_feed unreported --db waypoint.db  # JSON rows in publish order; prints nothing if nothing new
+# write the digest from those rows only (cite each row's url), then:
+python3 -m waypoint.news_feed mark-reported --db waypoint.db --ids <ids from unreported>
+```
+
+If `unreported` prints nothing, send nothing. Any error exits 2 with a `news_feed:` line on stderr. Podcasts and livestream transcripts are still the routine's own job.
