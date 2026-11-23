@@ -19,11 +19,18 @@ Usage:
   --no-db  skip DB writes   --date YYYY-MM-DD  raw folder name (default today)
   --tracked-characters PATH  Nathan's roster (default config/tracked_characters.json)
 Default targets (T-005): Nathan's roster from config/tracked_characters.json (the
-same list the PC snapshot uses) plus every owner='guildmate' row. A characters
-row in neither (deleted Veilwind) is history only, not pulled. Without --no-db
-the run first seeds Galefang and Oathforge in `characters` if missing
+same list the PC snapshot uses; names matched case-insensitively) plus every
+owner='guildmate' row. A characters row in neither (deleted Veilwind) is history
+only, not pulled; a roster name with no characters row is printed as a warning.
+Without --no-db the run first seeds missing roster characters in `characters`
 (waypoint.roster, INSERT only). A 404 (under level 10 or hidden) is recorded in
 summary.json and is not a failure; no snapshot row is written for it.
+Explicit slugs never use the roster: a slug with a characters row keeps that
+row's owner (an off-roster Nathan row such as Veilwind is pulled as Nathan's),
+an unknown slug is pulled as a guildmate (as before).
+--no-db (T-005 change, scope 4): still never writes, but the default target set
+is the roster-filtered one above and nothing is seeded, so a roster character
+missing from the database is not pulled in --no-db until a DB run seeds it.
 Output: raw/blizzard-api/<date>/<slug>/<doc>.json, snapshots rows source='blizzard-api',
         summary at raw/blizzard-api/<date>/summary.json
 Guildmates (owner='guildmate') fetch profile, professions, and completed quests.
@@ -39,6 +46,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from onyxia_attunement import attunement_from_docs, slim_completed_quests
 from waypoint import roster as roster_seed, tracked_items
+from waypoint.daily_snapshot import InputRefused, check_input_path
 
 CT = ZoneInfo('America/Chicago')
 
@@ -102,16 +110,23 @@ def get(path, ns, **params):
 def load_roster(path):
     """Nathan's roster ((name, surname), ...) from config/tracked_characters.json or PATH; exits on a bad file."""
     try:
-        return tracked_items.load_characters(path)
-    except tracked_items.TrackedConfigError as e:
+        if path is not None:
+            check_input_path(path, '--tracked-characters')
+        return roster_seed.load(path)
+    except (tracked_items.TrackedConfigError, InputRefused) as e:
         sys.exit(f'roster: {e}')
 
 def default_targets(con, roster=None):
     """US rows that are in Nathan's roster or owned by a guildmate. roster=None: every US row (old behavior)."""
     rows = con.execute("SELECT id,name,surname,owner FROM characters WHERE region='us'").fetchall()
-    keep = None if roster is None else set(roster)
+    keep = None if roster is None else {(n.lower(), s.lower()) for n, s in roster}
+    if keep is not None:
+        have = {((n or '').lower(), (s or '').lower()) for _, n, s, _ in rows}
+        for n, s in roster:
+            if (n.lower(), s.lower()) not in have:
+                print(f'roster: {n} {s} is not in characters; not pulled (a DB run seeds it)')
     return [(cid, f'{n}-{s}'.lower().replace(' ', '-'), owner) for cid, n, s, owner in rows
-            if s and (keep is None or owner == 'guildmate' or (n, s) in keep)]
+            if s and (keep is None or owner == 'guildmate' or (n.lower(), s.lower()) in keep)]
 
 def ensure_char(con, first, surname, owner, cls=None, race=None, faction=None):
     row = con.execute("SELECT id FROM characters WHERE name=? AND surname=? AND region='us'", (first, surname)).fetchone()
@@ -672,7 +687,8 @@ def main():
         i += 1
     if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', date):
         sys.exit(f'--date must be YYYY-MM-DD, got {date!r}')
-    nathan_roster = load_roster(roster_path)  # before login, so a bad roster leaves nothing behind
+    # Before login, so a bad roster leaves nothing behind. Not needed for --no-db with explicit slugs.
+    nathan_roster = None if (no_db and args) else load_roster(roster_path)
     _token()  # before creating the dated folder, so a failed login leaves no folder that looks like a pull
     outdir = os.path.join(BASE, 'raw', 'blizzard-api', date); os.makedirs(outdir, exist_ok=True)
     # --no-db opens the database read-only (or not at all if it is missing), so it can never write.
@@ -682,7 +698,7 @@ def main():
         con = sqlite3.connect(DB)
         con.execute('PRAGMA foreign_keys=ON')
         ensure_schema(con)
-        seeded = roster_seed.seed(con)
+        seeded = roster_seed.seed(con, nathan_roster)
         if seeded:
             con.commit()
             print('seeded characters:', ', '.join(seeded))
@@ -705,9 +721,12 @@ def main():
     legacy = legacy_ids(outdir)
     report['legacy_achievement_ids_found'] = len(legacy)
 
-    targets = default_targets(con, nathan_roster) if con else []
     if args:
-        targets = [t for t in targets if t[1] in args] + [(None, a, 'guildmate') for a in args if a not in [t[1] for t in targets]]
+        # Explicit slugs: every us row keeps its own owner (roster not used); unknown slugs are guildmates as before.
+        known = {t[1]: t for t in (default_targets(con, None) if con else [])}
+        targets = [known.get(a, (None, a, 'guildmate')) for a in args]
+    else:
+        targets = default_targets(con, nathan_roster) if con else []
     for cid, slug, owner in targets:
         subdocs = GUILDMATE_SUBDOCS if owner == 'guildmate' else SUBDOCS
         st, docs = pull_char(slug, outdir, subdocs=subdocs, slim_attunement_quests=(owner == 'guildmate'))

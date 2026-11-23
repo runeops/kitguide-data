@@ -7,8 +7,8 @@ The working agreement for any agent (Claude Code, Codex, or otherwise) is in [WA
 ## Layout
 
 - `WAYPOINT.md` — model-agnostic spec, hard rules, data sources, report format
-- `scripts/blizzard_pull.py` — daily Blizzard Profile API pull; default targets are Nathan's roster in `config/tracked_characters.json` (`--tracked-characters PATH`) plus `owner='guildmate'` rows, and a DB run seeds Galefang + Oathforge if missing (T-005). A 404 (under level 10 or hidden) is expected, not a failure
-- `waypoint/import_snapshot.py` — T-005: `python3 -m waypoint.import_snapshot --date YYYY-MM-DD` appends `snapshots/<date>.json` (v3) to `waypoint.db` as `pc-snapshot` rows (taken_at `<date> 00:00:00`, insert-only, skips rows already imported) and seeds Galefang + Oathforge (`waypoint/roster.py`)
+- `scripts/blizzard_pull.py` — daily Blizzard Profile API pull; default targets are Nathan's roster in `config/tracked_characters.json` (`--tracked-characters PATH`) plus `owner='guildmate'` rows, and a DB run seeds missing roster characters (T-005). A 404 (under level 10 or hidden) is expected, not a failure
+- `waypoint/import_snapshot.py` — T-005: `python3 -m waypoint.import_snapshot --date YYYY-MM-DD` appends `snapshots/<date>.json` (v3) to `waypoint.db` as `pc-snapshot` rows (taken_at = latest `sources[].modified_ct`, else `<date> 00:00:00`; insert-only, skips rows already imported and warns if the file changed) after seeding missing roster characters from `config/tracked_characters.json` (`waypoint/roster.py`), all in one transaction
 - `scripts/write_snapshots.py` — one-shot SavedVariables snapshot import (23 Nov 2026); not a general tool
 - `routines/` — saved prompts for the daily report and the official news digest
 - `db/schema.sql` — SQLite schema for `waypoint.db` (no row data)

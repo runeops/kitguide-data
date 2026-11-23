@@ -405,8 +405,9 @@ class BlizzardRoster(unittest.TestCase):
         con = bp_db(self.db)
         roster.seed(con, roster.load()); con.commit()
         slugs = {s: o for _, s, o in m.default_targets(con, m.load_roster(None))}
-        self.assertEqual(slugs, {"arcanet-runestorm": "Nathan", "arcanet-galefang": "Nathan",
-                                 "arcanet-oathforge": "Nathan", "testg-guildmate": "guildmate"})
+        # The seed now covers the whole config roster (review #10: no second hard-coded list).
+        self.assertEqual(slugs, {"arcanet-runestorm": "Nathan", "arcanet-soulmender": "Nathan", "arcanet-rootweaver": "Nathan",
+                                 "arcanet-galefang": "Nathan", "arcanet-oathforge": "Nathan", "testg-guildmate": "guildmate"})
         con.close()
 
     def test_tracked_characters_override(self):
