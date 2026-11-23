@@ -1,0 +1,22 @@
+{
+  "as_of": "2026-11-23T20:08:00Z",
+  "format": "waypoint-ah-prices",
+  "house": "us-110",
+  "house_id": 110,
+  "house_key": 2,
+  "prices": {
+    "15407": {
+      "median_unit": 285000,
+      "min_unit": 271050,
+      "quantity": 12
+    },
+    "8170": {
+      "median_unit": 150,
+      "min_unit": 120,
+      "quantity": 840
+    }
+  },
+  "region": "us",
+  "schema_version": 1,
+  "source": "synthetic T-004 fixture in the forever-ah.com /v1 market shape (credit: Forever AH, Blizzard Battle.net API)"
+}
