@@ -63,7 +63,7 @@
       "description": "Things the report should mention instead of silently skipping, e.g. a tracked character neither addon saved, or a tracked-item target whose character is not in the saved data.",
       "items": {"type": "object", "additionalProperties": false, "required": ["section", "code", "text"],
         "properties": {"section": {"type": "string", "enum": ["characters"]},
-                       "code": {"type": "string", "enum": ["tracked_character_not_found", "target_character_not_found", "target_character_not_tracked", "target_duplicate", "pc_config_mismatch"]},
+                       "code": {"type": "string", "enum": ["tracked_character_not_found", "target_character_not_found", "target_character_not_tracked", "target_duplicate", "pc_config_mismatch", "polestar_name_collision"]},
                        "text": {"type": "string", "minLength": 1, "maxLength": 300}}}
     }
   },

@@ -31,6 +31,10 @@
     - warning codes `target_duplicate` (two targets match one character and
       item; the first wins) and `pc_config_mismatch` (--pc-json output used a
       roster or tracked-items config other than the box's: re-copy the zip).
+    - Polestar entries are keyed by their saved full `name` (older entries are
+      keyed "Name-Realm" but carry it), else by the raw key for exact lookup
+      only. Two entries with one name: the newest `seen` wins (ties: lowest
+      key), with a `polestar_name_collision` warning.
   A v2 or v1 snapshot is never diffed against: `day_diff` exits 2 naming both
   versions.
 

@@ -198,6 +198,51 @@ class Targets(Base):
         self.assertEqual([(r["sources"], r["display_name"]) for r in rows], [([], None), (["Polestar"], "Testq Named")])
         self.assertEqual({w["code"] for w in warnings}, {"tracked_character_not_found", "target_character_not_found"})
 
+    def ps_build(self, lua, targets, characters):
+        from waypoint import lua_sv, sv_characters
+        ps = lua_sv.parse_text(lua)
+        cfg = tracked_items.load(self.cfg(targets))
+        return sv_characters.build_characters_full(
+            {"Polestar": ps}, ds._BundledCompanion.slug_of, writs=[], tracked_config=cfg, report_date="2026-11-23",
+            characters=characters)
+
+    def test_polestar_name_realm_key_with_name(self):
+        """Re-check #10: an older "Name-Realm" key that saved `name` is found by that name,
+        matches targets and gives display_name (none of it from the key)."""
+        rows, warnings = self.ps_build('''PolestarDB = { ["alts"] = { ["chars"] = {
+            ["Testr Realmed-Oldrealm"] = { ["name"] = "Testr Realmed", ["level"] = 7, ["seen"] = 5 },
+        } } }''', [{"character": "Testr Realmed", "goal": 5}], (("Testr", "Realmed"),))
+        r = rows[0]
+        self.assertEqual((r["sources"], r["display_name"], r["level"]), (["Polestar"], "Testr Realmed", 7))
+        self.assertEqual(warnings, [])  # target matched, character found
+        self.assertIsNone(r["tracked_items"])  # Polestar has no inventory; Mastercraft-only field
+        self.assertNotIn("Oldrealm", json.dumps(rows))
+
+    def test_polestar_key_without_name_is_lookup_only(self):
+        rows, warnings = self.ps_build('''PolestarDB = { ["alts"] = { ["chars"] = {
+            ["Tests Keyonly"] = { ["level"] = 4, ["seen"] = 5 },
+            ["Testt Short"] = { ["name"] = "Testt", ["level"] = 3, ["seen"] = 5 },
+        } } }''', [{"character": "Tests Keyonly", "goal": 5}], (("Tests", "Keyonly"), ("Testt", "Short")))
+        # found by exact key, but unnamed: no display_name, and the key never matches a target
+        self.assertEqual([(r["sources"], r["display_name"], r["level"]) for r in rows],
+                         [(["Polestar"], None, 4), (["Polestar"], None, 3)])  # a first-name-only `name` is not a full name
+        self.assertEqual([w["code"] for w in warnings], ["target_character_not_found"])
+
+    def test_polestar_name_collision_is_pinned(self):
+        """Two entries saving one name: newest `seen` wins (ties: lowest key), with a warning."""
+        lua = '''PolestarDB = { ["alts"] = { ["chars"] = {
+            ["Testc Twice-Oldrealm"] = { ["name"] = "Testc Twice", ["level"] = 2, ["seen"] = %s },
+            ["Testc Twice"] = { ["name"] = "Testc Twice", ["level"] = 9, ["seen"] = 5 },
+        } } }'''
+        for old_seen, level, kept, dropped in ((1, 9, "Testc Twice", "Testc Twice-Oldrealm"),
+                                               (8, 2, "Testc Twice-Oldrealm", "Testc Twice"),
+                                               (5, 9, "Testc Twice", "Testc Twice-Oldrealm")):  # tie: lowest key
+            rows, warnings = self.ps_build(lua % old_seen, [], (("Testc", "Twice"),))
+            self.assertEqual(rows[0]["level"], level, old_seen)
+            self.assertEqual(warnings, [{"section": "characters", "code": "polestar_name_collision",
+                                         "text": f"Polestar saved 2 entries named Testc Twice: using the newest "
+                                                 f"({kept!r}), ignoring {dropped!r}."}])
+
     def test_missing_target_character_warns(self):
         doc, rows = self.rows()
         codes = {(w["code"], w["text"].split(" for ")[1].split(":")[0]) for w in doc["warnings"]}
