@@ -4,14 +4,16 @@
                                        [--tracked-items PATH] [--json]
 
 Prints, for example:
-    Rugged Leather banked: 137 / 600 · us-111 min buyout 1s 20c each (840 listed)
+    Testa Banker: Rugged Leather banked: 137 / 600 · us-111 min buyout 1s 20c each (840 listed)
     Cured Rugged Hide (15407): us-111 min buyout 27g 10s 50c each (12 listed). Re-price before Leatherworking 270.
     us-111 prices as of 2026-11-23 14:08 CT (Forever AH, Blizzard Battle.net API).
 
 The banked text is the snapshot's own characters[].tracked_items[].target.text
-(T-003), so an unknown count stays "unknown", never 0. When the snapshot has no
-target row for 8170 (pc_status no_data, or the character was not saved) the
-goal comes from the tracked-items config and the count is "unknown". An item
+(T-003), so an unknown count stays "unknown", never 0. Every goal line starts
+with the character's name. Each configured 8170 target gets a line: when the
+snapshot has no row for it (pc_status no_data, or the character was not saved)
+the goal comes from the config and the count is "unknown". A GUID target is
+labelled "tracked character (by GUID)"; a raw GUID is never printed. An item
 with no us-111 listing is "no listing", never 0c. Prices from after the report
 date are not used; prices more than ah_writs.STALE_AFTER_DAYS CT days old are
 marked STALE. Reads files only; no network, no database. Box-only (not in the PC zip).
@@ -30,6 +32,7 @@ from .schema_check import DAILY_FORMAT, DAILY_SCHEMA, DAILY_VERSION, SchemaError
 LEATHER_ID, HIDE_ID = 8170, 15407
 HIDE_NOTE = "Re-price before Leatherworking 270."
 CREDIT = "Forever AH, Blizzard Battle.net API"
+GUID_LABEL = "tracked character (by GUID)"
 
 
 class ReportError(ValueError):
@@ -88,21 +91,36 @@ def build(snapshot: dict, prices_doc: dict | None, tracked: dict) -> dict:
     rows = [(c.get("display_name") or f"{c['name']} {c['surname']}", t)
             for c in snapshot["characters"] for t in (c.get("tracked_items") or [])
             if t["item_id"] == LEATHER_ID and t.get("target")]
-    if rows:
-        for who, t in rows:
-            lines.append(f"{t['target']['text']} · us-111 {ptext}")
-            items.append(dict(item_id=LEATHER_ID, name=t["name"], character=who, have=t["target"]["have"],
-                              goal=t["target"]["goal"], **pfields))
-    else:
-        for item in tracked["items"]:
-            if item["item_id"] != LEATHER_ID:
+    used = set()
+
+    def emit_row(i):
+        who, t = rows[i]
+        used.add(i)
+        lines.append(f"{who}: {t['target']['text']} · us-111 {ptext}")
+        items.append(dict(item_id=LEATHER_ID, name=t["name"], character=who, have=t["target"]["have"],
+                          goal=t["target"]["goal"], **pfields))
+
+    # One line per configured target, in config order: its snapshot row, or "unknown" if absent.
+    for item in tracked["items"]:
+        if item["item_id"] != LEATHER_ID:
+            continue
+        for tg in item["targets"]:
+            if tg.get("character") is not None:
+                want = tg["character"].strip().casefold()
+                hit = next((i for i, (who, _) in enumerate(rows) if i not in used and who.strip().casefold() == want), None)
+            else:  # GUID target: the snapshot has no GUIDs; take the unclaimed row with the same goal
+                hit = next((i for i, (_, t) in enumerate(rows) if i not in used and t["target"]["goal"] == tg["goal"]), None)
+            if hit is not None:
+                emit_row(hit)
                 continue
-            for tg in item["targets"]:
-                who = tg.get("character") or tg.get("guid")
-                lines.append(f"{item['name']} banked: unknown / {tg['goal']} ({who}: no PC data today) · us-111 {ptext}")
-                items.append(dict(item_id=LEATHER_ID, name=item["name"], character=who, have=None,
-                                  goal=tg["goal"], **pfields))
-    if not rows and not items:  # nothing tracked for 8170: still show the price
+            who = tg.get("character") or GUID_LABEL  # never print a raw GUID
+            lines.append(f"{who}: {item['name']} banked: unknown / {tg['goal']} (no PC data today) · us-111 {ptext}")
+            items.append(dict(item_id=LEATHER_ID, name=item["name"], character=who, have=None,
+                              goal=tg["goal"], **pfields))
+    for i in range(len(rows)):  # snapshot targets the config no longer lists: still shown, named
+        if i not in used:
+            emit_row(i)
+    if not items:  # nothing tracked for 8170: still show the price
         lines.append(f"{ah_prices.LEATHER[LEATHER_ID]} ({LEATHER_ID}): us-111 {ptext}.")
         items.append(dict(item_id=LEATHER_ID, name=ah_prices.LEATHER[LEATHER_ID], character=None, have=None,
                           goal=None, **pfields))

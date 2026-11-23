@@ -8,7 +8,20 @@
 to waypoint.db (house us-111 only; rows with the same item / house / scanned_at
 / source are skipped, never updated). --load appends an existing cache file.
 The database must already exist ($WAYPOINT_DB or /workspace/waypoint/waypoint.db);
-it is never created here.
+it is never created here. A missing or broken database never blocks the fetch.
+
+Rows: scanned_at is the house as_of converted to America/Chicago local time,
+"YYYY-MM-DD HH:MM:SS" (the format of the legacy ah_prices rows). In the
+November fall-back hour two as_of values share one CT string; the second is
+skipped as a repeat. min_buyout = min_unit, market_value = median_unit,
+quantity = listed quantity, source = 'forever-ah'. Each run is one
+BEGIN IMMEDIATE transaction with INSERT ... WHERE NOT EXISTS, so concurrent
+runs cannot duplicate a row.
+
+Exit codes: 0 ok; 2 fetch or input failure (bad/wrong-house prices, bad as_of,
+network), nothing written; 3 the cache file was written (or, with --load, the
+file is valid) but the database append failed (missing, locked, read-only,
+wrong table), nothing appended. Rerun with --load to append the cache later.
 
 Source: forever-ah.com's public JSON API (no key, read-only; it asks for about
 one request a second, caching, and credit to "Forever AH" and Blizzard's
@@ -23,6 +36,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import pathlib
 import sqlite3
 import sys
 import tempfile
@@ -44,10 +58,16 @@ SCHEMA = "v1/ah-prices.schema.json"
 LEATHER = {8170: "Rugged Leather", 15407: "Cured Rugged Hide"}
 DB_SOURCE = "forever-ah"
 DEFAULT_DB = "/workspace/waypoint/waypoint.db"
+DB_TIMEOUT_S = 10.0
+EXIT_FETCH, EXIT_DB = 2, 3
 
 
 class PricesError(ValueError):
     """Prices file missing, malformed, or for the wrong house."""
+
+
+class DbError(PricesError):
+    """The database is missing, locked, read-only, or lacks ah_prices."""
 
 
 def load_prices(path: str) -> tuple[dict, bytes]:
@@ -92,45 +112,70 @@ def fetch_ids(loaded=None) -> list[int]:
     return sorted(set(ah_writs.price_ids(loaded or ah_writs.load_writs())) | set(LEATHER))
 
 
+def scanned_at_ct(as_of: str) -> str:
+    """House as_of (UTC 'YYYY-MM-DDTHH:MM:SSZ') -> CT local 'YYYY-MM-DD HH:MM:SS'. Raises PricesError."""
+    from . import sv_characters
+    from .ah_writs import PricesInvalid, parse_as_of
+    try:
+        epoch = parse_as_of(as_of).timestamp()
+    except PricesInvalid as exc:
+        raise PricesError(str(exc)) from None
+    return sv_characters.ct_datetime(epoch).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _db_uri(db_path: str) -> str:
+    """file: URI with the path percent-escaped (?, #, % are path characters here)."""
+    return pathlib.Path(os.path.abspath(db_path)).as_uri() + "?mode=rw"
+
+
 def _open_db(db_path: str):
-    """Open an existing database read-write; never create one. Raises PricesError."""
+    """Open an existing database read-write; never create one. Raises DbError."""
     name = os.path.basename(db_path)
     if not os.path.isfile(db_path):
-        raise PricesError(f"database {name} not found (set --db or WAYPOINT_DB); not creating one")
+        raise DbError(f"database {name} not found (set --db or WAYPOINT_DB); not creating one")
     try:
-        con = sqlite3.connect(f"file:{os.path.abspath(db_path)}?mode=rw", uri=True)
+        con = sqlite3.connect(_db_uri(db_path), uri=True, timeout=DB_TIMEOUT_S, isolation_level=None)
         cols = {r[1] for r in con.execute("PRAGMA table_info(ah_prices)")}
     except sqlite3.Error as exc:
-        raise PricesError(f"database {name}: {exc}") from None
+        raise DbError(f"database {name}: {exc}") from None
     need = {"item_id", "house", "scanned_at", "min_buyout", "market_value", "quantity", "source"}
     if not need <= cols:
         con.close()
-        raise PricesError(f"database {name}: ah_prices table missing or lacks {sorted(need - cols)}")
+        raise DbError(f"database {name}: ah_prices table missing or lacks {sorted(need - cols)}")
     return con
 
 
+INSERT_SQL = ("INSERT INTO ah_prices(item_id,house,scanned_at,min_buyout,market_value,quantity,source) "
+              "SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM ah_prices "
+              "WHERE item_id=? AND house=? AND scanned_at=? AND source=?)")
+
+
 def append_db(doc: dict, db_path: str) -> tuple[int, int]:
-    """Append one ah_prices row per priced item (house us-111, scanned_at = the house as_of).
+    """Append one ah_prices row per priced item (house us-111, scanned_at = as_of in CT local time).
     Insert-only: a row with the same item / house / scanned_at / source is skipped, never changed.
-    -> (appended, already there). Raises PricesError before writing anything."""
+    One BEGIN IMMEDIATE transaction: all rows or none.
+    -> (appended, already there). Raises PricesError (bad doc) or DbError, before writing anything."""
     check_doc(doc)
+    scanned = scanned_at_ct(doc["as_of"])
     con = _open_db(db_path)
     added = skipped = 0
     try:
-        with con:  # one transaction: all rows or none
+        con.execute("BEGIN IMMEDIATE")
+        try:
             for key, p in sorted(doc["prices"].items(), key=lambda kv: int(kv[0])):
-                ident = (int(key), HOUSE, doc["as_of"], DB_SOURCE)
-                if con.execute("SELECT 1 FROM ah_prices WHERE item_id=? AND house=? AND scanned_at=? AND source=?",
-                               ident).fetchone():
+                ident = (int(key), HOUSE, scanned, DB_SOURCE)
+                cur = con.execute(INSERT_SQL, (int(key), HOUSE, scanned, p["min_unit"], p.get("median_unit"),
+                                               p.get("quantity"), DB_SOURCE, *ident))
+                if cur.rowcount == 1:
+                    added += 1
+                else:
                     skipped += 1
-                    continue
-                con.execute("INSERT INTO ah_prices(item_id,house,scanned_at,min_buyout,market_value,quantity,source) "
-                            "VALUES (?,?,?,?,?,?,?)",
-                            (int(key), HOUSE, doc["as_of"], p["min_unit"], p.get("median_unit"), p.get("quantity"),
-                             DB_SOURCE))
-                added += 1
+            con.execute("COMMIT")
+        except BaseException:
+            con.execute("ROLLBACK")
+            raise
     except sqlite3.Error as exc:
-        raise PricesError(f"database {os.path.basename(db_path)}: {exc}; nothing appended") from None
+        raise DbError(f"database {os.path.basename(db_path)}: {exc}; nothing appended") from None
     finally:
         con.close()
     return added, skipped
@@ -192,10 +237,7 @@ def fetch(item_ids, opener=urllib.request.urlopen, sleep=time.sleep) -> dict:
            "source": "forever-ah.com /v1 market (credit: Forever AH, Blizzard Battle.net API)",
            "house": HOUSE, "region": REGION, "house_id": HOUSE_ID, "house_key": key,
            "as_of": as_of.pop(), "prices": dict(sorted(prices.items(), key=lambda kv: int(kv[0])))}
-    try:
-        validate_or_raise(doc, SCHEMA)
-    except SchemaError as exc:
-        raise PricesError(str(exc)) from exc
+    check_doc(doc, "market answer")  # schema, us-111, and a real as_of before any cache is written
     return doc
 
 
@@ -217,19 +259,22 @@ def main(argv=None, opener=urllib.request.urlopen, sleep=time.sleep):
     if args.load:
         try:
             doc, _ = load_prices(args.load)
-            added, skipped = append_db(doc, db_path)
         except PricesError as exc:
             print(f"ah_prices: FAILED, nothing appended: {exc}", file=sys.stderr)
-            return 2
-        print(f"ah_prices: {added} rows appended to ah_prices ({skipped} already there), house {HOUSE}, as of {doc['as_of']}")
+            return EXIT_FETCH
+        try:
+            added, skipped = append_db(doc, db_path)
+        except PricesError as exc:
+            print(f"ah_prices: database append FAILED, nothing appended: {exc}", file=sys.stderr)
+            return EXIT_DB
+        print(f"ah_prices: {added} rows appended to ah_prices ({skipped} already there), house {HOUSE}, "
+              f"scanned_at {scanned_at_ct(doc['as_of'])} CT")
         return 0
     try:
-        if db_path is not None:
-            _open_db(db_path).close()  # fail before any network call
         doc = fetch(fetch_ids(ah_writs.load_writs()), opener=opener, sleep=sleep)
     except (PricesError, ah_writs.WritsDataError) as exc:
         print(f"ah_prices: FAILED, nothing written: {exc}", file=sys.stderr)
-        return 2
+        return EXIT_FETCH
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(args.out)), suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -243,8 +288,9 @@ def main(argv=None, opener=urllib.request.urlopen, sleep=time.sleep):
     try:
         added, skipped = append_db(doc, db_path)
     except PricesError as exc:
-        print(f"ah_prices: cache written but database append FAILED, nothing appended: {exc}", file=sys.stderr)
-        return 2
+        print(f"ah_prices: cache written but database append FAILED, nothing appended "
+              f"(exit {EXIT_DB}; later: --load {args.out}): {exc}", file=sys.stderr)
+        return EXIT_DB
     print(f"ah_prices: {added} rows appended to ah_prices ({skipped} already there)")
     return 0
 
