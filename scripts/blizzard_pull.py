@@ -9,6 +9,9 @@ Forever API facts (verified 2026-11-23):
   - namespaces: profile-forever-us, static-forever-us, dynamic-forever-us (rulesets, not realms)
   - characters below level 10 (or hidden by privacy) return 404
   - guild: /data/wow/guild/{slug}[/roster] on profile-forever-us
+  - encounters/dungeons returns only _links (no dungeon progress) as of 2026-11-23;
+    use achievements/statistics (dungeon entries, boss kills) for dungeon history
+  - Legacy categories held 135 achievement ids >= 61000 on 2026-11-23 (more than the 65 challenges shown in game)
 
 Usage:
   python3 scripts/blizzard_pull.py              # all tracked chars + guild roster
