@@ -19,6 +19,9 @@ Output: raw/blizzard-api/<date>/<slug>/<doc>.json, snapshots rows source='blizza
 """
 import os, sys, json, time, sqlite3, datetime, re
 import requests
+from zoneinfo import ZoneInfo
+
+CT = ZoneInfo('America/Chicago')
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB = os.path.join(BASE, 'waypoint.db')
@@ -59,8 +62,8 @@ def get(path, ns, **params):
         try:
             r = S.get(url, params=params, timeout=30)
         except requests.RequestException as e:
-            err = type(e).__name__; time.sleep(2); continue
-        if r.status_code == 429:
+            time.sleep(2); continue
+        if r.status_code == 429 or (r.status_code >= 500 and attempt < 2):
             time.sleep(3 * (attempt + 1)); continue
         try: body = r.json()
         except ValueError: body = None
@@ -110,7 +113,7 @@ def legacy_ids(outdir):
 
 def ms_to_ct(ms):
     if not ms: return None
-    return datetime.datetime.fromtimestamp(ms / 1000).strftime('%Y-%m-%d %H:%M CT')
+    return datetime.datetime.fromtimestamp(ms / 1000, tz=CT).strftime('%Y-%m-%d %H:%M CT')
 
 def summarize(docs, legacy):
     p = docs.get('profile') or {}
@@ -199,19 +202,35 @@ def pull_char(slug, outdir):
 
 def condense_old(con, days=30):
     """30-day rule: blizzard-api detail rows older than `days` are condensed (raw JSON dropped, is_summary=1)."""
-    cutoff = (datetime.datetime.now() - datetime.timedelta(days=days)).strftime('%Y-%m-%d %H:%M:%S')
-    con.execute("""UPDATE snapshots SET gear_json=NULL, talents_json=NULL,
+    cutoff = (datetime.datetime.now(CT) - datetime.timedelta(days=days)).strftime('%Y-%m-%d %H:%M:%S')
+    con.execute("""UPDATE snapshots SET gear_json=NULL, talents_json=NULL, professions_json=NULL,
                    extra_json=json_object('condensed_from','blizzard-api','level',level,'ilvl',ilvl), is_summary=1
                    WHERE source='blizzard-api' AND is_summary=0 AND taken_at < ?""", (cutoff,))
 
 def main():
-    args = [a for a in sys.argv[1:] if not a.startswith('--')]
-    no_db = '--no-db' in sys.argv
-    date = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--date=')), datetime.date.today().isoformat())
+    argv = sys.argv[1:]
+    no_db = '--no-db' in argv
+    date, args, i = datetime.datetime.now(CT).date().isoformat(), [], 0
+    while i < len(argv):
+        a = argv[i]
+        if a.startswith('--date='):
+            date = a.split('=', 1)[1]
+        elif a == '--date':
+            if i + 1 >= len(argv): sys.exit('--date needs YYYY-MM-DD')
+            date = argv[i + 1]; i += 1
+        elif not a.startswith('--'):
+            args.append(a)
+        i += 1
+    if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', date):
+        sys.exit(f'--date must be YYYY-MM-DD, got {date!r}')
     outdir = os.path.join(BASE, 'raw', 'blizzard-api', date); os.makedirs(outdir, exist_ok=True)
     _token()
-    con = sqlite3.connect(DB)
-    now = datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    # --no-db opens the database read-only (or not at all if it is missing), so it can never write.
+    if no_db:
+        con = sqlite3.connect(f'file:{DB}?mode=ro', uri=True) if os.path.exists(DB) else None
+    else:
+        con = sqlite3.connect(DB)
+    now = datetime.datetime.now(CT).strftime('%Y-%m-%d %H:%M:%S')
     report = {'pulled_at_ct': now, 'guild': None, 'characters': {}}
 
     # guild + roster
@@ -230,7 +249,7 @@ def main():
     legacy = legacy_ids(outdir)
     report['legacy_achievement_ids_found'] = len(legacy)
 
-    targets = default_targets(con)
+    targets = default_targets(con) if con else []
     if args:
         targets = [t for t in targets if t[1] in args] + [(None, a, 'guildmate') for a in args if a not in [t[1] for t in targets]]
     for cid, slug, owner in targets:
@@ -257,7 +276,7 @@ def main():
                          json.dumps(summ['specializations']), json.dumps(summ['professions']), json.dumps(extra)))
     if not no_db:
         condense_old(con); con.commit()
-    con.close()
+    if con: con.close()
     with open(os.path.join(outdir, 'summary.json'), 'w') as f: json.dump(report, f, indent=1)
     print('summary:', os.path.relpath(os.path.join(outdir, 'summary.json'), BASE))
 
