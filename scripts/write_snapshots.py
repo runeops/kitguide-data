@@ -1,10 +1,19 @@
-import sqlite3, json
+"""One-shot SavedVariables snapshot import (23 Nov 2026). Not a general tool.
+
+Kept for the record of what was imported. It refuses to run twice: if rows with
+this taken_at/source already exist, it exits without writing.
+WAYPOINT_DB overrides the database path (used for testing on a copy).
+"""
+import os, sqlite3, json, sys
 
 taken_at = "2026-11-23 03:09:00"
 source = "savedvariables"
 
-con = sqlite3.connect("/workspace/waypoint/waypoint.db")
+con = sqlite3.connect(os.environ.get("WAYPOINT_DB", "/workspace/waypoint/waypoint.db"))
 cur = con.cursor()
+
+if cur.execute("SELECT COUNT(*) FROM snapshots WHERE taken_at=? AND source=?", (taken_at, source)).fetchone()[0]:
+    sys.exit(f"already imported ({source} @ {taken_at}); refusing to write duplicate rows")
 
 cur.execute("SELECT id FROM characters WHERE name=? AND surname=? AND region=?", ("Arcanet", "Veilwind", "us"))
 row = cur.fetchone()
