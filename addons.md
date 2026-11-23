@@ -1,5 +1,18 @@
 # Addon collection audit
 
+## Status after Nathan's Addonwell cleanup — 2026-11-23 9:08 AM CT
+
+Source: the collection Nathan exported from Addonwell (`pc/addonwell-collection-2026-11-23-0906.json`, 19 addons). It lists only addons Addonwell manages, not the real AddOns folder. The PC was offline, so check the folder next time it's online.
+- **Done:** cut GearQuest + packs, TomTom, Syndicator, Attune, BetterFishing and FullManaForever. Updated Mastercraft to 2.1.1 and ForeverLevelingBiS to 1.4.7.
+- **DBM is gone entirely** (Core and dungeons too). Nathan's answer: he'll add the DBM "WoW Forever" files (Core + Dungeons) and DBM-Raids-Vanilla before Dec 9.
+- **Wayscribe:** not added yet. Nathan is still adding it.
+- **Wayfarer/Emberkeep:** installed outside Addonwell, per Nathan. Still protected.
+- **EllesmereUI Bags: Alts is missing.** It's a separate addon (by Kiroma, https://www.curseforge.com/wow/addons/ellesmereui-bags-alts, 0.12.0, Forever file), not bundled with EUI, so it still needs installing to replace Syndicator. Wayscribe: https://www.curseforge.com/wow/addons/wayscribe (0.1.1-forever).
+- **Optional:** NodeSight 3.2.1, with 4.0.3.4 out.
+
+- **9:19 AM CT update:** Nathan added Wayscribe and EllesmereUI Bags: Alts in Addonwell (`pc/addonwell-collection-2026-11-23-0919.json`, 21 addons). Still pending: DBM Forever files + DBM-Raids-Vanilla before Dec 9.
+
+
 Based on the installed AddOns list saved at `pc/addons-installed-2026-11-23.txt` (read-only, Monday Nov 23, 2026, America/Chicago). Nothing was installed, uninstalled, or changed on the PC.
 
 Nathan’s rule: EllesmereUI and Polestar Guides are the most important. Everything else only fills a gap, with as little overlap as possible. He also named as core: Questie (icons only), OpenMap, Spoken, DialogueUI, Dungeon Journal (installed folder: **ForeverDungeonJournal**, ExehnTV’s DungeonJournal), Auctionator, and DBM with dungeon modules.
@@ -93,7 +106,7 @@ DataStore / DataStore_Crafts / AddonFactory / DataStore_Characters and Professio
 
 It writes account-wide data to `WTF/Account/<account>/SavedVariables/Syndicator.lua`. Bank and mail update after those windows are opened, then logout or reload — same caveat as other trackers. **It does not save learned recipes or profession cooldowns.**
 
-That settles the earlier alt-inventory question: **do not add EllesmereUI Bags: Alts, DataStore_Containers, DataStore_Mails, or the Altoholic UI.** Syndicator already covers that gap. Waypoint can read the Syndicator SavedVariables once each character has been logged into and has opened bank and mail.
+~~That settles the earlier alt-inventory question: **do not add EllesmereUI Bags: Alts, DataStore_Containers, DataStore_Mails, or the Altoholic UI.** Syndicator already covers that gap. Waypoint can read the Syndicator SavedVariables once each character has been logged into and has opened bank and mail.~~ **Superseded:** Nathan chose EllesmereUI Bags: Alts and cut Syndicator (2026-11-23).
 
 ---
 
@@ -382,3 +395,104 @@ Checked 3:20–3:45 AM CT, read-only. Sources: every installed `.toc` (Interface
 - Settings: turn off Spoken Horde quest audio if a toggle exists.
 - Arcanet-Oathforge and Tenacra-Skyweaver: ignore (not tracked).
 - Guildmate data now comes from the public Armory guild roster, not Attune.
+
+## Shaman totem bar + spell advisor — 2026-11-23
+Method: CurseForge pages read 2026-11-23; each candidate's current Forever zip downloaded to `/workspace/research/shaman-addons/` on the box and its .toc + Lua read; EllesmereUI v9.9.2 and Polestar 0.4.2.2 zips read the same way. Nothing on Nathan's PC touched. All TOCs below say `## Interface: 16001`.
+
+### What EUI / Polestar already do (code-verified)
+- **EUI Resource Bars → Totem Bar** (`EUI_ResourceBars_Totem.lua`): restyles/reparents Blizzard's `TotemFrame` (active totems + countdown). Display only: no casting, flyouts or sets. **Off by default** (`totemBar.enabledClasses = nil`, `EUI_ResourceBars_Defaults.lua`).
+- **EUI AuraBuff Reminders**: shaman weapon imbues (Windfury/Flametongue/Frostbrand/Rockbiter) and Lightning/Water Shield reminders, plus food/flask reminders (`EllesmereUIAuraBuffReminders.lua` l.61-64, 119, 273-274).
+- **EUI Unit Frames → ForeverImbues**: imbue + oil icons on the player buff bar (`EUI_UnitFrames_ForeverImbues.lua`).
+- **EUI Action Bars**: proc glows, and an "assisted combat highlight" that only paints when Blizzard's `C_AssistedCombat` exists and CVar `assistedCombatHighlight` is on (`EUI_ActionBars_Glows.lua` l.427-453, 837). Whether Forever has that API: **unverified**. EUI has no rotation engine of its own.
+- **EUI Cooldown Manager**: mirrors Blizzard CDM bars (cooldowns/buffs), no next-spell logic.
+- **Polestar**: talent builds (`Talents/Builds.lua`), no totem bar, no rotation helper.
+- → Gaps: a totem bar you click from (sets, flyouts) and a next-spell advisor. Buff/imbue reminders are **already owned by EUI**.
+
+### Totem bars
+| | ForeverTotems 1.5.0 | TotemTimers 20.29-forever | xeR's Forever Totem Timers 1.2.0 | TotemForever 1.1.0 |
+|---|---|---|---|---|
+| URL | https://www.curseforge.com/wow/addons/forevertotems | https://www.curseforge.com/wow/addons/totemtimers | https://www.curseforge.com/wow/addons/xers-forever-totemtimers | https://www.curseforge.com/wow/addons/totem-timers-forever |
+| File date / DLs | 2026-11-21 / 28.9k | 2026-11-23 / 2.27M (all flavors) | 2026-11-22 / 1.1k | 2026-11-22 / 625 |
+| Size | 5.9k Lua lines, 284 KB | 37k lines, 8.5 MB (Masque, LibEditMode, GamePad) | 9.2k lines, 1.5 MB | 4.1k lines, 176 KB |
+| Forever hidden data | `IsSecret` guards (116 uses) | `issecretvalue`/`HasSecretValues` | `issecretvalue` | `C_Secrets`/`issecretvalue`; learns durations out of combat |
+| Touches Blizzard totem UI | No | Optional hide of `MultiCastActionBarFrame` | **Hides `TotemFrame` by default** (`hideBlizzardTotems = true`) | Optional `TotemFrame` hide |
+| Creates macros | No | Yes (`CreateMacro`) | No | Optional synced macros |
+| Extras that overlap EUI | weapon-imbue + shield buttons/sounds | imbue timers, cooldown bars, Flame Shock bar | imbue/shield tracking | expiry warnings |
+All four cast only from your own click/keybind (SecureActionButton). None casts on its own.
+
+**Pick: ForeverTotems.** Forever-only, light, leaves Blizzard's `TotemFrame` alone (so it can't fight EUI), has element flyouts, 6 saved sets and Call of the Elements/Ancestors/Spirits. **Runner-up: TotemTimers Forever.** The long-running original, updated today, but 30× heavier and it duplicates EUI's cooldown and imbue displays.
+Settings to avoid overlap: keep **EUI Totem Bar off** for Shaman (the default). In ForeverTotems, turn off weapon-enhancement expiry and shield-removal sounds and leave imbue/shield reminders to EUI AuraBuff Reminders. Keep the buttons if you want them. Don't run xeR's alongside EUI's Totem Bar.
+
+### Spell advisors
+| | Sonah Forever 1.2.9 | RotationHelper [Forever] 1.9.6 | ForeCast 1.1.5 |
+|---|---|---|---|
+| URL | https://www.curseforge.com/wow/addons/sonah-forever | https://www.curseforge.com/wow/addons/rotationhelper-forever | https://www.curseforge.com/wow/addons/forecast |
+| File date / DLs | 2026-11-21 / 28.3k | 2026-11-22 / 2.2k | 2026-11-23 / 12.7k |
+| Size | 63.8k Lua lines, 8.3 MB (heaviest) | 15.3k lines, 57 MB (mostly textures) | 9.8k lines, 720 KB |
+| EUI action bars | **Named support**: `EABButton` in `UI/ActionBars.lua` l.380 | Generic frame scan (finds buttons with `.action`; EUI sets a mirror) → likely works, **unverified in game** | Generic scan via `action` attribute → likely works, **unverified** |
+| Forever shaman data | Code notes dated Nov 2–17: Lava Burst removed, Lightning Mastery, Riptide, Call of Thunder, Maelstrom, Rage of the Farseer, Water Shield as Resto talent (`Classes/Shaman.lua`) | Lightning Mastery, Riptide, Maelstrom, Chain Heal; no Call of Thunder/Farseer | Still lists **Lava Burst** (`Classes/Shaman.lua` l.51, 87). Its shaman data looks older |
+| Resto / healing | Yes (Resto spec + heals) | Healer role | Healer kit |
+| Sends addon messages | **Yes**: version/GearScore/ilvl to group+guild (off: Settings › Parsing › Sonah Users); Group Sync of interrupts (off: Settings › Combat) | No | Yes (party coordination) |
+| CVars | Only "Lua errors on/off" buttons | None | None |
+"Click the icons to cast" (ForeCast) and Sonah's/RH's glows are all click-to-cast or display only. No candidate presses anything by itself.
+
+**Pick: Sonah Forever.** It's the only one that names EllesmereUI's bars in code, it has the most current Forever shaman changes, it covers Elemental and Resto, and its talent guide is a bonus. **Runner-up: RotationHelper [Forever].** Lighter on CPU, no network chatter, colour-coded interrupt/dispel/defensive glows. EUI bar glow is unverified until tested in game.
+Settings to avoid overlap: in Sonah turn **off "Suggest buffs & pets"** (`showReminders`) and **"Buff reminder text"** (`showBuffReminder`), because EUI AuraBuff Reminders owns imbues and shields. Leave Blizzard's Assisted Highlight off so EUI doesn't paint a second "next spell" glow. If DBM's interrupt/"kick" alerts feel doubled, turn off Sonah **Group Sync**. Optional for privacy: Settings › Parsing › Sonah Users off.
+Community (unverified): an Oct 19 Reddit tester said Sonah kept recommending Rockbiter/Flametongue and never suggested Fire Nova for Enhancement (https://www.reddit.com/r/wowaddons/comments/1x8qqhx/ , 2026-10-19; versions have moved on since). wowcalc rates TotemTimers 8/10, "verified working" Oct 29 (https://wowcalc.net/en/forever/wiki/addons/totemtimers).
+For Soulmender (priest): Sonah covers Holy/Disc/Shadow too. Spellwake (priest-only) was not checked here.
+
+## Gap scan — feature categories not covered yet — 2026-11-23
+Checked against EUI v9.9.2, Polestar 0.4.2.2, Mastercraft 2.1.1, Wayscribe 0.1.1 files and DBM/ItemRack/Questie/What's Training pages. **Already covered, so not gaps:** threat meter (EUI `DamageMeters_ForeverThreat.lua`), damage/heal meter (EUI Damage Meters), raid frames + click-cast (EUI `EUI_RaidFrames_ClickCast.lua`), nameplates + interrupt cast-bar tint (EUI `EllesmereUI_Kick.lua`), consumable/food/flask reminders (EUI AuraBuff Reminders), cooldowns (EUI CDM), boss timers (DBM, planned), fire-resistance gear sets (ItemRack), professions 1-300 / AH profit / cooldowns (Mastercraft), trainer planning (What's Training, Polestar), leveling routes (Polestar, Questie), dungeon entry limit tracker (Polestar `Maps/Instances.lua`, see Forever systems below), Legacy completions log (Wayscribe `Trackers/LegacyChallenges.lua`), alt inventory (Bags: Alts).
+Ranked by usefulness for dungeons, Dec 9 raids, leveling and professions:
+1. **Rotation / next-spell advice** (combat leveling + dungeons): Sonah Forever, see above. Overlap: medium (buff reminders), fixed with the settings above.
+2. **Clickable totem bar**: ForeverTotems, see above. Overlap: low.
+3. **Group finder filters** (dungeons): LFG Forever https://www.curseforge.com/wow/addons/lfg-forever (2.5.0, 2026-11-22, TOC 16001, 987k DLs). Filters Blizzard's Group Finder by role, class and level, rates players, manages whispers. Overlap: low. **EUI's own Group Finder module is switched off on Forever** (`EllesmereUI.FOREVER_HIDDEN_ADDONS` = MythicTimer, Friends, GroupFinder, `EllesmereUI.lua` l.836). Its whisper tools only send when you use them (`SendChatMessage` in `core/main.lua`, `listpanel.lua`).
+4. **Waylaid Crate / Merchant's Favor planner** (professions + gold): Waylaid Auction Helper https://www.curseforge.com/wow/addons/waylaid-auction-helper (v1.3.0-forever, 2026-11-19, TOC 16001, 18k DLs). Overlap: low. Mastercraft's Supplies page only matches "Waylaid Supplies"/"Supply Shipment" names, not Forever's "Waylaid Crate" items (see `research/waylaid-crates-merchant-authority.md`).
+5. **Legacy perk planner / challenge browser**: Your Legacy https://www.curseforge.com/wow/addons/your-legacy (1.3.0, 2026-11-14, TOC 16001, 359 DLs, MIT; read-only, never spends points). Overlap: low with Wayscribe (log only) and Polestar (Legacy guides). Value is modest because Blizzard's own Legacy panel exists. Optional.
+Optional extra: **WhoRolled** https://www.curseforge.com/wow/addons/whorolled (v1.0.0, 2026-11-21, TOC 16001, 57 DLs) for persistent raid loot-roll history. Blizzard's session loot-roll window already exists (EUI QoL can hide `GroupLootHistoryFrame`), and this addon is very new.
+Side finding: because EUI Friends is also off on Forever, the earlier note "acceptPartyFriends → EllesmereUIFriends" only applies on retail. On Forever, Polestar's own toggle is the only one.
+Not recommended: Alts Forever (https://www.curseforge.com/wow/addons/alts-forever) overlaps Bags: Alts. Gargul/RCLootCouncil only matter if his raid uses master loot or loot council (https://wowforeveraddons.com/articles/raid-loot-addons-wow-forever, 2026-11-23).
+
+## Forever-only systems: pack coverage — 2026-11-23
+| Rank | System (source) | Covered by his pack? | Addon if not | Overlap |
+|---|---|---|---|---|
+| 1 | **Waylaid Crates / Merchant's Favor / ACA** (WH guide 2026-11-19) | Partly: Polestar guides it; Mastercraft misses Forever crate names | Waylaid Auction Helper | low |
+| 2 | **Craftsman's Writs** (daily rep orders, EGT 2026-11-05) | Yes for walking: Polestar has a guide per writ. No cost planner | Same addon (Reputation tab) | low |
+| 3 | **Dungeon entry limit**: "reset and enter each dungeon a maximum of 5 times per hour (was 10)" (Blizzard hotfixes 2026-11-20, https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-november-20-2026) | Yes: Polestar instance tracker. But its default is Classic's pooled 5/hour per account (comment says "Forever may differ; both numbers are settings") | none needed. Check the Polestar cap setting | — |
+| 4 | **Legacy system** (65 points, 16 per character, rewards at 15/25/40/55; Blizzard 2026-10-29 http://worldofwarcraft.blizzard.com/en-us/news/24315643; wiki https://warcraft.wiki.gg/wiki/World_of_Warcraft:_Forever) | Partly: Polestar Legacy guides, Wayscribe logs completions | Your Legacy (optional) | low |
+| 5 | **Pix Xizzix weeklies "In Demand"** (level 60, Booty Bay; Tarnished Undermine Reals from 55+ bosses; wiki) | Yes: Polestar Codex has Pix Xizzix + In Demand quests (`Polestar_Codex/Dungeons1.lua`, `Lookup/Sources.lua`) | — | — |
+| 6 | **Field of Honor** season journey (10 weekly quests; weeks 4/7/10 = Legacy points; hearthproof.com/systems/pvp, client data) | Yes: Polestar guide "PvP: Field of Honor" | — | — |
+| 7 | **Blackwater (neutral) AH**: 15% cut, Gadgetzan/Booty Bay/Everlook (conquestcapped.com 2026-11-16; wowfah.com 2026-11-21) | Auctionator works at any AH. No cross-faction price compare addon checked | none recommended | — |
+| 8 | **Skyborne / Zephras Isle; new zones, 9 new dungeons** (Blizzard 2026-10-29) | Yes: Polestar Skyborne guides, ForeverDungeonJournal | — | — |
+| 9 | **Hidden in-combat addon data / no combat log** (Wayscribe page: "on Forever, addons can't read the combat log") | Every pick above handles secret values in code | — | — |
+
+## Waylaid Crates / Merchant's Favor (Azeroth Commerce Authority) — 2026-11-23
+Full note with sources: `research/waylaid-crates-merchant-authority.md`.
+- Loop: mob-dropped **Waylaid Crate** → read the label (30 typed crates) → fill with one bundle → Sealed Crate → **Marcy Baker**, Three Corners, Redridge → **Merchant's Favor** (white 5/10/15, green 10/20/30 for Apprentice/Journeyman/Expert; Artisan payout unconfirmed).
+- Reputation comes only from **Craftsman's Writs** (daily, 75/125/200), plus the one-time Shipping Label (50 Favor, 2,000 rep).
+- Favor buys 312 recipes, Certifications, the Packmule Treat (Revered), a toy license (Honored), a tabard (Exalted) and the Pack Kodo (6,000 Favor, level 60).
+- Pack: Polestar guides the camp and each writ. **Mastercraft's crate scan doesn't match Forever's crate names** (code). Add **Waylaid Auction Helper** for the cost/Favor plan. Don't install it together with "Waylaid Crate and Writs Helper", because they use the same `WaylaidHelper` folder.
+- Fan-out cross-check (2026-11-23): Codex and Claude both agreed on the core loop and payouts. Claude's extra shop claims (license 1,200, pet 1,500, tabard 200, Pack Kodo 6,000) are verified against Endgame Tools. The Pack Kodo's Exalted + Riding requirement is still unverified. Details are in the research note.
+
+
+## Craftsman's Writs: optimal writs + daily route (2026-11-23)
+Full note: `research/writs-waylaid-crafting.md`. Pricing: `research/writs-cost-per-rep-us110-2026-11-23.csv`.
+- **Pick: Craftman's Helper 1.11.1** (CurseForge pid 1800165, TOC 16001, files read).
+  - What it does: AH Buy Writs table ranked by rep per gold, with pouch cashback; "cheapest way to next standing"; Diplomat; a time-ordered daily route over flights, boats and the tram; alts and bank; recipe marks.
+  - Nothing automatic: no buy, accept or taxi calls. Starting a writ is your click.
+  - Needs Auctionator for prices. Its arrow uses TomTom or the map pin, which Polestar picks up.
+- **Runner-up: WritPath 1.17.1** (pid 1810530). Cheapest/Fastest plans, its own AH scan, guided route with hearth and teleports.
+  - **Auto accept + hand-in is ON by default:** run `/writs accept` to switch it off.
+  - Also run `/writs share` to stop it sending travel data to groupmates.
+  - Auto-fly is off by default. Install Craftman's Helper or WritPath, not both.
+- **Optional: Forever Favor 1.0.3** (pid 1816874). The only one that is skill-aware, with craft vs buy using your profession skill. Worth it once Soulmender's Tailoring is up.
+- **Out: CrateScope 1.4.1.** It auto-turns-in sealed crates by default, and right-click buys several crates at once.
+- **No overlap with the pack:**
+  - Polestar_QuestDB has all 150 writ quests: turn-in markers after you accept, with no pricing or route.
+  - Mastercraft has no writ logic.
+  - Waylaid Auction Helper ranks writs but doesn't route.
+
+
+## Addonwell feature-plan seed
+
+The machine-readable feature plan used by `scripts/addonwell_export.py` is `contract/v1/seed/feature-catalog.json`. It follows the owners in this file. Only features whose owner is in the newest `pc/addonwell-collection-*.json` are emitted as plan proposals; planned but not-yet-installed addons (DBM core, DBM Dungeons, DBM-Raids-Vanilla, ForeverTotems, Sonah Forever, Waylaid Auction Helper, LFG Forever) go to `waypoint-suggestions`. Wayfarer / Emberkeep is listed as protected and is never proposed for change after that first seed.
