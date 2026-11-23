@@ -12,3 +12,5 @@ screenshots/
 *.bak*
 official-news/transcripts/
 .venv/
+context/
+screenshots-copy/
