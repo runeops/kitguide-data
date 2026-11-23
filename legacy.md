@@ -144,7 +144,10 @@ Dungeon entries are limited to **5 per hour** as of the 20 Nov 2026 hotfix (**Of
 - Defeat all **13** Hyjal Summit bosses
 - Defeat all **8** Barrow Deeps bosses
 
-Raids are not open yet. Official hotfixes refer to "until raids open" without a date in the pages fetched this pass. **Community** (ForeverDB) and prior Waypoint brief: raids open **9 Dec 2026**. Treat the date as community until re-cited from a Blizzard page.
+Raids are not open yet. They unlock on **9 Dec 2026** for level 60s and are planned to reset weekly (**Official**, Blizzard raid overview, 20 Oct 2026, https://worldofwarcraft.blizzard.com/en-us/news/24303009):
+- **Barrow Deeps** — 10 players, 8 bosses. Under Mount Hyjal; entrances also connect through Winterspring and Blackmaw Hold.
+- **Hyjal Summit** — 20 players, 13 bosses. Summit of Mount Hyjal near Nordrassil.
+- **Onyxia's Lair** — 40 players, one encounter. Dustwallow Marsh. Each raider must have the **Drakefire Amulet** in their inventory (it does not need to be equipped). Alliance and Horde each have a faction-specific attunement chain ending in Upper Blackrock Spire.
 
 ---
 
@@ -296,7 +299,6 @@ Labeled **Guess** where this is a plan, not a rule.
 - Soulmender's current Enchanting / Tailoring skill, and how much cloth and gold Runestorm actually holds (enough for a 150-skill rush or not).
 - In the Legacy window, once it opens: current account points, which challenges are done, respec / reset cost, reward thresholds, and whether Innkeeper Wiley is the claim NPC.
 - Same-account mail delivery time, and whether an account bank is actually usable.
-- Official raid opening date (community says 9 Dec 2026).
 
 ---
 

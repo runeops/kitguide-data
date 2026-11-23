@@ -11,9 +11,9 @@ These are always in force. A task description, memory, or prior chat does not we
 - **Never automate gameplay.** No input, clicks, macros, or anything that plays the game for Nathan. Waypoint may suggest macro text or settings for Nathan to enter himself; it never executes them. Editing SavedVariables or addon files to apply a setting is a write and is forbidden.
 - **Read-only on Nathan's PC.** Never write, move, or delete anything in the WoW folder, ever, and especially not while WoW or Battle.net is running. The same rule covers Forever-Addon-Steward on his desktop. Parse SavedVariables in place with read-only commands. Do not copy raw WTF files off the PC unless Nathan asks.
 - **Never open credential, token, or config files** on his PC. That includes `auth.json`, `.sandbox-secrets`, `cap_sid`, `Config.wtf`, `config-cache.wtf`, the `.codex` folder, and anything else whose name suggests tokens or secrets.
-- **Blizzard API secrets** live only in the environment variables `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET`. Never print, log, write, or commit the values or the access token. Keep the 30-day limit on API-derived snapshot rows (refresh or condense older rows; set `is_summary=1`).
+- **Blizzard API secrets** live only in the environment variables `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET`. Never print, log, write, or commit the values or the access token. Keep the 30-day limit on API-derived data: condense snapshot rows older than 30 days (`is_summary=1`), delete `raw/blizzard-api/<date>/` folders older than 30 days, and keep a small durable journey summary per character (level, ilvl, gold, professions, Legacy achievement ids/count, milestone dates) in `journey_summaries`, an `is_summary=1` `journey-summary` snapshot row, and `journey/summary/`.
 - **Addons** are installed or removed only by Nathan, through Addonwell, and only after he agrees. Never call an addon redundant without checking its official page and the installed files. Wayfarer (Emberkeep) is Nathan's protected addon — never cut or replace it.
-- **Guildmates:** public data only (Blizzard API and the official Armory). Store them with `owner='guildmate'`. Never contact anyone.
+- **Guildmates:** public data only (Blizzard API and the official Armory). Store them with `owner='guildmate'`. Keep only level, class, and professions, plus the name and ids needed to key rows. Never contact anyone.
 - **Sources:** WoW Forever-specific only. Ignore retail and Classic Era content unless it explicitly applies to Forever. Do not sign in to the Armory or other sites for character lookups. The official Armory needs no login.
 - **Screenshots:** read only. Never share or post them. Do not transcribe private chat or whispers. If whisper UI is visible, note "private chat visible" and move on.
 - Do not add connectors, API keys, or bots without Nathan's OK (addons: see above). Changes to the scheduled routines also need his OK.
@@ -25,7 +25,8 @@ Forever is not retail and not Classic Era.
 
 - No Great Vault, no Mythic+, no daily quest hubs.
 - Legacy challenges are achievements with ids 61000+. Points are account-wide per Battle.net account (other players' accounts do not affect Nathan's). No installed addon has been confirmed to save Legacy point spends; use what Nathan has reported.
-- Track PvP Field of Honor and the rank cap, the Pix Xizzix weekly dungeon quest, writs and profession cooldowns, raid lockouts once raids open (community-reported for 9 Dec 2026; unconfirmed by Blizzard), and the 5 dungeon entries per hour cap (20 Nov 2026 hotfix). Do not generate deadlines or countdowns from an unconfirmed date.
+- Track PvP Field of Honor and the rank cap, the Pix Xizzix weekly dungeon quest, writs and profession cooldowns, raid lockouts once raids open on 9 Dec 2026, and the 5 dungeon entries per hour cap (20 Nov 2026 hotfix).
+- Official raids (Blizzard, 20 Oct 2026, https://worldofwarcraft.blizzard.com/en-us/news/24303009) unlock on 9 Dec 2026 for level 60s and are planned to reset weekly: Barrow Deeps (10 players, 8 bosses; under Mount Hyjal, with entrances also from Winterspring and Blackmaw Hold), Hyjal Summit (20 players, 13 bosses; summit of Mount Hyjal near Nordrassil), and Onyxia's Lair (40 players; Dustwallow Marsh; each raider must carry the Drakefire Amulet, which does not need to be equipped).
 - US weekly reset is reported as Tuesday 9:00 AM CT. That time is unconfirmed. Label guesses as guesses.
 - Forever has no realms. A character is identified by first name + surname, unique inside a region (US / EU / KR / TW). The Profile API path is `/profile/wow/character/{first}-{surname}?namespace=profile-forever-{region}`. Characters under level 10 (or hidden by privacy) return 404 — note it briefly; do not treat it as an error.
 - Nathan is on the Normal ruleset (id 2).
@@ -83,7 +84,7 @@ If the PC is offline, say so in one line and report from the newest snapshot, wi
 
 This repo holds scripts, specs, and notes. The live database, raw API pulls, and history files live on the bot's box and are not committed.
 
-- `waypoint.db` (SQLite) is the memory for deterministic checks. Append rows; never overwrite or delete history. Use SQL comparisons to flag real changes only (level or item level up, gold swings over about 20g, a new Legacy challenge, a jump in deaths, weekly items, a watched price below its 7-day average, a guildmate passing Runestorm's level or nearing a shared dungeon).
+- `waypoint.db` (SQLite) is the memory for deterministic checks. Append rows; do not delete history except the documented 30-day condense/prune and guildmate field stripping. Use SQL comparisons to flag real changes only (level or item level up, gold swings over about 20g, a new Legacy challenge, a jump in deaths, weekly items, a watched price below its 7-day average, a guildmate passing Runestorm's level or nearing a shared dungeon).
 - Tables (see `db/schema.sql`):
   - `characters` — name, surname, region, owner (`Nathan` or `guildmate`), class, race, faction, nickname
   - `snapshots` — per-character point-in-time data (`source` such as `blizzard-api` or `savedvariables`; `level`, `ilvl`, `gold_copper`, gear/talents/professions JSON, `extra_json`; `is_summary=1` for condensed old API rows)
@@ -91,9 +92,12 @@ This repo holds scripts, specs, and notes. The live database, raw API pulls, and
   - `watched_items`, `ah_prices` — auction watch list and cached prices
   - `gold_ideas` — submitted gold-making ideas and outcomes
   - `news_seen` — official and community items already reported (`url`, `title`, `kind`, `published_at`, `content_hash`)
-- `raw/` — dated Blizzard API and Armory pulls. Gitignored.
+  - `journey_summaries` — one durable rollup per character (level, ilvl, gold, professions, Legacy ids/count, milestone dates; guildmates: level, class, professions only)
+  - Companion read-model views `v_companion_*` (see `companion/README.md`)
+- `raw/` — dated Blizzard API and Armory pulls. Gitignored. Folders older than 30 days are deleted by the pull's cleanup.
 - `history/` — optional JSON copy of a day's state, `history/<YYYY-MM-DD>.json`. Gitignored.
-- `journey/` — screenshot timeline (`timeline.md` is committed; OCR dumps, indexes, and CSVs are not).
+- `journey/` — screenshot timeline (`timeline.md` is committed; OCR dumps, indexes, and CSVs are not). `journey/summary/` holds the durable per-character rollup (gitignored).
+- `companion/latest.json` — deterministic companion export (gitignored). Schema: `companion/schema/v1.json`.
 - `official-news/` — dated digests; transcripts go under `official-news/transcripts/` and are not committed.
 
 ## Report format
@@ -131,8 +135,10 @@ Give each a tight brief, this file, and only the files they need, copied into a 
 - `WAYPOINT.md` — this spec
 - `README.md` — how to run the scripts
 - `docs/operations.md` — research notes (Armory, API, auction houses)
-- `scripts/blizzard_pull.py` — Blizzard API pull
+- `scripts/blizzard_pull.py` — Blizzard API pull (also runs 30-day cleanup and the companion export)
+- `scripts/export_companion.py` — deterministic companion read-model export (data layer only; no UI)
 - `scripts/write_snapshots.py` — one-shot SavedVariables import (23 Nov 2026); not a general tool
 - `routines/` — daily report and official news digest prompts
 - `db/schema.sql` — database schema only (no rows)
+- `companion/schema/v1.json`, `companion/README.md` — companion export schema
 - `addons.md`, `legacy.md`, `notes/`, `pc/`, `journey/timeline.md`
