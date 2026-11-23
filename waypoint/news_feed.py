@@ -15,10 +15,14 @@ Midnight/retail in), so each item must also name the game ("WoW: Forever",
 "WoW Forever", "World of Warcraft®: Forever", "WoW – Forever", ...) in its
 title or summary.
 
-news_seen is append-only. One row per (newsUrl, content_hash); the hash covers
-url, title and summary (whitespace-collapsed), not lastUpdated, so a living
-page (the Forever hotfixes article) gets a new row only when its text changes.
-published_at is that version's lastUpdated. New rows have reported_at NULL
+news_seen is append-only. One row per (newsUrl, content_hash). An item's
+identity is its numeric newsId ("news:24315281"), or "url:<newsUrl>" when the
+feed has no usable id; there is no id column, so content_hash carries it:
+"<identity>#<sha256>", the sha over url, title, summary (whitespace-collapsed)
+and lastUpdated. A living page (the Forever hotfixes article grows in place,
+and its dated slug may change) gets a new row for each new version, including
+a lastUpdated-only bump; `unreported` marks it is_update when an earlier row
+has the same identity (or url). published_at is that version's lastUpdated. New rows have reported_at NULL
 (explicitly: the column's DEFAULT would mark them reported). The 5 PM digest
 reads `unreported`, writes the digest, then `mark-reported` with those ids.
 The only UPDATE anywhere is reported_at NULL -> CT timestamp; ids already
@@ -173,9 +177,32 @@ def _squash(text: str) -> str:
     return " ".join((text or "").split())
 
 
+NEWS_ID_RE = re.compile(r"[0-9]{1,20}")
+SHA_TAIL = 65  # "#" + 64 hex chars
+
+
+def identity(p: dict) -> str:
+    """'news:<newsId>' when the feed gives a numeric id, else 'url:<newsUrl>'."""
+    nid = p.get("newsId")
+    if isinstance(nid, int) and not isinstance(nid, bool) and nid >= 0:
+        nid = str(nid)
+    if isinstance(nid, str) and NEWS_ID_RE.fullmatch(nid):
+        return f"news:{int(nid)}"
+    return f"url:{p['newsUrl']}"
+
+
+def identity_of_hash(h: str | None) -> str | None:
+    """The identity prefix of a content_hash written by this module, else None."""
+    if not isinstance(h, str) or len(h) <= SHA_TAIL or h[-SHA_TAIL] != "#":
+        return None
+    return h[:-SHA_TAIL]
+
+
 def content_hash(p: dict) -> str:
-    basis = [p["newsUrl"], _squash(p["title"]), _squash(p.get("summary") or "")]
-    return hashlib.sha256(json.dumps(basis, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
+    """'<identity>#<sha256>' over url, title, summary (whitespace-collapsed) and lastUpdated."""
+    basis = [p["newsUrl"], _squash(p["title"]), _squash(p.get("summary") or ""), p["lastUpdated"]]
+    digest = hashlib.sha256(json.dumps(basis, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
+    return f"{identity(p)}#{digest}"
 
 
 # ---------- db ----------
@@ -202,7 +229,7 @@ def connect(path: str) -> sqlite3.Connection:
 def poll(con: sqlite3.Connection, entries: list) -> dict:
     """Validate every entry first, then append new rows in one transaction."""
     res = {"fetched": len(entries), "inserted": 0, "already_seen": 0,
-           "skipped_not_forever": 0, "skipped_unofficial_url": 0, "new": [], "current_urls": []}
+           "skipped_not_forever": 0, "skipped_unofficial_url": 0, "new": [], "current_urls": [], "current_ids": []}
     rows, keys = [], set()
     for entry in entries:
         p = props_of(entry)
@@ -229,6 +256,7 @@ def poll(con: sqlite3.Connection, entries: list) -> dict:
             else:
                 res["already_seen"] += 1
     res["current_urls"] = sorted({r[0] for r in rows})
+    res["current_ids"] = sorted({identity_of_hash(r[4]) for r in rows})
     return res
 
 
@@ -241,10 +269,12 @@ def to_ct(utc: str) -> str:
 
 
 def unreported(con: sqlite3.Connection) -> list[dict]:
-    """Unreported official rows in publish order. is_update: an earlier row
-    with the same url exists (a living page changed)."""
+    """Unreported official rows in publish order. is_update: an earlier row has the
+    same identity (newsId, else url) or the same url (a living page changed)."""
+    con.create_function("wp_identity", 1, identity_of_hash, deterministic=True)
     cur = con.execute("SELECT n.id, n.url, n.title, n.published_at, n.content_hash, "
-                      "EXISTS(SELECT 1 FROM news_seen o WHERE o.url = n.url AND o.id < n.id) "
+                      "EXISTS(SELECT 1 FROM news_seen o WHERE o.id < n.id AND (o.url = n.url OR "
+                      "wp_identity(o.content_hash) = wp_identity(n.content_hash))) "
                       "FROM news_seen n WHERE n.kind = ? AND n.reported_at IS NULL "
                       "ORDER BY n.published_at, n.id", (KIND,))
     return [{"id": i, "url": u, "title": t, "published_at": p, "published_ct": to_ct(p),
@@ -291,16 +321,17 @@ def mark_reported(con: sqlite3.Connection, ids, now: str | None = None) -> int:
     return cur.rowcount
 
 
-def seed(con: sqlite3.Connection, urls, now: str | None = None) -> int:
-    """Mark unreported official rows for these (current feed) urls reported."""
-    urls = sorted(set(urls))
-    if not urls:
+def seed(con: sqlite3.Connection, urls, now: str | None = None, ids=()) -> int:
+    """Mark unreported official rows of these current feed items (by url or identity) reported."""
+    urls, ids = sorted(set(urls)), sorted(set(i for i in ids if i))
+    if not urls and not ids:
         return 0
     now = check_now(now) if now is not None else now_ct()
-    marks = ",".join("?" * len(urls))
+    con.create_function("wp_identity", 1, identity_of_hash, deterministic=True)
+    um, im = ",".join("?" * len(urls)) or "NULL", ",".join("?" * len(ids)) or "NULL"
     with con:
-        cur = con.execute(f"UPDATE news_seen SET reported_at = ? WHERE url IN ({marks}) "
-                          f"AND kind = ? AND reported_at IS NULL", [now, *urls, KIND])
+        cur = con.execute(f"UPDATE news_seen SET reported_at = ? WHERE kind = ? AND reported_at IS NULL "
+                          f"AND (url IN ({um}) OR wp_identity(content_hash) IN ({im}))", [now, KIND, *urls, *ids])
     return cur.rowcount
 
 
@@ -344,11 +375,11 @@ def main(argv=None) -> int:
             if args.cmd in ("poll", "seed"):
                 entries, more = _load(args)
                 res = poll(con, entries)
-                urls = res.pop("current_urls")
+                urls, ids = res.pop("current_urls"), res.pop("current_ids")
                 res["has_next_page"] = more
                 if args.cmd == "seed":
                     res = {k: v for k, v in res.items() if k != "new"}
-                    res["seeded"] = seed(con, urls, args.now)
+                    res["seeded"] = seed(con, urls, args.now, ids)
                 print(json.dumps(res, ensure_ascii=False, indent=1))
             elif args.cmd == "unreported":
                 rows = unreported(con)
