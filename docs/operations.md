@@ -115,3 +115,5 @@ Hardcore Helper is therefore evidence that Blizzard character data is reachable 
 | us-125 | Blackwater Auction House | real | Mon Nov 23, 2026, 12:24:54 AM CT |
 
 Source timestamps were UTC (`2026-11-23T07:25:08Z` and `2026-11-23T06:24:54Z`–`06:25:15Z`) and are converted above to America/Chicago (UTC-6). Other regions (`eu`, `kr`, `tw`) were not requested in this single call.
+
+**Ruleset mapping (verified 23 Nov 2026, 9:25 AM CT):** the 15 house ids are not labeled by ruleset in the Blizzard API or in `list_houses`. Nathan's US Normal Alliance house is `us-111`, Normal Blackwater is `us-117`, Normal Horde is `us-114`. See [WAYPOINT.md](../WAYPOINT.md) for the listing-count evidence (wowfah, AzerothAuctions, live `dynamic-forever-us` counts) and for the other rulesets. Do not default prices to `us-110` (that house is US PvP Alliance).

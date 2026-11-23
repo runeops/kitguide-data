@@ -30,12 +30,13 @@ Forever is not retail and not Classic Era.
 - US weekly reset is reported as Tuesday 9:00 AM CT. That time is unconfirmed. Label guesses as guesses.
 - Forever has no realms. A character is identified by first name + surname, unique inside a region (US / EU / KR / TW). The Profile API path is `/profile/wow/character/{first}-{surname}?namespace=profile-forever-{region}`. Characters under level 10 (or hidden by privacy) return 404 — note it briefly; do not treat it as an error.
 - Nathan is on the Normal ruleset (id 2).
+- **Auction houses (US Normal):** Alliance = `us-111`, Blackwater (neutral) = `us-117`, Horde = `us-114`. Use these for the Forever AH connector, the daily report, and any writ/crate pricing. Blizzard's Game Data API lists the same 15 house ids (110–121, 123–125) under every ruleset and the `ruleset` field on a house document only repeats the ruleset in the URL, so it does not identify the house's market ([mhuijskens](https://mhuijskens.com/WoWForever/Api/), [pinta.land](https://blizzard.pinta.land/forever/auctions/), live check 23 Nov 2026 9:25 AM CT). The mapping is from live listing counts on that same 9:25 AM CT snapshot (`dynamic-forever-us`, house 111 = 106,973 auctions + 77,058 commodities = 184,031), which match [wowfah's](https://wowfah.com/us) and [AzerothAuctions'](https://azerothauctions.com/forever/us/houses) "US Normal Alliance / Horde / Blackwater" totals exactly, and the same id-to-label pattern holds on Korea, where PvP houses are about 4–5× Normal. wowfah says labels start as guesses and are confirmed when Ledger users' auctions land in a house; the US Normal Alliance page did not show a provisional badge. forever-ah.com's `/v1/houses` index tags every house `ruleset_id: 2`, so do not use that field. Empty houses 112 / 115 / 118 look reserved (likely Hardcore, not live). Other US Alliance houses: `us-110` PvP, `us-119` Roleplay, `us-123` Roleplay PvP (Blackwater: 116 / 121 / 125).
 
 ## Tracked characters
 
 Nathan's US characters:
 
-- **Arcanet Runestorm** — Dwarf Shaman, main
+- **Arcanet Runestorm** — Dwarf Shaman, main. Has completed the one-time Shipping Label quest (API shows 98248 and 98247, both named Shipping Label, in `quests_completed` as of 23 Nov 2026, 9:38 AM CT; Nathan confirmed it). Azeroth Commerce Authority (faction 2586) standing from the same pull: Neutral 2,650 / 3,000 (raw 2,650), so **350 rep to Friendly**. He has no Diplomat Legacy perk (his five Legacy challenges are Novice/Experienced Shaman, Journeyman Leatherworker, Novice/Experienced Spelunker). Forged Delivery Receipts need Friendly; writs and receipts are his remaining ACA rep sources.
 - **Arcanet Soulmender** — Gnome Priest
 - **Arcanet Rootweaver** — Night Elf Druid, gatherer; reserved for duo play with Amy's character Bloom. Do not flag it as a skipped alt.
 - **Arcanet Veilwind** — Skyborne Rogue, low level
@@ -68,7 +69,7 @@ Run sources in this order. If a source is unavailable, say so in one line and co
    - Attune is being removed. Treat `Attune.lua` as stale history only.
 4. **Screenshots.** Only files newer than the last indexed mtime. See `journey/timeline.md` for how to OCR new shots in place (do not CopyToBox or Read paths on the game drive). Fold at most one notable moment into the daily report.
 5. **Official Forever Armory** to fill gaps. No login. Characters typically appear at level 10 after logout. Never sign in for this.
-6. **Auction house:** the Forever AH connector first (about 1 request/s, cache in `ah_prices`; credit Forever AH and Blizzard's Battle.net API). [bootybaybroker.com/forever/ah](https://bootybaybroker.com/forever/ah) as a secondary check.
+6. **Auction house:** the Forever AH connector first (about 1 request/s, cache in `ah_prices`; credit Forever AH and Blizzard's Battle.net API). Default Nathan's prices to **`us-111`** (US Normal Alliance); use **`us-117`** for the Normal Blackwater house. [bootybaybroker.com/forever/ah](https://bootybaybroker.com/forever/ah) as a secondary check. See the mapping under WoW Forever rule differences.
 7. **References:** [WoW Forever KB](https://gblaku.github.io/wow-forever-kb/llms.txt) for gear and leveling — flag estimated or Classic data. Hardcore Helper, ForeverDB, and GuildLoot as backups. Everloot and Warcraft Forever connectors for talents, professions, and patches if they are available.
 8. **Community trends:** Forever-specific forums, Reddit, X, and community sites, public reads only. At most two short items with links. Treat claims as unverified. Record them in `news_seen` with `kind='community'`.
 
