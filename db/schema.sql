@@ -21,3 +21,50 @@ CREATE INDEX ix_snap ON snapshots(character_id,taken_at);
 
 CREATE INDEX ix_week ON weekly_status(character_id,reset_week);
 
+-- Journey summary (durable per-character rollup; kept after 30-day raw prune).
+CREATE TABLE journey_summaries (
+  character_id INTEGER PRIMARY KEY REFERENCES characters(id),
+  owner TEXT,
+  name TEXT,
+  surname TEXT,
+  class TEXT,
+  level INTEGER,
+  ilvl REAL,
+  gold_copper INTEGER,
+  professions_json TEXT,
+  legacy_ids_json TEXT,
+  legacy_count INTEGER,
+  first_seen TEXT,
+  last_login_ct TEXT,
+  last_level_up_at TEXT,
+  last_snapshot_at TEXT
+);
+
+-- Companion read-model views (deterministic export uses these or an equivalent query).
+CREATE VIEW v_companion_characters AS
+SELECT id, name, surname, region, owner, class, race, faction, nickname, first_seen
+FROM characters;
+
+CREATE VIEW v_companion_latest AS
+SELECT id, character_id, taken_at, source, level, ilvl, gold_copper, professions_json, is_summary, extra_json
+FROM (
+  SELECT s.id, s.character_id, s.taken_at, s.source, s.level, s.ilvl, s.gold_copper,
+         s.professions_json, s.is_summary, s.extra_json,
+         ROW_NUMBER() OVER (PARTITION BY s.character_id ORDER BY s.taken_at DESC, s.id DESC) AS rn
+  FROM snapshots s
+  WHERE s.source != 'journey-summary'
+) x WHERE rn = 1;
+
+CREATE VIEW v_companion_trends AS
+SELECT s.character_id, s.taken_at, s.source, s.level, s.ilvl, s.gold_copper, s.id AS snapshot_id
+FROM snapshots s
+WHERE s.source != 'journey-summary'
+  AND (s.level IS NOT NULL OR s.ilvl IS NOT NULL OR s.gold_copper IS NOT NULL);
+
+CREATE VIEW v_companion_weekly AS
+SELECT w.id, w.character_id, w.reset_week, w.item, w.status, w.detail, w.recorded_at
+FROM weekly_status w;
+
+CREATE VIEW v_companion_watched AS
+SELECT item_id, name, reason, added_at FROM watched_items;
+

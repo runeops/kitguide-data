@@ -94,7 +94,11 @@ class BlizzardPull(unittest.TestCase):
         m = load()
         with Tmp() as t:
             run(m, t, ['--date=2026-01-06'])
-            self.assertEqual(count(t.db), 1)
+            con = __import__('sqlite3').connect(t.db)
+            sources = dict(con.execute("SELECT source, COUNT(*) FROM snapshots GROUP BY source"))
+            con.close()
+            self.assertEqual(sources.get('blizzard-api'), 1)
+            self.assertEqual(sources.get('journey-summary'), 1)
 
     def test_last_login_is_central_time_regardless_of_tz(self):
         m = load()
@@ -172,6 +176,153 @@ class BlizzardPull(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     m.main()
             self.assertFalse(os.path.exists(os.path.join(t.d, 'raw', 'blizzard-api', '2026-01-09')))
+
+    def test_guildmate_fetches_only_profile_and_professions(self):
+        m = load()
+        called = []
+        def g(path, ns, **params):
+            called.append(path)
+            if path.endswith('/roster'):
+                return 200, {'members': []}, None
+            if path.startswith('/data/wow/guild/'):
+                return 200, {'member_count': 0}, None
+            if path == '/data/wow/achievement-category/index':
+                return 200, {'root_categories': []}, None
+            if path == '/profile/wow/character/chytis-chungus':
+                return 200, {'id': 9, 'name': 'Chytis', 'surname': 'Chungus', 'level': 47,
+                             'character_class': {'name': 'Warrior'}}, None
+            if path == '/profile/wow/character/chytis-chungus/professions':
+                return 200, {'primaries': [{'profession': {'name': 'Mining'}, 'skill_points': 10,
+                                            'max_skill_points': 75}]}, None
+            if path.startswith('/profile/wow/character/chytis-chungus/'):
+                self.fail(f'guildmate pull requested forbidden subdoc {path}')
+            return 404, None, None
+        with Tmp() as t:
+            con = __import__('sqlite3').connect(t.db)
+            con.execute("INSERT INTO characters(name,surname,region,owner,class) VALUES('Chytis','Chungus','us','guildmate','Warrior')")
+            con.commit(); con.close()
+            m.BASE, m.DB = t.d, t.db
+            with mock.patch.object(m, '_token'), mock.patch.object(m, 'get', side_effect=g), \
+                 mock.patch.object(__import__('sys'), 'argv', ['b', '--date=2026-01-10']), mock.patch('builtins.print'):
+                m.main()
+            paths = [x for x in called if 'chytis-chungus' in x]
+            self.assertEqual(paths, [
+                '/profile/wow/character/chytis-chungus',
+                '/profile/wow/character/chytis-chungus/professions',
+            ])
+            files = sorted(__import__('os').listdir(__import__('os').path.join(t.d, 'raw', 'blizzard-api', '2026-01-10', 'chytis-chungus')))
+            self.assertEqual(files, ['professions.json', 'profile.json'])
+            con = __import__('sqlite3').connect(t.db)
+            row = con.execute("""SELECT s.level, s.ilvl, s.gear_json, s.talents_json, s.professions_json, s.extra_json
+                                 FROM snapshots s JOIN characters c ON c.id=s.character_id
+                                 WHERE c.owner='guildmate' AND s.source='blizzard-api'""").fetchone()
+            self.assertEqual(row[0], 47)
+            self.assertIsNone(row[1]); self.assertIsNone(row[2]); self.assertIsNone(row[3])
+            self.assertIsNotNone(row[4])
+            extra = __import__('json').loads(row[5])
+            self.assertEqual(set(extra) <= {'id', 'class', 'statuses'}, True)
+            self.assertNotIn('quests_completed', extra)
+            self.assertNotIn('legacy_completed', extra)
+
+    def test_nathan_still_requests_equipment(self):
+        m = load()
+        called = []
+        def g(path, ns, **params):
+            called.append(path)
+            return fake_get(path, ns, **params)
+        with Tmp() as t:
+            m.BASE, m.DB = t.d, t.db
+            with mock.patch.object(m, '_token'), mock.patch.object(m, 'get', side_effect=g), \
+                 mock.patch.object(__import__('sys'), 'argv', ['b', '--no-db', '--date=2026-01-11']), mock.patch('builtins.print'):
+                m.main()
+        self.assertIn('/profile/wow/character/arcanet-runestorm/equipment', called)
+
+    def test_prune_raw_deletes_only_folders_older_than_30_days(self):
+        m = load()
+        with Tmp() as t:
+            m.BASE = t.d
+            raw = __import__('os').path.join(t.d, 'raw', 'blizzard-api')
+            for name in ('2026-01-01', '2026-10-24', '2026-10-25'):
+                __import__('os').makedirs(__import__('os').path.join(raw, name))
+                open(__import__('os').path.join(raw, name, 'keep.txt'), 'w').write('x')
+            # today = 2026-11-23; 30 days back is 2026-10-24 inclusive
+            now = __import__('datetime').datetime(2026, 11, 23, tzinfo=m.CT)
+            removed = m.prune_raw(days=30, now=now)
+            self.assertEqual(removed, ['2026-01-01'])
+            self.assertFalse(__import__('os').path.isdir(__import__('os').path.join(raw, '2026-01-01')))
+            self.assertTrue(__import__('os').path.isdir(__import__('os').path.join(raw, '2026-10-24')))
+            self.assertTrue(__import__('os').path.isdir(__import__('os').path.join(raw, '2026-10-25')))
+
+    def test_cleanup_strips_guildmate_raw_and_writes_journey_summary(self):
+        m = load()
+        with Tmp() as t:
+            m.BASE, m.DB = t.d, t.db
+            con = __import__('sqlite3').connect(t.db)
+            con.execute("INSERT INTO characters(name,surname,region,owner,class) VALUES('Chytis','Chungus','us','guildmate','Warrior')")
+            con.execute("""INSERT INTO snapshots(character_id,taken_at,source,level,ilvl,gold_copper,gear_json,talents_json,professions_json,extra_json)
+                           VALUES(1,'2026-11-23 03:00:00','blizzard-api',47,39,100,'[]','{}',
+                                  '[{"name":"Mining","kind":"primaries","skill":10,"max":75,"recipes":0}]',
+                                  '{"legacy_completed":[{"id":61001}],"last_login_ct":"2026-11-23 01:00 CT","id":7}')""")
+            con.execute("""INSERT INTO snapshots(character_id,taken_at,source,level,ilvl,gold_copper,gear_json,talents_json,professions_json,extra_json)
+                           VALUES(2,'2026-11-23 03:00:00','blizzard-api',47,40,50,'[{"slot":"Head"}]','{}',
+                                  '[{"name":"Blacksmithing","kind":"primaries","skill":1,"max":75,"recipes":0}]',
+                                  '{"id":9,"quests_completed":3,"legacy_completed":[{"id":61002}],"last_login_ct":"2026-11-23 02:00 CT"}')""")
+            con.commit()
+            raw = __import__('os').path.join(t.d, 'raw', 'blizzard-api', '2026-11-23', 'chytis-chungus')
+            __import__('os').makedirs(raw)
+            for fn in ('profile.json', 'professions.json', 'equipment.json', 'quests.json'):
+                open(__import__('os').path.join(raw, fn), 'w').write('{}')
+            # leftover old folder should be pruned
+            old = __import__('os').path.join(t.d, 'raw', 'blizzard-api', '2020-01-01', 'chytis-chungus')
+            __import__('os').makedirs(old)
+            open(__import__('os').path.join(old, 'equipment.json'), 'w').write('{}')
+            now = __import__('datetime').datetime(2026, 11, 23, 12, 0, tzinfo=m.CT)
+            m.ensure_schema(con)
+            removed = m.cleanup(con, days=30, now=now)
+            con.commit()
+            self.assertEqual(removed, ['2020-01-01'])
+            self.assertEqual(sorted(__import__('os').listdir(raw)), ['professions.json', 'profile.json'])
+            self.assertFalse(__import__('os').path.exists(__import__('os').path.join(t.d, 'raw', 'blizzard-api', '2020-01-01')))
+            # Nathan snapshot detail remains
+            n = con.execute("SELECT gear_json, ilvl, gold_copper FROM snapshots WHERE character_id=1 AND source='blizzard-api'").fetchone()
+            self.assertEqual(n[0], '[]'); self.assertEqual(n[1], 39); self.assertEqual(n[2], 100)
+            # guildmate snapshot stripped
+            g = con.execute("SELECT gear_json, talents_json, ilvl, gold_copper, professions_json, extra_json FROM snapshots WHERE character_id=2 AND source='blizzard-api'").fetchone()
+            self.assertIsNone(g[0]); self.assertIsNone(g[1]); self.assertIsNone(g[2]); self.assertIsNone(g[3])
+            self.assertIsNotNone(g[4])
+            extra = __import__('json').loads(g[5])
+            self.assertNotIn('quests_completed', extra)
+            self.assertNotIn('legacy_completed', extra)
+            # journey summary
+            js = con.execute("SELECT level, ilvl, gold_copper, professions_json, legacy_count FROM journey_summaries WHERE character_id=1").fetchone()
+            self.assertEqual(js[0], 47)
+            self.assertEqual(js[1], 39)
+            self.assertEqual(js[2], 100)
+            self.assertIsNotNone(js[3])
+            self.assertEqual(js[4], 1)
+            gjs = con.execute("SELECT level, ilvl, gold_copper, legacy_count, professions_json FROM journey_summaries WHERE character_id=2").fetchone()
+            self.assertEqual(gjs[0], 47)
+            self.assertIsNone(gjs[1]); self.assertIsNone(gjs[2]); self.assertIsNone(gjs[3])
+            self.assertIsNotNone(gjs[4])
+            idx = __import__('os').path.join(t.d, 'journey', 'summary', 'index.json')
+            self.assertTrue(__import__('os').path.isfile(idx))
+            con.close()
+
+    def test_cleanup_does_not_delete_today_when_nothing_is_older_than_30_days(self):
+        m = load()
+        with Tmp() as t:
+            m.BASE, m.DB = t.d, t.db
+            raw = __import__('os').path.join(t.d, 'raw', 'blizzard-api', '2026-11-23')
+            __import__('os').makedirs(raw)
+            open(__import__('os').path.join(raw, 'summary.json'), 'w').write('{}')
+            con = __import__('sqlite3').connect(t.db)
+            now = __import__('datetime').datetime(2026, 11, 23, tzinfo=m.CT)
+            m.ensure_schema(con)
+            removed = m.cleanup(con, days=30, now=now)
+            self.assertEqual(removed, [])
+            self.assertTrue(__import__('os').path.isfile(__import__('os').path.join(raw, 'summary.json')))
+            con.close()
+
 
 
 if __name__ == '__main__':

@@ -19,8 +19,11 @@ Usage:
   --no-db  skip DB writes   --date YYYY-MM-DD  raw folder name (default today)
 Output: raw/blizzard-api/<date>/<slug>/<doc>.json, snapshots rows source='blizzard-api',
         summary at raw/blizzard-api/<date>/summary.json
+Guildmates (owner='guildmate') fetch and store only profile + professions
+(level, class, professions, and name/ids). Cleanup prunes raw API folders older
+than 30 days, strips leftover guildmate detail, and upserts journey summaries.
 """
-import os, sys, json, time, sqlite3, datetime, re
+import os, sys, json, time, sqlite3, datetime, re, shutil
 import requests
 from zoneinfo import ZoneInfo
 
@@ -36,6 +39,11 @@ SUBDOCS = ['equipment', 'statistics', 'specializations', 'professions', 'achieve
            'achievements/statistics', 'titles', 'reputations', 'quests', 'quests/completed',
            'collections', 'encounters', 'encounters/dungeons', 'encounters/raids',
            'pvp-summary', 'appearance', 'status', 'character-media']
+# Guildmates: only level, class and professions (plus name/ids to key rows).
+GUILDMATE_SUBDOCS = ['professions']
+GUILDMATE_RAW_KEEP = frozenset({'profile.json', 'professions.json'})
+RETENTION_DAYS = 30
+JOURNEY_SOURCE = 'journey-summary'
 # Legacy challenge achievements live under this category name in the static data
 # Forever's achievement root categories ARE the 6 Legacy challenge categories (65 at launch)
 LEGACY_CAT_HINT = re.compile(r'^(Classes|Tradeskills|Dungeons|Raids|Player vs\. Player|Adventure)$')
@@ -195,14 +203,16 @@ def summarize(docs, legacy):
     out['status'] = {k: stt.get(k) for k in ('is_valid',) if k in stt}
     return out
 
-def pull_char(slug, outdir):
+def pull_char(slug, outdir, subdocs=None):
+    if subdocs is None:
+        subdocs = SUBDOCS
     st, prof, lm = get(f'/profile/wow/character/{slug}', NS_PROFILE)
     if st != 200:
         return st, None
     docs = {'profile': prof}
     save(outdir, slug, 'profile', prof)
     statuses = {'profile': st}
-    for d in SUBDOCS:
+    for d in subdocs:
         s2, body, _ = get(f'/profile/wow/character/{slug}/{d}', NS_PROFILE)
         statuses[d] = s2
         if s2 == 200 and body is not None:
@@ -214,12 +224,370 @@ def _j(v):
     """JSON for a column, or SQL NULL when the value is unknown."""
     return None if v is None else json.dumps(v)
 
-def condense_old(con, days=30):
+def slug_of(name, surname):
+    return f'{name}-{surname}'.lower().replace(' ', '-') if surname else (name or '').lower()
+
+def journey_schema_sql():
+    return """
+CREATE TABLE IF NOT EXISTS journey_summaries (
+  character_id INTEGER PRIMARY KEY REFERENCES characters(id),
+  owner TEXT,
+  name TEXT,
+  surname TEXT,
+  class TEXT,
+  level INTEGER,
+  ilvl REAL,
+  gold_copper INTEGER,
+  professions_json TEXT,
+  legacy_ids_json TEXT,
+  legacy_count INTEGER,
+  first_seen TEXT,
+  last_login_ct TEXT,
+  last_level_up_at TEXT,
+  last_snapshot_at TEXT
+);
+"""
+
+def companion_views_sql():
+    return """
+CREATE VIEW IF NOT EXISTS v_companion_characters AS
+SELECT id, name, surname, region, owner, class, race, faction, nickname, first_seen
+FROM characters;
+
+CREATE VIEW IF NOT EXISTS v_companion_latest AS
+SELECT id, character_id, taken_at, source, level, ilvl, gold_copper, professions_json, is_summary, extra_json
+FROM (
+  SELECT s.id, s.character_id, s.taken_at, s.source, s.level, s.ilvl, s.gold_copper,
+         s.professions_json, s.is_summary, s.extra_json,
+         ROW_NUMBER() OVER (PARTITION BY s.character_id ORDER BY s.taken_at DESC, s.id DESC) AS rn
+  FROM snapshots s
+  WHERE s.source != 'journey-summary'
+) x WHERE rn = 1;
+
+CREATE VIEW IF NOT EXISTS v_companion_trends AS
+SELECT s.character_id, s.taken_at, s.source, s.level, s.ilvl, s.gold_copper, s.id AS snapshot_id
+FROM snapshots s
+WHERE s.source != 'journey-summary'
+  AND (s.level IS NOT NULL OR s.ilvl IS NOT NULL OR s.gold_copper IS NOT NULL);
+
+CREATE VIEW IF NOT EXISTS v_companion_weekly AS
+SELECT w.id, w.character_id, w.reset_week, w.item, w.status, w.detail, w.recorded_at
+FROM weekly_status w;
+
+CREATE VIEW IF NOT EXISTS v_companion_watched AS
+SELECT item_id, name, reason, added_at FROM watched_items;
+"""
+
+def ensure_schema(con):
+    """Additive: journey summary table and companion read-model views. Never drops or rewrites data."""
+    con.executescript(journey_schema_sql())
+    # Views: recreate so a later schema tweak on a fresh box is not stuck on IF NOT EXISTS.
+    for view in ('v_companion_characters', 'v_companion_latest', 'v_companion_trends',
+                 'v_companion_weekly', 'v_companion_watched'):
+        con.execute(f'DROP VIEW IF EXISTS {view}')
+    con.executescript(companion_views_sql())
+
+def _legacy_from_extra(extra):
+    if not extra:
+        return None, None
+    try:
+        data = json.loads(extra) if isinstance(extra, str) else extra
+    except (TypeError, ValueError):
+        return None, None
+    done = data.get('legacy_completed') if isinstance(data, dict) else None
+    if done is None:
+        return None, None
+    ids = sorted({int(x['id']) for x in done if isinstance(x, dict) and x.get('id') is not None})
+    return ids, len(ids)
+
+def _latest_value(con, cid, column, extra_pred=''):
+    row = con.execute(
+        f"SELECT {column} FROM snapshots WHERE character_id=? AND {column} IS NOT NULL {extra_pred} "
+        "ORDER BY taken_at DESC, id DESC LIMIT 1", (cid,)).fetchone()
+    return row[0] if row else None
+
+def build_journey_row(con, cid, name, surname, owner, cls, first_seen):
+    latest = con.execute(
+        "SELECT taken_at, source, level, ilvl, gold_copper, professions_json, extra_json "
+        "FROM snapshots WHERE character_id=? AND source != ? "
+        "ORDER BY taken_at DESC, id DESC LIMIT 1", (cid, JOURNEY_SOURCE)).fetchone()
+    taken_at = latest[0] if latest else None
+    level = _latest_value(con, cid, 'level')
+    levels = con.execute(
+        "SELECT taken_at, level FROM snapshots WHERE character_id=? AND level IS NOT NULL "
+        "AND source != ? ORDER BY taken_at ASC, id ASC", (cid, JOURNEY_SOURCE)).fetchall()
+    last_level_up = None
+    prev = None
+    for at, lv in levels:
+        if prev is not None and lv > prev:
+            last_level_up = at
+        prev = lv
+    last_login = None
+    legacy_ids, legacy_count = None, None
+    extras = con.execute(
+        "SELECT extra_json FROM snapshots WHERE character_id=? AND extra_json IS NOT NULL "
+        "AND source != ? ORDER BY taken_at DESC, id DESC", (cid, JOURNEY_SOURCE)).fetchall()
+    for (ex,) in extras:
+        try:
+            data = json.loads(ex)
+        except (TypeError, ValueError):
+            continue
+        if last_login is None and isinstance(data, dict) and data.get('last_login_ct'):
+            last_login = data['last_login_ct']
+        if legacy_ids is None and isinstance(data, dict) and data.get('legacy_completed') is not None:
+            legacy_ids, legacy_count = _legacy_from_extra(ex)
+        if last_login is not None and legacy_ids is not None:
+            break
+    if owner == 'guildmate':
+        return {
+            'character_id': cid, 'owner': owner, 'name': name, 'surname': surname,
+            'class': cls, 'level': level, 'ilvl': None, 'gold_copper': None,
+            'professions_json': _latest_value(con, cid, 'professions_json'),
+            'legacy_ids_json': None, 'legacy_count': None,
+            'first_seen': first_seen, 'last_login_ct': None,
+            'last_level_up_at': None, 'last_snapshot_at': taken_at,
+        }
+    return {
+        'character_id': cid, 'owner': owner, 'name': name, 'surname': surname,
+        'class': cls, 'level': level,
+        'ilvl': _latest_value(con, cid, 'ilvl'),
+        'gold_copper': _latest_value(con, cid, 'gold_copper'),
+        'professions_json': _latest_value(con, cid, 'professions_json'),
+        'legacy_ids_json': None if legacy_ids is None else json.dumps(legacy_ids),
+        'legacy_count': legacy_count,
+        'first_seen': first_seen, 'last_login_ct': last_login,
+        'last_level_up_at': last_level_up, 'last_snapshot_at': taken_at,
+    }
+
+def upsert_journey_summaries(con):
+    rows = con.execute(
+        "SELECT id, name, surname, owner, class, first_seen FROM characters ORDER BY id").fetchall()
+    built = []
+    for cid, name, surname, owner, cls, first_seen in rows:
+        rec = build_journey_row(con, cid, name, surname, owner, cls, first_seen)
+        built.append(rec)
+        con.execute(
+            """INSERT INTO journey_summaries(
+                   character_id, owner, name, surname, class, level, ilvl, gold_copper,
+                   professions_json, legacy_ids_json, legacy_count, first_seen,
+                   last_login_ct, last_level_up_at, last_snapshot_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(character_id) DO UPDATE SET
+                   owner=excluded.owner, name=excluded.name, surname=excluded.surname,
+                   class=excluded.class, level=excluded.level, ilvl=excluded.ilvl,
+                   gold_copper=excluded.gold_copper, professions_json=excluded.professions_json,
+                   legacy_ids_json=excluded.legacy_ids_json, legacy_count=excluded.legacy_count,
+                   first_seen=excluded.first_seen, last_login_ct=excluded.last_login_ct,
+                   last_level_up_at=excluded.last_level_up_at, last_snapshot_at=excluded.last_snapshot_at""",
+            (rec['character_id'], rec['owner'], rec['name'], rec['surname'], rec['class'],
+             rec['level'], rec['ilvl'], rec['gold_copper'], rec['professions_json'],
+             rec['legacy_ids_json'], rec['legacy_count'], rec['first_seen'],
+             rec['last_login_ct'], rec['last_level_up_at'], rec['last_snapshot_at']))
+        extra = {k: rec[k] for k in ('class', 'legacy_ids_json', 'legacy_count', 'first_seen',
+                                     'last_login_ct', 'last_level_up_at', 'last_snapshot_at')
+                 if rec[k] is not None}
+        if rec['legacy_ids_json'] is not None:
+            extra['legacy_ids'] = json.loads(rec['legacy_ids_json'])
+            extra.pop('legacy_ids_json', None)
+        con.execute("DELETE FROM snapshots WHERE character_id=? AND source=?", (cid, JOURNEY_SOURCE))
+        con.execute(
+            """INSERT INTO snapshots(character_id,taken_at,source,level,ilvl,gold_copper,
+                   professions_json,is_summary,extra_json)
+               VALUES(?,?,?,?,?,?,?,1,?)""",
+            (cid, rec['last_snapshot_at'] or rec['first_seen'] or '1970-01-01 00:00:00',
+             JOURNEY_SOURCE, rec['level'], rec['ilvl'], rec['gold_copper'],
+             rec['professions_json'], json.dumps(extra, sort_keys=True)))
+    return built
+
+def write_journey_files(con):
+    outdir = os.path.join(BASE, 'journey', 'summary')
+    os.makedirs(outdir, exist_ok=True)
+    rows = con.execute(
+        """SELECT character_id, owner, name, surname, class, level, ilvl, gold_copper,
+                  professions_json, legacy_ids_json, legacy_count, first_seen,
+                  last_login_ct, last_level_up_at, last_snapshot_at
+           FROM journey_summaries ORDER BY owner, name, surname, character_id""").fetchall()
+    cols = ['character_id', 'owner', 'name', 'surname', 'class', 'level', 'ilvl', 'gold_copper',
+            'professions', 'legacy_ids', 'legacy_count', 'first_seen', 'last_login_ct',
+            'last_level_up_at', 'last_snapshot_at']
+    records = []
+    for row in rows:
+        rec = dict(zip(
+            ['character_id', 'owner', 'name', 'surname', 'class', 'level', 'ilvl', 'gold_copper',
+             'professions_json', 'legacy_ids_json', 'legacy_count', 'first_seen',
+             'last_login_ct', 'last_level_up_at', 'last_snapshot_at'], row))
+        slug = slug_of(rec['name'], rec['surname']) or str(rec['character_id'])
+        out = {
+            'character_id': rec['character_id'], 'owner': rec['owner'],
+            'name': rec['name'], 'surname': rec['surname'], 'slug': slug,
+            'class': rec['class'], 'level': rec['level'],
+            'ilvl': rec['ilvl'], 'gold_copper': rec['gold_copper'],
+            'professions': None if rec['professions_json'] is None else json.loads(rec['professions_json']),
+            'legacy_ids': None if rec['legacy_ids_json'] is None else json.loads(rec['legacy_ids_json']),
+            'legacy_count': rec['legacy_count'],
+            'first_seen': rec['first_seen'], 'last_login_ct': rec['last_login_ct'],
+            'last_level_up_at': rec['last_level_up_at'], 'last_snapshot_at': rec['last_snapshot_at'],
+        }
+        if rec['owner'] == 'guildmate':
+            out = {k: out[k] for k in (
+                'character_id', 'owner', 'name', 'surname', 'slug', 'class', 'level', 'professions')}
+        records.append(out)
+        with open(os.path.join(outdir, slug + '.json'), 'w') as f:
+            json.dump(out, f, indent=2, sort_keys=True)
+            f.write('\n')
+    index = {'characters': records}
+    with open(os.path.join(outdir, 'index.json'), 'w') as f:
+        json.dump(index, f, indent=2, sort_keys=True)
+        f.write('\n')
+    return outdir
+
+def guildmate_slugs(con):
+    rows = con.execute(
+        "SELECT name, surname FROM characters WHERE owner='guildmate' AND surname IS NOT NULL").fetchall()
+    return {slug_of(n, s) for n, s in rows}
+
+def _iso_date_dir(name):
+    return bool(re.fullmatch(r'\d{4}-\d{2}-\d{2}', name))
+
+def prune_raw(days=RETENTION_DAYS, now=None, keep=None):
+    """Delete raw/blizzard-api/<YYYY-MM-DD>/ folders older than `days`. Returns removed names."""
+    root = os.path.join(BASE, 'raw', 'blizzard-api')
+    removed = []
+    if not os.path.isdir(root):
+        return removed
+    today = (now or datetime.datetime.now(CT)).date()
+    cutoff = today - datetime.timedelta(days=days)
+    for name in sorted(os.listdir(root)):
+        if not _iso_date_dir(name):
+            continue
+        if keep and name == keep:
+            continue
+        if datetime.date.fromisoformat(name) >= cutoff:
+            continue
+        path = os.path.join(root, name)
+        if os.path.isdir(path):
+            shutil.rmtree(path)
+            removed.append(name)
+    return removed
+
+def _slim_guildmate_summary_entry(entry):
+    if not isinstance(entry, dict):
+        return entry
+    keep = ('id', 'name', 'surname', 'level', 'class', 'professions', 'owner', 'status', 'why', 'statuses')
+    out = {k: entry[k] for k in keep if k in entry}
+    if 'statuses' in out and isinstance(out['statuses'], dict):
+        out['statuses'] = {k: out['statuses'][k] for k in ('profile', 'professions') if k in out['statuses']}
+    return out
+
+def strip_guildmate_raw(con):
+    """Drop guildmate API files and summary fields other than level/class/professions (+ name/ids)."""
+    slugs = guildmate_slugs(con)
+    root = os.path.join(BASE, 'raw', 'blizzard-api')
+    if not os.path.isdir(root):
+        return
+    for name in os.listdir(root):
+        if not _iso_date_dir(name):
+            continue
+        date_dir = os.path.join(root, name)
+        if not os.path.isdir(date_dir):
+            continue
+        for slug in slugs:
+            d = os.path.join(date_dir, slug)
+            if not os.path.isdir(d):
+                continue
+            for fn in os.listdir(d):
+                if fn not in GUILDMATE_RAW_KEEP:
+                    os.remove(os.path.join(d, fn))
+        summary_path = os.path.join(date_dir, 'summary.json')
+        if os.path.isfile(summary_path):
+            try:
+                with open(summary_path) as f:
+                    report = json.load(f)
+            except (OSError, ValueError):
+                continue
+            chars = report.get('characters')
+            if isinstance(chars, dict):
+                for slug, entry in list(chars.items()):
+                    if slug in slugs or (isinstance(entry, dict) and entry.get('owner') == 'guildmate'):
+                        chars[slug] = _slim_guildmate_summary_entry(entry)
+                with open(summary_path, 'w') as f:
+                    json.dump(report, f, indent=1)
+                    f.write('\n')
+
+def strip_guildmate_snapshots(con):
+    """Existing guildmate snapshot rows keep level + professions only; drop gear and other detail."""
+    ids = [r[0] for r in con.execute("SELECT id FROM characters WHERE owner='guildmate'")]
+    if not ids:
+        return
+    qmarks = ','.join('?' * len(ids))
+    rows = con.execute(
+        f"SELECT s.id, s.extra_json, c.class FROM snapshots s JOIN characters c ON c.id=s.character_id "
+        f"WHERE c.id IN ({qmarks}) AND s.source != ?",
+        (*ids, JOURNEY_SOURCE)).fetchall()
+    for sid, extra, cls in rows:
+        slim = {}
+        if extra:
+            try:
+                data = json.loads(extra)
+            except (TypeError, ValueError):
+                data = None
+            if isinstance(data, dict):
+                if data.get('id') is not None:
+                    slim['id'] = data['id']
+                if data.get('class'):
+                    slim['class'] = data['class']
+                statuses = data.get('statuses')
+                if isinstance(statuses, dict):
+                    slim['statuses'] = {k: statuses[k] for k in ('profile', 'professions') if k in statuses}
+        if cls and 'class' not in slim:
+            slim['class'] = cls
+        con.execute(
+            """UPDATE snapshots SET ilvl=NULL, gold_copper=NULL, gear_json=NULL, talents_json=NULL,
+               extra_json=? WHERE id=?""",
+            (_j(slim) if slim else None, sid))
+
+def condense_old(con, days=RETENTION_DAYS, now=None):
     """30-day rule: blizzard-api detail rows older than `days` are condensed (raw JSON dropped, is_summary=1)."""
-    cutoff = (datetime.datetime.now(CT) - datetime.timedelta(days=days)).strftime('%Y-%m-%d %H:%M:%S')
+    cutoff = ((now or datetime.datetime.now(CT)) - datetime.timedelta(days=days)).strftime('%Y-%m-%d %H:%M:%S')
     con.execute("""UPDATE snapshots SET gear_json=NULL, talents_json=NULL, professions_json=NULL,
                    extra_json=json_object('condensed_from','blizzard-api','level',level,'ilvl',ilvl), is_summary=1
                    WHERE source='blizzard-api' AND is_summary=0 AND taken_at < ?""", (cutoff,))
+
+def cleanup(con, days=RETENTION_DAYS, now=None, keep_raw=None):
+    """Journey summary, 30-day condense + raw prune, and guildmate field stripping."""
+    ensure_schema(con)
+    upsert_journey_summaries(con)
+    write_journey_files(con)
+    strip_guildmate_snapshots(con)
+    condense_old(con, days=days, now=now)
+    # Re-upsert so a condensed row cannot wipe professions out of the durable summary
+    # (summaries read the latest *non-null* professions/level, then we rewrite the files).
+    upsert_journey_summaries(con)
+    write_journey_files(con)
+    removed = prune_raw(days=days, now=now, keep=keep_raw)
+    strip_guildmate_raw(con)
+    return removed
+
+def _export_companion(con):
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'export_companion.py')
+    if not os.path.isfile(path):
+        return
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('waypoint_export_companion', path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    dest = os.path.join(BASE, 'companion', 'latest.json')
+    mod.export_from_db(con, dest)
+    print('companion:', os.path.relpath(dest, BASE))
+
+def guildmate_public(summ, docs):
+    statuses = (docs or {}).get('_statuses') or {}
+    return {
+        'id': summ.get('id'), 'name': summ.get('name'), 'surname': summ.get('surname'),
+        'level': summ.get('level'), 'class': summ.get('class'),
+        'professions': summ.get('professions'), 'owner': 'guildmate',
+        'statuses': {k: statuses[k] for k in ('profile', 'professions') if k in statuses},
+    }
 
 def main():
     argv = sys.argv[1:]
@@ -245,6 +613,7 @@ def main():
     else:
         con = sqlite3.connect(DB)
         con.execute('PRAGMA foreign_keys=ON')
+        ensure_schema(con)
     now = datetime.datetime.now(CT).strftime('%Y-%m-%d %H:%M:%S')
     report = {'pulled_at_ct': now, 'guild': None, 'characters': {}}
 
@@ -268,31 +637,53 @@ def main():
     if args:
         targets = [t for t in targets if t[1] in args] + [(None, a, 'guildmate') for a in args if a not in [t[1] for t in targets]]
     for cid, slug, owner in targets:
-        st, docs = pull_char(slug, outdir)
+        subdocs = GUILDMATE_SUBDOCS if owner == 'guildmate' else SUBDOCS
+        st, docs = pull_char(slug, outdir, subdocs=subdocs)
         if st != 200:
             report['characters'][slug] = {'status': st, 'owner': owner,
                                           'why': 'not found: under level 10, renamed/deleted, or hidden by privacy' if st == 404 else 'error'}
             print(f'{slug}: HTTP {st}')
             continue
         summ = summarize(docs, legacy)
-        summ['statuses'] = docs['_statuses']; summ['owner'] = owner
-        report['characters'][slug] = summ
-        print(f"{slug}: L{summ['level']} ilvl {summ['ilvl_equipped']} quests {summ['quests_completed']} legacy {'?' if summ['legacy_completed'] is None else len(summ['legacy_completed'])}")
+        if owner == 'guildmate':
+            pub = guildmate_public(summ, docs)
+            report['characters'][slug] = pub
+            nprof = '?' if pub['professions'] is None else len(pub['professions'])
+            print(f"{slug}: L{pub['level']} {pub.get('class') or '?'} professions {nprof}")
+        else:
+            summ['statuses'] = docs['_statuses']; summ['owner'] = owner
+            report['characters'][slug] = summ
+            print(f"{slug}: L{summ['level']} ilvl {summ['ilvl_equipped']} quests {summ['quests_completed']} legacy {'?' if summ['legacy_completed'] is None else len(summ['legacy_completed'])}")
         if not no_db:
             if cid is None:
-                cid = ensure_char(con, summ['name'], summ['surname'], owner, summ['class'], summ['race'], summ['faction'])
-            extra = {k: summ[k] for k in ('id', 'experience', 'ilvl_avg', 'active_spec', 'last_login_ct', 'achievement_points',
-                                          'achievements_completed', 'legacy_completed', 'recent_achievements',
-                                          'quests_completed', 'quests_in_log', 'stats', 'pvp', 'dungeons', 'reputations', 'guild', 'ruleset')}
-            extra['statuses'] = docs['_statuses']
-            extra['legacy_catalog_size'] = len(legacy)
-            extra['raw_dir'] = os.path.relpath(os.path.join(outdir, slug), BASE)
-            con.execute("""INSERT INTO snapshots(character_id,taken_at,source,level,ilvl,gear_json,talents_json,professions_json,is_summary,extra_json)
-                           VALUES(?,?,?,?,?,?,?,?,0,?)""",
-                        (cid, now, 'blizzard-api', summ['level'], summ['ilvl_equipped'], _j(summ['gear']),
-                         _j(summ['specializations']), _j(summ['professions']), json.dumps(extra)))
+                cid = ensure_char(con, summ['name'], summ['surname'], owner, summ['class'], summ['race'] if owner != 'guildmate' else None, summ['faction'] if owner != 'guildmate' else None)
+            elif summ.get('class'):
+                con.execute("UPDATE characters SET class=? WHERE id=? AND (class IS NULL OR class != ?)",
+                            (summ['class'], cid, summ['class']))
+            if owner == 'guildmate':
+                extra = {'id': summ.get('id'), 'class': summ.get('class'),
+                         'statuses': report['characters'][slug].get('statuses')}
+                con.execute("""INSERT INTO snapshots(character_id,taken_at,source,level,ilvl,gear_json,talents_json,professions_json,is_summary,extra_json)
+                               VALUES(?,?,?,?,?,?,?,?,0,?)""",
+                            (cid, now, 'blizzard-api', summ['level'], None, None, None,
+                             _j(summ['professions']), json.dumps(extra, sort_keys=True)))
+            else:
+                extra = {k: summ[k] for k in ('id', 'experience', 'ilvl_avg', 'active_spec', 'last_login_ct', 'achievement_points',
+                                              'achievements_completed', 'legacy_completed', 'recent_achievements',
+                                              'quests_completed', 'quests_in_log', 'stats', 'pvp', 'dungeons', 'reputations', 'guild', 'ruleset')}
+                extra['statuses'] = docs['_statuses']
+                extra['legacy_catalog_size'] = len(legacy)
+                extra['raw_dir'] = os.path.relpath(os.path.join(outdir, slug), BASE)
+                con.execute("""INSERT INTO snapshots(character_id,taken_at,source,level,ilvl,gear_json,talents_json,professions_json,is_summary,extra_json)
+                               VALUES(?,?,?,?,?,?,?,?,0,?)""",
+                            (cid, now, 'blizzard-api', summ['level'], summ['ilvl_equipped'], _j(summ['gear']),
+                             _j(summ['specializations']), _j(summ['professions']), json.dumps(extra)))
     if not no_db:
-        condense_old(con); con.commit()
+        cleanup(con, keep_raw=date); con.commit()
+        try:
+            _export_companion(con)
+        except Exception as e:
+            print(f'companion export skipped: {type(e).__name__}')
     if con: con.close()
     with open(os.path.join(outdir, 'summary.json'), 'w') as f: json.dump(report, f, indent=1)
     print('summary:', os.path.relpath(os.path.join(outdir, 'summary.json'), BASE))

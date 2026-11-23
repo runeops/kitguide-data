@@ -14,3 +14,6 @@ official-news/transcripts/
 .venv/
 context/
 screenshots-copy/
+companion/latest.json
+companion/*.tmp
+journey/summary/
