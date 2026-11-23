@@ -15,7 +15,16 @@ Guildmates (The Immortal Chungus; Chytis Chungus is Guild Master): also track Ka
 
 Database: waypoint.db (SQLite) is the memory for deterministic checks. Tables: characters, snapshots, weekly_status, watched_items, ah_prices, gold_ideas, news_seen. Append rows; never overwrite or delete history. Use SQL comparisons to flag real changes only (level or ilvl up, gold swings over ~20g, a new Legacy challenge, a jump in deaths, weekly items, a watched price below its 7-day average, a guildmate passing Runestorm's level or nearing a shared dungeon). Blizzard API-derived rows older than 30 days get refreshed or condensed (is_summary=1). Also keep a JSON copy at history/<YYYY-MM-DD>.json.
 
-Sources (WoW Forever-specific only): Forever AH connector for prices (~1 req/s, cache in ah_prices; credit Forever AH and Blizzard's Battle.net API); bootybaybroker.com/forever/ah as a secondary check; WoW Forever KB (https://gblaku.github.io/wow-forever-kb/llms.txt) for gear and leveling, flag estimated/Classic data; Hardcore Helper, ForeverDB, GuildLoot as backups; Everloot and Warcraft Forever connectors for talents/professions/patches if available.
+Sources (WoW Forever-specific only): Forever AH connector for prices (~1 req/s, cache in ah_prices; credit Forever AH and Blizzard's Battle.net API); Booty Bay Broker public item-page cross-check (see below); WoW Forever KB (https://gblaku.github.io/wow-forever-kb/llms.txt) for gear and leveling, flag estimated/Classic data; Hardcore Helper, ForeverDB, GuildLoot as backups; Everloot and Warcraft Forever connectors for talents/professions/patches if available.
+
+
+After `python3 -m waypoint.ah_prices --out cache/ah/us-111-latest.json` (the daily prices snapshot, us-111 only), cross-check lowest buyouts on Booty Bay Broker public item pages (never /api/; permission in permissions/bootybaybroker-2026-11-23.md):
+
+```
+cd /workspace/waypoint && python3 scripts/bbb_crosscheck.py --ids 8170,15407,4304,4305,4306,4234,2321,4245 --prices cache/ah/us-111-latest.json --cache-dir cache/bbb
+```
+
+Ids (8, well under the 25-per-run cap): 8170 Rugged Leather and 15407 Cured Rugged Hide (leather_prices / Runestorm bank), 4304 Thick Leather (rugged leather mats), 4305 Bolt of Silk Cloth, 4306 Silk Cloth, 4234 Heavy Leather, 2321 Fine Thread, and 4245 Small Silk Pack (Soulmender bag plan). Use the step-1 prices file so both sides of the comparison share the same us-111 snapshot; an id not in that file is reported as missing_fah, not a failure. Pace is about one BBB request every 2 seconds. Cached HTML stays in cache/bbb (gitignored) and must not be committed. Every output must include: Price data: Booty Bay Broker (bootybaybroker.com). Flag only lowest-buyout gaps over 25%, and mention any FLAG or refused rows in the report. Exit codes: 0 ok (including flagged gaps and missing_fah); 2 fetch, parse, or wrong-house failure (a page that is not US PvE Alliance is refused).
 
 Community trend scan: Forever-specific forums, Reddit, X and community sites (public reads only). At most 2 short items with links; treat claims as unverified; record in news_seen (kind='community').
 
