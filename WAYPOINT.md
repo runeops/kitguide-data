@@ -43,6 +43,10 @@ Nathan's US characters:
 - **Arcanet Galefang** — High Order Skyborne Hunter, Survival, level 1, created 2026-11-23; replaces Veilwind. Professions timeline (Nathan, 2026-11-23 11:56 CT): Herbalism + Skinning from level 1 to about 40, then drops Skinning for Leatherworking to craft his own gear (Herbalism + Leatherworking from ~40). Solo leveler. Dependency: his Leatherworking pace after 40 depends on how much Rootweaver skins and on us-111 AH leather supply (225-300 needs ~780-810 Rugged Leather).
 - **Arcanet Oathforge** — Human Paladin, level 1, Mining + Blacksmithing (Nathan, 2026-11-23). Tracked.
 
+### Tracked goals
+
+- **Rugged Leather bank for Galefang** (decided by Nathan, 2026-11-23 12:01 CT). Runestorm skins and banks about **800 Rugged Leather** (item 8170) for Galefang's Leatherworking 225-300, before Runestorm drops Skinning (he takes Leatherworking to 300 first, then switches to Alchemy + Engineering). Galefang's Skinning -> Leatherworking swap stays at about level 40. Show progress daily as `Rugged Leather banked: N / 800` from Runestorm's bags + bank (+ mail) counts, and remind Nathan not to drop Skinning before the target is met. The 800 target comes from two fan leveling routes (778-808 Rugged), so it is an estimate. Data note: Mastercraft saves full per-item bag/bank/mail counts (`MastercraftDB.inv`), but `waypoint/sv_characters.py` currently extracts only Craftsman's Writ items; tracking this needs item 8170 added there. Until then, report it as unknown, not 0.
+
 Ignore **Tenacra Skyweaver**. Do not track it. (Oathforge is tracked as of 2026-11-23; this file overrides the daily report prompt's older ignore line.)
 
 Guild: **The Immortal Chungus** (slug `the-immortal-chungus`). Guild Master: Chytis Chungus (Warrior). Also track, for synergy only (dungeon partners near Nathan's levels, profession complements, shared attunement or dungeon goals):
