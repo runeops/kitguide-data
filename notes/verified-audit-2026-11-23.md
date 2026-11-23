@@ -1,5 +1,7 @@
 ## Verified addon audit — 2026-11-23 3:15 AM CT (supersedes the earlier Keep / Cut lists below)
 
+> **Later decisions by Nathan override this note:** cut totalRP3, Manners, and Attune (use Polestar's attunement guide); keep Quickdraw, Blizzard Skins, and Damage Meters (enable on Runestorm). Guildmate data comes from the public Armory/API roster, not Attune. The current list is the "Final cut list" at the end of `addons.md`.
+
 Method: for every non-core addon, read the installed TOC (Title/Notes/Version) and grepped its Lua for integrations; read the core addon's own code for the feature it might duplicate; read the CurseForge page where noted ("page ✓"). Steward's `config/feature-owners.json` / `docs/OVERLAP.md` / `config/addon-plan.json` were used as a primary input; where Nathan's newer instruction (EllesmereUI + Polestar are core, everything else fills gaps) disagrees with that contract, the conflict is flagged. Read-only: nothing on the PC was changed.
 
 ### Core facts verified in code (Polestar 0.4.2.2, EllesmereUI 9.9.2)

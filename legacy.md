@@ -65,6 +65,8 @@ There is **no official heirloom gear** tied to Legacy. The closest "heirloom-lik
 
 Nathan's characters are levels 1 and 9, so the account almost certainly does not have Legacy yet unless an unseen character already did one of the above. (**Guess**, pending an in-game check.)
 
+> **Superseded (2026-11-23):** the sentence above was written before Runestorm was counted. Runestorm (Shaman main) is level 47, and the Nov 21 screenshots show Legacy at 4/65 with 0 points available. Legacy is unlocked on the account. Advice below that assumes it is locked, or plans to rush Soulmender to unlock it, no longer applies. Individual point spends are still unverified.
+
 ---
 
 ## 3. What is shared across characters — and what is not
