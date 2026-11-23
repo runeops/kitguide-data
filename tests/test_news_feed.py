@@ -99,12 +99,16 @@ class Poll(Base):
         self.hot(doc)["properties"]["title"] += " (Updated)"
         self.assertEqual(self.poll(doc)["inserted"], 1)
 
-    def test_last_updated_only_change_inserts_nothing(self):
+    def test_last_updated_only_change_adds_an_update_row(self):
+        # Forever hotfix posts grow in place; a body-only edit shows up only as a new lastUpdated.
         self.poll(page1())
+        nf.mark_reported(self.con, [r["id"] for r in nf.unreported(self.con)], now=NOW)
         doc = page1()
-        for i in doc["feed"]["contentItems"]:  # a mass lastUpdated bump must not re-queue everything
-            i["properties"]["lastUpdated"] = "2026-11-23T05:00:00Z"
-        self.assertEqual(self.poll(doc)["inserted"], 0)
+        self.hot(doc)["properties"]["lastUpdated"] = "2026-11-23T05:00:00Z"
+        self.assertEqual(self.poll(doc)["inserted"], 1)
+        new = nf.unreported(self.con)
+        self.assertEqual([(r["url"], r["is_update"], r["published_at"]) for r in new],
+                         [(HOTFIX_URL, True, "2026-11-23T05:00:00Z")])
 
     def test_whitespace_only_change_inserts_nothing(self):
         self.poll(page1())
@@ -112,12 +116,66 @@ class Poll(Base):
         self.hot(doc)["properties"]["summary"] = "  " + self.hot(doc)["properties"]["summary"].replace(" ", "  ") + "\n"
         self.assertEqual(self.poll(doc)["inserted"], 0)
 
-    def test_hash_ignores_last_updated(self):
+    def test_hash_covers_last_updated_and_text(self):
         a = item(1, "WoW: Forever Hotfixes", "v1"); b = copy.deepcopy(a)
         b["properties"]["lastUpdated"] = "2026-12-01T00:00:00Z"
-        self.assertEqual(nf.content_hash(a["properties"]), nf.content_hash(b["properties"]))
-        b["properties"]["summary"] = "v2"
         self.assertNotEqual(nf.content_hash(a["properties"]), nf.content_hash(b["properties"]))
+        c = copy.deepcopy(a); c["properties"]["summary"] = "v2"
+        self.assertNotEqual(nf.content_hash(a["properties"]), nf.content_hash(c["properties"]))
+        d = copy.deepcopy(a); d["properties"]["summary"] = "  v1 \n"
+        self.assertEqual(nf.content_hash(a["properties"]), nf.content_hash(d["properties"]))
+
+    def test_identity_is_news_id_else_url(self):
+        p = item(24315281, "WoW: Forever Hotfixes", "x")["properties"]
+        self.assertEqual(nf.identity(p), "news:24315281")
+        h = nf.content_hash(p)
+        self.assertTrue(h.startswith("news:24315281#"))
+        self.assertRegex(h[-64:], r"^[0-9a-f]{64}$")
+        self.assertEqual(nf.identity_of_hash(h), "news:24315281")
+        for missing in (None, "", "abc", "12a", " 1"):
+            q = dict(p, newsId=missing)
+            self.assertEqual(nf.identity(q), "url:" + p["newsUrl"], repr(missing))
+        q = dict(p, newsId=24315281)  # a JSON number is the same id
+        self.assertEqual(nf.identity(q), "news:24315281")
+        q = dict(p); del q["newsId"]
+        self.assertEqual(nf.identity_of_hash(nf.content_hash(q)), "url:" + p["newsUrl"])
+
+    def test_url_change_on_same_news_id_is_an_update(self):
+        # The hotfix slug carries the date; a new batch can arrive under a new URL with the same newsId.
+        self.poll(page1())
+        nf.mark_reported(self.con, [r["id"] for r in nf.unreported(self.con)], now=NOW)
+        doc = page1()
+        hot = self.hot(doc)["properties"]
+        new_url = "https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-november-24-2026"
+        hot.update(newsUrl=new_url, title="WoW: Forever Hotfixes - November 24, 2026",
+                   lastUpdated="2026-11-24T23:00:00Z")
+        self.assertEqual(self.poll(doc)["inserted"], 1)
+        self.assertEqual([(r["url"], r["is_update"]) for r in nf.unreported(self.con)], [(new_url, True)])
+
+    def test_url_only_change_on_same_news_id_is_an_update(self):
+        self.poll(page1())
+        nf.mark_reported(self.con, [r["id"] for r in nf.unreported(self.con)], now=NOW)
+        doc = page1()
+        new_url = HOTFIX_URL.replace("november-20", "november-21")
+        self.hot(doc)["properties"]["newsUrl"] = new_url
+        self.assertEqual(self.poll(doc)["inserted"], 1)
+        self.assertEqual([(r["url"], r["is_update"]) for r in nf.unreported(self.con)], [(new_url, True)])
+        self.assertEqual(self.poll(doc)["inserted"], 0, "re-polling the moved item adds nothing")
+
+    def test_different_news_ids_are_different_items(self):
+        a = item(1, "WoW: Forever Hotfixes", "World of Warcraft: Forever fixes", slug="same")
+        b = item(2, "WoW: Forever Hotfixes", "World of Warcraft: Forever fixes", slug="other")
+        self.poll(payload([a, b]))
+        self.assertEqual([r["is_update"] for r in nf.unreported(self.con)], [False, False])
+
+    def test_missing_news_id_falls_back_to_url(self):
+        a = item(3, "WoW: Forever Hotfixes", "World of Warcraft: Forever fixes")
+        del a["properties"]["newsId"]
+        self.poll(payload([a]))
+        nf.mark_reported(self.con, [r["id"] for r in nf.unreported(self.con)], now=NOW)
+        a["properties"]["lastUpdated"] = "2026-11-25T00:00:00Z"
+        self.assertEqual(self.poll(payload([a]))["inserted"], 1)
+        self.assertEqual([r["is_update"] for r in nf.unreported(self.con)], [True])
 
     def test_non_forever_item_not_stored(self):
         res = self.poll(payload([MIDNIGHT, OCT_HOTFIX]))
@@ -452,6 +510,17 @@ class Cli(Base):
         self.assertEqual((code, json.loads(out)["inserted"], json.loads(out)["seeded"]), (0, 0, 0))
         self.assertEqual(self.con.execute("SELECT id, reported_at FROM news_seen ORDER BY id").fetchall(), before)
         self.assertTrue(all(r[5] == NOW for r in self.rows() if r[0] != stray))
+
+    def test_seed_covers_older_url_of_a_current_news_id(self):
+        doc = page1()
+        hot = next(i for i in doc["feed"]["contentItems"] if i["properties"]["newsUrl"] == HOTFIX_URL)
+        old = copy.deepcopy(hot)
+        old["properties"].update(newsUrl=HOTFIX_URL.replace("november-20", "november-13"),
+                                 lastUpdated="2026-11-14T00:00:00Z")
+        nf.poll(self.con, [old])
+        code, out, _ = self.run_cli("seed", "--db", self.db, "--from-file", FIX, "--now", NOW)
+        self.assertEqual(code, 0)
+        self.assertEqual(nf.unreported(self.con), [])
 
     def test_cli_error_exit_2(self):
         code, _, err = self.run_cli("mark-reported", "--db", self.db, "--ids", "424242", "--now", NOW)
