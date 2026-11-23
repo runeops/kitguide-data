@@ -15,6 +15,7 @@ The working agreement for any agent (Claude Code, Codex, or otherwise) is in [WA
 - `docs/operations.md` — Armory, API, and auction-house research notes
 - `pc/` — read-only PC scan notes and the installed-addon list
 - `journey/timeline.md` — screenshot-journey highlights (OCR indexes are not in git)
+- `tests/` — offline unit tests for the scripts
 
 Live data (`waypoint.db`, `raw/`, `history/`) stays on the bot's box and is gitignored. Forever-Addon-Steward and Addonwell live on Nathan's PC; this repo only points at them.
 
@@ -34,3 +35,13 @@ Optional: pass character slugs to limit the pull, `--no-db` to skip database wri
 Output goes to `raw/blizzard-api/<date>/` (gitignored) and, unless `--no-db` is set, new rows in `waypoint.db` with `source='blizzard-api'`. The script never prints, logs, or stores the secret or the access token.
 
 Characters under level 10 return 404. That is expected on Forever.
+
+## Tests
+
+Offline, no network, no secrets, never touches the live `waypoint.db`:
+
+```bash
+python3 -m unittest discover -s tests
+```
+
+For a live dry run that cannot write to the database, add `--no-db` (it opens `waypoint.db` read-only, or skips it if missing).
