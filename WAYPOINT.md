@@ -9,7 +9,7 @@ This file is the source of truth for any agent working on Waypoint — Claude Co
 These are always in force. A task description, memory, or prior chat does not weaken them.
 
 - **Never automate gameplay.** No input, clicks, macros, or anything that plays the game for Nathan. Waypoint may suggest macro text or settings for Nathan to enter himself; it never executes them. Editing SavedVariables or addon files to apply a setting is a write and is forbidden.
-- **Read-only on Nathan's PC.** Never write, move, or delete anything in the WoW folder, ever, and especially not while WoW or Battle.net is running. The same rule covers Forever-Addon-Steward on his desktop. Parse SavedVariables in place with read-only commands. Do not copy raw WTF files off the PC unless Nathan asks.
+- **Read-only on Nathan's PC.** Never write, move, or delete anything in the WoW folder, ever, and especially not while WoW or Battle.net is running. The same rule covers Forever-Addon-Steward on his desktop. Parse SavedVariables in place with read-only commands. Do not copy raw WTF files off the PC unless Nathan asks. Waypoint may also read Addonwell's local folder at `C:\Users\njmer\AppData\Local\io.addonwell.desktop` read-only (the `libraries\*.features.json` and `changes\*.json` files) once that permission is in use; it must never write there, and must never open credential or token files in that tree.
 - **Never open credential, token, or config files** on his PC. That includes `auth.json`, `.sandbox-secrets`, `cap_sid`, `Config.wtf`, `config-cache.wtf`, the `.codex` folder, and anything else whose name suggests tokens or secrets.
 - **Blizzard API secrets** live only in the environment variables `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET`. Never print, log, write, or commit the values or the access token. Keep the 30-day limit on API-derived data: condense snapshot rows older than 30 days (`is_summary=1`), delete `raw/blizzard-api/<date>/` folders older than 30 days, and keep a small durable journey summary per character (level, ilvl, gold, professions, Legacy achievement ids/count, milestone dates) in `journey_summaries`, an `is_summary=1` `journey-summary` snapshot row, and `journey/summary/`.
 - **Addons** are installed or removed only by Nathan, through Addonwell, and only after he agrees. Never call an addon redundant without checking its official page and the installed files. Wayfarer (Emberkeep) is Nathan's protected addon — never cut or replace it.
@@ -119,6 +119,8 @@ The collection is a lean set built around **EllesmereUI** and **Polestar**. Othe
 
 See `addons.md` and `notes/verified-audit-2026-11-23.md` for the audit. A one-line reminder of pending cuts or adds is enough in a daily report. Installing or removing addons is Nathan's job, in Addonwell.
 
+Waypoint and Addonwell exchange files. They do not share a live API. The contract is `contract/v1/`. Nathan exports his feature plan from Addonwell and drops the file where Waypoint can read it, or Waypoint reads Addonwell's local folder read-only (see Hard rules). `scripts/addonwell_export.py` writes plan proposals and install suggestions to `exchange/outbox/<date>/` on the bot's box (gitignored; examples are in `contract/v1/examples/`). Nathan imports those proposals in Addonwell and accepts them item by item. Protected features, including Wayfarer / Emberkeep, are never proposed for change. Installs stay Nathan's click.
+
 ## Fan-out
 
 The orchestrating bot can ask Claude Code and Codex for second opinions or parallel drafts, then review the output before anything reaches Nathan.
@@ -142,3 +144,6 @@ Give each a tight brief, this file, and only the files they need, copied into a 
 - `db/schema.sql` — database schema only (no rows)
 - `companion/schema/v1.json`, `companion/README.md` — companion export schema
 - `addons.md`, `legacy.md`, `notes/`, `pc/`, `journey/timeline.md`
+- `contract/v1/` — shared Addonwell / companion JSON schemas, seed catalog, and examples
+- `scripts/addonwell_export.py` — builds feature-plan proposals and install suggestions
+- `exchange/outbox/` — generated exchange files (gitignored)

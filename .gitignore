@@ -17,3 +17,11 @@ screenshots-copy/
 companion/latest.json
 companion/*.tmp
 journey/summary/
+
+# Addonwell file exchange (generated output; examples are under contract/v1/examples/)
+exchange/outbox/
+
+# Local PC copies and working artifacts
+pc/wtf/
+reports/
+scripts-backup-*/

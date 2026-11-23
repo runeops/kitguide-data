@@ -16,6 +16,9 @@ The working agreement for any agent (Claude Code, Codex, or otherwise) is in [WA
 - `pc/` — read-only PC scan notes and the installed-addon list
 - `journey/timeline.md` — screenshot-journey highlights (OCR indexes are not in git)
 - `tests/` — offline unit tests for the scripts
+- `contract/v1/` — shared Addonwell / companion JSON schemas, seed catalog, and examples
+- `scripts/addonwell_export.py` — builds Addonwell plan proposals and install suggestions
+- `exchange/outbox/` — generated exchange files (gitignored; examples are committed)
 
 Live data (`waypoint.db`, `raw/`, `history/`) stays on the bot's box and is gitignored. Forever-Addon-Steward and Addonwell live on Nathan's PC; this repo only points at them.
 
@@ -44,6 +47,21 @@ Output goes to `raw/blizzard-api/<date>/` (gitignored) and, unless `--no-db` is 
 
 Characters under level 10 return 404. That is expected on Forever.
 
+
+## Addonwell file exchange
+
+Waypoint and Addonwell share a versioned file contract in `contract/v1/` (JSON Schemas for `waypoint-suggestions`, `feature-owner-map`, `feature-plan-proposals`, and `addon-checks`). See `contract/v1/README.md` for the rules, limits, and ambiguities resolved for the matching Addonwell import.
+
+Nathan exports his feature plan from Addonwell and drops the file where Waypoint can read it. Optionally, Waypoint may read Addonwell's local folder at `C:\Users\njmer\AppData\Local\io.addonwell.desktop` read-only (never a write, never credential files, never the WoW folder). Then:
+
+```bash
+python3 scripts/addonwell_export.py
+```
+
+Output goes to `exchange/outbox/<date>/` on the bot's box (gitignored). Commit-worthy examples live in `contract/v1/examples/`. Nathan imports the proposal file in Addonwell and accepts items in the existing draft review. Suggested addons only open the normal Install flow. Installs stay his click. Waypoint never writes on the PC.
+
+Until a plan export exists, `expect_before` is null (new features). Real conflict checks start after the first export. Wayfarer / Emberkeep is seeded as a protected feature and is never proposed for change after that.
+
 ## Tests
 
 Offline, no network, no secrets, never touches the live `waypoint.db`:
@@ -51,6 +69,8 @@ Offline, no network, no secrets, never touches the live `waypoint.db`:
 ```bash
 python3 -m unittest discover -s tests
 ```
+
+Contract tests also use the `jsonschema` package when it is installed (`pip install jsonschema`). They still run without it, using the built-in validator in `scripts/addonwell_export.py`.
 
 For a live dry run that cannot write to the database, add `--no-db` (it opens `waypoint.db` read-only, or skips it if missing).
 
