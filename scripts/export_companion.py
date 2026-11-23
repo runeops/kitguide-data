@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""Export a deterministic companion read model from waypoint.db.
+
+Usage:
+  python3 scripts/export_companion.py
+  python3 scripts/export_companion.py --db /path/to/waypoint.db --out /path/to/latest.json
+
+The same database always produces the same JSON: keys are sorted, arrays
+are ordered by stable ids, and the file contains no clock timestamps — only
+timestamps that already live in the data (taken_at, first_seen, and so on).
+
+Character data is written to companion/latest.json, which is gitignored.
+The versioned schema is companion/schema/v1.json.
+
+This is the data layer only. There is no UI.
+"""
+import argparse, json, os, sqlite3, sys
+
+SCHEMA_VERSION = 1
+HERE = os.path.dirname(os.path.abspath(__file__))
+BASE = os.path.dirname(HERE)
+DEFAULT_DB = os.path.join(BASE, 'waypoint.db')
+DEFAULT_OUT = os.path.join(BASE, 'companion', 'latest.json')
+
+# Fields a guildmate record may carry in the export. No gear, achievements,
+# statistics, quests, gold, ilvl, or other detail.
+GUILDMATE_CHAR_KEYS = ('id', 'name', 'surname', 'region', 'owner', 'class')
+GUILDMATE_SNAP_KEYS = ('character_id', 'name', 'surname', 'slug', 'owner', 'class',
+                       'taken_at', 'source', 'level', 'professions')
+GUILDMATE_TREND_KEYS = ('taken_at', 'source', 'level', 'snapshot_id')
+
+
+def slug_of(name, surname):
+    return f'{name}-{surname}'.lower().replace(' ', '-') if surname else (name or '').lower()
+
+
+def _load_json(value):
+    if value is None:
+        return None
+    if isinstance(value, (list, dict)):
+        return value
+    try:
+        return json.loads(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _dump(obj):
+    return json.dumps(obj, sort_keys=True, indent=2, ensure_ascii=False) + '\n'
+
+
+def _connect(db):
+    con = sqlite3.connect(db)
+    con.row_factory = sqlite3.Row
+    con.execute('PRAGMA foreign_keys=ON')
+    return con
+
+
+def _chars(con):
+    rows = con.execute(
+        "SELECT id, name, surname, region, owner, class, race, faction, nickname, first_seen "
+        "FROM characters ORDER BY owner, name, surname, id").fetchall()
+    out = []
+    for r in rows:
+        rec = {k: r[k] for k in r.keys()}
+        rec['slug'] = slug_of(rec['name'], rec['surname'])
+        if rec['owner'] == 'guildmate':
+            rec = {k: rec[k] for k in (*GUILDMATE_CHAR_KEYS, 'slug')}
+        out.append(rec)
+    return out
+
+
+def _latest(con, char_index):
+    try:
+        rows = con.execute(
+            "SELECT character_id, taken_at, source, level, ilvl, gold_copper, "
+            "professions_json, extra_json FROM v_companion_latest "
+            "ORDER BY character_id").fetchall()
+    except sqlite3.OperationalError:
+        rows = con.execute(
+            """SELECT character_id, taken_at, source, level, ilvl, gold_copper,
+                      professions_json, extra_json FROM (
+                   SELECT s.character_id, s.taken_at, s.source, s.level, s.ilvl, s.gold_copper,
+                          s.professions_json, s.extra_json,
+                          ROW_NUMBER() OVER (PARTITION BY s.character_id ORDER BY s.taken_at DESC, s.id DESC) AS rn
+                   FROM snapshots s WHERE s.source != 'journey-summary'
+               ) x WHERE rn = 1 ORDER BY character_id""").fetchall()
+    out = []
+    for r in rows:
+        info = char_index.get(r['character_id'], {})
+        rec = {
+            'character_id': r['character_id'],
+            'name': info.get('name'),
+            'surname': info.get('surname'),
+            'slug': info.get('slug') or slug_of(info.get('name'), info.get('surname')),
+            'owner': info.get('owner'),
+            'class': info.get('class'),
+            'taken_at': r['taken_at'],
+            'source': r['source'],
+            'level': r['level'],
+            'ilvl': r['ilvl'],
+            'gold_copper': r['gold_copper'],
+            'professions': _load_json(r['professions_json']),
+        }
+        extra = _load_json(r['extra_json']) or {}
+        if info.get('owner') != 'guildmate':
+            rec['legacy_ids'] = None
+            rec['legacy_count'] = None
+            done = extra.get('legacy_completed') if isinstance(extra, dict) else None
+            if done is not None:
+                ids = sorted({int(x['id']) for x in done if isinstance(x, dict) and x.get('id') is not None})
+                rec['legacy_ids'] = ids
+                rec['legacy_count'] = len(ids)
+            rec['last_login_ct'] = extra.get('last_login_ct') if isinstance(extra, dict) else None
+        else:
+            rec = {k: rec[k] for k in GUILDMATE_SNAP_KEYS}
+        out.append(rec)
+    out.sort(key=lambda x: (x.get('owner') or '', x.get('slug') or '', x['character_id']))
+    return out
+
+
+def _trends(con, char_index):
+    try:
+        rows = con.execute(
+            "SELECT character_id, taken_at, source, level, ilvl, gold_copper, snapshot_id "
+            "FROM v_companion_trends ORDER BY character_id, taken_at, snapshot_id").fetchall()
+    except sqlite3.OperationalError:
+        rows = con.execute(
+            """SELECT character_id, taken_at, source, level, ilvl, gold_copper, id AS snapshot_id
+               FROM snapshots
+               WHERE source != 'journey-summary'
+                 AND (level IS NOT NULL OR ilvl IS NOT NULL OR gold_copper IS NOT NULL)
+               ORDER BY character_id, taken_at, id""").fetchall()
+    by = {}
+    for r in rows:
+        info = char_index.get(r['character_id'], {})
+        owner = info.get('owner')
+        pt = {
+            'taken_at': r['taken_at'],
+            'source': r['source'],
+            'level': r['level'],
+            'ilvl': r['ilvl'],
+            'gold_copper': r['gold_copper'],
+            'snapshot_id': r['snapshot_id'],
+        }
+        if owner == 'guildmate':
+            pt = {k: pt[k] for k in GUILDMATE_TREND_KEYS}
+        by.setdefault(r['character_id'], []).append(pt)
+    out = []
+    for cid, points in by.items():
+        info = char_index.get(cid, {})
+        out.append({
+            'character_id': cid,
+            'slug': info.get('slug') or slug_of(info.get('name'), info.get('surname')),
+            'owner': info.get('owner'),
+            'points': points,
+        })
+    out.sort(key=lambda x: (x.get('owner') or '', x.get('slug') or '', x['character_id']))
+    return out
+
+
+def _professions(con, char_index):
+    rows = con.execute(
+        """SELECT character_id, professions_json FROM (
+               SELECT s.character_id, s.professions_json,
+                      ROW_NUMBER() OVER (PARTITION BY s.character_id ORDER BY s.taken_at DESC, s.id DESC) AS rn
+               FROM snapshots s
+               WHERE s.professions_json IS NOT NULL
+           ) x WHERE rn = 1""").fetchall()
+    out = []
+    for r in rows:
+        info = char_index.get(r['character_id'], {})
+        profs = _load_json(r['professions_json']) or []
+        if not isinstance(profs, list):
+            continue
+        for i, p in enumerate(profs):
+            if not isinstance(p, dict):
+                continue
+            out.append({
+                'character_id': r['character_id'],
+                'slug': info.get('slug') or slug_of(info.get('name'), info.get('surname')),
+                'owner': info.get('owner'),
+                'name': p.get('name'),
+                'kind': p.get('kind'),
+                'skill': p.get('skill'),
+                'max': p.get('max'),
+                'recipes': p.get('recipes'),
+                'ord': i,
+            })
+    out.sort(key=lambda x: (x.get('owner') or '', x.get('slug') or '', x['character_id'], x.get('kind') or '', x.get('name') or '', x['ord']))
+    for rec in out:
+        rec.pop('ord', None)
+    return out
+
+
+def _weekly(con, char_index):
+    try:
+        rows = con.execute(
+            "SELECT id, character_id, reset_week, item, status, detail, recorded_at "
+            "FROM v_companion_weekly ORDER BY character_id, reset_week, item, id").fetchall()
+    except sqlite3.OperationalError:
+        rows = con.execute(
+            "SELECT id, character_id, reset_week, item, status, detail, recorded_at "
+            "FROM weekly_status ORDER BY character_id, reset_week, item, id").fetchall()
+    entries = []
+    for r in rows:
+        info = char_index.get(r['character_id'], {})
+        entries.append({
+            'id': r['id'],
+            'character_id': r['character_id'],
+            'slug': info.get('slug') or slug_of(info.get('name'), info.get('surname')),
+            'reset_week': r['reset_week'],
+            'item': r['item'],
+            'status': r['status'],
+            'detail': r['detail'],
+            'recorded_at': r['recorded_at'],
+        })
+    try:
+        watched = con.execute(
+            "SELECT item_id, name, reason, added_at FROM v_companion_watched ORDER BY item_id").fetchall()
+    except sqlite3.OperationalError:
+        watched = con.execute(
+            "SELECT item_id, name, reason, added_at FROM watched_items ORDER BY item_id").fetchall()
+    watched_out = [{'item_id': w['item_id'], 'name': w['name'], 'reason': w['reason'], 'added_at': w['added_at']} for w in watched]
+    return {'entries': entries, 'watched': watched_out}
+
+
+def _synergy(chars, professions):
+    nathan_profs = {}
+    for p in professions:
+        if p.get('owner') != 'Nathan' or not p.get('name'):
+            continue
+        nathan_profs.setdefault(p['name'], []).append(p['slug'])
+    nathan_classes = sorted({c.get('class') for c in chars if c.get('owner') == 'Nathan' and c.get('class')})
+    out = []
+    for c in chars:
+        if c.get('owner') != 'guildmate':
+            continue
+        theirs = [p for p in professions if p['character_id'] == c['id']]
+        shared = []
+        for p in theirs:
+            if p.get('name') in nathan_profs:
+                shared.append({
+                    'profession': p['name'],
+                    'guildmate_skill': p.get('skill'),
+                    'nathan_slugs': sorted(set(nathan_profs[p['name']])),
+                })
+        shared.sort(key=lambda x: x['profession'] or '')
+        out.append({
+            'character_id': c['id'],
+            'slug': c.get('slug'),
+            'name': c.get('name'),
+            'surname': c.get('surname'),
+            'class': c.get('class'),
+            'level': None,  # filled from latest below if present
+            'same_class_as_nathan': bool(c.get('class') and c.get('class') in nathan_classes),
+            'professions': [{'name': p.get('name'), 'kind': p.get('kind'),
+                             'skill': p.get('skill'), 'max': p.get('max')} for p in theirs],
+            'shared_professions': shared,
+        })
+    return out
+
+
+def build(con):
+    chars = _chars(con)
+    # include first_seen only for Nathan already handled
+    char_index = {}
+    # Re-read full identity for joins even when the exported character record is slimmer.
+    raw = con.execute(
+        "SELECT id, name, surname, owner, class FROM characters").fetchall()
+    for r in raw:
+        char_index[r['id']] = {
+            'name': r['name'], 'surname': r['surname'], 'owner': r['owner'],
+            'class': r['class'], 'slug': slug_of(r['name'], r['surname']),
+        }
+    latest = _latest(con, char_index)
+    latest_by_id = {r['character_id']: r for r in latest}
+    professions = _professions(con, char_index)
+    synergy = _synergy(chars, professions)
+    for g in synergy:
+        snap = latest_by_id.get(g['character_id']) or {}
+        g['level'] = snap.get('level')
+        # professions already on g; keep class/level only
+    synergy.sort(key=lambda x: (x.get('slug') or '', x['character_id']))
+    return {
+        'schema_version': SCHEMA_VERSION,
+        'characters': chars,
+        'latest_snapshots': latest,
+        'trends': _trends(con, char_index),
+        'weekly_items': _weekly(con, char_index),
+        'professions': professions,
+        'guildmate_synergy': synergy,
+    }
+
+
+def export_from_db(con, out_path=None):
+    dest = out_path or DEFAULT_OUT
+    prev = con.row_factory
+    con.row_factory = sqlite3.Row
+    try:
+        data = build(con)
+    finally:
+        con.row_factory = prev
+    os.makedirs(os.path.dirname(os.path.abspath(dest)) or '.', exist_ok=True)
+    text = _dump(data)
+    tmp = dest + '.tmp'
+    with open(tmp, 'w') as f:
+        f.write(text)
+    os.replace(tmp, dest)
+    return dest, data
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description='Export the Waypoint companion read model.')
+    ap.add_argument('--db', default=DEFAULT_DB)
+    ap.add_argument('--out', default=DEFAULT_OUT)
+    args = ap.parse_args(argv)
+    if not os.path.isfile(args.db):
+        sys.exit(f'database not found: {args.db}')
+    con = _connect(args.db)
+    try:
+        dest, _ = export_from_db(con, args.out)
+    finally:
+        con.close()
+    print(dest)
+
+
+if __name__ == '__main__':
+    main()

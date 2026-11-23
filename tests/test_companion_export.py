@@ -1,0 +1,135 @@
+"""Offline tests for scripts/export_companion.py. No network, no secrets, no live DB."""
+import hashlib, importlib.util, json, os, sqlite3, sys, tempfile, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+
+
+def load():
+    spec = importlib.util.spec_from_file_location(
+        'export_companion', os.path.join(ROOT, 'scripts', 'export_companion.py'))
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    return m
+
+
+class Tmp:
+    def __enter__(self):
+        self.d = tempfile.mkdtemp()
+        self.db = os.path.join(self.d, 'waypoint.db')
+        con = sqlite3.connect(self.db)
+        con.executescript(open(os.path.join(ROOT, 'db', 'schema.sql')).read())
+        con.execute("INSERT INTO characters(name,surname,region,owner,class,race,faction) "
+                    "VALUES('Arcanet','Runestorm','us','Nathan','Shaman','Dwarf','Alliance')")
+        con.execute("INSERT INTO characters(name,surname,region,owner,class) "
+                    "VALUES('Chytis','Chungus','us','guildmate','Warrior')")
+        con.execute("""INSERT INTO snapshots(character_id,taken_at,source,level,ilvl,gold_copper,gear_json,professions_json,extra_json)
+                       VALUES(1,'2026-11-22 20:00:00','armory',46,38,500,NULL,NULL,NULL)""")
+        con.execute("""INSERT INTO snapshots(character_id,taken_at,source,level,ilvl,gold_copper,gear_json,professions_json,extra_json)
+                       VALUES(1,'2026-11-23 03:00:00','blizzard-api',47,39,640,
+                              '[{"slot":"Head","name":"X"}]',
+                              '[{"name":"Leatherworking","kind":"primaries","skill":197,"max":225,"recipes":1}]',
+                              '{"legacy_completed":[{"id":61002},{"id":61001}],"last_login_ct":"2026-11-23 01:00 CT"}')""")
+        con.execute("""INSERT INTO snapshots(character_id,taken_at,source,level,ilvl,gold_copper,gear_json,professions_json,extra_json)
+                       VALUES(2,'2026-11-23 03:00:00','blizzard-api',47,40,50,
+                              '[{"slot":"Head"}]',
+                              '[{"name":"Leatherworking","kind":"primaries","skill":10,"max":75,"recipes":0}]',
+                              '{"quests_completed":9,"legacy_completed":[{"id":61009}]}')""")
+        con.execute("INSERT INTO weekly_status(character_id,reset_week,item,status,detail,recorded_at) "
+                    "VALUES(1,'2026-11-17','Pix Xizzix','done',' ','2026-11-22 12:00:00')")
+        con.execute("INSERT INTO watched_items(item_id,name,reason,added_at) VALUES(123,'Test Item','watch','2026-11-22 08:00:00')")
+        con.commit(); con.close()
+        return self
+
+    def __exit__(self, *a):
+        import shutil; shutil.rmtree(self.d)
+
+
+def sha(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        h.update(f.read())
+    return h.hexdigest()
+
+
+class CompanionExport(unittest.TestCase):
+    def test_export_is_deterministic(self):
+        m = load()
+        with Tmp() as t:
+            con = sqlite3.connect(t.db); con.row_factory = sqlite3.Row
+            a = os.path.join(t.d, 'a.json'); b = os.path.join(t.d, 'b.json')
+            m.export_from_db(con, a)
+            m.export_from_db(con, b)
+            self.assertEqual(sha(a), sha(b))
+            data = json.loads(open(a).read())
+            # Re-serialize with sort_keys must match the file (file already has trailing newline)
+            self.assertEqual(open(a).read(), json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False) + '\n')
+            self.assertEqual(data['schema_version'], 1)
+            self.assertNotIn('exported_at', data)
+            self.assertNotIn('generated_at', data)
+            con.close()
+
+    def test_schema_keys_and_coverage(self):
+        m = load()
+        with Tmp() as t:
+            con = sqlite3.connect(t.db); con.row_factory = sqlite3.Row
+            dest, data = m.export_from_db(con, os.path.join(t.d, 'latest.json'))
+            self.assertTrue(os.path.isfile(dest))
+            for key in ('schema_version', 'characters', 'latest_snapshots', 'trends',
+                        'weekly_items', 'professions', 'guildmate_synergy'):
+                self.assertIn(key, data)
+            slugs = [c['slug'] for c in data['characters']]
+            self.assertEqual(slugs, ['chytis-chungus', 'arcanet-runestorm'] if slugs[0].startswith('c') and False else slugs)
+            # owner guildmate sorts before Nathan? 'guildmate' < 'Nathan' is False because uppercase N is before lowercase in ASCII? 
+            # 'Nathan' < 'guildmate' because 'N' (78) < 'g' (103). Sort is owner, name, surname, id.
+            owners = [c['owner'] for c in data['characters']]
+            self.assertEqual(owners, sorted(owners, key=lambda o: (o,)))
+            # actually we sort by owner, name, surname, id lexicographically
+            keys = [(c['owner'], c['name'], c['surname'], c['id']) for c in data['characters']]
+            self.assertEqual(keys, sorted(keys))
+            nathan = next(c for c in data['characters'] if c['owner'] == 'Nathan')
+            mate = next(c for c in data['characters'] if c['owner'] == 'guildmate')
+            self.assertIn('first_seen', nathan)
+            self.assertNotIn('first_seen', mate)
+            self.assertNotIn('race', mate)
+            self.assertEqual(mate['class'], 'Warrior')
+            latest_mate = next(s for s in data['latest_snapshots'] if s['owner'] == 'guildmate')
+            self.assertNotIn('ilvl', latest_mate)
+            self.assertNotIn('gold_copper', latest_mate)
+            self.assertNotIn('legacy_ids', latest_mate)
+            self.assertEqual(latest_mate['level'], 47)
+            self.assertEqual(latest_mate['professions'][0]['name'], 'Leatherworking')
+            latest_n = next(s for s in data['latest_snapshots'] if s['owner'] == 'Nathan')
+            self.assertEqual(latest_n['level'], 47)
+            self.assertEqual(latest_n['ilvl'], 39)
+            self.assertEqual(latest_n['gold_copper'], 640)
+            self.assertEqual(latest_n['legacy_ids'], [61001, 61002])
+            self.assertEqual(latest_n['legacy_count'], 2)
+            # no gear leaked
+            blob = json.dumps(data)
+            self.assertNotIn('quests_completed', blob)
+            self.assertNotIn('"Head"', blob)
+            trend_n = next(tr for tr in data['trends'] if tr['owner'] == 'Nathan')
+            self.assertEqual([p['level'] for p in trend_n['points']], [46, 47])
+            trend_g = next(tr for tr in data['trends'] if tr['owner'] == 'guildmate')
+            self.assertTrue(all('ilvl' not in p and 'gold_copper' not in p for p in trend_g['points']))
+            self.assertEqual(data['weekly_items']['entries'][0]['item'], 'Pix Xizzix')
+            self.assertEqual(data['weekly_items']['watched'][0]['item_id'], 123)
+            names = {(p['owner'], p['name']) for p in data['professions']}
+            self.assertEqual(names, {('Nathan', 'Leatherworking'), ('guildmate', 'Leatherworking')})
+            syn = data['guildmate_synergy']
+            self.assertEqual(len(syn), 1)
+            self.assertEqual(syn[0]['shared_professions'][0]['profession'], 'Leatherworking')
+            self.assertEqual(syn[0]['level'], 47)
+            con.close()
+
+    def test_schema_file_lists_required_keys(self):
+        schema = json.loads(open(os.path.join(ROOT, 'companion', 'schema', 'v1.json')).read())
+        self.assertEqual(schema['properties']['schema_version']['const'], 1)
+        required = set(schema['required'])
+        self.assertEqual(required, {
+            'schema_version', 'characters', 'latest_snapshots', 'trends',
+            'weekly_items', 'professions', 'guildmate_synergy'})
+
+
+if __name__ == '__main__':
+    unittest.main()

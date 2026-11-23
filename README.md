@@ -53,3 +53,8 @@ python3 -m unittest discover -s tests
 ```
 
 For a live dry run that cannot write to the database, add `--no-db` (it opens `waypoint.db` read-only, or skips it if missing).
+
+## Companion export
+
+`python3 scripts/export_companion.py` writes a deterministic JSON read model to `companion/latest.json` (gitignored). The schema is `companion/schema/v1.json`. The daily pull writes this file after it commits. See `companion/README.md`.
+
