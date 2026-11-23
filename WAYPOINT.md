@@ -39,9 +39,9 @@ Nathan's US characters:
 - **Arcanet Runestorm** — Dwarf Shaman, main. Has completed the one-time Shipping Label quest (API shows 98248 and 98247, both named Shipping Label, in `quests_completed` as of 23 Nov 2026, 9:38 AM CT; Nathan confirmed it). Azeroth Commerce Authority (faction 2586) standing from the same pull: Neutral 2,650 / 3,000 (raw 2,650), so **350 rep to Friendly**. He has no Diplomat Legacy perk (his five Legacy challenges are Novice/Experienced Shaman, Journeyman Leatherworker, Novice/Experienced Spelunker). Forged Delivery Receipts need Friendly; writs and receipts are his remaining ACA rep sources.
 - **Arcanet Soulmender** — Gnome Priest
 - **Arcanet Rootweaver** — Night Elf Druid, gatherer; reserved for duo play with Amy's character Bloom. Do not flag it as a skipped alt.
-- **Arcanet Veilwind** — High Order Skyborne Rogue, level 3; being deleted (Nathan, 2026-11-23). Stop tracking once gone.
-- **Arcanet Galefang** — High Order Skyborne Hunter, Survival, created 2026-11-23; replaces Veilwind. Track once in saved data.
-- **Arcanet Oathforge** — Human Paladin, Mining + Blacksmithing (Nathan, 2026-11-23). Tracked.
+- **Arcanet Veilwind** — deleted 2026-11-23 (gone from the character list). Not tracked; keep past history only.
+- **Arcanet Galefang** — High Order Skyborne Hunter, Survival, level 1, created 2026-11-23; replaces Veilwind.
+- **Arcanet Oathforge** — Human Paladin, level 1, Mining + Blacksmithing (Nathan, 2026-11-23). Tracked.
 
 Ignore **Tenacra Skyweaver**. Do not track it. (Oathforge is tracked as of 2026-11-23; this file overrides the daily report prompt's older ignore line.)
 
