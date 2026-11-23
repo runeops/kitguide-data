@@ -98,7 +98,7 @@ This repo holds scripts, specs, and notes. The live database, raw API pulls, and
   - `weekly_status` — per character, reset week, item, status
   - `watched_items`, `ah_prices` — auction watch list and cached prices
   - `gold_ideas` — submitted gold-making ideas and outcomes
-  - `news_seen` — official and community items already reported (`url`, `title`, `kind`, `published_at`, `content_hash`)
+  - `news_seen` — official and community news items (`url`, `title`, `kind`, `published_at`, `content_hash`, `reported_at`; NULL means not yet in a digest). Official rows come from `python3 -m waypoint.news_feed`, page 1 only (the newest 24 items, one request per poll)
   - `journey_summaries` — one durable rollup per character (level, ilvl, gold, professions, Legacy ids/count, milestone dates, Onyxia attunement; guildmates: level, class, professions, ilvl, last login, attunement only)
   - Companion read-model views `v_companion_*` (see `companion/README.md`)
 - `raw/` — dated Blizzard API and Armory pulls. Gitignored. Folders older than 30 days are deleted by the pull's cleanup.

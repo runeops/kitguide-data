@@ -96,3 +96,28 @@ For a live dry run that cannot write to the database, add `--no-db` (it opens `w
 
 Guildmates are stored with level, class, professions, last login, item level, and Onyxia attunement progress only. The pull fetches completed quests for them solely to score the Onyxia chain; the rest of the quest list is discarded and is not written to raw files or the database. Attunement quest ids live in `scripts/onyxia_attunement.py` and are currently unverified Forever ids (Classic ids, plus Forever community id 98325 for Blood and Thunder).
 
+
+## Official Forever news (T-006)
+
+`waypoint/news_feed.py` polls Blizzard's public Forever news feed (`news.blizzard.com/en-us/api/news/blizzard?feedCxpProductIds[]=world-of-warcraft-forever`, no sign-in, no key) into `news_seen`.
+
+- **Page 1 only.** Each poll makes one request and reads the newest 24 items. The feed ignores offset parameters, so there is no paging. The feed's `hasNextPage` (true every day today) appears only as the `has_next_page` field in the `poll` and `seed` output; there is no warning.
+- **Forever only.** An item is stored only if its title or summary names the game: "WoW: Forever", "WoW Forever", "World of Warcraft®: Forever", "WoW – Forever" and similar.
+- **Official URLs only.** The stored url is the item's `newsUrl`, and only if it is https on exactly `news.blizzard.com` or `worldofwarcraft.blizzard.com`, with no userinfo, port, whitespace or backslash.
+- **One row per version.** An item's identity is Blizzard's numeric `newsId` (the url if there is none), kept as the prefix of `content_hash` (`news:<newsId>#<sha256>`; no schema change). The sha covers url, title, summary (whitespace-collapsed) and `lastUpdated`, so the hotfixes article, which grows in place and may change its dated slug, gets a new row for every new version, and `unreported` marks it `is_update: true`. An identical re-poll or a whitespace-only change adds nothing.
+- **New rows are unreported.** The poller writes `reported_at` as NULL on purpose. The column's default would stamp the current time, so a row someone appends by hand looks already reported.
+
+What the 5 PM digest routine should run:
+
+```bash
+python3 -m waypoint.news_feed poll --db waypoint.db        # JSON counts on stdout
+python3 -m waypoint.news_feed unreported --db waypoint.db  # JSON rows in publish order; prints nothing if nothing new
+# write the digest from those rows only (cite each row's url), then:
+python3 -m waypoint.news_feed mark-reported --db waypoint.db --ids <ids from unreported>
+```
+
+If `unreported` prints nothing, send nothing. The routine should stop appending to `news_seen` itself; the script owns official rows. Running `mark-reported` again on ids that are already reported exits 0 and changes nothing. Unknown or non-official ids exit 2 and change nothing.
+
+First run: `python3 -m waypoint.news_feed seed --db waypoint.db` polls page 1 and marks every current feed item reported without listing it, so the first digest skips the backlog. Running it again changes nothing.
+
+Any error exits 2 with a `news_feed:` line on stderr: a missing `--db` file (it is never created), an empty or oversized feed (over 2 MB), an unparsable URL, a redirect off the official host, bad `--ids` or bad `--now`. Podcasts and livestream transcripts are still the routine's own job.

@@ -1,0 +1,326 @@
+{
+ "_note": "Recorded 2026-11-23 from https://news.blizzard.com/en-us/api/news/blizzard?feedCxpProductIds[]=world-of-warcraft-forever (public, no sign-in). Trimmed to the fields the poller reads.",
+ "feed": {
+  "contentItems": [
+   {
+    "contentId": "blta034da697f7dca6e",
+    "contentType": "blogs",
+    "properties": {
+     "title": "WoW: Forever Hotfixes - November 20, 2026",
+     "summary": "Here you will find a list of hotfixes that address various issues related to World of Warcraft: Forever. ",
+     "category": "News",
+     "lastUpdated": "2026-11-21T00:18:18Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-november-20-2026",
+     "newsId": "24315281",
+     "newsSlug": "wow-forever-hotfixes-november-20-2026"
+    }
+   },
+   {
+    "contentId": "blt0a74facb931c2d1b",
+    "contentType": "blogs",
+    "properties": {
+     "title": "WoW: Forever Class Design, Echoes of the Worldcore, and More in WoW Weekly",
+     "summary": "From the WoW: Forever Podcast's focus on class design to the December 1 arrival of Midnight: Echoes of the Worldcore, Talebound's macabre rewards, Mythic 2/6 gear in the Labyrinth of Kino'jan, and the World of Warcraft 22nd Anniversary Celebration, this week's news is packed with fresh stories, new challenges, and festive adventures across Azeroth. ",
+     "category": "This Week in WoW",
+     "lastUpdated": "2026-11-20T18:00:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24317681/wow-forever-class-design-echoes-of-the-worldcore-and-more-in-wow-weekly",
+     "newsId": "24317681",
+     "newsSlug": "wow-forever-class-design-echoes-of-the-worldcore-and-more-in-wow-weekly"
+    }
+   },
+   {
+    "contentId": "blt3605f5ace29a792b",
+    "contentType": "blogs",
+    "properties": {
+     "title": "WoW Weekly Highlights the WoW: Forever Podcast, a New Short Story, This Week’s Videos, and More!",
+     "summary": "This week’s WoW Weekly is packed with lore, stories, and more! Join Sean Copeland as we dive deeper into the lore on the World of Warcraft: Forever Podcast, gather around the campfire for legendary tales from Demar Brant in the “Cost of Honor” short story, and enjoy this week’s videos and more! ",
+     "category": "This Week in WoW",
+     "lastUpdated": "2026-11-13T18:01:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24315205/wow-weekly-highlights-the-wow-forever-podcast-a-new-short-story-this-weeks-videos-and-more",
+     "newsId": "24315205",
+     "newsSlug": "wow-weekly-highlights-the-wow-forever-podcast-a-new-short-story-this-weeks-videos-and-more"
+    }
+   },
+   {
+    "contentId": "blt80fd2c7a68162aa1",
+    "contentType": "blogs",
+    "properties": {
+     "title": "Watch the WoW: Forever Short Story, “Cost of Honor”",
+     "summary": "Join Demar Brant for a special fireside telling of our newest short story to learn through tales of war, sacrifice, and hard choices, that the true strength of a people lies not in victory alone, but in the courage to protect one another. ",
+     "category": "News",
+     "lastUpdated": "2026-11-13T18:00:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24316096/watch-the-wow-forever-short-story-cost-of-honor",
+     "newsId": "24316096",
+     "newsSlug": "watch-the-wow-forever-short-story-cost-of-honor"
+    }
+   },
+   {
+    "contentId": "blt6f95b20478dbe4aa",
+    "contentType": "blogs",
+    "properties": {
+     "title": "The Adventure Begins in WoW: Forever, Stay Connected with Discord, and Taldramir Takes Shape in WoW Weekly",
+     "summary": "Azeroth has a new home, and the adventure is just getting started! This week in WoW Weekly, discover that World of Warcraft: Forever is now live, join ongoing conversations on Discord in and out of the game, explore another way to play with gamepad support, and more. ",
+     "category": "This Week in WoW",
+     "lastUpdated": "2026-11-06T18:10:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24316097/the-adventure-begins-in-wow-forever-stay-connected-with-discord-and-taldramir-takes-shape-in-wow-weekly",
+     "newsId": "24316097",
+     "newsSlug": "the-adventure-begins-in-wow-forever-stay-connected-with-discord-and-taldramir-takes-shape-in-wow-weekly"
+    }
+   },
+   {
+    "contentId": "bltf33d2b2bdfa27765",
+    "contentType": "blogs",
+    "properties": {
+     "title": "WoW: Forever– Watch Forging Forever",
+     "summary": "Witness the creation of World of Warcraft: Forever's first legendary: Taldramir, the Whispering Wood. ",
+     "category": "News",
+     "lastUpdated": "2026-11-05T22:00:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24317865/wow-forever-watch-forging-forever",
+     "newsId": "24317865",
+     "newsSlug": "wow-forever-watch-forging-forever"
+    }
+   },
+   {
+    "contentId": "blt3a64114d39849356",
+    "contentType": "blogs",
+    "properties": {
+     "title": "Set Your Campfire Ablaze with the Pouch of Violet Dust!",
+     "summary": "Watch 4 hours of any eligible World of Warcraft stream on Twitch.tv during the World of Warcraft: Forever launch week to collect the Pouch of Violet Dust toy. ",
+     "category": "Twitch Drops",
+     "lastUpdated": "2026-11-05T00:30:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24317678/set-your-campfire-ablaze-with-the-pouch-of-violet-dust",
+     "newsId": "24317678",
+     "newsSlug": "set-your-campfire-ablaze-with-the-pouch-of-violet-dust"
+    }
+   },
+   {
+    "contentId": "bltab1a024c3ac07ff7",
+    "contentType": "blogs",
+    "properties": {
+     "title": "World of Warcraft: Forever Now Live!",
+     "summary": "Begin your first adventure or return to a new and reimagined Azeroth in World of Warcraft: Forever, now live worldwide. Adventure to level 60 across the original continents, discover new stories, and meet fellow adventurers in a permanent home alongside modern and Classic WoW where community comes first and the journey matters as much as the destination. ",
+     "category": "News",
+     "lastUpdated": "2026-11-04T23:00:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24315820/world-of-warcraft-forever-now-live",
+     "newsId": "24315820",
+     "newsSlug": "world-of-warcraft-forever-now-live"
+    }
+   },
+   {
+    "contentId": "blte065ce9cd3bb92c7",
+    "contentType": "blogs",
+    "properties": {
+     "title": "Stay Connected in World of Warcraft with Discord",
+     "summary": "Link your Battle.net and Discord accounts to stay connected with your guild in modern World of Warcraft and World of Warcraft: Forever, whether you’re in or out of the game. ",
+     "category": "News",
+     "lastUpdated": "2026-11-04T18:00:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24296228/stay-connected-in-world-of-warcraft-with-discord",
+     "newsId": "24296228",
+     "newsSlug": "stay-connected-in-world-of-warcraft-with-discord"
+    }
+   },
+   {
+    "contentId": "blt38fb6bebff1073bb",
+    "contentType": "blogs",
+    "properties": {
+     "title": "Explore WoW: Forever with a Gamepad",
+     "summary": "Prefer a gamepad? Get to know another way to play World of Warcraft: Forever, from moving and casting spells to adjusting your settings. Gamepad support is available in a beta state, with more improvements to come. ",
+     "category": "News",
+     "lastUpdated": "2026-11-03T20:00:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24316974/explore-wow-forever-with-a-gamepad",
+     "newsId": "24316974",
+     "newsSlug": "explore-wow-forever-with-a-gamepad"
+    }
+   },
+   {
+    "contentId": "bltc7ca6df3b93f128e",
+    "contentType": "blogs",
+    "properties": {
+     "title": "WoW: Forever—What’s New and What Feels Familiar",
+     "summary": "World of Warcraft: Forever has something for explorers, dungeon groups, collectors, roleplayers, and PvP fans alike. See how its interface conveniences, class updates, and progression systems complement a distinct take on original WoW—and what to expect if you also play the modern game. ",
+     "category": "News",
+     "lastUpdated": "2026-11-03T18:00:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24315821/wow-foreverwhats-new-and-what-feels-familiar",
+     "newsId": "24315821",
+     "newsSlug": "wow-foreverwhats-new-and-what-feels-familiar"
+    }
+   },
+   {
+    "contentId": "blt3c97e0a326d7c380",
+    "contentType": "blogs",
+    "properties": {
+     "title": "Prepare for Forever, Try Midnight’s Talebound, and Discover Sweet Treats in WoW Weekly",
+     "summary": "From the global launch of World of Warcraft: Forever on November 4 to the eerie adventures of Midnight’s Talebound demo and November’s sweet-themed Trading Post, this week’s news is packed with helpful guides, fresh stories, new rewards, and haunting additions to your collection. ",
+     "category": "This Week in WoW",
+     "lastUpdated": "2026-10-30T17:01:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24316094/prepare-for-forever-try-midnights-talebound-and-discover-sweet-treats-in-wow-weekly",
+     "newsId": "24316094",
+     "newsSlug": "prepare-for-forever-try-midnights-talebound-and-discover-sweet-treats-in-wow-weekly"
+    }
+   },
+   {
+    "contentId": "blt1fb857a694f75f14",
+    "contentType": "blogs",
+    "properties": {
+     "title": "Return to Azeroth in World of Warcraft: Forever",
+     "summary": "Welcome back to Azeroth. Whether it has been a few years, or many— familiar roads, old friends, and new adventures are waiting for you in World of Warcraft: Forever. To help you get your feet on the ground and begin your adventures in Azeroth once more, we’ve put together some information you may need to return to your hero’s journey. ",
+     "category": "News",
+     "lastUpdated": "2026-10-29T19:00:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24315643/return-to-azeroth-in-world-of-warcraft-forever",
+     "newsId": "24315643",
+     "newsSlug": "return-to-azeroth-in-world-of-warcraft-forever"
+    }
+   },
+   {
+    "contentId": "blt59d8035a20c9d599",
+    "contentType": "blogs",
+    "properties": {
+     "title": "Watch the WoW: Forever Podcast: All About Tech",
+     "summary": "Join WoW: Forever Podcast host Countdown To Classic and special guest Shobek as they talk tech with Senior Game Designer Josh “Aggrend” Greenfield, Lead Software Engineer Ana Resendez, and Principal Software Engineer Frank Williams. ",
+     "category": "News",
+     "lastUpdated": "2026-10-29T16:15:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24315819/watch-the-wow-forever-podcast-all-about-tech",
+     "newsId": "24315819",
+     "newsSlug": "watch-the-wow-forever-podcast-all-about-tech"
+    }
+   },
+   {
+    "contentId": "blt128ba608ba6ea494",
+    "contentType": "blogs",
+    "properties": {
+     "title": "New Player’s Starter Guide: Welcome to World of Warcraft: Forever",
+     "summary": "World of Warcraft: Forever invites players into a reimagined original Azeroth where exploration, community, and the journey itself take center stage. Begin at level one, shape a character of your own, and learn the essentials for finding your place in a world designed to unfold for years to come. ",
+     "category": "News",
+     "lastUpdated": "2026-10-28T17:00:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24315280/new-players-starter-guide-welcome-to-world-of-warcraft-forever",
+     "newsId": "24315280",
+     "newsSlug": "new-players-starter-guide-welcome-to-world-of-warcraft-forever"
+    }
+   },
+   {
+    "contentId": "blt2226a03f5e66093b",
+    "contentType": "blogs",
+    "properties": {
+     "title": "Watch the WoW: Forever Short Story, “Unbowed”",
+     "summary": "Can a Forsaken still serve the Light? Join the fallen crusader, Cormack, for a special fireside telling of our newest short story, “Unbowed”. ",
+     "category": "News",
+     "lastUpdated": "2026-10-26T17:00:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24313105/watch-the-wow-forever-short-story-unbowed",
+     "newsId": "24313105",
+     "newsSlug": "watch-the-wow-forever-short-story-unbowed"
+    }
+   },
+   {
+    "contentId": "blt940b1c7ef87497c3",
+    "contentType": "blogs",
+    "properties": {
+     "title": "Dive Into WoW: Forever, the Gods of Zul’Aman, Hallow’s End, and More in WoW Weekly",
+     "summary": "From the latest news in World of Warcraft: Forever to the launch of the Gods of Zul'Aman content update in Burning Crusade Classic Anniversary, this week's news is packed with fresh insights, eerie in-game events, new rewards, and adventures to explore across Azeroth. ",
+     "category": "This Week in WoW",
+     "lastUpdated": "2026-10-23T17:01:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24313106/dive-into-wow-forever-the-gods-of-zulaman-hallows-end-and-more-in-wow-weekly",
+     "newsId": "24313106",
+     "newsSlug": "dive-into-wow-forever-the-gods-of-zulaman-hallows-end-and-more-in-wow-weekly"
+    }
+   },
+   {
+    "contentId": "blta7e837d73db5080e",
+    "contentType": "blogs",
+    "properties": {
+     "title": "Dive into the End of Beta Special!",
+     "summary": "Join WoW: Forever Podcast host Countdown To Classic and special guest Meeix as they sit down with Senior Game Designer Josh “Aggrend” Greenfield, Associate Production Director Clay Stone, Lead Software Engineer Ana Resendez, and Lead Encounter Designer Michael Nuthals for a special episode. ",
+     "category": "News",
+     "lastUpdated": "2026-10-22T16:15:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24302577/dive-into-the-end-of-beta-special",
+     "newsId": "24302577",
+     "newsSlug": "dive-into-the-end-of-beta-special"
+    }
+   },
+   {
+    "contentId": "blt80315ce0068049e8",
+    "contentType": "blogs",
+    "properties": {
+     "title": "Choose Your Ruleset in World of Warcraft: Forever",
+     "summary": "World of Warcraft: Forever takes a new approach to where and how players begin their journey. Instead of choosing from a long list of realms, players will select a ruleset—Normal, PvP, Roleplaying, or Hardcore—that matches how they want to experience Azeroth. Each option operates as its own large ecosystem for grouping, dungeons, raids, and community, with Hardcore joining the available lineup sometime after launch. ",
+     "category": "News",
+     "lastUpdated": "2026-10-22T15:44:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24302070/choose-your-ruleset-in-world-of-warcraft-forever",
+     "newsId": "24302070",
+     "newsSlug": "choose-your-ruleset-in-world-of-warcraft-forever"
+    }
+   },
+   {
+    "contentId": "bltad169f9a5fa053be",
+    "contentType": "blogs",
+    "properties": {
+     "title": "Gather Around the Campfire in World of Warcraft: Forever",
+     "summary": "The Camping system in World of Warcraft: Forever lets players create shared campsites where they can rest, craft, and gain useful benefits from profession-made features. Beginning with the Cooking profession’s Basic Campfire, the system gives adventurers new reasons to prepare together and connect while traveling through Azeroth. ",
+     "category": "News",
+     "lastUpdated": "2026-10-21T17:00:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24301516/gather-around-the-campfire-in-world-of-warcraft-forever",
+     "newsId": "24301516",
+     "newsSlug": "gather-around-the-campfire-in-world-of-warcraft-forever"
+    }
+   },
+   {
+    "contentId": "blt13d8a0418326ecdd",
+    "contentType": "blogs",
+    "properties": {
+     "title": "Claim Your World of Warcraft: Forever Character Names",
+     "summary": "Get ready to make your mark in Azeroth! World of Warcraft: Forever Early Name reservations will be available from October 27 through November 3, offering an early opportunity to reserve names for up to three characters. ",
+     "category": "News",
+     "lastUpdated": "2026-10-20T21:00:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24303866/claim-your-world-of-warcraft-forever-character-names",
+     "newsId": "24303866",
+     "newsSlug": "claim-your-world-of-warcraft-forever-character-names"
+    }
+   },
+   {
+    "contentId": "blt84ce6d7783c6ade0",
+    "contentType": "blogs",
+    "properties": {
+     "title": "World of Warcraft: Forever Raid Overview—Locations, Raid Sizes, and Attunement",
+     "summary": "Barrow Deeps, Hyjal Summit, and Onyxia’s Lair unlock in World of Warcraft: Forever on December 9. Learn where to find each level 60 raid, how many players you’ll need, and how to earn the Drakefire Amulet required to enter Onyxia’s Lair. ",
+     "category": "News",
+     "lastUpdated": "2026-10-20T19:00:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24303009/world-of-warcraft-forever-raid-overviewlocations-raid-sizes-and-attunement",
+     "newsId": "24303009",
+     "newsSlug": "world-of-warcraft-forever-raid-overviewlocations-raid-sizes-and-attunement"
+    }
+   },
+   {
+    "contentId": "blt5c3a09f31b281e43",
+    "contentType": "blogs",
+    "properties": {
+     "title": "Explore the New Dungeons of World of Warcraft: Forever",
+     "summary": "Explore nine new World of Warcraft: Forever dungeons across the Eastern Kingdoms and Kalimdor, with level ranges from 13 to 60. Venture beneath familiar cities, beyond sealed gates, and into long-unexplored corners of Azeroth. ",
+     "category": "News",
+     "lastUpdated": "2026-10-20T17:00:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24301455/explore-the-new-dungeons-of-world-of-warcraft-forever",
+     "newsId": "24301455",
+     "newsSlug": "explore-the-new-dungeons-of-world-of-warcraft-forever"
+    }
+   },
+   {
+    "contentId": "blt42417b323ddcbdc2",
+    "contentType": "blogs",
+    "properties": {
+     "title": "WoW Weekly Highlights Midnight 12.1.5, Worldcore, WoW: Forever, and More",
+     "summary": "From new challenges in Midnight and a glimpse of what’s ahead in Echoes of the Worldcore to a deep dive into Paladins and the latest WoW: Forever Podcast, this week's news is packed with fresh insights, new rewards, and adventures to explore across Azeroth. ",
+     "category": "This Week in WoW",
+     "lastUpdated": "2026-10-16T17:00:00Z",
+     "newsUrl": "https://news.blizzard.com/en-us/article/24313102/wow-weekly-highlights-midnight-12-1-5-worldcore-wow-forever-and-more",
+     "newsId": "24313102",
+     "newsSlug": "wow-weekly-highlights-midnight-12-1-5-worldcore-wow-forever-and-more"
+    }
+   }
+  ],
+  "pagination": {
+   "offset": 0,
+   "limit": 24,
+   "feedOffset": 0,
+   "feedLimit": 24,
+   "hasNextPage": true
+  }
+ }
+}
