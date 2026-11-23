@@ -234,8 +234,8 @@ def main():
         i += 1
     if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', date):
         sys.exit(f'--date must be YYYY-MM-DD, got {date!r}')
+    _token()  # before creating the dated folder, so a failed login leaves no folder that looks like a pull
     outdir = os.path.join(BASE, 'raw', 'blizzard-api', date); os.makedirs(outdir, exist_ok=True)
-    _token()
     # --no-db opens the database read-only (or not at all if it is missing), so it can never write.
     if no_db:
         con = sqlite3.connect(f'file:{DB}?mode=ro', uri=True) if os.path.exists(DB) else None
@@ -293,6 +293,15 @@ def main():
     if con: con.close()
     with open(os.path.join(outdir, 'summary.json'), 'w') as f: json.dump(report, f, indent=1)
     print('summary:', os.path.relpath(os.path.join(outdir, 'summary.json'), BASE))
+    # Non-zero exit when nothing usable came back, so a caller cannot mistake it for a quiet day.
+    # 404s are expected (sub-10 characters); any other failure counts.
+    # Failed entries carry 'why'; successful summaries do not.
+    statuses = [c['status'] if 'why' in c else 200 for c in report['characters'].values()]
+    errors = [x for x in statuses if x not in (200, 404)]
+    if targets and not any(x in (200, 404) for x in statuses):
+        sys.exit('no character could be pulled')
+    if errors:
+        sys.exit(f'{len(errors)} character pull(s) failed (not 404); see summary.json')
 
 if __name__ == '__main__':
     main()

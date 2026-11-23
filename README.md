@@ -21,6 +21,14 @@ Live data (`waypoint.db`, `raw/`, `history/`) stays on the bot's box and is giti
 
 ## Run the Blizzard pull
 
+First time on a fresh checkout, create an empty database from the schema (it never ships with rows):
+
+```bash
+sqlite3 waypoint.db < db/schema.sql
+```
+
+Exit status is non-zero when no character could be pulled or any pull failed with something other than a 404.
+
 Needs a Blizzard developer client (client-credentials grant). Export the id and secret in the environment; never put them in a file in this repo.
 
 ```bash

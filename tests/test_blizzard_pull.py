@@ -156,6 +156,23 @@ class BlizzardPull(unittest.TestCase):
             self.assertIsNone(row[0]); self.assertIsNone(row[1])
             self.assertEqual(json.loads(row[2])['statuses']['equipment'], 404)
 
+    def test_exit_nonzero_when_every_pull_fails(self):
+        m = load()
+        with Tmp() as t, self.assertRaises(SystemExit):
+            m.BASE, m.DB = t.d, t.db
+            with mock.patch.object(m, '_token'), mock.patch.object(m, 'get', return_value=(0, {'error': 'x'}, None)), \
+                 mock.patch.object(sys, 'argv', ['b', '--no-db', '--date=2026-01-08']), mock.patch('builtins.print'):
+                m.main()
+
+    def test_failed_login_leaves_no_dated_folder(self):
+        m = load()
+        with Tmp() as t:
+            m.BASE, m.DB = t.d, t.db
+            with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(sys, 'argv', ['b', '--date=2026-01-09']):
+                with self.assertRaises(SystemExit):
+                    m.main()
+            self.assertFalse(os.path.exists(os.path.join(t.d, 'raw', 'blizzard-api', '2026-01-09')))
+
 
 if __name__ == '__main__':
     unittest.main()
