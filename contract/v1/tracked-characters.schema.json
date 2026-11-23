@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://waypoint.local/contract/v1/tracked-characters.schema.json",
   "title": "tracked-characters",
-  "description": "Characters the daily snapshot reports (T-003), from WAYPOINT.md's roster. Default file: config/tracked_characters.json (inside the PC zip as waypoint/tracked_characters.json); override with --tracked-characters. name + surname are the saved full name split at the first space; a character neither addon saved shows as a row with null fields plus a tracked_character_not_found warning.",
+  "description": "Characters the daily snapshot reports (T-003), from WAYPOINT.md's roster. Default file: config/tracked_characters.json (inside the PC zip as waypoint/tracked_characters.json); override with --tracked-characters. Optional class / race / faction (T-005, additive) are read only by the box seed (waypoint/roster.py); the PC snapshot ignores them. name + surname are the saved full name split at the first space; a character neither addon saved shows as a row with null fields plus a tracked_character_not_found warning.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "schema_version", "characters"],
@@ -19,7 +19,10 @@
         "properties": {
           "name": {"type": "string", "pattern": "^[^ ]{2,24}$"},
           "surname": {"type": "string", "pattern": "^[^ ]{2,30}$"},
-          "note": {"type": "string", "maxLength": 300}
+          "note": {"type": "string", "maxLength": 300},
+          "class": {"type": "string", "minLength": 1, "maxLength": 40, "description": "Optional (T-005): used only when the box seeds a missing characters row; a snapshot or API value wins. Spelled as the Blizzard API / SavedVariables spell it, e.g. Shaman."},
+          "race": {"type": "string", "minLength": 1, "maxLength": 40, "description": "Optional (T-005), same rule; e.g. Dwarf, Night Elf, Skyborne (High Order Skyborne is stored as Skyborne, like the existing Veilwind row)."},
+          "faction": {"type": "string", "enum": ["Alliance", "Horde"], "description": "Optional (T-005), same rule."}
         }
       }
     }
