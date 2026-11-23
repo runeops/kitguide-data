@@ -1,0 +1,3 @@
+2026-11-23 12:10:06 CST
+Claude: claude -p --model fable --restricted --tools Read,Glob,Grep,WebSearch,WebFetch --permission-mode plan --add-dir /workspace/waypoint/research/reviews/2026-11-23-altplan-crossreview/bundle  (cwd bundle)
+Codex:  codex --search exec -m gpt-6.2-astra --sandbox read-only --ephemeral -C /workspace/waypoint/research/reviews/2026-11-23-altplan-crossreview/bundle -o /workspace/waypoint/research/reviews/2026-11-23-altplan-crossreview/codex-astra.md
