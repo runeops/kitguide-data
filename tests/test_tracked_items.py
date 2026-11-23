@@ -164,7 +164,7 @@ class Config(Base):
     def test_default_config_is_rugged_leather_for_runestorm(self):
         cfg = tracked_items.load()
         self.assertEqual([(i["item_id"], i["name"]) for i in cfg["items"]], [(8170, "Rugged Leather")])
-        self.assertEqual([(t.get("character"), t["goal"]) for t in cfg["items"][0]["targets"]], [("Arcanet Runestorm", 800)])
+        self.assertEqual([(t.get("character"), t["goal"]) for t in cfg["items"][0]["targets"]], [("Arcanet Runestorm", 600)])
 
     def test_cli_override(self):
         inp = fixture_copy("full", self.tmp)
