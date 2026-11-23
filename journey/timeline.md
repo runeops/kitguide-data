@@ -49,7 +49,7 @@ Times are America/Chicago (CT). Built 2026-11-23 4:13 AM CT from a read-only pas
 11 shots. Arathi / mid-level questing with Chytis in several shots. Runestorm **dings 39** at 5:19 PM.
 
 ### Tue Nov 17 — Stranglethorn / Duskwood, bigger group
-30 shots. STV, Dustwallow, and Duskwood channels. **Blackbull Yami** shows up. Evening group with Chytis, Kawaii, and Kmart (a "level 41" is visible in the party UI). Someone in chat asks about legacy points (public channel).
+30 shots. STV, Dustwallow, and Duskwood channels. Evening group with Chytis, Kawaii, and Kmart (a "level 41" is visible in the party UI). Someone in chat asks about legacy points (public channel).
 
 ### Wed Nov 18 — Scarlet Monastery, ding 43
 27 shots. Very grouped: Kmart in 21 shots, Kawaii in 20. Evening **Scarlet Monastery** with Kawaii; Runestorm **dings 43** at 10:50 PM. Small copper loot shares; a 45 silver turn-in earlier.
@@ -63,8 +63,8 @@ No screenshots.
 ### Sat Nov 21 — Riverglades with Polly and Chytis; Legacy 4/65; dings 45 and 46
 20 shots. Forever zone **Riverglades / Krol'dok Stronghold** (Twilight cult quests). At 1:00 AM Runestorm **dings 45** with **Chytis** and **Polly Pickpockette**. He then opens **Legacy Challenges (4/65)** — Novice / Experienced / Master Shaman — and the Legacy Tree (Gourmand, Diplomat, Resourcefulness) with **0 points available**. Polly is also visible in Thelsamar around the same window. Evening back in Riverglades with Chytis and Polly; at 11:49 PM he **dings 46**. A session recap on that shot shows mob XP and gold gained (OCR of the gold figure is messy).
 
-### Sun Nov 22 — Runestorm still 46; Soulmender 2 to 9
-33 shots. Early morning still Riverglades / group with Chytis, Kawaii, and Polly; **Orb of Lorica** added to appearances. After a gap, the late session is a different character: **Arcanet Soulmender** in **Coldridge Valley**. Priest dings **2 (8:52 PM), 3, 4, 5, 7, 8, and 9 (11:36 PM)**. Level 6 was not screenshotted. At 5 he completes the **Garments of the priest** attunement. Nearby names: **Katsu** and **Sardin** (almost certainly **Sardine Chungus**). End of the night is Kharanos (Bitter Rivals / Thunderbrew), with First Aid and Herbalism camping quests on the tracker. **Bobbee Chungus** is visible in at least one early-priest shot.
+### Sun Nov 22 — Runestorm 46 in shots (SavedVariables later showed 47); Soulmender 2 to 9
+33 shots. Early morning still Riverglades / group with Chytis, Kawaii, and Polly; **Orb of Lorica** added to appearances. After a gap, the late session is a different character: **Arcanet Soulmender** in **Coldridge Valley**. Priest dings **2 (8:52 PM), 3, 4, 5, 7, 8, and 9 (11:36 PM)**. Level 6 was not screenshotted. At 5 he completes the **Garments of the priest** attunement. End of the night is Kharanos (Bitter Rivals / Thunderbrew), with First Aid and Herbalism camping quests on the tracker. **Bobbee Chungus** is visible in at least one early-priest shot.
 
 ---
 
