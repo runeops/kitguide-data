@@ -259,6 +259,61 @@ class BuiltinValidation(unittest.TestCase):
         # github.com with www. is on the allowlist by design
         self.assertEqual(self.m.validate_document(doc), [])
 
+    def test_accepts_addonwell_isoformat_timestamps(self):
+        for stamp in (
+            "2026-11-23T15:40:00Z",
+            "2026-11-23T15:40:00.123456Z",
+            "2026-11-23T15:00:00+00:00",
+            "2026-11-23T16:04:48.655094+00:00",
+            "2026-11-23T16:04:48.655094-00:00",
+        ):
+            self.assertEqual(self.m.validate_document(self._proposal(generated_at=stamp)), [], stamp)
+        errors = self.m.validate_document(self._proposal(generated_at="2026-11-23T10:04:48.655094-06:00"))
+        self.assertTrue(any("generated_at" in e for e in errors))
+
+    def test_rejects_query_strings_on_publisher_urls(self):
+        doc = self._proposal()
+        doc["proposals"][0]["after"]["owner"] = dict(
+            EUI, url="https://github.com/EllesmereGaming/EllesmereUI?tab=readme")
+        errors = self.m.validate_document(doc)
+        self.assertTrue(any("url" in e or "allowlist" in e for e in errors))
+
+    def test_feature_owner_map_may_omit_owner(self):
+        doc = {
+            "format": "feature-owner-map",
+            "schema_version": 1,
+            "generated_by": "addonwell",
+            "generated_at": "2026-11-23T16:04:48.655094+00:00",
+            "plan_revision": "a" * 64,
+            "collection_digest": "b" * 64,
+            "features": [{
+                "feature": "interface",
+                "name": "Interface",
+                "scope": "The UI.",
+                "supports": [],
+                "protected": False,
+                "hidden": False,
+                "origin": "manual",
+            }],
+        }
+        self.assertEqual(self.m.validate_document(doc), [])
+
+    def test_addon_name_may_be_160_characters(self):
+        doc = self._proposal()
+        doc["proposals"][0]["after"]["owner"] = dict(EUI, name="N" * 160)
+        self.assertEqual(self.m.validate_document(doc), [])
+        doc["proposals"][0]["after"]["owner"] = dict(EUI, name="N" * 161)
+        errors = self.m.validate_document(doc)
+        self.assertTrue(any("name" in e for e in errors))
+
+    def test_addon_ref_may_omit_folders_when_url_is_present(self):
+        doc = self._proposal()
+        doc["proposals"][0]["after"]["owner"] = {
+            "url": "https://github.com/EllesmereGaming/EllesmereUI",
+            "name": "EllesmereUI",
+        }
+        self.assertEqual(self.m.validate_document(doc), [])
+
 
 class Generator(unittest.TestCase):
     def setUp(self):

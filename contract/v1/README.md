@@ -37,9 +37,9 @@ Addons are identified by **publisher URL plus folder names**, not Addonwell pack
   "folders": ["ForeverTotems"], "external": false }
 ```
 
-- URL host allowlist: `curseforge.com`, `github.com`, `wowinterface.com`, `wago.io`. An optional `www.` prefix is allowed. No other subdomains (so not `raw.githubusercontent.com`). `https` only.
+- URL host allowlist: `curseforge.com`, `github.com`, `wowinterface.com`, `wago.io`. An optional `www.` prefix is allowed. No other subdomains (so not `raw.githubusercontent.com`). `https` only, with no query string or fragment.
 - `external: true` marks an unmanaged addon. `url` may be omitted. Wayfarer / Emberkeep is the current case: `{ "name": "Wayfarer", "folders": ["Wayfarer"], "external": true }`.
-- Feature keys match Addonwell: `[a-z0-9_-]{1,80}`.
+- Feature keys match Addonwell: `[a-z0-9_-]{1,80}`. On a `feature-owner-map` row, `owner` may be omitted if Addonwell could not resolve a public addon identity.
 - Item ids (`sg_…`, `pp_…`, check ids) are `[a-z0-9][a-z0-9._-]{1,79}` so dotted check ids like `sonah.buff_reminders_off` from the design doc are valid.
 
 ## Limits
@@ -76,7 +76,7 @@ These are places the design doc in `research/addonwell-connection-design.md` sec
 6. **The 30 / 256 KiB caps apply to all four formats**, not only `feature-plan-proposals`. Split into numbered batches rather than truncating.
 7. **`www.` is allowed on the four allowlisted hosts.** Other subdomains are not. Consumers should normalize `www.` away when matching URLs to package ids.
 8. **`plan_revision` is Addonwell's existing opaque revision hash.** Waypoint stores and returns it; it does not recompute it.
-9. **`generated_at` is ISO-8601 UTC**, preferably with a trailing `Z`.
+9. **`generated_at` is ISO-8601 UTC**, preferably with a trailing `Z`. A `+00:00` or `-00:00` offset is also accepted, with optional fractional seconds (Addonwell's exporter uses `datetime.isoformat()`).
 10. **DBM is three publisher URLs**, even though Nathan talks about them as one planned add: [Deadly Boss Mods (core)](https://www.curseforge.com/wow/addons/deadly-boss-mods), [DBM Dungeons](https://www.curseforge.com/wow/addons/deadly-boss-mods-dbm-dungeons), and [DBM Forever and Vanilla](https://www.curseforge.com/wow/addons/dbm-vanilla) (the raid pack, folder `DBM-Raids-Vanilla`).
 11. **Private notes:** a `notes` field on any `feature-owner-map` row is a validation error, not an ignored field.
 12. **Supporting addons:** at most five, each with a distinct job (`role` ≤ 300 characters).

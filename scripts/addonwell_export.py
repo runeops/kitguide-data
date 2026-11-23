@@ -39,7 +39,7 @@ FORMATS = (
 )
 ALLOWED_HOSTS = ("curseforge.com", "github.com", "wowinterface.com", "wago.io")
 URL_RE = re.compile(
-    r"^https://(www\.)?(curseforge\.com|github\.com|wowinterface\.com|wago\.io)/.+"
+    r"^https://(www\.)?(curseforge\.com|github\.com|wowinterface\.com|wago\.io)/[^?#]+$"
 )
 MAX_BYTES = 256 * 1024
 MAX_ITEMS = 30
@@ -49,7 +49,7 @@ CHANGE_OPS = frozenset({
     "set_owner", "add_support", "remove_support", "hide_feature", "edit_scope"
 })
 
-ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|\.\d+Z|[+-]\d{2}:\d{2})$")
+ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]00:00)$")
 FEATURE_RE = re.compile(r"^[a-z0-9_-]{1,80}$")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,79}$")
 SHA_RE = re.compile(r"^[a-f0-9]{64}$")
@@ -189,13 +189,20 @@ def validate_addon_ref(addon, path, errors, *, allow_external_without_url=True):
         _err(errors, f"{path}.{n}", str(e)) if False else None
     )
     try:
-        check_text(addon.get("name"), 150, "name", True)
+        check_text(addon.get("name"), 160, "name", True)
     except ValueError as e:
         _err(errors, f"{path}.name", str(e))
     folders = addon.get("folders")
-    if not isinstance(folders, list):
+    if folders is None:
+        folders = []
+        if "folders" in addon:
+            _err(errors, f"{path}.folders", "must be an array")
+    elif not isinstance(folders, list):
         _err(errors, f"{path}.folders", "must be an array")
+        folders = []
     else:
+        if len(folders) > 32:
+            _err(errors, f"{path}.folders", "at most 32 folders")
         for i, folder in enumerate(folders):
             try:
                 check_text(folder, 80, "folder", True)
@@ -314,7 +321,8 @@ def validate_document(data, text=None):
                     check_text(item.get("scope"), 500, "scope")
                 except ValueError as e:
                     _err(errors, f"{p}.scope", str(e))
-            validate_addon_ref(item.get("owner"), f"{p}.owner", errors)
+            if item.get("owner") is not None:
+                validate_addon_ref(item.get("owner"), f"{p}.owner", errors)
             supports = item.get("supports") or []
             if len(supports) > 5:
                 _err(errors, f"{p}.supports", "at most 5 supporting addons")

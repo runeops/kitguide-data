@@ -31,8 +31,9 @@
     },
     "generated_at": {
       "type": "string",
-      "description": "ISO-8601 UTC, preferably ending in Z.",
-      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(Z|\\.\\d+Z|[+-]\\d{2}:\\d{2})$"
+      "description": "ISO-8601 UTC. Accepts a trailing Z or +00:00 / -00:00, with optional fractional seconds.",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]00:00)$",
+      "maxLength": 40
     },
     "plan_revision": {
       "type": [
@@ -58,8 +59,7 @@
         "additionalProperties": true,
         "required": [
           "feature",
-          "name",
-          "owner"
+          "name"
         ],
         "properties": {
           "feature": {
@@ -127,7 +127,8 @@
           "required": [
             "notes"
           ]
-        }
+        },
+        "description": "One row per feature. owner may be omitted when Addonwell could not resolve a public addon identity. Private notes are never exported."
       }
     }
   },
@@ -146,12 +147,12 @@
             "null"
           ],
           "description": "Publisher page. Required unless external is true. Host must be on the allowlist (curseforge.com, github.com, wowinterface.com, wago.io), with an optional www. prefix. https only. No other subdomains.",
-          "pattern": "^https://(www\\.)?(curseforge\\.com|github\\.com|wowinterface\\.com|wago\\.io)/.+"
+          "pattern": "^https://(www\\.)?(curseforge\\.com|github\\.com|wowinterface\\.com|wago\\.io)/[^?#]+$"
         },
         "name": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 150
+          "maxLength": 160
         },
         "folders": {
           "type": "array",
@@ -161,7 +162,8 @@
             "minLength": 1,
             "maxLength": 80
           },
-          "uniqueItems": true
+          "uniqueItems": true,
+          "maxItems": 32
         },
         "external": {
           "type": "boolean",
@@ -220,7 +222,7 @@
         },
         "url": {
           "type": "string",
-          "pattern": "^https://(www\\.)?(curseforge\\.com|github\\.com|wowinterface\\.com|wago\\.io)/.+"
+          "pattern": "^https://(www\\.)?(curseforge\\.com|github\\.com|wowinterface\\.com|wago\\.io)/[^?#]+$"
         },
         "date": {
           "type": "string",
