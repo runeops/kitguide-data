@@ -32,7 +32,7 @@
         "external": false
       },
       "supports": [],
-      "protected": false,
+      "protected": true,
       "hidden": false,
       "origin": "accepted Waypoint draft"
     },
@@ -62,7 +62,7 @@
         "external": false
       },
       "supports": [],
-      "protected": false,
+      "protected": true,
       "hidden": false,
       "origin": "accepted Waypoint draft"
     },
@@ -92,7 +92,7 @@
         "external": false
       },
       "supports": [],
-      "protected": false,
+      "protected": true,
       "hidden": false,
       "origin": "accepted Waypoint draft"
     },
