@@ -1,12 +1,33 @@
 {
   "format": "waypoint-tracked-characters",
   "schema_version": 1,
-  "source": "Synthetic T-005 test roster (matches days/2026-11-23.json).",
+  "source": "Synthetic T-005 test roster (matches days/2026-11-23.json). Banker's optional fields deliberately disagree with the snapshot (snapshot wins); Fourth has no saved data (config fills); the rest have none.",
   "characters": [
-    {"name": "Testa", "surname": "Banker"},
-    {"name": "Testa", "surname": "Second"},
-    {"name": "Testa", "surname": "Third"},
-    {"name": "Testa", "surname": "Fourth"},
-    {"name": "Testa", "surname": "Fifth"}
+    {
+      "name": "Testa",
+      "surname": "Banker",
+      "class": "Warrior",
+      "race": "Orc",
+      "faction": "Horde"
+    },
+    {
+      "name": "Testa",
+      "surname": "Second"
+    },
+    {
+      "name": "Testa",
+      "surname": "Third"
+    },
+    {
+      "name": "Testa",
+      "surname": "Fourth",
+      "class": "Hunter",
+      "race": "Skyborne",
+      "faction": "Alliance"
+    },
+    {
+      "name": "Testa",
+      "surname": "Fifth"
+    }
   ]
 }

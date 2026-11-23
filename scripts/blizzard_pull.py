@@ -108,11 +108,12 @@ def get(path, ns, **params):
     return 0, {'error': 'request failed'}, None
 
 def load_roster(path):
-    """Nathan's roster ((name, surname), ...) from config/tracked_characters.json or PATH; exits on a bad file."""
+    """-> (Nathan's roster ((name, surname), ...), config class/race/faction for the seed) from
+    config/tracked_characters.json or PATH; exits on a bad file."""
     try:
         if path is not None:
             check_input_path(path, '--tracked-characters')
-        return roster_seed.load(path)
+        return roster_seed.load(path), roster_seed.load_details(path)
     except (tracked_items.TrackedConfigError, InputRefused) as e:
         sys.exit(f'roster: {e}')
 
@@ -688,7 +689,7 @@ def main():
     if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', date):
         sys.exit(f'--date must be YYYY-MM-DD, got {date!r}')
     # Before login, so a bad roster leaves nothing behind. Not needed for --no-db with explicit slugs.
-    nathan_roster = None if (no_db and args) else load_roster(roster_path)
+    nathan_roster, roster_defaults = (None, None) if (no_db and args) else load_roster(roster_path)
     _token()  # before creating the dated folder, so a failed login leaves no folder that looks like a pull
     outdir = os.path.join(BASE, 'raw', 'blizzard-api', date); os.makedirs(outdir, exist_ok=True)
     # --no-db opens the database read-only (or not at all if it is missing), so it can never write.
@@ -698,7 +699,7 @@ def main():
         con = sqlite3.connect(DB)
         con.execute('PRAGMA foreign_keys=ON')
         ensure_schema(con)
-        seeded = roster_seed.seed(con, nathan_roster)
+        seeded = roster_seed.seed(con, nathan_roster, None, roster_defaults)
         if seeded:
             con.commit()
             print('seeded characters:', ', '.join(seeded))

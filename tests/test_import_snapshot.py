@@ -235,6 +235,8 @@ class ReviewFixes(Base):
         con = sqlite3.connect(self.db)
         self.assertEqual(con.execute("SELECT class, race, faction FROM characters WHERE surname='Banker'").fetchone(),
                          ("Shaman", "Dwarf", "Alliance"))  # filled from the snapshot at seed time
+        self.assertEqual(con.execute("SELECT class, race, faction FROM characters WHERE surname='Fourth'").fetchone(),
+                         ("Hunter", "Skyborne", "Alliance"))  # no saved data: config fills
         con.close()
         snaps, chars = dump(self.db, "snapshots"), dump(self.db, "characters")
         code, out, err = self.run_imp("--tracked-characters", TC_FIX)
@@ -359,6 +361,103 @@ class ReviewFixes(Base):
         con.close()
 
 
+
+class ConfigDetails(Base):
+    """Waypoint 2026-11-23 ~14:32 CT: optional class / race / faction in tracked_characters.json fill the seed.
+    Snapshot (or API) values win; config only fills NULLs on INSERT; existing rows are never changed."""
+
+    def row(self, surname):
+        con = sqlite3.connect(self.db)
+        try:
+            return con.execute("SELECT class, race, faction FROM characters WHERE surname=?", (surname,)).fetchone()
+        finally:
+            con.close()
+
+    def test_live_config_values_and_spelling(self):
+        details = roster.load_details()
+        self.assertEqual(details, {
+            ("arcanet", "runestorm"): {"class": "Shaman", "race": "Dwarf", "faction": "Alliance"},
+            ("arcanet", "soulmender"): {"class": "Priest", "race": "Gnome", "faction": "Alliance"},
+            ("arcanet", "rootweaver"): {"class": "Druid", "race": "Night Elf", "faction": "Alliance"},
+            ("arcanet", "galefang"): {"class": "Hunter", "race": "Skyborne", "faction": "Alliance"},
+            ("arcanet", "oathforge"): {"class": "Paladin", "race": "Human", "faction": "Alliance"},
+        })
+
+    def test_config_values_land_on_seeded_character(self):
+        code, out, err = self.run_imp()  # default config; temp DB has no Arcanet rows; snapshot has none either
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.row("Galefang"), ("Hunter", "Skyborne", "Alliance"))
+        self.assertEqual(self.row("Oathforge"), ("Paladin", "Human", "Alliance"))
+        self.assertEqual(self.row("Rootweaver"), ("Druid", "Night Elf", "Alliance"))
+
+    def test_snapshot_beats_config_and_config_fills_gaps(self):
+        os.remove(self.db); empty_db(self.db)
+        self.write_snap(lambda d: d["characters"][1].update(race=None))  # Second: snapshot lacks race
+        tc = json.load(open(TC_FIX, encoding="utf-8"))
+        tc["characters"][1].update({"race": "Gnome"})  # config fills only that gap
+        path = os.path.join(self.tmp, "tc.json")
+        json.dump(tc, open(path, "w", encoding="utf-8"))
+        code, out, err = self.run_imp("--tracked-characters", path)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.row("Banker"), ("Shaman", "Dwarf", "Alliance"))  # config says Warrior/Orc/Horde: snapshot wins
+        self.assertEqual(self.row("Second"), ("Priest", "Gnome", "Alliance"))  # class/faction from snapshot, race from config
+        self.assertEqual(self.row("Fourth"), ("Hunter", "Skyborne", "Alliance"))  # no saved data: config only
+        self.assertEqual(self.row("Third")[0], "Druid")  # no optional fields in config: snapshot only
+
+    def test_missing_optional_fields_stay_null(self):
+        os.remove(self.db); empty_db(self.db)
+        tc = json.load(open(TC_FIX, encoding="utf-8"))
+        for c in tc["characters"]:
+            for k in ("class", "race", "faction"):
+                c.pop(k, None)
+        path = os.path.join(self.tmp, "tc.json")
+        json.dump(tc, open(path, "w", encoding="utf-8"))
+        self.assertEqual(self.run_imp("--tracked-characters", path)[0], 0)
+        self.assertEqual(self.row("Fourth"), (None, None, None))  # nothing known anywhere: NULL, not invented
+
+    def test_existing_rows_untouched(self):
+        con = sqlite3.connect(self.db)
+        con.execute("INSERT INTO characters(name,surname,region,owner,class,race,faction) "
+                    "VALUES('Arcanet','Runestorm','us','Nathan',NULL,NULL,NULL)")
+        con.execute("INSERT INTO characters(name,surname,region,owner,class,race,faction) "
+                    "VALUES('Arcanet','Galefang','us','Nathan','Rogue','Goblin','Horde')")  # e.g. API-written values
+        con.commit(); con.close()
+        before = dump(self.db, "characters")
+        self.assertEqual(self.run_imp()[0], 0)
+        after = dump(self.db, "characters")
+        self.assertEqual(after[:len(before)], before)  # NULLs stay NULL (no UPDATE path), API values stay
+        self.assertEqual(self.row("Galefang"), ("Rogue", "Goblin", "Horde"))
+        self.assertEqual(self.row("Runestorm"), (None, None, None))
+
+    def test_wrong_type_fails_loudly(self):
+        tc = json.load(open(TC_FIX, encoding="utf-8"))
+        tc["characters"][0]["class"] = 5
+        path = os.path.join(self.tmp, "tc.json")
+        json.dump(tc, open(path, "w", encoding="utf-8"))
+        before = dump(self.db, "characters"), dump(self.db, "snapshots")
+        code, _, err = self.run_imp("--tracked-characters", path)
+        self.assertEqual(code, 2); self.assertIn("tracked characters config", err)
+        self.assertEqual((dump(self.db, "characters"), dump(self.db, "snapshots")), before)
+        tc["characters"][0]["class"] = ""
+        json.dump(tc, open(path, "w", encoding="utf-8"))
+        self.assertEqual(self.run_imp("--tracked-characters", path)[0], 2)
+
+    def test_blizzard_db_run_seeds_config_values(self):
+        m = load_bp()
+        db = os.path.join(self.tmp, "bp.db")
+        bp_db(db).close()
+        m.BASE, m.DB = self.tmp, db
+        with mock.patch.object(m, "_token"), mock.patch.object(m, "get", side_effect=fake_get), \
+             mock.patch.object(sys, "argv", ["blizzard_pull.py", "--date", "2026-11-23"]), redirect_stdout(io.StringIO()):
+            m.main()
+        con = sqlite3.connect(db)
+        self.assertEqual(con.execute("SELECT class, race, faction FROM characters WHERE surname='Oathforge'").fetchone(),
+                         ("Paladin", "Human", "Alliance"))
+        self.assertEqual(con.execute("SELECT race, faction FROM characters WHERE surname='Runestorm'").fetchone(),
+                         (None, None))  # existing row: config never writes it
+        con.close()
+
+
 def load_bp():
     spec = importlib.util.spec_from_file_location("bp_t005", os.path.join(ROOT, "scripts", "blizzard_pull.py"))
     m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
@@ -404,7 +503,7 @@ class BlizzardRoster(unittest.TestCase):
         m = load_bp()
         con = bp_db(self.db)
         roster.seed(con, roster.load()); con.commit()
-        slugs = {s: o for _, s, o in m.default_targets(con, m.load_roster(None))}
+        slugs = {s: o for _, s, o in m.default_targets(con, m.load_roster(None)[0])}
         # The seed now covers the whole config roster (review #10: no second hard-coded list).
         self.assertEqual(slugs, {"arcanet-runestorm": "Nathan", "arcanet-soulmender": "Nathan", "arcanet-rootweaver": "Nathan",
                                  "arcanet-galefang": "Nathan", "arcanet-oathforge": "Nathan", "testg-guildmate": "guildmate"})
@@ -417,7 +516,7 @@ class BlizzardRoster(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as fh:
             json.dump({"format": "waypoint-tracked-characters", "schema_version": 1,
                        "characters": [{"name": "Arcanet", "surname": "Veilwind"}]}, fh)
-        slugs = {s for _, s, _ in m.default_targets(con, m.load_roster(path))}
+        slugs = {s for _, s, _ in m.default_targets(con, m.load_roster(path)[0])}
         self.assertEqual(slugs, {"arcanet-veilwind", "testg-guildmate"})
         con.close()
 

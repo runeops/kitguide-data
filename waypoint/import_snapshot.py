@@ -5,7 +5,8 @@
 In one BEGIN IMMEDIATE transaction (all or nothing):
 1. Seed: every roster character (config/tracked_characters.json) with no
    `characters` row is inserted (waypoint.roster; owner Nathan, class / race /
-   faction from the snapshot when it has them). This runs before the import,
+   faction from the snapshot when it has them, else from the config's optional
+   fields, else NULL; existing rows are never changed). This runs before the import,
    so a character seeded now gets its row on the same run.
 2. Import: one `snapshots` row per character with saved data: source
    'pc-snapshot'; taken_at = the latest sources[].modified_ct in the file
@@ -125,14 +126,14 @@ def _stored_snapshot(extra_json):
     return meta.get("date"), meta.get("file_sha256")
 
 
-def run(doc: dict, sha: str, con, names) -> dict:
+def run(doc: dict, sha: str, con, names, defaults=None) -> dict:
     """Seed, then write rows, inside the caller's transaction. -> what happened."""
     day, at = doc["date"], taken_at(doc)
     res = {"taken_at": at, "written": [], "already": [], "earlier": [], "changed": [], "no_data": [], "unknown": [],
            "guildmate": [], "seeded": []}
     details = {(c["name"].lower(), c["surname"].lower()): {k: c[k] for k in ("class", "race", "faction")}
                for c in doc["characters"]}
-    res["seeded"] = roster.seed(con, names, details)
+    res["seeded"] = roster.seed(con, names, details, defaults)
     if doc["pc_status"] != "ok":
         return res
     for c in doc["characters"]:
@@ -189,6 +190,7 @@ def main(argv=None) -> int:
         except ValueError:
             raise SnapshotImportError(f"--date must be a real YYYY-MM-DD, got {args.date!r}") from None
         names = roster.load(args.tracked_characters)
+        defaults = roster.load_details(args.tracked_characters)
         doc, sha = load_snapshot(args.snapshots, args.date)
         con = open_db(db)
     except (SnapshotImportError, InputRefused, tracked_items.TrackedConfigError) as exc:
@@ -197,7 +199,7 @@ def main(argv=None) -> int:
     try:
         con.execute("BEGIN IMMEDIATE")  # write lock before the duplicate checks
         try:
-            res = run(doc, sha, con, names)
+            res = run(doc, sha, con, names, defaults)
             con.execute("COMMIT")
         except BaseException:
             if con.in_transaction:

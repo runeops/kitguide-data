@@ -1,32 +1,47 @@
 {
   "format": "waypoint-tracked-characters",
   "schema_version": 1,
-  "source": "WAYPOINT.md roster on main c51eb24 (2026-11-23), same order. Not tracked: Arcanet Veilwind (deleted 2026-11-23, history only), Tenacra Skyweaver (ignored).",
+  "source": "WAYPOINT.md roster on main c51eb24 (2026-11-23), same order. Not tracked: Arcanet Veilwind (deleted 2026-11-23, history only), Tenacra Skyweaver (ignored). class/race/faction added 2026-11-23 (Waypoint, T-005 seed); High Order Skyborne stored as race Skyborne.",
   "characters": [
     {
       "name": "Arcanet",
       "surname": "Runestorm",
-      "note": "Main. Seen in the live PC run's saved data on 2026-11-23 (Waypoint's report)."
+      "note": "Main. Seen in the live PC run's saved data on 2026-11-23 (Waypoint's report).",
+      "class": "Shaman",
+      "race": "Dwarf",
+      "faction": "Alliance"
     },
     {
       "name": "Arcanet",
       "surname": "Soulmender",
-      "note": "Seen in the live PC run's saved data on 2026-11-23 (Waypoint's report)."
+      "note": "Seen in the live PC run's saved data on 2026-11-23 (Waypoint's report).",
+      "class": "Priest",
+      "race": "Gnome",
+      "faction": "Alliance"
     },
     {
       "name": "Arcanet",
       "surname": "Rootweaver",
-      "note": "Seen in the live PC run's saved data on 2026-11-23 (Waypoint's report)."
+      "note": "Seen in the live PC run's saved data on 2026-11-23 (Waypoint's report).",
+      "class": "Druid",
+      "race": "Night Elf",
+      "faction": "Alliance"
     },
     {
       "name": "Arcanet",
       "surname": "Galefang",
-      "note": "Created 2026-11-23; full name from WAYPOINT.md, not yet seen in live saved data (a tracked_character_not_found warning shows until it is)."
+      "note": "Created 2026-11-23; full name from WAYPOINT.md, not yet seen in live saved data (a tracked_character_not_found warning shows until it is).",
+      "class": "Hunter",
+      "race": "Skyborne",
+      "faction": "Alliance"
     },
     {
       "name": "Arcanet",
       "surname": "Oathforge",
-      "note": "Created 2026-11-23; full name from WAYPOINT.md, not yet seen in live saved data (a tracked_character_not_found warning shows until it is)."
+      "note": "Created 2026-11-23; full name from WAYPOINT.md, not yet seen in live saved data (a tracked_character_not_found warning shows until it is).",
+      "class": "Paladin",
+      "race": "Human",
+      "faction": "Alliance"
     }
   ]
 }
