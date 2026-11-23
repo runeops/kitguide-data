@@ -60,7 +60,8 @@ class BlizzardPull(unittest.TestCase):
         m = load()
         with Tmp() as t:
             run(m, t, ['--no-db', '--date', '2026-01-02'])
-            summ = json.load(open(os.path.join(t.d, 'raw', 'blizzard-api', '2026-01-02', 'summary.json')))
+            with open(os.path.join(t.d, 'raw', 'blizzard-api', '2026-01-02', 'summary.json')) as f:
+                summ = json.load(f)
             self.assertEqual(list(summ['characters']), ['arcanet-runestorm'])
 
     def test_date_with_equals(self):
@@ -113,6 +114,47 @@ class BlizzardPull(unittest.TestCase):
             row = con.execute('SELECT gear_json,talents_json,professions_json,is_summary FROM snapshots').fetchone()
             con.close()
             self.assertEqual(row, (None, None, None, 1))
+
+    def test_missing_subdocs_are_unknown_not_zero(self):
+        m = load()
+        out = m.summarize({'profile': {'name': 'A', 'level': 47}}, {61001: 'x'})
+        for k in ('achievements_completed', 'legacy_completed', 'gear', 'professions', 'quests_completed', 'specializations'):
+            self.assertIsNone(out[k], k)
+
+    def test_empty_legacy_catalog_means_unknown(self):
+        m = load()
+        docs = {'profile': {}, 'achievements': {'achievements': [{'id': 61001, 'completed_timestamp': 1}]}}
+        self.assertIsNone(m.summarize(docs, {})['legacy_completed'])
+        self.assertEqual(len(m.summarize(docs, {61001: 'x'})['legacy_completed']), 1)
+
+    def test_tierless_profession_counted_once(self):
+        m = load()
+        docs = {'profile': {}, 'professions': {'primaries': [
+            {'profession': {'name': 'Leatherworking'}, 'skill_points': 197, 'max_skill_points': 225, 'known_recipes': [{}]}]}}
+        self.assertEqual(m.summarize(docs, {})['professions'],
+                         [{'name': 'Leatherworking', 'kind': 'primaries', 'skill': 197, 'max': 225, 'recipes': 1}])
+
+    def test_dungeons_cover_every_expansion(self):
+        m = load()
+        inst = lambda n: {'instance': {'name': n}, 'modes': []}
+        docs = {'profile': {}, 'encounters/dungeons': {'expansions': [{'instances': [inst('A')]}, {'instances': [inst('B')]}]}}
+        self.assertEqual([d['name'] for d in m.summarize(docs, {})['dungeons']], ['A', 'B'])
+
+    def test_token_never_sent_off_api_host(self):
+        m = load()
+        with mock.patch.object(m.S, 'get') as g:
+            st, body, _ = m.get('https://example.com/x', 'ns')
+            g.assert_not_called()
+            self.assertEqual(st, 0)
+
+    def test_failed_subdocs_store_null_columns(self):
+        m = load()
+        with Tmp() as t:
+            run(m, t, ['--date=2026-01-07'])
+            con = sqlite3.connect(t.db)
+            row = con.execute('SELECT gear_json, professions_json, extra_json FROM snapshots').fetchone(); con.close()
+            self.assertIsNone(row[0]); self.assertIsNone(row[1])
+            self.assertEqual(json.loads(row[2])['statuses']['equipment'], 404)
 
 
 if __name__ == '__main__':

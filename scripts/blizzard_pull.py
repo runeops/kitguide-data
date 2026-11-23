@@ -54,9 +54,13 @@ def get(path, ns, **params):
     wait = PACE - (time.time() - _last[0])
     if wait > 0: time.sleep(wait)
     params.update(namespace=ns, locale='en_US')
-    url = path if path.startswith('http') else HOST + path
     if path.startswith('http'):
-        url = url.split('?')[0]
+        # Never send the bearer token anywhere but the Blizzard API host.
+        if not path.startswith(HOST + '/'):
+            return 0, {'error': 'refused non-API host'}, None
+        url = path.split('?')[0]
+    else:
+        url = HOST + path
     for attempt in range(3):
         _last[0] = time.time()
         try:
@@ -126,39 +130,42 @@ def summarize(docs, legacy):
            'active_spec': (p.get('active_spec') or {}).get('name'),
            'last_login_ct': ms_to_ct(p.get('last_login_timestamp')),
            'achievement_points': p.get('achievement_points')}
-    a = docs.get('achievements') or {}
-    done = [x for x in a.get('achievements', []) if x.get('completed_timestamp')]
-    out['achievements_completed'] = len(done)
+    # A sub-document that was not fetched is unknown (None), never zero/empty,
+    # so a failed request cannot look like lost progress in a later comparison.
+    a = docs.get('achievements')
+    done = [x for x in (a or {}).get('achievements', []) if x.get('completed_timestamp')]
+    out['achievements_completed'] = len(done) if a is not None else None
     out['legacy_completed'] = sorted(
         [{'id': x['id'], 'name': (x.get('achievement') or {}).get('name'), 'at': ms_to_ct(x['completed_timestamp'])}
-         for x in done if x['id'] in legacy], key=lambda r: r['at'] or '')
+         for x in done if x['id'] in legacy], key=lambda r: r['at'] or '') if (a is not None and legacy) else None
     out['recent_achievements'] = sorted(
         [{'id': x['id'], 'name': (x.get('achievement') or {}).get('name'), 'at': ms_to_ct(x['completed_timestamp'])}
          for x in done], key=lambda r: r['at'] or '', reverse=True)[:8]
-    q = docs.get('quests/completed') or {}
-    out['quests_completed'] = len(q.get('quests', [])) if q else None
-    ql = docs.get('quests') or {}
-    out['quests_in_log'] = len(ql.get('in_progress', [])) if ql else None
-    pr = docs.get('professions') or {}
+    q = docs.get('quests/completed')
+    out['quests_completed'] = len(q.get('quests', [])) if q is not None else None
+    ql = docs.get('quests')
+    out['quests_in_log'] = len(ql.get('in_progress', [])) if ql is not None else None
+    pr = docs.get('professions')
     profs = []
     for kind in ('primaries', 'secondaries'):
-        for e in pr.get(kind, []) or []:
-            for t in e.get('tiers', []) or [{}]:
-                profs.append({'name': (e.get('profession') or {}).get('name'), 'kind': kind,
-                              'skill': t.get('skill_points', e.get('skill_points')),
-                              'max': t.get('max_skill_points', e.get('max_skill_points')),
-                              'recipes': len(t.get('known_recipes', []) or [])})
-            if not e.get('tiers'):
-                profs.append({'name': (e.get('profession') or {}).get('name'), 'kind': kind,
+        for e in (pr or {}).get(kind, []) or []:
+            name = (e.get('profession') or {}).get('name')
+            if e.get('tiers'):
+                for t in e['tiers']:
+                    profs.append({'name': name, 'kind': kind,
+                                  'skill': t.get('skill_points', e.get('skill_points')),
+                                  'max': t.get('max_skill_points', e.get('max_skill_points')),
+                                  'recipes': len(t.get('known_recipes', []) or [])})
+            else:
+                profs.append({'name': name, 'kind': kind,
                               'skill': e.get('skill_points'), 'max': e.get('max_skill_points'),
                               'recipes': len(e.get('known_recipes', []) or [])})
-    out['professions'] = profs
-    eq = docs.get('equipment') or {}
-    out['gear'] = [{'slot': (i.get('slot') or {}).get('name'), 'name': i.get('name'),
+    out['professions'] = profs if pr is not None else None
+    eq = docs.get('equipment')
+    out['gear'] = None if eq is None else [{'slot': (i.get('slot') or {}).get('name'), 'name': i.get('name'),
                     'ilvl': (i.get('level') or {}).get('value'), 'quality': (i.get('quality') or {}).get('name'),
                     'id': (i.get('item') or {}).get('id')} for i in eq.get('equipped_items', [])]
-    sp = docs.get('specializations') or {}
-    out['specializations'] = sp
+    out['specializations'] = docs.get('specializations')
     pv = docs.get('pvp-summary') or {}
     out['pvp'] = {k: pv.get(k) for k in ('honorable_kills', 'pvp_rank', 'honor_level') if k in pv}
     enc = docs.get('encounters/dungeons') or {}
@@ -168,7 +175,7 @@ def summarize(docs, legacy):
                                    'total': m.get('progress', {}).get('total_count'),
                                    'kills': sum(x.get('completed_count', 0) for x in m.get('progress', {}).get('encounters', []))}
                                   for m in e.get('modes', [])]}
-                       for e in enc.get('expansions', [{}])[0].get('instances', [])] if enc.get('expansions') else []
+                       for x in enc.get('expansions', []) for e in x.get('instances', [])]
     rep = docs.get('reputations') or {}
     out['reputations'] = [{'name': (r.get('faction') or {}).get('name'), 'standing': (r.get('standing') or {}).get('name'),
                            'value': (r.get('standing') or {}).get('value'), 'max': (r.get('standing') or {}).get('max')}
@@ -200,6 +207,10 @@ def pull_char(slug, outdir):
     docs['_statuses'] = statuses; docs['_last_modified'] = lm
     return 200, docs
 
+def _j(v):
+    """JSON for a column, or SQL NULL when the value is unknown."""
+    return None if v is None else json.dumps(v)
+
 def condense_old(con, days=30):
     """30-day rule: blizzard-api detail rows older than `days` are condensed (raw JSON dropped, is_summary=1)."""
     cutoff = (datetime.datetime.now(CT) - datetime.timedelta(days=days)).strftime('%Y-%m-%d %H:%M:%S')
@@ -230,6 +241,7 @@ def main():
         con = sqlite3.connect(f'file:{DB}?mode=ro', uri=True) if os.path.exists(DB) else None
     else:
         con = sqlite3.connect(DB)
+        con.execute('PRAGMA foreign_keys=ON')
     now = datetime.datetime.now(CT).strftime('%Y-%m-%d %H:%M:%S')
     report = {'pulled_at_ct': now, 'guild': None, 'characters': {}}
 
@@ -262,18 +274,20 @@ def main():
         summ = summarize(docs, legacy)
         summ['statuses'] = docs['_statuses']; summ['owner'] = owner
         report['characters'][slug] = summ
-        print(f"{slug}: L{summ['level']} ilvl {summ['ilvl_equipped']} quests {summ['quests_completed']} legacy {len(summ['legacy_completed'])}")
+        print(f"{slug}: L{summ['level']} ilvl {summ['ilvl_equipped']} quests {summ['quests_completed']} legacy {'?' if summ['legacy_completed'] is None else len(summ['legacy_completed'])}")
         if not no_db:
             if cid is None:
                 cid = ensure_char(con, summ['name'], summ['surname'], owner, summ['class'], summ['race'], summ['faction'])
             extra = {k: summ[k] for k in ('id', 'experience', 'ilvl_avg', 'active_spec', 'last_login_ct', 'achievement_points',
                                           'achievements_completed', 'legacy_completed', 'recent_achievements',
                                           'quests_completed', 'quests_in_log', 'stats', 'pvp', 'dungeons', 'reputations', 'guild', 'ruleset')}
+            extra['statuses'] = docs['_statuses']
+            extra['legacy_catalog_size'] = len(legacy)
             extra['raw_dir'] = os.path.relpath(os.path.join(outdir, slug), BASE)
             con.execute("""INSERT INTO snapshots(character_id,taken_at,source,level,ilvl,gear_json,talents_json,professions_json,is_summary,extra_json)
                            VALUES(?,?,?,?,?,?,?,?,0,?)""",
-                        (cid, now, 'blizzard-api', summ['level'], summ['ilvl_equipped'], json.dumps(summ['gear']),
-                         json.dumps(summ['specializations']), json.dumps(summ['professions']), json.dumps(extra)))
+                        (cid, now, 'blizzard-api', summ['level'], summ['ilvl_equipped'], _j(summ['gear']),
+                         _j(summ['specializations']), _j(summ['professions']), json.dumps(extra)))
     if not no_db:
         condense_old(con); con.commit()
     if con: con.close()
