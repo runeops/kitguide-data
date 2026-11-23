@@ -384,13 +384,16 @@ class Cli(Base):
         self.addCleanup(os.unlink, path)
         return path
 
-    def test_has_next_page_warns_but_exits_0(self):
-        code, _, err = self.run_cli("poll", "--db", self.db, "--from-file", FIX)
+    def test_has_next_page_is_an_output_field_not_a_warning(self):
+        for cmd in ("poll", "seed"):
+            code, out, err = self.run_cli(cmd, "--db", self.db, "--from-file", FIX)
+            self.assertEqual(code, 0)
+            self.assertIs(json.loads(out)["has_next_page"], True)
+            self.assertEqual(err, "", "no stderr warning for hasNextPage")
+        code, out, err = self.run_cli("poll", "--db", self.db, "--from-file", self.write_page(payload([OCT_HOTFIX])))
         self.assertEqual(code, 0)
-        self.assertIn("hasNextPage", err)
-        code, _, err = self.run_cli("poll", "--db", self.db, "--from-file", self.write_page(payload([OCT_HOTFIX])))
-        self.assertEqual(code, 0)
-        self.assertNotIn("hasNextPage", err)
+        self.assertIs(json.loads(out)["has_next_page"], False)
+        self.assertEqual(err, "")
 
     def test_empty_feed_exits_2(self):
         self.assert_clean_2("poll", "--db", self.db, "--from-file", self.write_page(payload([])))

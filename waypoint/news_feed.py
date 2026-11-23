@@ -8,7 +8,8 @@
 Source: news.blizzard.com's public JSON feed filtered to the Forever product
 (no sign-in, no key; Blizzard API credentials are never used here). One
 request per poll, page 1 only (the newest 24 items): the feed ignores
-offset/feedOffset, so there is no paging; hasNextPage=true is only logged.
+offset/feedOffset, so there is no paging; hasNextPage is reported only as
+the has_next_page output field (it is true every day, so no warning).
 The product filter is not enough on its own ("This Week in WoW" roundups mix
 Midnight/retail in), so each item must also name the game ("WoW: Forever",
 "WoW Forever", "World of Warcraft®: Forever", "WoW – Forever", ...) in its
@@ -314,8 +315,6 @@ def _load(args) -> tuple[list[dict], bool]:
         entries, more = fetch_feed()
     if not entries:
         raise FeedError("feed returned 0 items (product filter broken?); nothing written")
-    if more:
-        print("news_feed: warning: hasNextPage is true; only page 1 (newest items) is read", file=sys.stderr)
     return entries, more
 
 

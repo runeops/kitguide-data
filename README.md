@@ -99,7 +99,7 @@ Guildmates are stored with level, class, professions, last login, item level, an
 
 `waypoint/news_feed.py` polls Blizzard's public Forever news feed (`news.blizzard.com/en-us/api/news/blizzard?feedCxpProductIds[]=world-of-warcraft-forever`, no sign-in, no key) into `news_seen`.
 
-- **Page 1 only.** Each poll makes one request and reads the newest 24 items. The feed ignores offset parameters, so there is no paging. When the feed says `hasNextPage` (it always does today), the poll logs a warning on stderr and still exits 0.
+- **Page 1 only.** Each poll makes one request and reads the newest 24 items. The feed ignores offset parameters, so there is no paging. The feed's `hasNextPage` (true every day today) appears only as the `has_next_page` field in the `poll` and `seed` output; there is no warning.
 - **Forever only.** An item is stored only if its title or summary names the game: "WoW: Forever", "WoW Forever", "World of Warcraft®: Forever", "WoW – Forever" and similar.
 - **Official URLs only.** The stored url is the item's `newsUrl`, and only if it is https on exactly `news.blizzard.com` or `worldofwarcraft.blizzard.com`, with no userinfo, port, whitespace or backslash.
 - **One row per version.** The content hash covers url, title and summary, not `lastUpdated`. A living page such as the hotfixes article gets a new row only when its text changes, and `unreported` marks it `is_update: true`.
