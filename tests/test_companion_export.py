@@ -28,7 +28,7 @@ class Tmp:
                        VALUES(1,'2026-11-23 03:00:00','blizzard-api',47,39,640,
                               '[{"slot":"Head","name":"X"}]',
                               '[{"name":"Leatherworking","kind":"primaries","skill":197,"max":225,"recipes":1}]',
-                              '{"legacy_completed":[{"id":61002},{"id":61001}],"last_login_ct":"2026-11-23 01:00 CT"}')""")
+                              '{"legacy_completed":[{"id":61002},{"id":61001}],"last_login_ct":"2026-11-23 01:00 CT","attunement":{"chain":"alliance","steps_done":2,"total":16,"last_step":{"id":4183,"name":"The True Masters","unverified":true}}}')""")
         con.execute("""INSERT INTO snapshots(character_id,taken_at,source,level,ilvl,gold_copper,gear_json,professions_json,extra_json)
                        VALUES(2,'2026-11-23 03:00:00','blizzard-api',47,40,50,
                               '[{"slot":"Head"}]',
@@ -63,7 +63,7 @@ class CompanionExport(unittest.TestCase):
             data = json.loads(open(a).read())
             # Re-serialize with sort_keys must match the file (file already has trailing newline)
             self.assertEqual(open(a).read(), json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False) + '\n')
-            self.assertEqual(data['schema_version'], 1)
+            self.assertEqual(data['schema_version'], 2)
             self.assertNotIn('exported_at', data)
             self.assertNotIn('generated_at', data)
             con.close()
@@ -93,7 +93,7 @@ class CompanionExport(unittest.TestCase):
             self.assertNotIn('race', mate)
             self.assertEqual(mate['class'], 'Warrior')
             latest_mate = next(s for s in data['latest_snapshots'] if s['owner'] == 'guildmate')
-            self.assertNotIn('ilvl', latest_mate)
+            self.assertEqual(latest_mate['ilvl'], 40)
             self.assertNotIn('gold_copper', latest_mate)
             self.assertNotIn('legacy_ids', latest_mate)
             self.assertEqual(latest_mate['level'], 47)
@@ -104,6 +104,7 @@ class CompanionExport(unittest.TestCase):
             self.assertEqual(latest_n['gold_copper'], 640)
             self.assertEqual(latest_n['legacy_ids'], [61001, 61002])
             self.assertEqual(latest_n['legacy_count'], 2)
+            self.assertEqual(latest_n['attunement']['steps_done'], 2)
             # no gear leaked
             blob = json.dumps(data)
             self.assertNotIn('quests_completed', blob)
@@ -111,7 +112,8 @@ class CompanionExport(unittest.TestCase):
             trend_n = next(tr for tr in data['trends'] if tr['owner'] == 'Nathan')
             self.assertEqual([p['level'] for p in trend_n['points']], [46, 47])
             trend_g = next(tr for tr in data['trends'] if tr['owner'] == 'guildmate')
-            self.assertTrue(all('ilvl' not in p and 'gold_copper' not in p for p in trend_g['points']))
+            self.assertTrue(all('gold_copper' not in p for p in trend_g['points']))
+            self.assertTrue(any(p.get('ilvl') == 40 for p in trend_g['points']))
             self.assertEqual(data['weekly_items']['entries'][0]['item'], 'Pix Xizzix')
             self.assertEqual(data['weekly_items']['watched'][0]['item_id'], 123)
             names = {(p['owner'], p['name']) for p in data['professions']}
@@ -123,8 +125,8 @@ class CompanionExport(unittest.TestCase):
             con.close()
 
     def test_schema_file_lists_required_keys(self):
-        schema = json.loads(open(os.path.join(ROOT, 'companion', 'schema', 'v1.json')).read())
-        self.assertEqual(schema['properties']['schema_version']['const'], 1)
+        schema = json.loads(open(os.path.join(ROOT, 'companion', 'schema', 'v2.json')).read())
+        self.assertEqual(schema['properties']['schema_version']['const'], 2)
         required = set(schema['required'])
         self.assertEqual(required, {
             'schema_version', 'characters', 'latest_snapshots', 'trends',

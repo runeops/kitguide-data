@@ -37,7 +37,8 @@ CREATE TABLE journey_summaries (
   first_seen TEXT,
   last_login_ct TEXT,
   last_level_up_at TEXT,
-  last_snapshot_at TEXT
+  last_snapshot_at TEXT,
+  attunement_json TEXT
 );
 
 -- Companion read-model views (deterministic export uses these or an equivalent query).

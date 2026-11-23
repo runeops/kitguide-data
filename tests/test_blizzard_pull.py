@@ -190,10 +190,14 @@ class BlizzardPull(unittest.TestCase):
                 return 200, {'root_categories': []}, None
             if path == '/profile/wow/character/chytis-chungus':
                 return 200, {'id': 9, 'name': 'Chytis', 'surname': 'Chungus', 'level': 47,
-                             'character_class': {'name': 'Warrior'}}, None
+                             'equipped_item_level': 40, 'last_login_timestamp': 1763884800000,
+                             'character_class': {'name': 'Warrior'},
+                             'faction': {'name': 'Alliance'}}, None
             if path == '/profile/wow/character/chytis-chungus/professions':
                 return 200, {'primaries': [{'profession': {'name': 'Mining'}, 'skill_points': 10,
                                             'max_skill_points': 75}]}, None
+            if path == '/profile/wow/character/chytis-chungus/quests/completed':
+                return 200, {'quests': [{'id': 4182}, {'id': 99}, {'id': 4183}]}, None
             if path.startswith('/profile/wow/character/chytis-chungus/'):
                 self.fail(f'guildmate pull requested forbidden subdoc {path}')
             return 404, None, None
@@ -209,20 +213,29 @@ class BlizzardPull(unittest.TestCase):
             self.assertEqual(paths, [
                 '/profile/wow/character/chytis-chungus',
                 '/profile/wow/character/chytis-chungus/professions',
+                '/profile/wow/character/chytis-chungus/quests/completed',
             ])
-            files = sorted(__import__('os').listdir(__import__('os').path.join(t.d, 'raw', 'blizzard-api', '2026-01-10', 'chytis-chungus')))
-            self.assertEqual(files, ['professions.json', 'profile.json'])
+            raw_dir = __import__('os').path.join(t.d, 'raw', 'blizzard-api', '2026-01-10', 'chytis-chungus')
+            files = sorted(__import__('os').listdir(raw_dir))
+            self.assertEqual(files, ['attunement.json', 'professions.json', 'profile.json'])
+            att = __import__('json').load(open(__import__('os').path.join(raw_dir, 'attunement.json')))
+            self.assertEqual([q['id'] for q in att['quests']], [4182, 4183])
+            self.assertNotIn(99, [q['id'] for q in att['quests']])
             con = __import__('sqlite3').connect(t.db)
             row = con.execute("""SELECT s.level, s.ilvl, s.gear_json, s.talents_json, s.professions_json, s.extra_json
                                  FROM snapshots s JOIN characters c ON c.id=s.character_id
                                  WHERE c.owner='guildmate' AND s.source='blizzard-api'""").fetchone()
             self.assertEqual(row[0], 47)
-            self.assertIsNone(row[1]); self.assertIsNone(row[2]); self.assertIsNone(row[3])
+            self.assertEqual(row[1], 40)
+            self.assertIsNone(row[2]); self.assertIsNone(row[3])
             self.assertIsNotNone(row[4])
             extra = __import__('json').loads(row[5])
-            self.assertEqual(set(extra) <= {'id', 'class', 'statuses'}, True)
+            self.assertEqual(set(extra) <= {'id', 'class', 'statuses', 'last_login_ct', 'attunement'}, True)
             self.assertNotIn('quests_completed', extra)
             self.assertNotIn('legacy_completed', extra)
+            self.assertEqual(extra['attunement']['steps_done'], 2)
+            self.assertEqual(extra['attunement']['total'], 16)
+            self.assertIn('last_login_ct', extra)
 
     def test_nathan_still_requests_equipment(self):
         m = load()
@@ -286,13 +299,14 @@ class BlizzardPull(unittest.TestCase):
             # Nathan snapshot detail remains
             n = con.execute("SELECT gear_json, ilvl, gold_copper FROM snapshots WHERE character_id=1 AND source='blizzard-api'").fetchone()
             self.assertEqual(n[0], '[]'); self.assertEqual(n[1], 39); self.assertEqual(n[2], 100)
-            # guildmate snapshot stripped
+            # guildmate snapshot stripped of gear/gold but keeps ilvl and attunement/login extras
             g = con.execute("SELECT gear_json, talents_json, ilvl, gold_copper, professions_json, extra_json FROM snapshots WHERE character_id=2 AND source='blizzard-api'").fetchone()
-            self.assertIsNone(g[0]); self.assertIsNone(g[1]); self.assertIsNone(g[2]); self.assertIsNone(g[3])
+            self.assertIsNone(g[0]); self.assertIsNone(g[1]); self.assertEqual(g[2], 40); self.assertIsNone(g[3])
             self.assertIsNotNone(g[4])
             extra = __import__('json').loads(g[5])
             self.assertNotIn('quests_completed', extra)
             self.assertNotIn('legacy_completed', extra)
+            self.assertEqual(extra.get('last_login_ct'), '2026-11-23 02:00 CT')
             # journey summary
             js = con.execute("SELECT level, ilvl, gold_copper, professions_json, legacy_count FROM journey_summaries WHERE character_id=1").fetchone()
             self.assertEqual(js[0], 47)
@@ -300,10 +314,12 @@ class BlizzardPull(unittest.TestCase):
             self.assertEqual(js[2], 100)
             self.assertIsNotNone(js[3])
             self.assertEqual(js[4], 1)
-            gjs = con.execute("SELECT level, ilvl, gold_copper, legacy_count, professions_json FROM journey_summaries WHERE character_id=2").fetchone()
+            gjs = con.execute("SELECT level, ilvl, gold_copper, legacy_count, professions_json, last_login_ct FROM journey_summaries WHERE character_id=2").fetchone()
             self.assertEqual(gjs[0], 47)
-            self.assertIsNone(gjs[1]); self.assertIsNone(gjs[2]); self.assertIsNone(gjs[3])
+            self.assertEqual(gjs[1], 40)
+            self.assertIsNone(gjs[2]); self.assertIsNone(gjs[3])
             self.assertIsNotNone(gjs[4])
+            self.assertEqual(gjs[5], '2026-11-23 02:00 CT')
             idx = __import__('os').path.join(t.d, 'journey', 'summary', 'index.json')
             self.assertTrue(__import__('os').path.isfile(idx))
             con.close()

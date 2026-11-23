@@ -16,7 +16,7 @@ This is the data layer only. There is no UI.
 """
 import argparse, json, os, sqlite3, sys
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = os.path.dirname(HERE)
 DEFAULT_DB = os.path.join(BASE, 'waypoint.db')
@@ -26,8 +26,9 @@ DEFAULT_OUT = os.path.join(BASE, 'companion', 'latest.json')
 # statistics, quests, gold, ilvl, or other detail.
 GUILDMATE_CHAR_KEYS = ('id', 'name', 'surname', 'region', 'owner', 'class')
 GUILDMATE_SNAP_KEYS = ('character_id', 'name', 'surname', 'slug', 'owner', 'class',
-                       'taken_at', 'source', 'level', 'professions')
-GUILDMATE_TREND_KEYS = ('taken_at', 'source', 'level', 'snapshot_id')
+                       'taken_at', 'source', 'level', 'ilvl', 'last_login_ct',
+                       'professions', 'attunement')
+GUILDMATE_TREND_KEYS = ('taken_at', 'source', 'level', 'ilvl', 'snapshot_id')
 
 
 def slug_of(name, surname):
@@ -103,6 +104,8 @@ def _latest(con, char_index):
             'professions': _load_json(r['professions_json']),
         }
         extra = _load_json(r['extra_json']) or {}
+        rec['last_login_ct'] = extra.get('last_login_ct') if isinstance(extra, dict) else None
+        rec['attunement'] = extra.get('attunement') if isinstance(extra, dict) else None
         if info.get('owner') != 'guildmate':
             rec['legacy_ids'] = None
             rec['legacy_count'] = None
@@ -111,8 +114,8 @@ def _latest(con, char_index):
                 ids = sorted({int(x['id']) for x in done if isinstance(x, dict) and x.get('id') is not None})
                 rec['legacy_ids'] = ids
                 rec['legacy_count'] = len(ids)
-            rec['last_login_ct'] = extra.get('last_login_ct') if isinstance(extra, dict) else None
         else:
+            rec['gold_copper'] = None
             rec = {k: rec[k] for k in GUILDMATE_SNAP_KEYS}
         out.append(rec)
     out.sort(key=lambda x: (x.get('owner') or '', x.get('slug') or '', x['character_id']))
@@ -253,6 +256,9 @@ def _synergy(chars, professions):
             'surname': c.get('surname'),
             'class': c.get('class'),
             'level': None,  # filled from latest below if present
+            'ilvl': None,
+            'last_login_ct': None,
+            'attunement': None,
             'same_class_as_nathan': bool(c.get('class') and c.get('class') in nathan_classes),
             'professions': [{'name': p.get('name'), 'kind': p.get('kind'),
                              'skill': p.get('skill'), 'max': p.get('max')} for p in theirs],
@@ -280,7 +286,9 @@ def build(con):
     for g in synergy:
         snap = latest_by_id.get(g['character_id']) or {}
         g['level'] = snap.get('level')
-        # professions already on g; keep class/level only
+        g['ilvl'] = snap.get('ilvl')
+        g['last_login_ct'] = snap.get('last_login_ct')
+        g['attunement'] = snap.get('attunement')
     synergy.sort(key=lambda x: (x.get('slug') or '', x['character_id']))
     return {
         'schema_version': SCHEMA_VERSION,

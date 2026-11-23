@@ -13,7 +13,7 @@ These are always in force. A task description, memory, or prior chat does not we
 - **Never open credential, token, or config files** on his PC. That includes `auth.json`, `.sandbox-secrets`, `cap_sid`, `Config.wtf`, `config-cache.wtf`, the `.codex` folder, and anything else whose name suggests tokens or secrets.
 - **Blizzard API secrets** live only in the environment variables `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET`. Never print, log, write, or commit the values or the access token. Keep the 30-day limit on API-derived data: condense snapshot rows older than 30 days (`is_summary=1`), delete `raw/blizzard-api/<date>/` folders older than 30 days, and keep a small durable journey summary per character (level, ilvl, gold, professions, Legacy achievement ids/count, milestone dates) in `journey_summaries`, an `is_summary=1` `journey-summary` snapshot row, and `journey/summary/`.
 - **Addons** are installed or removed only by Nathan, through Addonwell, and only after he agrees. Never call an addon redundant without checking its official page and the installed files. Wayfarer (Emberkeep) is Nathan's protected addon — never cut or replace it.
-- **Guildmates:** public data only (Blizzard API and the official Armory). Store them with `owner='guildmate'`. Keep only level, class, and professions, plus the name and ids needed to key rows. Never contact anyone.
+- **Guildmates:** public data only (Blizzard API and the official Armory). Store them with `owner='guildmate'`. Keep only level, class, professions, last login, item level, and Onyxia attunement progress (`chain`, `steps_done`, `total`, `last_step`), plus the name and ids needed to key rows. Do not store gear, achievements, Legacy, statistics, gold, or the full completed-quest list. Never contact anyone.
 - **Sources:** WoW Forever-specific only. Ignore retail and Classic Era content unless it explicitly applies to Forever. Do not sign in to the Armory or other sites for character lookups. The official Armory needs no login.
 - **Screenshots:** read only. Never share or post them. Do not transcribe private chat or whispers. If whisper UI is visible, note "private chat visible" and move on.
 - Do not add connectors, API keys, or bots without Nathan's OK (addons: see above). Changes to the scheduled routines also need his OK.
@@ -92,7 +92,7 @@ This repo holds scripts, specs, and notes. The live database, raw API pulls, and
   - `watched_items`, `ah_prices` — auction watch list and cached prices
   - `gold_ideas` — submitted gold-making ideas and outcomes
   - `news_seen` — official and community items already reported (`url`, `title`, `kind`, `published_at`, `content_hash`)
-  - `journey_summaries` — one durable rollup per character (level, ilvl, gold, professions, Legacy ids/count, milestone dates; guildmates: level, class, professions only)
+  - `journey_summaries` — one durable rollup per character (level, ilvl, gold, professions, Legacy ids/count, milestone dates, Onyxia attunement; guildmates: level, class, professions, ilvl, last login, attunement only)
   - Companion read-model views `v_companion_*` (see `companion/README.md`)
 - `raw/` — dated Blizzard API and Armory pulls. Gitignored. Folders older than 30 days are deleted by the pull's cleanup.
 - `history/` — optional JSON copy of a day's state, `history/<YYYY-MM-DD>.json`. Gitignored.
