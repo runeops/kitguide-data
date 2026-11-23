@@ -296,6 +296,40 @@ class ReportAndMain(unittest.TestCase):
         doc = json.loads(buf.getvalue())
         self.assertEqual(doc["items"][0]["status"], "ok")
         self.assertEqual(doc["items"][0]["bbb_lowest_buyout"], 2040)
+        self.assertEqual(doc["attribution"], m.ATTRIBUTION)
+        self.assertEqual(m.ATTRIBUTION, "Price data: Booty Bay Broker (bootybaybroker.com)")
+
+    def test_attribution_in_table_and_failure(self):
+        m = load()
+        with open(prices_path(), encoding="utf-8") as fh:
+            prices = json.load(fh)
+        parsed = m.parse_item_page(html("4245-us-pve-alliance.html"), 4245)
+        doc = {
+            "bbb_house": m.BBB_MARKET_LABEL,
+            "bbb_realm_id": m.BBB_REALM_ID,
+            "bbb_auction_house_id": m.BBB_HOUSE_ID,
+            "forever_ah_house": "us-111",
+            "forever_ah_as_of": prices["as_of"],
+            "forever_ah_as_of_ct": "2026-11-23 17:25:09 CT",
+            "market_value_definitions": m.MV_DEFINITIONS,
+            "flag_threshold_pct": m.FLAG_PCT,
+            "fah_quantity_note": "note",
+            "attribution": m.ATTRIBUTION,
+            "items": [m.compare_item(parsed, prices["prices"]["4245"], prices["as_of"])],
+        }
+        table = m.format_table(doc)
+        self.assertTrue(table.startswith(m.ATTRIBUTION + "\n"))
+        self.assertIn("permissions/bootybaybroker-2026-11-23.md", m.PERMISSION)
+        # Failure path also credits BBB.
+        with tempfile.TemporaryDirectory() as d:
+            buf, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(buf), redirect_stderr(err):
+                code = m.main(
+                    ["--ids", "4245", "--prices", os.path.join(d, "missing.json"), "--cache-dir", d],
+                    opener=lambda *a, **k: (_ for _ in ()).throw(AssertionError("no BBB")),
+                    sleep=lambda s: None)
+        self.assertEqual(code, 2)
+        self.assertIn(m.ATTRIBUTION, err.getvalue())
 
     def test_wrong_fah_house_fails_before_bbb(self):
         m = load()

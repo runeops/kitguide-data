@@ -4,14 +4,19 @@
     python3 scripts/bbb_crosscheck.py --ids 4245,4305,4234,8170 --prices PATH
     python3 scripts/bbb_crosscheck.py --ids 4245,4305,4234,8170 --fetch-prices
 
-Nathan said Booty Bay Broker gave permission to automate (23 Nov 2026, 5:45 PM CT).
-The written terms of that permission are not on file yet, so this script is
-conservative: it only GETs public item pages
+Written permission (pasted by Nathan, 23 Nov 2026, 5:50 PM CT) is in
+permissions/bootybaybroker-2026-11-23.md. Terms: public item pages only
+(there is no public API or data feed; /api/ stays off-limits), at most 120
+requests a minute (this script waits about 2 seconds between BBB requests),
+attribution on every output, and no redistribution of the raw data.
+
+It only GETs public item pages
 
     https://bootybaybroker.com/forever/item/{id}
 
 and follows redirects only to other /forever/item/{id}/... pages on that host.
-It never requests /api/ (robots.txt disallows /api/ for every user-agent).
+It never requests /api/. Fetched HTML stays in the local cache (default
+cache/bbb, gitignored) and is not committed.
 
 House: US PvE Alliance only (BBB realm id 438096, auction house 2 / Alliance),
 which is forever-ah us-111. Query parameters do not reliably pin that house, so
@@ -19,11 +24,12 @@ the parser checks the realm and selected house on the page and refuses to
 report when they do not match.
 
 Pace: about one BBB request every 2 seconds, at most MAX_IDS items per run.
-HTML is cached under --cache-dir (default cache/bbb). The 25% flag applies to
-lowest buyout only. Market-value figures are printed for context; BBB's market
-value is a current-listings estimate, and ah_prices market_value is median_unit.
+The 25% flag applies to lowest buyout only. Market-value figures are printed
+for context; BBB's market value is a current-listings estimate, and ah_prices
+market_value is median_unit.
 
-Source: public item HTML on bootybaybroker.com. User-Agent names Waypoint.
+Every table and JSON report includes: Price data: Booty Bay Broker (bootybaybroker.com).
+User-Agent names Waypoint.
 """
 from __future__ import annotations
 
@@ -61,6 +67,8 @@ MAX_IDS = 10
 DEFAULT_CACHE = os.path.join(ROOT, "cache", "bbb")
 FLAG_PCT = 25.0
 EXIT_FAIL = 2
+PERMISSION = "permissions/bootybaybroker-2026-11-23.md"
+ATTRIBUTION = "Price data: Booty Bay Broker (bootybaybroker.com)"
 
 MV_DEFINITIONS = {
     "booty_bay_broker": (
@@ -434,12 +442,15 @@ def report(item_ids, prices_doc: dict, opener, sleep, cache_dir: str | None,
             "BBB listings is the auction count on the item page. They match for "
             "unstacked items and can differ for stacked materials."
         ),
+        "attribution": ATTRIBUTION,
+        "permission": PERMISSION,
         "items": items,
     }
 
 
 def format_table(doc: dict) -> str:
     lines = [
+        doc.get("attribution") or ATTRIBUTION,
         f"BBB {doc['bbb_house']} (realm {doc['bbb_realm_id']}, house {doc['bbb_auction_house_id']}) "
         f"vs forever-ah {doc['forever_ah_house']}",
         f"forever-ah as of {doc['forever_ah_as_of_ct'] or doc['forever_ah_as_of']}",
@@ -527,6 +538,7 @@ def main(argv=None, opener=None, sleep=time.sleep):
         doc = report(item_ids, prices_doc, bbb_opener, sleep, args.cache_dir, args.from_cache)
     except (CrosscheckError, ah_prices.PricesError) as exc:
         print(f"bbb_crosscheck: FAILED: {exc}", file=sys.stderr)
+        print(ATTRIBUTION, file=sys.stderr)
         return EXIT_FAIL
 
     if args.json:
