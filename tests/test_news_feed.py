@@ -1,7 +1,8 @@
 """T-006: poll Blizzard's Forever news feed into news_seen. Offline only:
 recorded, trimmed API fixture + fake opener; temp SQLite DBs built from
 db/schema.sql (never the real waypoint.db)."""
-import copy, io, json, os, sqlite3, sys, tempfile, unittest
+import copy, http.client, io, json, os, sqlite3, sys, tempfile, unittest
+from unittest import mock
 from contextlib import redirect_stdout, redirect_stderr
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -35,7 +36,7 @@ def payload(items):
 
 MIDNIGHT = item(99000001, "Midnight: Echoes of the Worldcore Patch Notes",
                 "Patch notes for Midnight 12.2 in modern World of Warcraft.", slug="midnight-echoes-patch-notes")
-PAGE2_FOREVER = item(99000002, "WoW: Forever Hotfixes - October 1, 2026",
+OCT_HOTFIX = item(99000002, "WoW: Forever Hotfixes - October 1, 2026",
                      "A list of hotfixes for World of Warcraft: Forever.", last="2026-10-01T20:00:00Z",
                      slug="wow-forever-hotfixes-october-1-2026")
 
@@ -77,11 +78,14 @@ class Poll(Base):
         self.assertEqual(res["already_seen"], len(page1()["feed"]["contentItems"]))
         self.assertEqual(len(self.rows()), len(page1()["feed"]["contentItems"]))
 
-    def test_living_page_update_inserts_second_row(self):
+    def hot(self, doc):
+        return next(i for i in doc["feed"]["contentItems"] if i["properties"]["newsUrl"] == HOTFIX_URL)
+
+    def test_living_page_content_change_inserts_second_row(self):
         self.poll(page1())
         doc = page1()
-        hot = next(i for i in doc["feed"]["contentItems"] if i["properties"]["newsUrl"] == HOTFIX_URL)
-        hot["properties"]["lastUpdated"] = "2026-11-23T01:30:00Z"
+        self.hot(doc)["properties"]["summary"] += " Updated November 22."
+        self.hot(doc)["properties"]["lastUpdated"] = "2026-11-23T01:30:00Z"
         res = self.poll(doc)
         self.assertEqual(res["inserted"], 1)
         hot_rows = [r for r in self.rows() if r[0] == HOTFIX_URL]
@@ -89,13 +93,34 @@ class Poll(Base):
         self.assertNotEqual(hot_rows[0][4], hot_rows[1][4])
         self.assertEqual([r[3] for r in hot_rows], ["2026-11-21T00:18:18Z", "2026-11-23T01:30:00Z"])
 
-    def test_summary_change_alone_is_a_new_version(self):
+    def test_title_change_inserts_second_row(self):
+        self.poll(page1())
+        doc = page1()
+        self.hot(doc)["properties"]["title"] += " (Updated)"
+        self.assertEqual(self.poll(doc)["inserted"], 1)
+
+    def test_last_updated_only_change_inserts_nothing(self):
+        self.poll(page1())
+        doc = page1()
+        for i in doc["feed"]["contentItems"]:  # a mass lastUpdated bump must not re-queue everything
+            i["properties"]["lastUpdated"] = "2026-11-23T05:00:00Z"
+        self.assertEqual(self.poll(doc)["inserted"], 0)
+
+    def test_whitespace_only_change_inserts_nothing(self):
+        self.poll(page1())
+        doc = page1()
+        self.hot(doc)["properties"]["summary"] = "  " + self.hot(doc)["properties"]["summary"].replace(" ", "  ") + "\n"
+        self.assertEqual(self.poll(doc)["inserted"], 0)
+
+    def test_hash_ignores_last_updated(self):
         a = item(1, "WoW: Forever Hotfixes", "v1"); b = copy.deepcopy(a)
+        b["properties"]["lastUpdated"] = "2026-12-01T00:00:00Z"
+        self.assertEqual(nf.content_hash(a["properties"]), nf.content_hash(b["properties"]))
         b["properties"]["summary"] = "v2"
         self.assertNotEqual(nf.content_hash(a["properties"]), nf.content_hash(b["properties"]))
 
     def test_non_forever_item_not_stored(self):
-        res = self.poll(payload([MIDNIGHT, PAGE2_FOREVER]))
+        res = self.poll(payload([MIDNIGHT, OCT_HOTFIX]))
         self.assertEqual(res["inserted"], 1)
         self.assertEqual(res["skipped_not_forever"], 1)
         self.assertNotIn(MIDNIGHT["properties"]["newsUrl"], [r[0] for r in self.rows()])
@@ -120,10 +145,16 @@ class Poll(Base):
         self.assertEqual((res["inserted"], res["skipped_unofficial_url"]), (0, 1))
         self.assertEqual(self.rows(), [])
 
+    def test_unparsable_url_fails_loudly_and_writes_nothing(self):
+        bad = item(7, "WoW: Forever x", "World of Warcraft: Forever y", url="https://[")
+        with self.assertRaises(nf.FeedError):
+            self.poll(payload([OCT_HOTFIX, bad]))
+        self.assertEqual(self.rows(), [])
+
     def test_malformed_item_fails_loudly_and_writes_nothing(self):
         bad = item(6, "WoW: Forever x", "World of Warcraft: Forever y"); del bad["properties"]["lastUpdated"]
         with self.assertRaises(nf.FeedError):
-            self.poll(payload([PAGE2_FOREVER, bad]))
+            self.poll(payload([OCT_HOTFIX, bad]))
         self.assertEqual(self.rows(), [])
 
     def test_missing_table_fails_loudly(self):
@@ -144,11 +175,88 @@ class Forever(unittest.TestCase):
         no = [("Midnight 12.2 Patch Notes", "Modern World of Warcraft."),
               ("Classic Era Hardcore Update", "World of Warcraft Classic."),
               ("Gods of Zul'Aman", "Burning Crusade Classic Anniversary content update."),
-              ("Love the game forever", "A forever-themed sale.")]
+              ("Love the game forever", "A forever-themed sale."),
+              ("WoW Forevermore", "World of Warcraft Forevermore bundle.")]
         for t, s in no:
             self.assertFalse(nf.is_forever({"title": t, "summary": s}), t)
         self.assertTrue(nf.is_forever({"title": "Prepare for Forever, Try Midnight",
                                        "summary": "the global launch of World of Warcraft: Forever"}))
+
+    def check(self, title):
+        self.assertTrue(nf.is_forever({"title": title, "summary": ""}), title)
+        self.assertTrue(nf.is_forever({"title": "News", "summary": f"About {title} today."}), title)
+
+    def test_no_colon(self):
+        self.check("WoW Forever Hotfixes")
+
+    def test_full_name_no_colon(self):
+        self.check("World of Warcraft Forever Patch Notes")
+
+    def test_registered_mark(self):
+        self.check("WoW®: Forever Hotfixes")
+        self.check("World of Warcraft®: Forever Raid Overview")
+
+    def test_trademark_mark(self):
+        self.check("WoW™: Forever Hotfixes")
+
+    def test_en_dash(self):
+        self.check("WoW – Forever Hotfixes")
+
+    def test_em_dash(self):
+        self.check("WoW — Forever Hotfixes")
+        self.check("World of Warcraft—Forever Hotfixes")
+
+    def test_hyphen(self):
+        self.check("WoW - Forever Hotfixes")
+        self.check("WoW-Forever Hotfixes")
+
+
+class OfficialUrl(unittest.TestCase):
+    def test_accepts_official_hosts(self):
+        for u in (HOTFIX_URL, "https://worldofwarcraft.blizzard.com/en-us/news/24315281/x",
+                  "https://NEWS.blizzard.com/en-us/article/1/x"):
+            self.assertTrue(nf.is_official_url(u), u)
+
+    def test_rejects_bypasses(self):
+        bad = ["https://evil.net\\@news.blizzard.com/a", "https://evil.net\\news.blizzard.com/a",
+               "https://user:pw@news.blizzard.com/a", "https://news.blizzard.com@evil.net/a",
+               "https://news.blizzard.com:8443/a", "https://news.blizzard.com:abc/a",
+               "https://news.blizzard.com:/a",
+               " https://news.blizzard.com/a", "https://news.blizzard.com/a b", "https://news.blizzard.com/a\tb",
+               "https://news.blizzard.com/a\n", "http://news.blizzard.com/a", "https://evilblizzard.com/a",
+               "https://news.blizzard.com.evil.net/a", "https://news.blizzard.com./a",
+               "https://www.news.blizzard.com/a", "//news.blizzard.com/a", "https:news.blizzard.com/a"]
+        for u in bad:
+            self.assertFalse(nf.is_official_url(u), repr(u))
+
+    def test_unparsable_raises_feed_error(self):
+        with self.assertRaises(nf.FeedError):
+            nf.is_official_url("https://[")
+
+
+class Redirects(unittest.TestCase):
+    def test_off_host_or_http_redirect_refused(self):
+        import urllib.request
+        h = nf.OfficialRedirects()
+        req = urllib.request.Request(nf.FEED_URL)
+        for target in ("https://evil.net/feed", "http://news.blizzard.com/feed",
+                       "https://user@news.blizzard.com/feed"):
+            with self.assertRaises(nf.FeedError):
+                h.redirect_request(req, None, 302, "Found", {}, target)
+        self.assertIsNotNone(h.redirect_request(req, None, 302, "Found", {}, "https://news.blizzard.com/en-us/api/x"))
+
+
+class Http(unittest.TestCase):
+    def test_capped_read(self):
+        self.assertEqual(nf.read_capped(io.BytesIO(b"abc"), 3), b"abc")
+        with self.assertRaises(nf.FeedError):
+            nf.read_capped(io.BytesIO(b"abcd"), 3)
+
+    def test_protocol_errors_become_feed_error(self):
+        for exc in (http.client.IncompleteRead(b""), http.client.BadStatusLine("x")):
+            with mock.patch.object(nf.OPENER, "open", side_effect=exc):
+                with self.assertRaises(nf.FeedError):
+                    nf.http_get(nf.FEED_URL)
 
 
 class Fetch(Base):
@@ -161,7 +269,8 @@ class Fetch(Base):
             urls.append(url)
             return json.dumps(p1).encode("utf-8")
 
-        items = nf.fetch_feed(opener)
+        items, has_next = nf.fetch_feed(opener)
+        self.assertTrue(has_next)
         self.assertEqual(urls, [nf.FEED_URL], "page 1 only: one request, no offset param")
         self.assertNotIn("offset", urls[0].lower())
         n = len(p1["feed"]["contentItems"])
@@ -193,21 +302,46 @@ class Digest(Base):
     def test_only_new_rows_after_second_poll(self):
         self.poll(page1())
         nf.mark_reported(self.con, [r["id"] for r in nf.unreported(self.con)], now=NOW)
-        self.poll(payload([PAGE2_FOREVER]))
+        self.poll(payload([OCT_HOTFIX]))
         new = nf.unreported(self.con)
-        self.assertEqual([r["url"] for r in new], [PAGE2_FOREVER["properties"]["newsUrl"]])
+        self.assertEqual([r["url"] for r in new], [OCT_HOTFIX["properties"]["newsUrl"]])
 
-    def test_mark_reported_touches_only_given_null_rows(self):
+    def reported(self):
+        return self.con.execute("SELECT id, reported_at FROM news_seen WHERE reported_at IS NOT NULL "
+                                "ORDER BY id").fetchall()
+
+    def test_mark_reported_rerun_is_a_no_op(self):
         self.poll(page1())
         ids = [r["id"] for r in nf.unreported(self.con)]
-        nf.mark_reported(self.con, ids[:2], now=NOW)
-        with self.assertRaises(nf.FeedError):  # already reported: refuse, change nothing
-            nf.mark_reported(self.con, ids[1:3], now="2026-11-24 17:00:00")
-        reported = self.con.execute("SELECT id, reported_at FROM news_seen WHERE reported_at IS NOT NULL "
-                                    "ORDER BY id").fetchall()
-        self.assertEqual(reported, sorted([(ids[0], NOW), (ids[1], NOW)]))
-        with self.assertRaises(nf.FeedError):  # unknown id
-            nf.mark_reported(self.con, [999999], now=NOW)
+        self.assertEqual(nf.mark_reported(self.con, ids[:2], now=NOW), 2)
+        before = self.reported()
+        self.assertEqual(nf.mark_reported(self.con, ids[:2], now="2026-11-24 17:00:00"), 0)
+        self.assertEqual(self.reported(), before, "already-reported timestamps never change")
+        self.assertEqual(nf.mark_reported(self.con, ids[1:3], now="2026-11-24 17:00:00"), 1)
+        self.assertEqual(self.reported(), sorted(before + [(ids[2], "2026-11-24 17:00:00")]))
+
+    def test_mark_reported_unknown_or_non_official_changes_nothing(self):
+        self.poll(page1())
+        ids = [r["id"] for r in nf.unreported(self.con)]
+        with self.assertRaises(nf.FeedError):
+            nf.mark_reported(self.con, [ids[0], 999999], now=NOW)
+        self.con.execute("INSERT INTO news_seen(url,title,kind,published_at,content_hash,reported_at) "
+                         "VALUES('https://example.org/c','c','community','2026-11-22',NULL,NULL)")
+        self.con.commit()
+        cid = self.con.execute("SELECT id FROM news_seen WHERE kind='community'").fetchone()[0]
+        with self.assertRaises(nf.FeedError):
+            nf.mark_reported(self.con, [ids[0], cid], now=NOW)
+        self.assertEqual(self.reported(), [])
+
+    def test_unreported_flags_updates_of_known_urls(self):
+        self.poll(page1())
+        nf.mark_reported(self.con, [r["id"] for r in nf.unreported(self.con)], now=NOW)
+        doc = page1()
+        hot = next(i for i in doc["feed"]["contentItems"] if i["properties"]["newsUrl"] == HOTFIX_URL)
+        hot["properties"]["summary"] += " More fixes."
+        self.poll(payload([hot, OCT_HOTFIX]))
+        flags = {r["url"]: r["is_update"] for r in nf.unreported(self.con)}
+        self.assertEqual(flags, {HOTFIX_URL: True, OCT_HOTFIX["properties"]["newsUrl"]: False})
 
     def test_community_rows_are_not_digest_input(self):
         self.con.execute("INSERT INTO news_seen(url,title,kind,published_at,content_hash,reported_at) "
@@ -235,6 +369,86 @@ class Cli(Base):
         self.assertEqual(code, 0)
         code, out, _ = self.run_cli("unreported", "--db", self.db)
         self.assertEqual((code, out), (0, ""), "nothing new: exit 0, print nothing")
+
+    def assert_clean_2(self, *args):
+        code, out, err = self.run_cli(*args)
+        self.assertEqual(code, 2, (args, out, err))
+        self.assertIn("news_feed:", err)
+        self.assertNotIn("Traceback", err)
+        return err
+
+    def write_page(self, doc):
+        path = self.db + ".page.json"
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+        self.addCleanup(os.unlink, path)
+        return path
+
+    def test_has_next_page_warns_but_exits_0(self):
+        code, _, err = self.run_cli("poll", "--db", self.db, "--from-file", FIX)
+        self.assertEqual(code, 0)
+        self.assertIn("hasNextPage", err)
+        code, _, err = self.run_cli("poll", "--db", self.db, "--from-file", self.write_page(payload([OCT_HOTFIX])))
+        self.assertEqual(code, 0)
+        self.assertNotIn("hasNextPage", err)
+
+    def test_empty_feed_exits_2(self):
+        self.assert_clean_2("poll", "--db", self.db, "--from-file", self.write_page(payload([])))
+
+    def test_bad_url_in_feed_exits_2(self):
+        bad = item(7, "WoW: Forever x", "World of Warcraft: Forever y", url="https://[")
+        self.assert_clean_2("poll", "--db", self.db, "--from-file", self.write_page(payload([bad])))
+        self.assertEqual(self.rows(), [])
+
+    def test_oversized_response_exits_2(self):
+        with mock.patch.object(nf, "MAX_BYTES", 1000):
+            self.assert_clean_2("poll", "--db", self.db, "--from-file", FIX)
+        self.assertEqual(self.rows(), [])
+
+    def test_bad_ids_exit_2(self):
+        self.run_cli("poll", "--db", self.db, "--from-file", FIX)
+        for ids in ("", ",", "1_0", "99999999999999999999999", "abc", "-1", "1,,2", " 1"):
+            self.assert_clean_2("mark-reported", "--db", self.db, "--ids", ids, "--now", NOW)
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM news_seen WHERE reported_at IS NOT NULL").fetchone()[0], 0)
+
+    def test_bad_now_exit_2(self):
+        self.run_cli("poll", "--db", self.db, "--from-file", FIX)
+        for now in ("banana", "", "2026-1-1 1:1:1", "2026-11-23T17:02:00", "2026-13-40 25:00:00", "9" * 5000):
+            self.assert_clean_2("mark-reported", "--db", self.db, "--ids", "1", "--now", now)
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM news_seen WHERE reported_at IS NOT NULL").fetchone()[0], 0)
+
+    def test_missing_db_exits_2_and_is_not_created(self):
+        missing = self.db + ".missing.db"
+        for cmd in (("unreported",), ("poll", "--from-file", FIX), ("seed", "--from-file", FIX),
+                    ("mark-reported", "--ids", "1")):
+            self.assert_clean_2(cmd[0], "--db", missing, *cmd[1:])
+            self.assertFalse(os.path.exists(missing), cmd)
+
+    def test_mark_reported_rerun_exits_0(self):
+        self.run_cli("poll", "--db", self.db, "--from-file", FIX)
+        code, out, _ = self.run_cli("mark-reported", "--db", self.db, "--ids", "1,2", "--now", NOW)
+        self.assertEqual((code, json.loads(out)["marked"]), (0, 2))
+        code, out, _ = self.run_cli("mark-reported", "--db", self.db, "--ids", "1,2", "--now", "2026-11-24 17:00:00")
+        self.assertEqual((code, json.loads(out)["marked"]), (0, 0))
+
+    def test_seed_marks_current_items_without_listing(self):
+        stray = "https://news.blizzard.com/en-us/article/1/older"
+        self.con.execute("INSERT INTO news_seen(url,title,kind,published_at,content_hash,reported_at) "
+                         "VALUES(?,'old','official','2026-01-01T00:00:00Z','h',NULL)", (stray,))
+        self.con.commit()
+        code, out, _ = self.run_cli("seed", "--db", self.db, "--from-file", FIX, "--now", NOW)
+        self.assertEqual(code, 0)
+        n = len(page1()["feed"]["contentItems"])
+        doc = json.loads(out)
+        self.assertEqual((doc["inserted"], doc["seeded"]), (n, n))
+        self.assertNotIn("article/", out, "seed never lists items")
+        self.assertNotIn("new", doc)
+        self.assertEqual([r["url"] for r in nf.unreported(self.con)], [stray], "only current feed items are seeded")
+        before = self.con.execute("SELECT id, reported_at FROM news_seen ORDER BY id").fetchall()
+        code, out, _ = self.run_cli("seed", "--db", self.db, "--from-file", FIX, "--now", "2026-11-24 17:00:00")
+        self.assertEqual((code, json.loads(out)["inserted"], json.loads(out)["seeded"]), (0, 0, 0))
+        self.assertEqual(self.con.execute("SELECT id, reported_at FROM news_seen ORDER BY id").fetchall(), before)
+        self.assertTrue(all(r[5] == NOW for r in self.rows() if r[0] != stray))
 
     def test_cli_error_exit_2(self):
         code, _, err = self.run_cli("mark-reported", "--db", self.db, "--ids", "424242", "--now", NOW)
