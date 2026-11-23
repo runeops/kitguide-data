@@ -25,7 +25,7 @@ Times are America/Chicago (CT). Built 2026-11-23 4:13 AM CT from a read-only pas
 **Veilwind confirmed:** at 10:57–11:04 PM the screenshots switch to **Arcanet Veilwind** in the Forever-only starter area **Zephras Isle / Thendal Grove**. Veilwind **dings 2**, then **dings 3**, and **learns Stealth (Rank 1)** while doing Anchor Pylon / Reading the Leylines. He then appears to swap back toward the Call of Water / Redridge waterskin work on Runestorm.
 
 ### Mon Nov 9 — Call of Water finished
-13 shots, 5:27–7:09 PM only. Runestorm (about 20.5 in the guide) turns in Call of Water and **receives the Water Totem** plus **Healing Stream Totem (Rank 1)**. Chytis is around; one shot has a private whisper from him (not transcribed).
+13 shots, 5:27–7:09 PM only. Runestorm (about 20.5 in the guide) turns in Call of Water and **receives the Water Totem** plus **Healing Stream Totem (Rank 1)**. Chytis is around; one shot shows private chat visible (not transcribed).
 
 ### Tue Nov 10 — Grouped leveling, ding 24
 29 shots. Westfall murloc work early, then a party with **Chytis, Kmart, Shock, and Kawaii**. Runestorm **dings 24** at 11:42 PM (party levels visible in the mid-20s). **Souka Chungus** appears in at least one shot. Guide mentions Wailing Caverns; not clearly confirmed as a completed run from OCR.
@@ -81,7 +81,7 @@ No screenshots.
 9. **Soulmender's first recorded session**, Nov 22 8:52–11:36 PM, Coldridge/Kharanos, **level 2 to 9** in one night, including the priest attunement at 5.
 10. **Rootweaver never appears.** Oathforge and Skyweaver also do not appear, which matches leaving them untracked.
 
-Frequent guildmates in the shots, in order: **Chytis** (137), **Kawaii** (99), **Kmart** (95), **Shock Dog** (26), **Souka** (14), **Polly Pickpockette** (11), **Blackbull Yami** (7), then Bobbee, Francis, Locke, and Sigma Slam in a handful of frames.
+Frequent guildmates in the shots, in order: **Chytis** (137), **Kawaii** (99), **Kmart** (95), **Shock Dog** (26), **Souka** (14), **Polly Pickpockette** (11), then Bobbee, Francis, and Locke in a handful of frames. (Untracked players are left out.)
 
 ---
 
