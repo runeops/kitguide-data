@@ -5,11 +5,12 @@
     python3 -m waypoint.news_feed mark-reported --db waypoint.db --ids 3,4,5
 
 Source: news.blizzard.com's public JSON feed filtered to the Forever product
-(no sign-in, no key; Blizzard API credentials are never used here). Pages are
-followed while feed.pagination.hasNextPage is true, asking for the next
-`offset`. The product filter is not enough on its own ("This Week in WoW"
-roundups mix Midnight/retail in), so each item must also name the game
-("WoW: Forever" / "World of Warcraft: Forever") in its title or summary.
+(no sign-in, no key; Blizzard API credentials are never used here). One
+request per poll, page 1 only (the newest 24 items): the feed ignores
+offset/feedOffset, so there is no paging. The product filter is not enough
+on its own ("This Week in WoW" roundups mix Midnight/retail in), so each
+item must also name the game ("WoW: Forever" / "World of Warcraft: Forever")
+in its title or summary.
 
 news_seen is append-only. One row per (newsUrl, content_hash); the hash covers
 url, title, summary and lastUpdated, so a living page (the Forever hotfixes
@@ -28,7 +29,6 @@ import json
 import re
 import sqlite3
 import sys
-import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -38,8 +38,6 @@ from zoneinfo import ZoneInfo
 FEED_URL = "https://news.blizzard.com/en-us/api/news/blizzard?feedCxpProductIds[]=world-of-warcraft-forever"
 OFFICIAL_HOSTS = {"news.blizzard.com", "worldofwarcraft.blizzard.com"}
 KIND = "official"            # 'community' is reserved for the daily report's trend scan
-MAX_PAGES = 10
-PAUSE_S = 1.1
 TIMEOUT_S = 30
 USER_AGENT = "Waypoint/1 (personal WoW Forever tracker)"
 CT = ZoneInfo("America/Chicago")
@@ -81,41 +79,11 @@ def items_from_page(doc: dict) -> list[dict]:
     return list(doc["feed"]["contentItems"])
 
 
-def next_page_url(base: str, pagination: dict) -> str:
-    try:
-        offset, limit = int(pagination.get("offset", 0)), int(pagination["limit"])
-    except (KeyError, TypeError, ValueError) as exc:
-        raise FeedError(f"feed.pagination has no usable offset/limit: {pagination!r}") from exc
-    if limit <= 0:
-        raise FeedError(f"feed.pagination.limit is {limit}")
-    return f"{base}&offset={offset + limit}"
-
-
-def fetch_feed(opener=http_get, url: str = FEED_URL, max_pages: int = MAX_PAGES,
-               pause_s: float = PAUSE_S, sleep=time.sleep) -> tuple[list[dict], dict]:
-    """GET every page while hasNextPage. -> (items, info). Stops (flagged) if a
-    page repeats only ids already seen, so an ignored offset can't loop."""
-    items, seen_ids, info = [], set(), {"pages": 0, "pagination_stalled": False}
-    page_url = url
-    while True:
-        if info["pages"] >= max_pages:
-            raise FeedError(f"more than {max_pages} pages; refusing to keep paging")
-        if info["pages"]:
-            sleep(pause_s)
-        doc = parse_page(opener(page_url), where=f"page {info['pages'] + 1}")
-        info["pages"] += 1
-        page_items = items_from_page(doc)
-        ids = {str((i.get("properties") or {}).get("newsId")) for i in page_items if isinstance(i, dict)}
-        if info["pages"] > 1 and ids and ids <= seen_ids:
-            info["pagination_stalled"] = True
-            break
-        items.extend(page_items)
-        seen_ids |= ids
-        pagination = doc["feed"]["pagination"]
-        if pagination.get("hasNextPage") is not True or not page_items:
-            break
-        page_url = next_page_url(url, pagination)
-    return items, info
+def fetch_feed(opener=http_get, url: str = FEED_URL) -> list[dict]:
+    """GET page 1 only (one request, newest 24 items). The feed reports
+    hasNextPage, but offset/feedOffset are ignored server-side (checked live
+    2026-11-23), so there is no paging; 24 items is plenty for a daily poll."""
+    return items_from_page(parse_page(opener(url), where="feed"))
 
 
 # ---------- rules ----------
@@ -257,13 +225,10 @@ def main(argv=None) -> int:
             if args.cmd == "poll":
                 if args.from_file:
                     with open(args.from_file, "rb") as fh:
-                        entries, info = items_from_page(parse_page(fh.read(), args.from_file)), {"pages": 1}
+                        entries = items_from_page(parse_page(fh.read(), args.from_file))
                 else:
-                    entries, info = fetch_feed()
-                if info.get("pagination_stalled"):
-                    print("news_feed: warning: next page repeated page 1; stopped paging", file=sys.stderr)
+                    entries = fetch_feed()
                 res = poll(con, entries)
-                res.update(info)
                 print(json.dumps(res, ensure_ascii=False, indent=1))
             elif args.cmd == "unreported":
                 rows = unreported(con)

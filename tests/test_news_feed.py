@@ -3,7 +3,6 @@ recorded, trimmed API fixture + fake opener; temp SQLite DBs built from
 db/schema.sql (never the real waypoint.db)."""
 import copy, io, json, os, sqlite3, sys, tempfile, unittest
 from contextlib import redirect_stdout, redirect_stderr
-from urllib.parse import parse_qs, urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -29,9 +28,9 @@ def item(news_id, title, summary, last="2026-11-22T18:00:00Z", slug="x",
         "newsId": str(news_id), "newsSlug": slug}}
 
 
-def payload(items, has_next=False, offset=0, limit=24):
+def payload(items):
     return {"feed": {"contentItems": items, "pagination": {
-        "offset": offset, "limit": limit, "feedOffset": offset, "feedLimit": limit, "hasNextPage": has_next}}}
+        "offset": 0, "limit": 24, "feedOffset": 0, "feedLimit": 24, "hasNextPage": False}}}
 
 
 MIDNIGHT = item(99000001, "Midnight: Echoes of the Worldcore Patch Notes",
@@ -39,17 +38,6 @@ MIDNIGHT = item(99000001, "Midnight: Echoes of the Worldcore Patch Notes",
 PAGE2_FOREVER = item(99000002, "WoW: Forever Hotfixes - October 1, 2026",
                      "A list of hotfixes for World of Warcraft: Forever.", last="2026-10-01T20:00:00Z",
                      slug="wow-forever-hotfixes-october-1-2026")
-
-
-class FakeOpener:
-    """Serves pages by the `offset` query value; records every URL asked for."""
-    def __init__(self, pages):
-        self.pages, self.urls = pages, []
-
-    def __call__(self, url):
-        self.urls.append(url)
-        off = int(parse_qs(urlsplit(url).query).get("offset", ["0"])[0])
-        return json.dumps(self.pages[off]).encode("utf-8")
 
 
 class Base(unittest.TestCase):
@@ -163,45 +151,29 @@ class Forever(unittest.TestCase):
                                        "summary": "the global launch of World of Warcraft: Forever"}))
 
 
-class Paging(Base):
-    def test_follows_has_next_page(self):
+class Fetch(Base):
+    def test_one_request_even_when_has_next_page(self):
         p1 = page1()
-        pages = {0: p1, 24: payload([PAGE2_FOREVER, MIDNIGHT], has_next=False, offset=24)}
-        op = FakeOpener(pages)
-        items, info = nf.fetch_feed(op, sleep=lambda s: None)
-        self.assertEqual(len(op.urls), 2, "must not stop after page 1 when hasNextPage is true")
-        self.assertEqual(info["pages"], 2)
-        self.assertEqual(len(items), len(p1["feed"]["contentItems"]) + 2)
-        self.assertTrue(op.urls[0].startswith(nf.FEED_URL))
-        self.assertIn("offset=24", op.urls[1])
-        res = nf.poll(self.con, items)
-        self.assertEqual(res["inserted"], len(p1["feed"]["contentItems"]) + 1)
+        self.assertTrue(p1["feed"]["pagination"]["hasNextPage"])
+        urls = []
 
-    def test_stops_when_no_next_page(self):
-        op = FakeOpener({0: payload([PAGE2_FOREVER])})
-        items, info = nf.fetch_feed(op, sleep=lambda s: None)
-        self.assertEqual((len(op.urls), len(items)), (1, 1))
+        def opener(url):
+            urls.append(url)
+            return json.dumps(p1).encode("utf-8")
 
-    def test_stalled_pagination_stops_with_flag(self):
-        # If the server ignores offset it serves page 1 again: stop, don't loop.
-        p = payload([PAGE2_FOREVER], has_next=True)
-        op = FakeOpener({0: p, 24: p})
-        items, info = nf.fetch_feed(op, sleep=lambda s: None)
-        self.assertTrue(info["pagination_stalled"])
-        self.assertEqual(len(items), 1)
-        self.assertEqual(len(op.urls), 2)
-
-    def test_page_cap_fails_loudly(self):
-        pages = {o: payload([item(1000 + o, "WoW: Forever n", "World of Warcraft: Forever")],
-                            has_next=True, offset=o, limit=1) for o in range(0, 50)}
-        with self.assertRaises(nf.FeedError):
-            nf.fetch_feed(FakeOpener(pages), max_pages=3, sleep=lambda s: None)
+        items = nf.fetch_feed(opener)
+        self.assertEqual(urls, [nf.FEED_URL], "page 1 only: one request, no offset param")
+        self.assertNotIn("offset", urls[0].lower())
+        n = len(p1["feed"]["contentItems"])
+        self.assertEqual(len(items), n)
+        self.assertEqual(nf.poll(self.con, items)["inserted"], n)
+        self.assertEqual([r[0] for r in self.rows()], [i["properties"]["newsUrl"] for i in p1["feed"]["contentItems"]])
 
     def test_bad_shape_fails_loudly(self):
         with self.assertRaises(nf.FeedError):
-            nf.fetch_feed(lambda url: b'{"feed": {}}', sleep=lambda s: None)
+            nf.fetch_feed(lambda url: b'{"feed": {}}')
         with self.assertRaises(nf.FeedError):
-            nf.fetch_feed(lambda url: b"<html>", sleep=lambda s: None)
+            nf.fetch_feed(lambda url: b"<html>")
 
 
 class Digest(Base):

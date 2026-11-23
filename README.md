@@ -97,7 +97,7 @@ Guildmates are stored with level, class, professions, last login, item level, an
 
 ## Official Forever news (T-006)
 
-`waypoint/news_feed.py` polls Blizzard's public Forever news feed (`news.blizzard.com/en-us/api/news/blizzard?feedCxpProductIds[]=world-of-warcraft-forever`, no sign-in, no key) into `news_seen`. It stores only items that name WoW: Forever, with the official `newsUrl`, `kind='official'`, and `reported_at` NULL. A changed living page (e.g. the hotfixes article) gets a new row.
+`waypoint/news_feed.py` polls Blizzard's public Forever news feed (`news.blizzard.com/en-us/api/news/blizzard?feedCxpProductIds[]=world-of-warcraft-forever`, no sign-in, no key) into `news_seen`. Each poll makes one request and reads page 1 only (the newest 24 items); the feed ignores offset parameters, so there is no paging. It stores only items that name WoW: Forever, with the official `newsUrl`, `kind='official'`, and `reported_at` NULL. A changed living page (e.g. the hotfixes article) gets a new row.
 
 What the 5 PM digest routine should run:
 
