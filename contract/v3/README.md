@@ -16,6 +16,21 @@
     (a tracked character neither addon saved, or a target whose character is
     not in the saved data).
   - `day_diff.characters[].tracked_items` (bags/bank/mail/total from -> to).
+  - Sentinel review fixes (before merge, so still v3, no v4):
+    - `characters[].tracked_items` is required (null with a `missing` reason
+      only for a character Mastercraft never saved; a Mastercraft character
+      without an inventory scan gets all-unknown rows, so a goal shows as
+      `unknown / N`).
+    - `target.text` (max 160) adds `(partial: no mail scan; bank scan >7 days
+      old)` when they apply; item names max 60, goals max 1000000; a target
+      needs exactly one of character/guid in the schema too.
+    - day_diff tracked rows carry `total_status` from/to; `total.delta` is null
+      unless both totals are known with the same status (partial vs ok is not
+      comparable). `tracked_items_one_day` lists items in only one day's
+      snapshot. An unknown -> known count is listed but does not set `changed`.
+    - warning codes `target_duplicate` (two targets match one character and
+      item; the first wins) and `pc_config_mismatch` (--pc-json output used a
+      roster or tracked-items config other than the box's: re-copy the zip).
   A v2 or v1 snapshot is never diffed against: `day_diff` exits 2 naming both
   versions.
 

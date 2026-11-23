@@ -297,7 +297,8 @@ class JsonSchemaAgreement(unittest.TestCase):
         self.V = Draft202012Validator
 
     def test_schemas_valid_and_validators_agree(self):
-        for name in ("v1/daily-snapshot.schema.json", "v2/daily-snapshot.schema.json", "v1/ah-prices.schema.json"):
+        for name in ("v1/daily-snapshot.schema.json", "v2/daily-snapshot.schema.json", "v3/daily-snapshot.schema.json",
+                     "v1/ah-prices.schema.json", "v1/tracked-items.schema.json", "v1/tracked-characters.schema.json"):
             self.V.check_schema(schema_check.load_schema(name))
         v2 = schema_check.load_schema(ds.SCHEMA)
         docs = []
@@ -310,7 +311,9 @@ class JsonSchemaAgreement(unittest.TestCase):
                        lambda d: d["characters"][0]["writs"]["held"][0].__setitem__("total", 0),
                        lambda d: d["ah_writs"]["assumptions"].append("free text"),
                        lambda d: d["day_diff"].__setitem__("status", "maybe"),
-                       lambda d: d.__setitem__("schema_version", 1)):
+                       lambda d: d.__setitem__("schema_version", 1),
+                       lambda d: d["characters"][0].pop("tracked_items"),  # review T-003 #1: required in v3
+                       lambda d: d["characters"][0]["tracked_items"][0]["target"].__setitem__("text", "x" * 161)):
             d = json.loads(json.dumps(base)); mutate(d); docs.append(d)
         for i, d in enumerate(docs):
             stdlib = []
@@ -385,7 +388,9 @@ class NoPrivatePaths(unittest.TestCase):
 
     def test_shipped_files_are_clean(self):
         paths = [os.path.join(ROOT, "dist-pc", "README.md"), os.path.join(ROOT, "scripts", "build_pc_bundle.py")]
-        for top in (os.path.join(ROOT, "waypoint"), FIX, os.path.join(ROOT, "contract", "v2")):
+        for top in (os.path.join(ROOT, "waypoint"), FIX, os.path.join(ROOT, "contract", "v2"),
+                    os.path.join(ROOT, "contract", "v3"), os.path.join(ROOT, "config"),
+                    os.path.join(HERE, "fixtures", "tracked_items")):
             for d, _, files in os.walk(top):
                 paths += [os.path.join(d, f) for f in files if not f.endswith(".pyc")]
         import zipfile

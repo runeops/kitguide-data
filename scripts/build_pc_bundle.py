@@ -100,14 +100,17 @@ def build_bytes() -> bytes:
 
 def readme(sha: str, size: int) -> str:
     zip_path = ENGINE + "\\" + ZIP_NAME
-    return f"""# Waypoint PC bundle (T-002)
+    return f"""# Waypoint PC bundle (T-002, tracked items and roster T-003)
 
-Read-only daily snapshot for Nathan's PC. Stdlib only, Python 3.12, no pip, no
-network. It opens only `SavedVariables\\Mastercraft.lua` and
-`SavedVariables\\Polestar.lua` under `--input` (exact names; it does call
-`os.listdir` on the SavedVariables folder once as a readability probe and
-ignores the listing), refuses any `--input` path with a credential/config name
-in it (Config.wtf, config-cache.wtf, auth.json, cap_sid, .sandbox-secrets,
+Read-only daily snapshot for Nathan's PC, schema_version 3. Stdlib only,
+Python 3.12, no pip, no network. From `--input` it opens only
+`SavedVariables\\Mastercraft.lua` and `SavedVariables\\Polestar.lua` (exact
+names; it does call `os.listdir` on the SavedVariables folder once as a
+readability probe and ignores the listing). The roster and tracked-items
+configs are read from inside the zip; the only other file it opens is one you
+name with `--tracked-characters` / `--tracked-items`. It refuses any
+`--input`, `--tracked-characters` or `--tracked-items` path with a
+credential/config name in it (Config.wtf, config-cache.wtf, auth.json, cap_sid, .sandbox-secrets,
 .codex, token, secret, credential), and prints one JSON document to stdout.
 The output names input files only (`SavedVariables/Mastercraft.lua`), never
 the folder path. It writes no files: run from the zip it compiles in memory,

@@ -63,7 +63,7 @@
       "description": "Things the report should mention instead of silently skipping, e.g. a tracked character neither addon saved, or a tracked-item target whose character is not in the saved data.",
       "items": {"type": "object", "additionalProperties": false, "required": ["section", "code", "text"],
         "properties": {"section": {"type": "string", "enum": ["characters"]},
-                       "code": {"type": "string", "enum": ["tracked_character_not_found", "target_character_not_found", "target_character_not_tracked"]},
+                       "code": {"type": "string", "enum": ["tracked_character_not_found", "target_character_not_found", "target_character_not_tracked", "target_duplicate", "pc_config_mismatch"]},
                        "text": {"type": "string", "minLength": 1, "maxLength": 300}}}
     }
   },
@@ -87,7 +87,7 @@
           "type": "array",
           "items": {
             "type": "object", "additionalProperties": false,
-            "required": ["slug", "display_name", "changed", "level", "xp", "gold", "professions", "commerce_authority", "gear", "tracked_items", "not_compared"],
+            "required": ["slug", "display_name", "changed", "level", "xp", "gold", "professions", "commerce_authority", "gear", "tracked_items", "tracked_items_one_day", "not_compared"],
             "properties": {
               "slug": {"type": "string"},
               "display_name": {"type": ["string", "null"]},
@@ -122,13 +122,22 @@
               },
               "tracked_items": {
                 "type": "array",
-                "items": {"type": "object", "additionalProperties": false, "required": ["item_id", "name", "bags", "bank", "mail", "total"],
+                "items": {"type": "object", "additionalProperties": false, "required": ["item_id", "name", "bags", "bank", "mail", "total", "total_status"],
                   "properties": {
                     "item_id": {"type": "integer"}, "name": {"type": "string"},
                     "bags": {"$ref": "#/$defs/from_to_int"}, "bank": {"$ref": "#/$defs/from_to_int"}, "mail": {"$ref": "#/$defs/from_to_int"},
                     "total": {"type": "object", "additionalProperties": false, "required": ["from", "to", "delta"],
-                      "properties": {"from": {"type": ["integer", "null"]}, "to": {"type": ["integer", "null"]}, "delta": {"type": ["integer", "null"]}}}
+                      "description": "delta is null unless both totals are known and have the same total_status (partial vs ok is not comparable).",
+                      "properties": {"from": {"type": ["integer", "null"]}, "to": {"type": ["integer", "null"]}, "delta": {"type": ["integer", "null"]}}},
+                    "total_status": {"type": "object", "additionalProperties": false, "required": ["from", "to"],
+                      "properties": {"from": {"type": "string", "enum": ["ok", "partial", "unknown"]}, "to": {"type": "string", "enum": ["ok", "partial", "unknown"]}}}
                   }}
+              },
+              "tracked_items_one_day": {
+                "type": "array", "description": "Tracked items in only one day's snapshot (the config changed); not compared.",
+                "items": {"type": "object", "additionalProperties": false, "required": ["item_id", "name", "present_on"],
+                  "properties": {"item_id": {"type": "integer"}, "name": {"type": "string"},
+                                 "present_on": {"type": "string", "enum": ["previous", "current"]}}}
               },
               "not_compared": {"type": "array", "items": {"type": "string", "enum": ["level", "xp", "gold_copper", "professions", "commerce_authority", "gear", "tracked_items"]}}
             }
@@ -157,7 +166,7 @@
           "properties": {
             "goal": {"type": "integer", "minimum": 1}, "have": {"$ref": "#/$defs/count_or_unknown"},
             "remaining": {"$ref": "#/$defs/count_or_unknown"}, "met": {"type": ["boolean", "null"]},
-            "text": {"type": "string", "maxLength": 120}, "note": {"type": ["string", "null"], "maxLength": 300}
+            "text": {"type": "string", "maxLength": 160, "description": "'<name> banked: <have|unknown> / <goal>' plus '(partial: no mail scan; bank scan >7 days old)' when they apply. Item names are capped at 60 and goals at 1000000, so this fits."}, "note": {"type": ["string", "null"], "maxLength": 300}
           }
         },
         "note": {"type": ["string", "null"], "maxLength": 300}
@@ -245,7 +254,7 @@
     "character": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["slug", "name", "surname", "display_name", "class", "race", "faction", "level", "xp", "xp_max", "rested_xp", "gold_copper", "ilvl", "gear", "professions", "lockouts", "commerce_authority", "writs", "zone", "guild", "last_seen_ct", "played_seconds", "sources", "missing"],
+      "required": ["slug", "name", "surname", "display_name", "class", "race", "faction", "level", "xp", "xp_max", "rested_xp", "gold_copper", "ilvl", "gear", "professions", "lockouts", "commerce_authority", "writs", "zone", "guild", "last_seen_ct", "played_seconds", "tracked_items", "sources", "missing"],
       "properties": {
         "slug": {"type": "string", "pattern": "^[a-z]+-[a-z]+$"},
         "name": {"type": "string"},

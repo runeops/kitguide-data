@@ -112,26 +112,44 @@ def _gear(prev, cur):
 
 
 def _tracked(prev, cur):
-    """Per tracked item present on both days: bags/bank/mail/total from -> to (null = unknown that day)."""
+    """-> (changes, one_day). changes: per tracked item present on both days,
+    bags/bank/mail/total from -> to (null = unknown that day). total.delta is
+    null unless both totals are known with the same total_status: a partial
+    total (mail never scanned) against a complete one is not comparable, so a
+    first mail scan is never reported as a gain. one_day: items in only one
+    day's snapshot (tracked-items config changed), listed, not compared."""
     p = {x["item_id"]: x for x in prev}
+    c_ids = {x["item_id"] for x in cur}
     out = []
+    one_day = [{"item_id": a["item_id"], "name": a["name"], "present_on": "previous"}
+               for a in prev if a["item_id"] not in c_ids]
     for c in cur:
         a = p.get(c["item_id"])
         if a is None:
+            one_day.append({"item_id": c["item_id"], "name": c["name"], "present_on": "current"})
             continue
-        if all(a[k] == c[k] for k in ("bags", "bank", "mail", "total")):
+        if all(a[k] == c[k] for k in ("bags", "bank", "mail", "total", "total_status")):
             continue
-        delta = c["total"] - a["total"] if a["total"] is not None and c["total"] is not None else None
+        comparable = a["total"] is not None and c["total"] is not None and a["total_status"] == c["total_status"]
         out.append({"item_id": c["item_id"], "name": c["name"], "bags": _pair(a["bags"], c["bags"]),
                     "bank": _pair(a["bank"], c["bank"]), "mail": _pair(a["mail"], c["mail"]),
-                    "total": {"from": a["total"], "to": c["total"], "delta": delta}})
-    return out
+                    "total": {"from": a["total"], "to": c["total"],
+                              "delta": c["total"] - a["total"] if comparable else None},
+                    "total_status": _pair(a["total_status"], c["total_status"])})
+    return out, sorted(one_day, key=lambda x: x["item_id"])
+
+
+def _counted(t):
+    """A tracked-item row counts as a change only when a count known on both days
+    moved; an unknown -> known transition (first scan) is listed but not a change."""
+    return any(t[k]["from"] is not None and t[k]["to"] is not None and t[k]["from"] != t[k]["to"]
+               for k in ("bags", "bank", "mail")) or bool(t["total"]["delta"])
 
 
 def diff_character(prev, cur):
     row = {"slug": cur["slug"], "display_name": cur.get("display_name"), "changed": False,
            "level": None, "xp": None, "gold": None, "professions": [], "commerce_authority": None,
-           "gear": [], "tracked_items": [], "not_compared": []}
+           "gear": [], "tracked_items": [], "tracked_items_one_day": [], "not_compared": []}
     for field in ("level", "xp", "gold_copper", "professions", "commerce_authority", "gear", "tracked_items"):
         if prev.get(field) is None or cur.get(field) is None:
             row["not_compared"].append(field)
@@ -154,9 +172,10 @@ def diff_character(prev, cur):
     if "gear" not in nc:
         row["gear"] = _gear(prev["gear"], cur["gear"])
     if "tracked_items" not in nc:
-        row["tracked_items"] = _tracked(prev["tracked_items"], cur["tracked_items"])
+        row["tracked_items"], row["tracked_items_one_day"] = _tracked(prev["tracked_items"], cur["tracked_items"])
     row["changed"] = bool(row["level"] or row["xp"] or row["gold"] or row["professions"]
-                          or row["commerce_authority"] or row["gear"] or row["tracked_items"])
+                          or row["commerce_authority"] or row["gear"]
+                          or any(_counted(t) for t in row["tracked_items"]))
     return row
 
 

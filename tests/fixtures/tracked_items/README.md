@@ -13,7 +13,8 @@ mailScanned}`; source: Mastercraft `Inventory.lua`).
 - Testo Stale: bank scanned 2026-11-15 09:00 CT (8 days before 23 Nov ->
   bank_stale), mail never scanned (partial total 65); target 50 by GUID.
 - Testi Nobank: bank never scanned -> bank and total unknown.
-- Testu Noinv: no inventory entry -> tracked_items null with a reason.
+- Testu Noinv: no inventory entry -> all-unknown tracked_items rows (a goal
+  stays visible as `unknown / N`).
 - Testy Extra: in the data but not a tracked character -> warning.
 - `tracked_items.json`: targets incl. "Missing Person" (not in the data ->
   warning) and a second item, Thick Leather (4304), without targets.

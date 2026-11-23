@@ -65,10 +65,21 @@ class Counts(Base):
         rl = self.item(rows, "testo-stale")
         self.assertEqual((rl["mail"], rl["total"], rl["total_status"], rl["unknown"]), (None, 65, "partial", ["mail"]))
 
-    def test_no_inventory_scan_is_null_with_reason(self):
+    def test_no_inventory_scan_is_all_unknown_rows(self):
+        """Review T-003 #7: no inventory entry -> rows stay (all unknown) so a goal never vanishes."""
         _, rows = self.rows()
-        self.assertIsNone(rows["testu-noinv"]["tracked_items"])
-        self.assertIn("No Mastercraft inventory scan", rows["testu-noinv"]["missing"]["tracked_items"])
+        rl = self.item(rows, "testu-noinv")
+        self.assertEqual((rl["bags"], rl["bank"], rl["mail"], rl["total"], rl["total_status"], rl["unknown"],
+                          rl["bank_stale"], rl["bags_scanned_ct"]),
+                         (None, None, None, None, "unknown", ["bags", "bank", "mail"], None, None))
+        self.assertIn("No Mastercraft inventory scan", rl["note"])
+        self.assertNotIn("tracked_items", rows["testu-noinv"]["missing"])
+
+    def test_not_in_mastercraft_is_null_with_reason(self):
+        doc = ds.build("2026-11-23", self.inp, history_dir=self.hist, tracked_items_path=CONFIG,
+                       characters=(("Testn", "Ever"),))
+        c = doc["characters"][0]
+        self.assertIsNone(c["tracked_items"]); self.assertIn("not in Mastercraft", c["missing"]["tracked_items"])
 
 
 class StaleBank(Base):
@@ -82,6 +93,30 @@ class StaleBank(Base):
         self.assertFalse(self.item(rows, "testo-stale")["bank_stale"])
 
 
+class StaleBoundaries(unittest.TestCase):
+    """Review #11: stale = report date minus the bank scan's CT calendar date > 7,
+    checked next to CT midnight and across the 1 Nov 2026 DST change."""
+
+    def stale(self, scan_ct, report):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        t = int(datetime.fromisoformat(scan_ct).replace(tzinfo=ZoneInfo("America/Chicago")).timestamp())
+        inv = {"bags": {}, "bagsScanned": t, "bank": {8170: 1}, "bankScanned": t}
+        cfg = {"items": [{"item_id": 8170, "name": "Rugged Leather", "targets": []}]}
+        return tracked_items.for_character(inv, "inv", cfg, report, lambda item: [])[0][0]["bank_stale"]
+
+    def test_midnight(self):
+        self.assertFalse(self.stale("2026-11-16 00:00", "2026-11-23"))
+        self.assertFalse(self.stale("2026-11-16 23:59", "2026-11-23"))
+        self.assertTrue(self.stale("2026-11-15 23:59", "2026-11-23"))
+        self.assertTrue(self.stale("2026-11-15 00:01", "2026-11-23"))
+
+    def test_across_dst_end(self):  # CDT -> CST on 2026-11-01
+        self.assertFalse(self.stale("2026-10-31 23:30", "2026-11-07"))
+        self.assertTrue(self.stale("2026-10-31 23:30", "2026-11-08"))
+        self.assertFalse(self.stale("2026-11-01 00:30", "2026-11-08"))
+
+
 class Targets(Base):
     def test_progress_by_saved_name(self):
         _, rows = self.rows()
@@ -93,18 +128,75 @@ class Targets(Base):
         _, rows = self.rows()
         t = self.item(rows, "testo-stale")["target"]
         self.assertEqual((t["goal"], t["have"], t["met"], t["remaining"]), (50, 65, True, 0))
+        # review #7: the text says the total is partial and the bank scan stale
+        self.assertEqual(t["text"], "Rugged Leather banked: 65 / 50 (partial: no mail scan; bank scan >7 days old)")
 
-    def test_unknown_total_keeps_target_unknown(self):
-        cfg = os.path.join(self.tmp, "cfg.json")
+    def cfg(self, targets, name=None):
         with open(CONFIG, encoding="utf-8") as fh:
             doc = json.load(fh)
-        doc["items"][0]["targets"] = [{"character": "Testi Nobank", "goal": 100}]
-        with open(cfg, "w", encoding="utf-8") as fh:
+        doc["items"][0]["targets"] = targets
+        if name:
+            doc["items"][0]["name"] = name
+        path = os.path.join(self.tmp, "cfg.json")
+        with open(path, "w", encoding="utf-8") as fh:
             json.dump(doc, fh)
-        _, rows = self.rows(config=cfg)
+        return path
+
+    def test_unknown_total_keeps_target_unknown(self):
+        _, rows = self.rows(config=self.cfg([{"character": "Testi Nobank", "goal": 100}]))
         t = self.item(rows, "testi-nobank")["target"]
         self.assertEqual((t["have"], t["remaining"], t["met"], t["text"]),
                          (None, None, None, "Rugged Leather banked: unknown / 100"))
+
+    def test_no_scan_keeps_the_goal(self):
+        _, rows = self.rows(config=self.cfg([{"character": "Testu Noinv", "goal": 600}]))
+        t = self.item(rows, "testu-noinv")["target"]
+        self.assertEqual((t["goal"], t["have"], t["text"]), (600, None, "Rugged Leather banked: unknown / 600"))
+
+    def test_second_matching_target_warns(self):
+        """Review #6: name + GUID both match one character -> first wins, warning names the rest."""
+        doc, rows = self.rows(config=self.cfg([{"character": "Testa Banker", "goal": 800},
+                                               {"guid": "Player-0000-0000F001", "goal": 300}]))
+        self.assertEqual(self.item(rows, "testa-banker")["target"]["goal"], 800)
+        dup = [w["text"] for w in doc["warnings"] if w["code"] == "target_duplicate"]
+        self.assertEqual(dup, ["Rugged Leather (8170): 2 targets match Testa Banker; using the first "
+                               "(Testa Banker, goal 800), ignoring Player-0000-0000F001 goal 300"])
+
+    def test_same_target_twice_is_a_config_error(self):
+        code, _, err = run("--date", "2026-11-23", "--input", self.inp, "--stdout", "--tracked-items",
+                           self.cfg([{"character": "Testa Banker", "goal": 8}, {"character": "Testa Banker", "goal": 9}]))
+        self.assertEqual(code, 2); self.assertIn("two targets for Testa Banker", err)
+
+    def test_caps_line_up(self):
+        """Review #8: the longest allowed name and goal with both qualifiers still validates."""
+        _, rows = self.rows(config=self.cfg([{"guid": "Player-0000-0000F002", "goal": 1000000}], name="N" * 60))
+        t = self.item(rows, "testo-stale")["target"]
+        self.assertTrue(t["text"].endswith("/ 1000000 (partial: no mail scan; bank scan >7 days old)"))
+        self.assertLessEqual(len(t["text"]), 160)
+        for bad in ({"name": "N" * 61}, {"goal": 1000001}):
+            with open(CONFIG, encoding="utf-8") as fh:
+                doc = json.load(fh)
+            doc["items"][0].update({k: v for k, v in bad.items() if k == "name"})
+            if "goal" in bad:
+                doc["items"][0]["targets"] = [{"character": "X Y", "goal": bad["goal"]}]
+            self.assertTrue(errors_for(doc, load_schema(tracked_items.SCHEMA)), bad)
+        both = {"format": "waypoint-tracked-items", "schema_version": 1, "items": [
+            {"item_id": 1, "name": "X", "targets": [{"character": "X Y", "guid": "Player-0000-1", "goal": 1}]}]}
+        self.assertTrue(errors_for(both, load_schema(tracked_items.SCHEMA)))  # one of character/guid, in the schema
+
+    def test_polestar_key_is_never_a_name(self):
+        """Review #10: a Polestar entry without a saved name stays unnamed and matches no target."""
+        from waypoint import lua_sv, sv_characters
+        ps = lua_sv.parse_text('''PolestarDB = { ["alts"] = { ["chars"] = {
+            ["Testp Keyonly-Somewhere"] = { ["level"] = 5, ["seen"] = 5 },
+            ["Testq Named"] = { ["name"] = "Testq Named", ["level"] = 6, ["seen"] = 5 },
+        } } }''')
+        cfg = tracked_items.load(self.cfg([{"character": "Testp Keyonly", "goal": 5}]))
+        rows, warnings = sv_characters.build_characters_full(
+            {"Polestar": ps}, ds._BundledCompanion.slug_of, writs=[], tracked_config=cfg, report_date="2026-11-23",
+            characters=(("Testp", "Keyonly"), ("Testq", "Named")))
+        self.assertEqual([(r["sources"], r["display_name"]) for r in rows], [([], None), (["Polestar"], "Testq Named")])
+        self.assertEqual({w["code"] for w in warnings}, {"tracked_character_not_found", "target_character_not_found"})
 
     def test_missing_target_character_warns(self):
         doc, rows = self.rows()
@@ -200,8 +292,34 @@ class Config(Base):
         code, out, err = run("--date", "2026-11-23", "--pc-json", path, "--history", self.hist, "--stdout")
         self.assertEqual(code, 0, err)
         got = json.loads(out)
-        self.assertEqual((got["characters"], got["warnings"], got["tracked_items_config"]),
+        self.assertEqual((got["characters"], got["warnings"][:len(doc["warnings"])], got["tracked_items_config"]),
                          (doc["characters"], doc["warnings"], doc["tracked_items_config"]))
+        # review #5: this PC output used other configs than the box -> loud warnings, one per config
+        extra = got["warnings"][len(doc["warnings"]):]
+        self.assertEqual([w["code"] for w in extra], ["pc_config_mismatch"] * 2)
+        self.assertTrue(all(w["text"].startswith("PC/BOX CONFIG MISMATCH") for w in extra))
+        self.assertIn("tracked-items", extra[0]["text"]); self.assertIn("tracked-characters", extra[1]["text"])
+
+    def test_pc_json_with_box_configs_has_no_mismatch(self):
+        inp = fixture_copy("full", self.tmp)
+        code, out, err = run("--date", "2026-11-23", "--input", inp, "--stdout")
+        self.assertEqual(code, 0, err)
+        path = os.path.join(self.tmp, "pc.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(out)
+        code, out, err = run("--date", "2026-11-23", "--pc-json", path, "--history", self.hist, "--stdout")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("pc_config_mismatch", out)
+
+    def test_config_errors_name_the_file_only(self):
+        """Review #9: an OSError message carries the full path; only the file name is printed."""
+        absent = os.path.join(self.tmp, "somedir", "absent.json")
+        code, _, err = run("--date", "2026-11-23", "--input", self.inp, "--tracked-items", absent, "--stdout")
+        self.assertEqual(code, 2)
+        self.assertIn("tracked items config absent.json: No such file or directory", err)
+        self.assertNotIn(self.tmp, err); self.assertNotIn("somedir", err)
+        code, _, err = run("--date", "2026-11-23", "--input", self.inp, "--tracked-characters", absent, "--stdout")
+        self.assertEqual(code, 2); self.assertNotIn("somedir", err)
 
 
 class DayDiff(Base):
@@ -221,10 +339,53 @@ class DayDiff(Base):
         self.assertEqual(rows["testa-banker"]["tracked_items"],
                          [{"item_id": 8170, "name": "Rugged Leather", "bags": {"from": 40, "to": 40},
                            "bank": {"from": 450, "to": 500}, "mail": {"from": 20, "to": 20},
-                           "total": {"from": 510, "to": 560, "delta": 50}}])
+                           "total": {"from": 510, "to": 560, "delta": 50},
+                           "total_status": {"from": "ok", "to": "ok"}}])
         self.assertTrue(rows["testa-banker"]["changed"])
         self.assertEqual(rows["testi-nobank"]["tracked_items"], [])
-        self.assertIn("tracked_items", rows["testu-noinv"]["not_compared"])
+        self.assertEqual(rows["testu-noinv"]["tracked_items"], [])  # unknown on both days
+
+    def _swap(self, old, new, date):
+        with open(self.lua, encoding="utf-8") as fh:
+            text = fh.read()
+        with open(self.lua, "w", encoding="utf-8") as fh:
+            fh.write(text.replace(old, new, 1))
+        os.utime(self.lua, (MTIME, MTIME))
+        ds.write(self.build(date=date), self.hist)
+        with open(self.lua, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.utime(self.lua, (MTIME, MTIME))
+
+    def test_partial_vs_complete_is_not_comparable(self):
+        """Review #3: a first mail scan is not a gain. Testo had no mail scan; give it one 'today'."""
+        with open(self.lua, encoding="utf-8") as fh:
+            text = fh.read()
+        ds.write(self.build(date="2026-11-22"), self.hist)
+        marker = '["bankScanned"] = 1794754800,'
+        self.assertIn(marker, text)
+        with open(self.lua, "w", encoding="utf-8") as fh:
+            fh.write(text.replace(marker, marker + ' ["mail"] = { [8170] = 9 }, ["mailScanned"] = 1795395600,', 1))
+        os.utime(self.lua, (MTIME, MTIME))
+        d = self.build()["day_diff"]
+        row = {c["slug"]: c for c in d["characters"]}["testo-stale"]
+        self.assertEqual(row["tracked_items"][0]["total"], {"from": 65, "to": 74, "delta": None})
+        self.assertEqual(row["tracked_items"][0]["total_status"], {"from": "partial", "to": "ok"})
+        self.assertEqual(row["tracked_items"][0]["mail"], {"from": None, "to": 9})
+        self.assertFalse(row["changed"])  # nothing known on both days moved
+
+    def test_items_on_one_day_are_listed(self):
+        """Review #4: an item only in one day's config is listed, not silently dropped."""
+        one = os.path.join(self.tmp, "one.json")
+        with open(CONFIG, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        doc["items"] = doc["items"][:1]
+        with open(one, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+        ds.write(self.build(date="2026-11-22"), self.hist)  # 8170 + 4304
+        d = self.build(config=one)["day_diff"]  # 8170 only
+        row = {c["slug"]: c for c in d["characters"]}["testa-banker"]
+        self.assertEqual(row["tracked_items_one_day"], [{"item_id": 4304, "name": "Thick Leather", "present_on": "previous"}])
+        self.assertEqual(row["tracked_items"], [])
 
     def test_added_and_removed_characters(self):
         """'Present' = an addon saved the character that day; a roster row alone is not presence."""
@@ -270,8 +431,11 @@ class SyntheticOnly(unittest.TestCase):
                 if f.endswith(".json") and '"ah_writs"' in text:
                     doc = json.loads(text); doc.pop("ah_writs")  # generated assumption text, not fixture data
                     text = json.dumps(doc)
-                for real in ("Arcanet", "Runestorm", "Chungus", "Player-6931"):
+                for real in ("Arcanet", "Runestorm"):
                     self.assertNotIn(real, text, f)
+                # GUIDs use the synthetic realm id 0000 only (the real one is never spelled here)
+                import re
+                self.assertEqual(set(re.findall(r"Player-(\d+)-", text)) - {"0000"}, set(), f)
 
 
 if __name__ == "__main__":

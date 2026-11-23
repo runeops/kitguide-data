@@ -377,7 +377,6 @@
         "guild": "Mastercraft saved no guild (not in one, or not read yet).",
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
-        "tracked_items": "No Mastercraft inventory scan saved for this character (log in once with Mastercraft on).",
         "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on)."
       },
       "name": "Arcanet",
@@ -390,7 +389,28 @@
         "Mastercraft"
       ],
       "surname": "Rootweaver",
-      "tracked_items": null,
+      "tracked_items": [
+        {
+          "bags": null,
+          "bags_scanned_ct": null,
+          "bank": null,
+          "bank_scanned_ct": null,
+          "bank_stale": null,
+          "item_id": 8170,
+          "mail": null,
+          "mail_scanned_ct": null,
+          "name": "Rugged Leather",
+          "note": "No Mastercraft inventory scan saved for this character (log in once with Mastercraft on); all counts unknown.",
+          "target": null,
+          "total": null,
+          "total_status": "unknown",
+          "unknown": [
+            "bags",
+            "bank",
+            "mail"
+          ]
+        }
+      ],
       "writs": null,
       "xp": 0,
       "xp_max": 400,
@@ -467,7 +487,6 @@
         "professions": "No profession list saved by Mastercraft or Polestar.",
         "race": "Not saved by Mastercraft.",
         "rested_xp": "Not saved by Mastercraft.",
-        "tracked_items": "No Mastercraft inventory scan saved for this character (log in once with Mastercraft on).",
         "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on).",
         "xp": "Not saved by Mastercraft.",
         "xp_max": "Not saved by Mastercraft.",
@@ -483,7 +502,28 @@
         "Mastercraft"
       ],
       "surname": "Oathforge",
-      "tracked_items": null,
+      "tracked_items": [
+        {
+          "bags": null,
+          "bags_scanned_ct": null,
+          "bank": null,
+          "bank_scanned_ct": null,
+          "bank_stale": null,
+          "item_id": 8170,
+          "mail": null,
+          "mail_scanned_ct": null,
+          "name": "Rugged Leather",
+          "note": "No Mastercraft inventory scan saved for this character (log in once with Mastercraft on); all counts unknown.",
+          "target": null,
+          "total": null,
+          "total_status": "unknown",
+          "unknown": [
+            "bags",
+            "bank",
+            "mail"
+          ]
+        }
+      ],
       "writs": null,
       "xp": null,
       "xp_max": null,
@@ -541,9 +581,7 @@
           "from": 46,
           "to": 47
         },
-        "not_compared": [
-          "tracked_items"
-        ],
+        "not_compared": [],
         "professions": [
           {
             "from": 195,
@@ -552,7 +590,34 @@
           }
         ],
         "slug": "arcanet-runestorm",
-        "tracked_items": [],
+        "tracked_items": [
+          {
+            "bags": {
+              "from": null,
+              "to": 0
+            },
+            "bank": {
+              "from": null,
+              "to": 0
+            },
+            "item_id": 8170,
+            "mail": {
+              "from": null,
+              "to": 0
+            },
+            "name": "Rugged Leather",
+            "total": {
+              "delta": null,
+              "from": null,
+              "to": 0
+            },
+            "total_status": {
+              "from": "unknown",
+              "to": "ok"
+            }
+          }
+        ],
+        "tracked_items_one_day": [],
         "xp": {
           "from": 120000,
           "to": 17898
@@ -575,12 +640,38 @@
         },
         "not_compared": [
           "commerce_authority",
-          "gear",
-          "tracked_items"
+          "gear"
         ],
         "professions": [],
         "slug": "arcanet-soulmender",
-        "tracked_items": [],
+        "tracked_items": [
+          {
+            "bags": {
+              "from": null,
+              "to": 0
+            },
+            "bank": {
+              "from": null,
+              "to": null
+            },
+            "item_id": 8170,
+            "mail": {
+              "from": null,
+              "to": 0
+            },
+            "name": "Rugged Leather",
+            "total": {
+              "delta": null,
+              "from": null,
+              "to": null
+            },
+            "total_status": {
+              "from": "unknown",
+              "to": "unknown"
+            }
+          }
+        ],
+        "tracked_items_one_day": [],
         "xp": {
           "from": 4100,
           "to": 393
@@ -595,12 +686,12 @@
         "level": null,
         "not_compared": [
           "commerce_authority",
-          "gear",
-          "tracked_items"
+          "gear"
         ],
         "professions": [],
         "slug": "arcanet-rootweaver",
         "tracked_items": [],
+        "tracked_items_one_day": [],
         "xp": null
       },
       {
@@ -614,17 +705,17 @@
           "xp",
           "professions",
           "commerce_authority",
-          "gear",
-          "tracked_items"
+          "gear"
         ],
         "professions": [],
         "slug": "arcanet-oathforge",
         "tracked_items": [],
+        "tracked_items_one_day": [],
         "xp": null
       }
     ],
     "previous_date": "2026-11-21",
-    "previous_sha256": "2f0052648e9ecee3c15405013b8732aad30ddf911c09d97d686b77024b38a115",
+    "previous_sha256": "52fe20a772bc50a6685c31036b4a58c35712513139336c63f339142fb44d5527",
     "removed": [],
     "skipped_previous": [
       "2026-11-22"

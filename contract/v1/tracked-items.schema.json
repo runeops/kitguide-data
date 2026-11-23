@@ -17,17 +17,18 @@
         "required": ["item_id", "name", "targets"],
         "properties": {
           "item_id": {"type": "integer", "minimum": 1},
-          "name": {"type": "string", "minLength": 1, "maxLength": 100},
+          "name": {"type": "string", "minLength": 1, "maxLength": 60},
           "targets": {
             "type": "array",
             "items": {
               "type": "object",
               "additionalProperties": false,
               "required": ["goal"],
+              "oneOf": [{"required": ["character"]}, {"required": ["guid"]}],
               "properties": {
                 "character": {"type": "string", "minLength": 3, "maxLength": 60, "description": "Saved full name, e.g. \"First Surname\"."},
                 "guid": {"type": "string", "pattern": "^Player-[0-9]+-[0-9A-Fa-f]+$"},
-                "goal": {"type": "integer", "minimum": 1},
+                "goal": {"type": "integer", "minimum": 1, "maximum": 1000000},
                 "note": {"type": "string", "maxLength": 300}
               }
             }

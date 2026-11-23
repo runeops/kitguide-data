@@ -183,7 +183,6 @@
       "missing": {
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
-        "tracked_items": "No Mastercraft inventory scan saved for this character (log in once with Mastercraft on).",
         "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on)."
       },
       "name": "Arcanet",
@@ -222,7 +221,35 @@
         "Mastercraft"
       ],
       "surname": "Runestorm",
-      "tracked_items": null,
+      "tracked_items": [
+        {
+          "bags": null,
+          "bags_scanned_ct": null,
+          "bank": null,
+          "bank_scanned_ct": null,
+          "bank_stale": null,
+          "item_id": 8170,
+          "mail": null,
+          "mail_scanned_ct": null,
+          "name": "Rugged Leather",
+          "note": "No Mastercraft inventory scan saved for this character (log in once with Mastercraft on); all counts unknown.",
+          "target": {
+            "goal": 600,
+            "have": null,
+            "met": null,
+            "note": "Banked for Galefang's Leatherworking 225-300 before Runestorm drops Skinning (WAYPOINT.md Tracked goals). Nathan set 600 on 2026-11-23, following Wowhead's leveling route (was 800 from fan routes 778-808).",
+            "remaining": null,
+            "text": "Rugged Leather banked: unknown / 600"
+          },
+          "total": null,
+          "total_status": "unknown",
+          "unknown": [
+            "bags",
+            "bank",
+            "mail"
+          ]
+        }
+      ],
       "writs": null,
       "xp": 120000,
       "xp_max": 124300,
@@ -246,7 +273,6 @@
         "guild": "Mastercraft saved no guild (not in one, or not read yet).",
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
-        "tracked_items": "No Mastercraft inventory scan saved for this character (log in once with Mastercraft on).",
         "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on)."
       },
       "name": "Arcanet",
@@ -275,7 +301,28 @@
         "Mastercraft"
       ],
       "surname": "Soulmender",
-      "tracked_items": null,
+      "tracked_items": [
+        {
+          "bags": null,
+          "bags_scanned_ct": null,
+          "bank": null,
+          "bank_scanned_ct": null,
+          "bank_stale": null,
+          "item_id": 8170,
+          "mail": null,
+          "mail_scanned_ct": null,
+          "name": "Rugged Leather",
+          "note": "No Mastercraft inventory scan saved for this character (log in once with Mastercraft on); all counts unknown.",
+          "target": null,
+          "total": null,
+          "total_status": "unknown",
+          "unknown": [
+            "bags",
+            "bank",
+            "mail"
+          ]
+        }
+      ],
       "writs": null,
       "xp": 4100,
       "xp_max": 5500,
@@ -299,7 +346,6 @@
         "guild": "Mastercraft saved no guild (not in one, or not read yet).",
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
-        "tracked_items": "No Mastercraft inventory scan saved for this character (log in once with Mastercraft on).",
         "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on)."
       },
       "name": "Arcanet",
@@ -312,7 +358,28 @@
         "Mastercraft"
       ],
       "surname": "Rootweaver",
-      "tracked_items": null,
+      "tracked_items": [
+        {
+          "bags": null,
+          "bags_scanned_ct": null,
+          "bank": null,
+          "bank_scanned_ct": null,
+          "bank_stale": null,
+          "item_id": 8170,
+          "mail": null,
+          "mail_scanned_ct": null,
+          "name": "Rugged Leather",
+          "note": "No Mastercraft inventory scan saved for this character (log in once with Mastercraft on); all counts unknown.",
+          "target": null,
+          "total": null,
+          "total_status": "unknown",
+          "unknown": [
+            "bags",
+            "bank",
+            "mail"
+          ]
+        }
+      ],
       "writs": null,
       "xp": 0,
       "xp_max": 400,
@@ -389,7 +456,6 @@
         "professions": "No profession list saved by Mastercraft or Polestar.",
         "race": "Not saved by Mastercraft.",
         "rested_xp": "Not saved by Mastercraft.",
-        "tracked_items": "No Mastercraft inventory scan saved for this character (log in once with Mastercraft on).",
         "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on).",
         "xp": "Not saved by Mastercraft.",
         "xp_max": "Not saved by Mastercraft.",
@@ -405,7 +471,28 @@
         "Mastercraft"
       ],
       "surname": "Oathforge",
-      "tracked_items": null,
+      "tracked_items": [
+        {
+          "bags": null,
+          "bags_scanned_ct": null,
+          "bank": null,
+          "bank_scanned_ct": null,
+          "bank_stale": null,
+          "item_id": 8170,
+          "mail": null,
+          "mail_scanned_ct": null,
+          "name": "Rugged Leather",
+          "note": "No Mastercraft inventory scan saved for this character (log in once with Mastercraft on); all counts unknown.",
+          "target": null,
+          "total": null,
+          "total_status": "unknown",
+          "unknown": [
+            "bags",
+            "bank",
+            "mail"
+          ]
+        }
+      ],
       "writs": null,
       "xp": null,
       "xp_max": null,

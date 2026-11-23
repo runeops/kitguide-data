@@ -1,16 +1,19 @@
-"""Daily report data snapshot (T-002).
+"""Daily report data snapshot (T-002; tracked items and roster config T-003).
 
     python3 -m waypoint.daily_snapshot --date YYYY-MM-DD [--input DIR] [--out DIR] [--stdout]
 
 Run from the repo root. Writes <out>/<date>.json (default
 /workspace/waypoint/snapshots/), validated against
-contract/v2/daily-snapshot.schema.json (schema_version 2). Idempotent: the output depends only
+contract/v3/daily-snapshot.schema.json (schema_version 3). Idempotent: the output depends only
 on --date and the input files (no wall-clock time), and an unchanged file is
 not rewritten.
 
 --input is a WoW ``WTF/Account/<ACCOUNT>`` folder or a copy of one (default:
 $WAYPOINT_SV_DIR, else /workspace/waypoint/pc/wtf/account). Only
-SavedVariables/Mastercraft.lua and SavedVariables/Polestar.lua are opened.
+SavedVariables/Mastercraft.lua and SavedVariables/Polestar.lua are opened
+from it; the characters reported and the tracked items come from
+config/tracked_characters.json and config/tracked_items.json (inside the
+PC zip; --tracked-characters / --tracked-items override them).
 A missing or unreadable folder gives pc_status "offline"; a readable folder
 without those files gives "no_data". Either way nothing is guessed.
 Malformed SavedVariables or a schema failure exit with status 2 and write
@@ -20,7 +23,9 @@ Sections: characters (item 1); ah_writs (item 2, offline from --prices, a
 cached us-111 prices file written by `python3 -m waypoint.ah_prices`);
 day_diff (item 3, against the newest earlier snapshot in --history, default
 --out). Live flow: the PC bundle prints the characters; save that and pass
-it as --pc-json so the box adds ah_writs and day_diff.
+it as --pc-json so the box adds ah_writs and day_diff. The box compares the
+PC output's roster and tracked-items config with its own and adds a
+pc_config_mismatch warning when they differ (an old zip on the PC).
 """
 from __future__ import annotations
 
@@ -247,6 +252,22 @@ def _tracked_characters(path, characters=None):
                    "characters": names}
 
 
+def _pc_config_mismatch(pc_chars, pc_items):
+    """--pc-json: the PC zip carries its own copies of both configs. Any
+    difference from the box's means an outdated zip on the PC: say so loudly."""
+    box_items = _tracked(None)["info"]
+    box_chars = _tracked_characters(None)[1]
+    out = []
+    for what, pc, box, key in (("tracked-items", pc_items, box_items, "item_ids"),
+                               ("tracked-characters", pc_chars, box_chars, "characters")):
+        if pc["sha256"] != box["sha256"]:
+            out.append({"section": "characters", "code": "pc_config_mismatch", "text": (
+                f"PC/BOX CONFIG MISMATCH: the PC output used a different {what} config "
+                f"(sha256 {pc['sha256'][:12]}, {key} {pc[key]}) than the box (sha256 {box['sha256'][:12]}, "
+                f"{key} {box[key]}). The zip on the PC is out of date: copy the current zip and rerun.")[:300]})
+    return out
+
+
 def build(report_date: str, input_dir: str, prices_path: str | None = None,
           history_dir: str | None = None, pc_json: str | None = None, tracked_items_path: str | None = None,
           characters=None, tracked_characters_path: str | None = None) -> dict:
@@ -287,7 +308,9 @@ def build(report_date: str, input_dir: str, prices_path: str | None = None,
         doc["sections"][name], doc[key] = fn(ctx)
     doc["tracked_characters_config"] = chars_info
     doc["tracked_items_config"] = tracked["info"]
-    doc["warnings"] = ctx["warnings"]
+    doc["warnings"] = list(ctx["warnings"])
+    if pc_doc is not None:
+        doc["warnings"] += _pc_config_mismatch(chars_info, tracked["info"])
     validate_or_raise(doc, SCHEMA)
     return doc
 

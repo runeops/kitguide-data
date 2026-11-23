@@ -117,6 +117,14 @@ class PreviousMustMatch(Base):
         code, _, err = run("--date", "2026-11-23", "--pc-json", path, "--history", self.hist, "--stdout")
         self.assertEqual(code, 2); self.assertIn("schema_version 1; this build reads schema_version 3", err)
 
+    def test_v2_pc_json_is_rejected(self):
+        """Review T-003 #11: the real deploy case, output of the old (v2) PC zip."""
+        v2 = os.path.join(HERE, "fixtures", "tracked_items", "v2_baseline", "2026-11-22.json")
+        code, _, err = run("--date", "2026-11-22", "--pc-json", v2, "--history", self.hist, "--stdout")
+        self.assertEqual(code, 2)
+        self.assertIn("2026-11-22.json is schema_version 2; this build reads schema_version 3. "
+                      "Rebuild the PC bundle output with the current zip.", err)
+
     def test_old_shape_same_version_fails(self):
         self.rewrite_prev(lambda d: d.__setitem__("ah_writs", None))  # pre-item-2 shape
         code, _, err = self.diff()

@@ -160,9 +160,10 @@ def polestar_chars(doc: dict) -> dict:
     for key, e in _as_map(alts.get("chars"), "PolestarDB.alts.chars").items():
         if not isinstance(e, dict):
             raise DataError(f"PolestarDB.alts.chars[{key!r}]: expected a table")
-        full = (e.get("name") or str(key).split("-")[0]).strip()
-        if full:
-            out[full] = e
+        # Keyed by Polestar's own key, exactly as saved (on Forever "First Surname"); the key
+        # is only looked up, never turned into a name. display_name and target matching
+        # use the saved `name` field only, so an entry without one stays unnamed.
+        out[str(key)] = e
     return out
 
 
@@ -274,7 +275,7 @@ def _saved_full_name(mc, ps):
 
 
 def build_character(name, surname, mc, ps, slug_of, writs=(), tracked=None):
-    """tracked: (config, report_date, matched set) for T-003 tracked items, or None."""
+    """tracked: (config, report_date, matched set, warnings list) for T-003 tracked items, or None."""
     full = f"{name} {surname}"
     row = {"slug": slug_of(name, surname), "name": name, "surname": surname}
     row.update({k: None for k in NULLABLE})
@@ -293,8 +294,14 @@ def build_character(name, surname, mc, ps, slug_of, writs=(), tracked=None):
                     tracked[2].add((item["item_id"], i))
                     hits.append(t)
             return hits
-        for item in tracked[0]["items"]:
-            targets_for(item)  # record matches even when this character has no inventory scan
+        for item in tracked[0]["items"]:  # record matches even when this character has no inventory scan
+            hits = targets_for(item)
+            if len(hits) > 1:
+                used = hits[0].get("character") or hits[0].get("guid")
+                tracked[3].append({"section": "characters", "code": "target_duplicate", "text": (
+                    f"{item['name']} ({item['item_id']}): {len(hits)} targets match {full}; using the first "
+                    f"({used}, goal {hits[0]['goal']}), ignoring "
+                    + ", ".join(f"{h.get('character') or h.get('guid')} goal {h['goal']}" for h in hits[1:]))[:300]})
     missing = dict(ALWAYS_MISSING)
     sources = []
     c = mc["c"] if mc else None
@@ -358,7 +365,7 @@ def build_character(name, surname, mc, ps, slug_of, writs=(), tracked=None):
             missing["writs"] = why
         if tracked is not None:
             from . import tracked_items
-            config, report_date, matched = tracked
+            config, report_date = tracked[0], tracked[1]
             try:
                 row["tracked_items"], why = tracked_items.for_character(
                     mc.get("inv"), f"MastercraftDB.inv[{full}]", config, report_date, targets_for)
@@ -416,7 +423,8 @@ def build_characters_full(docs: dict, slug_of, writs=None, tracked_config=None, 
     mc = mastercraft_chars(docs.get("Mastercraft") or {})
     ps = polestar_chars(docs.get("Polestar") or {})
     matched = set()
-    tracked = (tracked_config, report_date, matched) if tracked_config is not None else None
+    dup_warnings = []
+    tracked = (tracked_config, report_date, matched, dup_warnings) if tracked_config is not None else None
     rows = []
     for name, surname in characters:
         full = f"{name} {surname}"
@@ -426,7 +434,7 @@ def build_characters_full(docs: dict, slug_of, writs=None, tracked_config=None, 
                          "saved it (not logged in with the addons yet, or the name differs)."[:300]}
                 for n, sn in characters if f"{n} {sn}" not in mc and f"{n} {sn}" not in ps]
     if tracked is not None:
-        warnings += tracked_items.target_warnings(tracked_config, matched, mc, ps)
+        warnings += dup_warnings + tracked_items.target_warnings(tracked_config, matched, mc, ps)
     return rows, warnings
 
 
