@@ -1,0 +1,27 @@
+{
+  "as_of": "2026-11-23T23:25:09Z",
+  "format": "waypoint-ah-prices",
+  "house": "us-111",
+  "house_id": 111,
+  "house_key": 3,
+  "prices": {
+    "4245": {
+      "median_unit": 2042,
+      "min_unit": 2040,
+      "quantity": 487
+    },
+    "4305": {
+      "median_unit": 859,
+      "min_unit": 857,
+      "quantity": 956
+    },
+    "8170": {
+      "median_unit": 2317,
+      "min_unit": 1597,
+      "quantity": 2755
+    }
+  },
+  "region": "us",
+  "schema_version": 1,
+  "source": "synthetic BBB cross-check fixture in the forever-ah.com /v1 market shape (credit: Forever AH, Blizzard Battle.net API)"
+}
