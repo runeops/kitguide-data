@@ -73,6 +73,7 @@
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
         "played_seconds": "Not in Mastercraft SavedVariables (only Mastercraft saves this).",
         "professions.max": "Polestar saves skill rank only; max skill needs Mastercraft.",
+        "tracked_items": "Not in Mastercraft SavedVariables (only Mastercraft saves this).",
         "writs": "Not in Mastercraft SavedVariables (only Mastercraft saves this)."
       },
       "name": "Arcanet",
@@ -111,6 +112,7 @@
         "Polestar"
       ],
       "surname": "Runestorm",
+      "tracked_items": null,
       "writs": null,
       "xp": 17898,
       "xp_max": 129100,
@@ -144,6 +146,7 @@
         "professions": "Character not in Mastercraft or Polestar SavedVariables.",
         "race": "Character not in Mastercraft or Polestar SavedVariables.",
         "rested_xp": "Character not in Mastercraft or Polestar SavedVariables.",
+        "tracked_items": "Character not in Mastercraft or Polestar SavedVariables.",
         "writs": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp_max": "Character not in Mastercraft or Polestar SavedVariables.",
@@ -157,6 +160,7 @@
       "slug": "arcanet-soulmender",
       "sources": [],
       "surname": "Soulmender",
+      "tracked_items": null,
       "writs": null,
       "xp": null,
       "xp_max": null,
@@ -190,6 +194,7 @@
         "professions": "Character not in Mastercraft or Polestar SavedVariables.",
         "race": "Character not in Mastercraft or Polestar SavedVariables.",
         "rested_xp": "Character not in Mastercraft or Polestar SavedVariables.",
+        "tracked_items": "Character not in Mastercraft or Polestar SavedVariables.",
         "writs": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp_max": "Character not in Mastercraft or Polestar SavedVariables.",
@@ -203,6 +208,7 @@
       "slug": "arcanet-rootweaver",
       "sources": [],
       "surname": "Rootweaver",
+      "tracked_items": null,
       "writs": null,
       "xp": null,
       "xp_max": null,
@@ -236,6 +242,7 @@
         "professions": "Character not in Mastercraft or Polestar SavedVariables.",
         "race": "Character not in Mastercraft or Polestar SavedVariables.",
         "rested_xp": "Character not in Mastercraft or Polestar SavedVariables.",
+        "tracked_items": "Character not in Mastercraft or Polestar SavedVariables.",
         "writs": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp_max": "Character not in Mastercraft or Polestar SavedVariables.",
@@ -249,6 +256,7 @@
       "slug": "arcanet-veilwind",
       "sources": [],
       "surname": "Veilwind",
+      "tracked_items": null,
       "writs": null,
       "xp": null,
       "xp_max": null,
@@ -268,7 +276,7 @@
   "format": "waypoint-daily-snapshot",
   "pc_reason": null,
   "pc_status": "ok",
-  "schema_version": 2,
+  "schema_version": 3,
   "sections": {
     "ah_writs": "unavailable",
     "characters": "ok",
@@ -283,5 +291,13 @@
       "sha256": "2fe6f76b401dc5d3bd3105fe7720c346a5a2963d24421b91b2315c70f1e9d623"
     }
   ],
-  "timezone": "America/Chicago"
+  "timezone": "America/Chicago",
+  "tracked_items_config": {
+    "file": "tracked_items.json (default)",
+    "item_ids": [
+      8170
+    ],
+    "sha256": "9df57ec4481432f69dcc5149a960f2c50b5bd1478d8537081225e4dd5d3e6cbb"
+  },
+  "warnings": []
 }

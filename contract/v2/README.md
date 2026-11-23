@@ -10,3 +10,5 @@ Formats whose `schema_version` is 2. Everything else is still in `../v1/`.
   `day_diff` exits 2 naming both versions.
 
 Version rule: see `../v1/README.md` ("Waypoint-internal formats").
+
+Superseded by `../v3/` (schema_version 3, T-003 tracked items); kept for reference.

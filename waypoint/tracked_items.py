@@ -1,0 +1,146 @@
+"""T-003: tracked item counts per character (e.g. Rugged Leather 8170 for a bank goal).
+
+Source: Mastercraft's saved per-item counts, MastercraftDB.inv[GUID] = {bags,
+bagsScanned, bank, bankScanned, mail, mailScanned} (Mastercraft Inventory.lua).
+A place never scanned is unknown (count null, listed in `unknown`), never 0.
+total is null when bags or bank are unknown; when only mail is unknown, total
+is bags + bank and total_status is "partial". A bank scan more than
+BANK_STALE_DAYS CT calendar days before the report date sets bank_stale.
+
+Targets match a character only by the full name the addons saved or by its
+Mastercraft GUID. A target whose character is not in the data (or is not a
+tracked character) becomes a warning in the snapshot, never a silent skip.
+"""
+from __future__ import annotations
+
+import json
+import os
+from datetime import date as _date
+
+from . import sv_characters as svc
+from .schema_check import SchemaError, validate_or_raise
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_PATH = os.path.join(ROOT, "config", "tracked_items.json")
+BUNDLED_NAME = "tracked_items.json"  # inside the PC zip (waypoint/tracked_items.json)
+SCHEMA = "v1/tracked-items.schema.json"
+BANK_STALE_DAYS = 7
+PLACES = (("bag", "bags", "bagsScanned"), ("bank", "bank", "bankScanned"), ("mail", "mail", "mailScanned"))
+
+
+class TrackedConfigError(ValueError):
+    """The tracked-items config is missing or malformed."""
+
+
+def load(path: str | None = None) -> dict:
+    name = os.path.basename(path) if path else BUNDLED_NAME
+    try:
+        if path is None and not os.path.isfile(DEFAULT_PATH):  # PC bundle
+            import pkgutil
+            raw = pkgutil.get_data(__package__ or "waypoint", BUNDLED_NAME)
+            if raw is None:
+                raise OSError("not bundled")
+            doc = json.loads(raw.decode("utf-8"))
+        else:
+            with open(path or DEFAULT_PATH, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        validate_or_raise(doc, SCHEMA)
+    except (OSError, ValueError, SchemaError) as exc:
+        raise TrackedConfigError(f"tracked items config {name}: {exc}") from None
+    seen = set()
+    for item in doc["items"]:
+        if item["item_id"] in seen:
+            raise TrackedConfigError(f"tracked items config {name}: item {item['item_id']} listed twice")
+        seen.add(item["item_id"])
+        for t in item["targets"]:
+            if ("character" in t) == ("guid" in t):
+                raise TrackedConfigError(f"tracked items config {name}: item {item['item_id']} target needs "
+                                         "exactly one of character / guid")
+    return doc
+
+
+def _place_counts(inv, where, area, stamp):
+    """-> (counts dict or None when never scanned, scan epoch or None)."""
+    t = svc._int(inv.get(stamp), f"{where}.{stamp}", 0)
+    if not t:
+        return None, None
+    counts = {}
+    for item, n in svc._as_map(inv.get(area), f"{where}.{area}").items():
+        counts[svc._int(item, f"{where}.{area} key", 1)] = svc._int(n, f"{where}.{area}[{item}]", 0)
+    return counts, t
+
+
+def for_character(inv, where, config, report_date, targets_for):
+    """-> (tracked_items list or None, missing reason or None).
+    targets_for(item) -> list of matching target dicts for this character."""
+    if not isinstance(inv, dict):
+        return None, "No Mastercraft inventory scan saved for this character (log in once with Mastercraft on)."
+    places = {key: _place_counts(inv, where, area, stamp) for key, area, stamp in PLACES}
+    report = _date.fromisoformat(report_date)
+    out = []
+    for item in config["items"]:
+        iid = item["item_id"]
+        row = {"item_id": iid, "name": item["name"]}
+        unknown = []
+        for key, _, _ in PLACES:
+            counts, t = places[key]
+            row[key] = None if counts is None else counts.get(iid, 0)
+            row[f"{key}_scanned_ct"] = svc.ct_time(t) if t else None
+            if counts is None:
+                unknown.append(key)
+        bank_t = places["bank"][1]
+        row["bank_stale"] = None if bank_t is None else (
+            (report - svc.ct_datetime(bank_t).date()).days > BANK_STALE_DAYS)
+        notes = []
+        if "bag" in unknown or "bank" in unknown:
+            row["total"], row["total_status"] = None, "unknown"
+            notes.append(f"Total unknown: Mastercraft never scanned {' or '.join(k for k in ('bag', 'bank') if k in unknown)} "
+                         "for this character (open it once).")
+        else:
+            row["total"] = row["bag"] + row["bank"] + (row["mail"] or 0)
+            row["total_status"] = "partial" if "mail" in unknown else "ok"
+            if "mail" in unknown:
+                notes.append("Mailbox never scanned: total is bags + bank only.")
+        if row["bank_stale"]:
+            notes.append(f"Bank scan is more than {BANK_STALE_DAYS} days old ({row['bank_scanned_ct']}); "
+                         "open the bank to refresh.")
+        row["unknown"] = unknown
+        targets = targets_for(item)
+        if targets:
+            goal = targets[0]["goal"]
+            have = row["total"]
+            row["target"] = {
+                "goal": goal, "have": have,
+                "remaining": None if have is None else max(0, goal - have),
+                "met": None if have is None else have >= goal,
+                "text": f"{item['name']} banked: {'unknown' if have is None else have} / {goal}",
+                "note": targets[0].get("note"),
+            }
+        else:
+            row["target"] = None
+        row["note"] = " ".join(notes) or None
+        out.append(row)
+    return out, None
+
+
+def match(target, saved_names, guid):
+    return (target.get("character") is not None and target["character"] in saved_names) or \
+           (target.get("guid") is not None and target["guid"] == guid)
+
+
+def target_warnings(config, matched, mc_chars, ps_chars):
+    """Warnings for targets no tracked character matched. matched: set of (item_id, index)."""
+    warnings = []
+    for item in config["items"]:
+        for i, t in enumerate(item["targets"]):
+            if (item["item_id"], i) in matched:
+                continue
+            who = t.get("character") or t.get("guid")
+            in_data = (t.get("character") in mc_chars or t.get("character") in ps_chars
+                       or any(m["guid"] == t.get("guid") for m in mc_chars.values()))
+            code = "target_character_not_tracked" if in_data else "target_character_not_found"
+            text = (f"{item['name']} ({item['item_id']}) target {t['goal']} for {who}: "
+                    + ("that character is in the saved data but not a tracked character."
+                       if in_data else "no character with that saved name/GUID in the saved data."))
+            warnings.append({"section": "characters", "code": code, "text": text[:300]})
+    return warnings

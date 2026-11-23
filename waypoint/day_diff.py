@@ -111,11 +111,28 @@ def _gear(prev, cur):
     return out
 
 
+def _tracked(prev, cur):
+    """Per tracked item present on both days: bag/bank/mail/total from -> to (null = unknown that day)."""
+    p = {x["item_id"]: x for x in prev}
+    out = []
+    for c in cur:
+        a = p.get(c["item_id"])
+        if a is None:
+            continue
+        if all(a[k] == c[k] for k in ("bag", "bank", "mail", "total")):
+            continue
+        delta = c["total"] - a["total"] if a["total"] is not None and c["total"] is not None else None
+        out.append({"item_id": c["item_id"], "name": c["name"], "bag": _pair(a["bag"], c["bag"]),
+                    "bank": _pair(a["bank"], c["bank"]), "mail": _pair(a["mail"], c["mail"]),
+                    "total": {"from": a["total"], "to": c["total"], "delta": delta}})
+    return out
+
+
 def diff_character(prev, cur):
     row = {"slug": cur["slug"], "display_name": cur.get("display_name"), "changed": False,
            "level": None, "xp": None, "gold": None, "professions": [], "commerce_authority": None,
-           "gear": [], "not_compared": []}
-    for field in ("level", "xp", "gold_copper", "professions", "commerce_authority", "gear"):
+           "gear": [], "tracked_items": [], "not_compared": []}
+    for field in ("level", "xp", "gold_copper", "professions", "commerce_authority", "gear", "tracked_items"):
         if prev.get(field) is None or cur.get(field) is None:
             row["not_compared"].append(field)
     nc = set(row["not_compared"])
@@ -136,8 +153,10 @@ def diff_character(prev, cur):
                                          "value": _pair(a["value"], b["value"]), "delta": b["value"] - a["value"]}
     if "gear" not in nc:
         row["gear"] = _gear(prev["gear"], cur["gear"])
+    if "tracked_items" not in nc:
+        row["tracked_items"] = _tracked(prev["tracked_items"], cur["tracked_items"])
     row["changed"] = bool(row["level"] or row["xp"] or row["gold"] or row["professions"]
-                          or row["commerce_authority"] or row["gear"])
+                          or row["commerce_authority"] or row["gear"] or row["tracked_items"])
     return row
 
 

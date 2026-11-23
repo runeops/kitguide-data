@@ -183,6 +183,7 @@
       "missing": {
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "tracked_items": "No Mastercraft inventory scan saved for this character (log in once with Mastercraft on).",
         "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on)."
       },
       "name": "Arcanet",
@@ -221,6 +222,7 @@
         "Mastercraft"
       ],
       "surname": "Runestorm",
+      "tracked_items": null,
       "writs": null,
       "xp": 120000,
       "xp_max": 124300,
@@ -244,6 +246,7 @@
         "guild": "Mastercraft saved no guild (not in one, or not read yet).",
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "tracked_items": "No Mastercraft inventory scan saved for this character (log in once with Mastercraft on).",
         "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on)."
       },
       "name": "Arcanet",
@@ -272,6 +275,7 @@
         "Mastercraft"
       ],
       "surname": "Soulmender",
+      "tracked_items": null,
       "writs": null,
       "xp": 4100,
       "xp_max": 5500,
@@ -295,6 +299,7 @@
         "guild": "Mastercraft saved no guild (not in one, or not read yet).",
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "tracked_items": "No Mastercraft inventory scan saved for this character (log in once with Mastercraft on).",
         "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on)."
       },
       "name": "Arcanet",
@@ -307,6 +312,7 @@
         "Mastercraft"
       ],
       "surname": "Rootweaver",
+      "tracked_items": null,
       "writs": null,
       "xp": 0,
       "xp_max": 400,
@@ -340,6 +346,7 @@
         "professions": "Character not in Mastercraft or Polestar SavedVariables.",
         "race": "Character not in Mastercraft or Polestar SavedVariables.",
         "rested_xp": "Character not in Mastercraft or Polestar SavedVariables.",
+        "tracked_items": "Character not in Mastercraft or Polestar SavedVariables.",
         "writs": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp_max": "Character not in Mastercraft or Polestar SavedVariables.",
@@ -353,6 +360,7 @@
       "slug": "arcanet-veilwind",
       "sources": [],
       "surname": "Veilwind",
+      "tracked_items": null,
       "writs": null,
       "xp": null,
       "xp_max": null,
@@ -372,7 +380,7 @@
   "format": "waypoint-daily-snapshot",
   "pc_reason": null,
   "pc_status": "ok",
-  "schema_version": 2,
+  "schema_version": 3,
   "sections": {
     "ah_writs": "unavailable",
     "characters": "ok",
@@ -387,5 +395,13 @@
       "sha256": "c6ae601666de6637afe7461f4e621f98bba24658df215dbc6ed69705193f3711"
     }
   ],
-  "timezone": "America/Chicago"
+  "timezone": "America/Chicago",
+  "tracked_items_config": {
+    "file": "tracked_items.json (default)",
+    "item_ids": [
+      8170
+    ],
+    "sha256": "9df57ec4481432f69dcc5149a960f2c50b5bd1478d8537081225e4dd5d3e6cbb"
+  },
+  "warnings": []
 }

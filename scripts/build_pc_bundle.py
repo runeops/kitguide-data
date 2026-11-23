@@ -34,7 +34,11 @@ FILES = (  # (path in zip, source path under ROOT)
     ("waypoint/lua_sv.py", "waypoint/lua_sv.py"),
     ("waypoint/schema_check.py", "waypoint/schema_check.py"),
     ("waypoint/sv_characters.py", "waypoint/sv_characters.py"),
-    ("waypoint/daily-snapshot.schema.json", "contract/v2/daily-snapshot.schema.json"),
+    ("waypoint/daily-snapshot.schema.json", "contract/v3/daily-snapshot.schema.json"),
+    ("waypoint/tracked_items.py", "waypoint/tracked_items.py"),
+    # T-003 tracked items: the default config and its schema, read with pkgutil inside the zip.
+    ("waypoint/tracked_items.json", "config/tracked_items.json"),
+    ("waypoint/tracked-items.schema.json", "contract/v1/tracked-items.schema.json"),
     # Writ item ids for characters[].writs (held writs); read with pkgutil inside the zip.
     ("waypoint/writs-data-craftmanshelper-1.11.1.json", "research/writs-data-craftmanshelper-1.11.1.json"),
 )
@@ -139,7 +143,9 @@ py -3.12 -B "{zip_path}" --input "{WOW_ACCOUNT}"
 ```
 
 In cmd.exe drop the leading `& ` and use `%LOCALAPPDATA%` / `%USERPROFILE%`.
-`--date YYYY-MM-DD` is optional (default: today in CT).
+`--date YYYY-MM-DD` is optional (default: today in CT). Tracked items
+(T-003, e.g. Rugged Leather 8170) use the config inside the zip;
+`--tracked-items <file>` overrides it (same credential-name guard).
 
 Exit 0: JSON on stdout (UTF-8), `pc_status` "ok", "offline" (folder missing or
 unreadable) or "no_data" (no Mastercraft.lua/Polestar.lua). Exit 2: malformed

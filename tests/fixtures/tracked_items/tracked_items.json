@@ -1,0 +1,17 @@
+{
+  "format": "waypoint-tracked-items",
+  "schema_version": 1,
+  "items": [
+    {
+      "item_id": 8170,
+      "name": "Rugged Leather",
+      "targets": [
+        {"character": "Testa Banker", "goal": 800, "note": "Synthetic bank goal."},
+        {"guid": "Player-0000-0000F002", "goal": 50},
+        {"character": "Missing Person", "goal": 100},
+        {"character": "Testy Extra", "goal": 10}
+      ]
+    },
+    {"item_id": 4304, "name": "Thick Leather", "targets": []}
+  ]
+}

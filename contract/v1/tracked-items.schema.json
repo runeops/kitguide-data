@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://waypoint.local/contract/v1/tracked-items.schema.json",
+  "title": "tracked-items",
+  "description": "Items the daily snapshot counts per character (T-003), from Mastercraft's saved bag/bank/mail counts. Default file: config/tracked_items.json (inside the PC zip as waypoint/tracked_items.json); override with --tracked-items. A target names its character exactly as the addons saved it (full name) or by GUID, never a guess.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "schema_version", "items"],
+  "properties": {
+    "format": {"type": "string", "const": "waypoint-tracked-items"},
+    "schema_version": {"type": "integer", "const": 1},
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["item_id", "name", "targets"],
+        "properties": {
+          "item_id": {"type": "integer", "minimum": 1},
+          "name": {"type": "string", "minLength": 1, "maxLength": 100},
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["goal"],
+              "properties": {
+                "character": {"type": "string", "minLength": 3, "maxLength": 60, "description": "Saved full name, e.g. \"First Surname\"."},
+                "guid": {"type": "string", "pattern": "^Player-[0-9]+-[0-9A-Fa-f]+$"},
+                "goal": {"type": "integer", "minimum": 1},
+                "note": {"type": "string", "maxLength": 300}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
