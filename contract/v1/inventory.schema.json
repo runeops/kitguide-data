@@ -1,0 +1,425 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "waypoint/contract/v1/inventory.schema.json",
+  "title": "waypoint-inventory v1",
+  "description": "Full bags/bank/mail/auctions item counts and equipped gear for Nathan's tracked characters, from Mastercraft and EllesmereUIBags_Alts SavedVariables (python3 -m waypoint.inventory; PC zip --inventory). No GUIDs, no guildmates.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "schema_version",
+    "date",
+    "timezone",
+    "pc_status",
+    "pc_reason",
+    "sources",
+    "characters",
+    "warnings"
+  ],
+  "properties": {
+    "format": {
+      "const": "waypoint-inventory"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "timezone": {
+      "const": "America/Chicago"
+    },
+    "pc_status": {
+      "enum": [
+        "ok",
+        "offline",
+        "no_data"
+      ]
+    },
+    "pc_reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "addon",
+          "file",
+          "sha256",
+          "bytes",
+          "modified_ct"
+        ],
+        "properties": {
+          "addon": {
+            "enum": [
+              "Mastercraft",
+              "Polestar",
+              "EllesmereUIBags_Alts"
+            ]
+          },
+          "file": {
+            "type": "string",
+            "pattern": "^SavedVariables/[A-Za-z_]+\\.lua$"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "modified_ct": {
+            "$ref": "#/$defs/ct"
+          }
+        }
+      }
+    },
+    "characters": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/character"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "text"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 300
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "ct": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} CT$"
+    },
+    "place": {
+      "description": "One storage place. status unscanned = unknown (no addon scanned it): source, scanned_ct and items are null, never an empty list. status ok always has a source, a scan time and a list (possibly empty).",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "source",
+            "scanned_ct",
+            "items"
+          ],
+          "properties": {
+            "status": {
+              "const": "ok"
+            },
+            "source": {
+              "enum": [
+                "Mastercraft",
+                "EllesmereUIBags_Alts"
+              ]
+            },
+            "scanned_ct": {
+              "$ref": "#/$defs/ct_set"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "item_id",
+                  "count"
+                ],
+                "properties": {
+                  "item_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "source",
+            "scanned_ct",
+            "items"
+          ],
+          "properties": {
+            "status": {
+              "const": "unscanned"
+            },
+            "source": {
+              "type": "null"
+            },
+            "scanned_ct": {
+              "type": "null"
+            },
+            "items": {
+              "type": "null"
+            }
+          }
+        }
+      ]
+    },
+    "equipped": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "scanned_ct",
+        "items"
+      ],
+      "properties": {
+        "source": {
+          "enum": [
+            "Mastercraft",
+            "EllesmereUIBags_Alts"
+          ]
+        },
+        "scanned_ct": {
+          "$ref": "#/$defs/ct"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "slot_id",
+              "slot",
+              "item_id"
+            ],
+            "properties": {
+              "slot_id": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 19
+              },
+              "slot": {
+                "type": "string"
+              },
+              "item_id": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "disagreement": {
+      "description": "A count disagreement (bags/bank/mail/auctions) or an equipped-slot disagreement, each with both scan times.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "place",
+            "item_id",
+            "mastercraft",
+            "ellesmere",
+            "mastercraft_scanned_ct",
+            "ellesmere_scanned_ct",
+            "newer"
+          ],
+          "properties": {
+            "place": {
+              "enum": [
+                "bags",
+                "bank",
+                "mail",
+                "auctions"
+              ]
+            },
+            "item_id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "mastercraft": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "ellesmere": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "mastercraft_scanned_ct": {
+              "$ref": "#/$defs/ct_set"
+            },
+            "ellesmere_scanned_ct": {
+              "$ref": "#/$defs/ct_set"
+            },
+            "newer": {
+              "enum": [
+                "Mastercraft",
+                "EllesmereUIBags_Alts",
+                "same"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "place",
+            "item_id",
+            "slot_id",
+            "mastercraft_item_id",
+            "ellesmere_item_id",
+            "mastercraft_scanned_ct",
+            "ellesmere_scanned_ct"
+          ],
+          "properties": {
+            "place": {
+              "const": "equipped"
+            },
+            "item_id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "slot_id": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 19
+            },
+            "mastercraft_item_id": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "ellesmere_item_id": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "mastercraft_scanned_ct": {
+              "$ref": "#/$defs/ct"
+            },
+            "ellesmere_scanned_ct": {
+              "$ref": "#/$defs/ct"
+            }
+          }
+        }
+      ]
+    },
+    "character": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "slug",
+        "name",
+        "surname",
+        "found_in",
+        "places",
+        "equipped",
+        "disagreements",
+        "disagreements_truncated",
+        "missing"
+      ],
+      "properties": {
+        "slug": {
+          "type": "string",
+          "pattern": "^[^A-Z\\s/\\\\]+-[^A-Z\\s/\\\\]+$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "surname": {
+          "type": "string"
+        },
+        "found_in": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "Mastercraft",
+              "EllesmereUIBags_Alts"
+            ]
+          }
+        },
+        "places": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "bags",
+            "bank",
+            "mail",
+            "auctions"
+          ],
+          "properties": {
+            "bags": {
+              "$ref": "#/$defs/place"
+            },
+            "bank": {
+              "$ref": "#/$defs/place"
+            },
+            "mail": {
+              "$ref": "#/$defs/place"
+            },
+            "auctions": {
+              "$ref": "#/$defs/place"
+            }
+          }
+        },
+        "equipped": {
+          "$ref": "#/$defs/equipped"
+        },
+        "disagreements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/disagreement"
+          }
+        },
+        "disagreements_truncated": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "missing": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 300
+          }
+        }
+      }
+    },
+    "ct_set": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} CT$"
+    }
+  }
+}

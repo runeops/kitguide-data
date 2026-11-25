@@ -84,7 +84,7 @@ def _latest(con, char_index):
                    SELECT s.character_id, s.taken_at, s.source, s.level, s.ilvl, s.gold_copper,
                           s.professions_json, s.extra_json,
                           ROW_NUMBER() OVER (PARTITION BY s.character_id ORDER BY s.taken_at DESC, s.id DESC) AS rn
-                   FROM snapshots s WHERE s.source != 'journey-summary'
+                   FROM snapshots s WHERE s.source NOT IN ('journey-summary', 'pc-inventory')
                ) x WHERE rn = 1 ORDER BY character_id""").fetchall()
     out = []
     for r in rows:

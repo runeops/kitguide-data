@@ -308,7 +308,7 @@ FROM (
          s.professions_json, s.is_summary, s.extra_json,
          ROW_NUMBER() OVER (PARTITION BY s.character_id ORDER BY s.taken_at DESC, s.id DESC) AS rn
   FROM snapshots s
-  WHERE s.source != 'journey-summary'
+  WHERE s.source NOT IN ('journey-summary', 'pc-inventory')
 ) x WHERE rn = 1;
 
 CREATE VIEW IF NOT EXISTS v_companion_trends AS
@@ -536,6 +536,45 @@ def prune_raw(days=RETENTION_DAYS, now=None, keep=None):
             removed.append(name)
     return removed
 
+def prune_gear_reports(days=RETENTION_DAYS, now=None):
+    """30-day rule: reports/gear/<YYYY-MM-DD>.json (waypoint.gear_upgrades) holds equipped gear from
+    the Blizzard API. A file goes once its date, or the oldest Blizzard API gear it used
+    (equipped_as_of where equipped_source is blizzard-api), is more than `days` ago. Other entries in the folder are left alone."""
+    root = os.path.join(BASE, 'reports', 'gear')
+    removed = []
+    if not os.path.isdir(root):
+        return removed
+    cutoff = (now or datetime.datetime.now(CT)).date() - datetime.timedelta(days=days)
+    for name in sorted(os.listdir(root)):
+        path = os.path.join(root, name)
+        m = re.fullmatch(r'(\d{4}-\d{2}-\d{2})\.json', name)
+        if not m or not os.path.isfile(path) or os.path.islink(path):
+            continue
+        try:
+            oldest = datetime.date.fromisoformat(m.group(1))
+        except ValueError:
+            continue  # not a real date: not one of ours
+        try:
+            with open(path, encoding='utf-8') as fh:
+                doc = json.load(fh)
+        except (OSError, ValueError):
+            doc = None  # unreadable: the file date decides
+        rows = doc.get('characters') if isinstance(doc, dict) else None
+        for r in rows if isinstance(rows, list) else []:
+            # Only Blizzard API gear is API-derived; an old addon gear scan never shortens the file's life.
+            if not isinstance(r, dict) or r.get('equipped_source') != 'blizzard-api':
+                continue
+            as_of = r.get('equipped_as_of')
+            if isinstance(as_of, str) and re.match(r'\d{4}-\d{2}-\d{2}', as_of):
+                try:
+                    oldest = min(oldest, datetime.date.fromisoformat(as_of[:10]))
+                except ValueError:
+                    pass
+        if oldest < cutoff:
+            os.remove(path)
+            removed.append(name)
+    return removed
+
 def _slim_guildmate_summary_entry(entry):
     if not isinstance(entry, dict):
         return entry
@@ -638,6 +677,7 @@ def cleanup(con, days=RETENTION_DAYS, now=None, keep_raw=None):
     upsert_journey_summaries(con)
     write_journey_files(con)
     removed = prune_raw(days=days, now=now, keep=keep_raw)
+    prune_gear_reports(days=days, now=now)
     strip_guildmate_raw(con)
     return removed
 

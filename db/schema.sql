@@ -53,7 +53,7 @@ FROM (
          s.professions_json, s.is_summary, s.extra_json,
          ROW_NUMBER() OVER (PARTITION BY s.character_id ORDER BY s.taken_at DESC, s.id DESC) AS rn
   FROM snapshots s
-  WHERE s.source != 'journey-summary'
+  WHERE s.source NOT IN ('journey-summary', 'pc-inventory')  -- inventory rows carry no level/gold
 ) x WHERE rn = 1;
 
 CREATE VIEW v_companion_trends AS

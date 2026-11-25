@@ -1,0 +1,6 @@
+{
+  "format": "waypoint-reward-candidates",
+  "schema_version": 1,
+  "note": "Curated quest/dungeon reward items for gear_upgrades. Add only items checked on a WoW Forever source (warcraft-forever connector for stats; Wowhead's Forever database or the official site for where it comes from), each with source text and the date checked. Classic-only sources are not allowed. Empty on 25 Nov 2026: no deterministic Forever source lists reward origins; Forever Leveling BiS (installed on Nathan's PC, /bis) covers this in game.",
+  "items": []
+}

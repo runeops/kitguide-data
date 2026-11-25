@@ -268,6 +268,41 @@ class BlizzardPull(unittest.TestCase):
             self.assertTrue(__import__('os').path.isdir(__import__('os').path.join(raw, '2026-10-24')))
             self.assertTrue(__import__('os').path.isdir(__import__('os').path.join(raw, '2026-10-25')))
 
+    def test_prune_gear_reports_older_than_30_days(self):
+        import os, datetime
+        m = load()
+        with Tmp() as t:
+            m.BASE = t.d
+            gear = os.path.join(t.d, 'reports', 'gear')
+            os.makedirs(gear)
+            for name in ('2026-10-23.json', '2026-10-24.json', '2026-11-23.json', 'notes.txt'):
+                open(os.path.join(gear, name), 'w').write('{}')
+            now = datetime.datetime(2026, 11, 23, tzinfo=m.CT)
+            self.assertEqual(m.prune_gear_reports(days=30, now=now), ['2026-10-23.json'])
+            self.assertEqual(sorted(os.listdir(gear)), ['2026-10-24.json', '2026-11-23.json', 'notes.txt'])
+
+    def test_prune_gear_reports_by_data_age_and_skips_odd_entries(self):
+        import os, datetime, json
+        m = load()
+        with Tmp() as t:
+            m.BASE = t.d
+            gear = os.path.join(t.d, 'reports', 'gear')
+            os.makedirs(os.path.join(gear, '2026-01-01.json'))           # a folder named like a report
+            open(os.path.join(gear, '2026-02-31.json'), 'w').write('{}')  # not a real date
+            with open(os.path.join(gear, '2026-11-20.json'), 'w') as fh:  # recent file, 40-day-old gear
+                json.dump({"characters": [{"equipped_source": "blizzard-api", "equipped_as_of": "2026-10-14 09:00 CT"}]}, fh)
+            with open(os.path.join(gear, '2026-11-21.json'), 'w') as fh:
+                json.dump({"characters": [{"equipped_source": "Mastercraft", "equipped_as_of": "2026-10-01 09:00 CT"},
+                                          {"equipped_source": "blizzard-api", "equipped_as_of": "2026-11-20 09:00 CT"}]}, fh)
+            with open(os.path.join(gear, '2026-11-19.json'), 'w') as fh:  # odd shape ahead of an expired one
+                json.dump({"characters": 1}, fh)
+            with open(os.path.join(gear, '2026-10-01.json'), 'w') as fh:
+                fh.write('{broken')
+            now = datetime.datetime(2026, 11, 23, tzinfo=m.CT)
+            self.assertEqual(m.prune_gear_reports(days=30, now=now), ['2026-10-01.json', '2026-11-20.json'])
+            self.assertEqual(sorted(os.listdir(gear)),
+                             ['2026-01-01.json', '2026-02-31.json', '2026-11-19.json', '2026-11-21.json'])
+
     def test_cleanup_strips_guildmate_raw_and_writes_journey_summary(self):
         m = load()
         with Tmp() as t:

@@ -111,7 +111,7 @@ def _int(value, where, minimum=None):
     if isinstance(value, float) and value.is_integer():
         value = int(value)
     if not isinstance(value, int) or isinstance(value, bool):
-        raise DataError(f"{where}: expected an integer, got {value!r}")
+        raise DataError(f"{where}: expected an integer, got {type(value).__name__}")
     if minimum is not None and value < minimum:
         raise DataError(f"{where}: {value} is below {minimum}")
     return value
@@ -121,20 +121,20 @@ def _str(value, where):
     if value is None or value == "":
         return None
     if not isinstance(value, str):
-        raise DataError(f"{where}: expected a string, got {value!r}")
+        raise DataError(f"{where}: expected a string, got {type(value).__name__}")
     return value
 
 
 def _full_name(name, surname):
     """Mastercraft saves name + surname (older saves: the full name in `name`)."""
-    name = (name or "").strip()
-    surname = (surname or "").strip()
+    name = name.strip() if isinstance(name, str) else ""
+    surname = surname.strip() if isinstance(surname, str) else ""
     if surname and not name.endswith(" " + surname):
         return f"{name} {surname}"
     return name
 
 
-def mastercraft_chars(doc: dict) -> dict:
+def mastercraft_chars(doc: dict, collisions: list | None = None) -> dict:
     db = doc.get("MastercraftDB")
     if db is None:
         return {}
@@ -142,13 +142,31 @@ def mastercraft_chars(doc: dict) -> dict:
     gear = _as_map(db.get("gear"), "MastercraftDB.gear")
     inv = _as_map(db.get("inv"), "MastercraftDB.inv")
     out = {}
-    for guid, c in _as_map(db.get("chars"), "MastercraftDB.chars").items():
+    # Error text names the entry by its position, never its key: keys are character GUIDs.
+    for n, (guid, c) in enumerate(_as_map(db.get("chars"), "MastercraftDB.chars").items(), 1):
         if not isinstance(c, dict):
-            raise DataError(f"MastercraftDB.chars[{guid!r}]: expected a table")
+            raise DataError(f"MastercraftDB.chars entry #{n}: expected a table")
         full = _full_name(c.get("name"), c.get("surname"))
-        if full:
-            out[full] = {"c": c, "gear": gear.get(guid), "inv": inv.get(guid), "guid": guid, "full": full}
+        if not full:
+            continue
+        rec = {"c": c, "gear": gear.get(guid), "inv": inv.get(guid), "guid": guid, "full": full}
+        if full in out:
+            # Two entries with one name (a deleted and recreated character): keep the newest
+            # scan, report it, never merge the two.
+            if collisions is not None:
+                collisions.append(full)
+            if _mc_seen(rec) <= _mc_seen(out[full]):
+                continue
+        out[full] = rec
     return out
+
+
+def _mc_seen(rec) -> int:
+    stamps = []
+    for src, keys in ((rec.get("inv"), ("bagsScanned", "bankScanned", "mailScanned")), (rec.get("gear"), ("t",))):
+        if isinstance(src, dict):
+            stamps += [src.get(k) for k in keys if isinstance(src.get(k), (int, float))]
+    return int(max(stamps)) if stamps else 0
 
 
 def polestar_chars(doc: dict, collisions: list | None = None) -> dict:
@@ -314,11 +332,11 @@ def build_character(name, surname, mc, ps, slug_of, writs=(), tracked=None):
         for item in tracked[0]["items"]:  # record matches even when this character has no inventory scan
             hits = targets_for(item)
             if len(hits) > 1:
-                used = hits[0].get("character") or hits[0].get("guid")
+                used = hits[0].get("character") or "a GUID target"  # never print a GUID
                 tracked[3].append({"section": "characters", "code": "target_duplicate", "text": (
                     f"{item['name']} ({item['item_id']}): {len(hits)} targets match {full}; using the first "
                     f"({used}, goal {hits[0]['goal']}), ignoring "
-                    + ", ".join(f"{h.get('character') or h.get('guid')} goal {h['goal']}" for h in hits[1:]))[:300]})
+                    + ", ".join(f"{h.get('character') or 'a GUID target'} goal {h['goal']}" for h in hits[1:]))[:300]})
     missing = dict(ALWAYS_MISSING)
     sources = []
     c = mc["c"] if mc else None
@@ -452,8 +470,8 @@ def build_characters_full(docs: dict, slug_of, writs=None, tracked_config=None, 
                          "saved it (not logged in with the addons yet, or the name differs)."[:300]}
                 for n, sn in characters if f"{n} {sn}" not in mc and f"{n} {sn}" not in ps]
     warnings += [{"section": "characters", "code": "polestar_name_collision", "text": (
-        f"Polestar saved {len(drop) + 1} entries named {full}: using the newest ({keep!r}), "
-        f"ignoring {', '.join(repr(k) for k in drop)}.")[:300]} for full, keep, drop in collisions]
+        f"Polestar saved {len(drop) + 1} entries named {full}: using the newest, ignoring "
+        f"{len(drop)} older (keys not printed: they can be GUIDs).")[:300]} for full, keep, drop in collisions]
     if tracked is not None:
         warnings += dup_warnings + tracked_items.target_warnings(tracked_config, matched, mc, ps)
     return rows, warnings

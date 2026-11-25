@@ -160,7 +160,8 @@ class Targets(Base):
         self.assertEqual(self.item(rows, "testa-banker")["target"]["goal"], 800)
         dup = [w["text"] for w in doc["warnings"] if w["code"] == "target_duplicate"]
         self.assertEqual(dup, ["Rugged Leather (8170): 2 targets match Testa Banker; using the first "
-                               "(Testa Banker, goal 800), ignoring Player-0000-0000F001 goal 300"])
+                               "(Testa Banker, goal 800), ignoring a GUID target goal 300"])
+        self.assertNotIn("Player-", json.dumps(doc))
 
     def test_same_target_twice_is_a_config_error(self):
         code, _, err = run("--date", "2026-11-23", "--input", self.inp, "--stdout", "--tracked-items",
@@ -228,6 +229,27 @@ class Targets(Base):
                          [(["Polestar"], None, 4), (["Polestar"], None, 3)])  # a first-name-only `name` is not a full name
         self.assertEqual([w["code"] for w in warnings], ["target_character_not_found"])
 
+    def test_guid_targets_never_printed(self):
+        doc, _ = self.rows(config=self.cfg([{"character": "Testa Banker", "goal": 8},
+                                            {"guid": "Player-0000-0000FFFF", "goal": 3}]))
+        self.assertTrue(any("a GUID target" in w["text"] for w in doc["warnings"]))
+        self.assertNotIn("Player-", json.dumps(doc["warnings"]))
+        with self.assertRaises(tracked_items.TrackedConfigError) as cm:
+            tracked_items.load(self.cfg([{"guid": "Player-0000-0000FFFF", "goal": 3},
+                                         {"guid": "Player-0000-0000FFFF", "goal": 4}]))
+        self.assertNotIn("Player-", str(cm.exception))
+
+    def test_scan_time_without_container_is_unknown_not_zero(self):
+        with open(self.lua, encoding="utf-8") as fh:
+            text = fh.read()
+        old = '\t\t\t["bank"] = {\n\t\t\t\t[8170] = 500,\n\t\t\t},\n'
+        self.assertIn(old, text)
+        with open(self.lua, "w", encoding="utf-8") as fh:
+            fh.write(text.replace(old, ""))
+        os.utime(self.lua, (MTIME, MTIME))
+        _, rows = self.rows()
+        self.assertIsNone(self.item(rows, "testa-banker")["bank"])
+
     def test_polestar_name_collision_is_pinned(self):
         """Two entries saving one name: newest `seen` wins (ties: lowest key), with a warning."""
         lua = '''PolestarDB = { ["alts"] = { ["chars"] = {
@@ -240,8 +262,8 @@ class Targets(Base):
             rows, warnings = self.ps_build(lua % old_seen, [], (("Testc", "Twice"),))
             self.assertEqual(rows[0]["level"], level, old_seen)
             self.assertEqual(warnings, [{"section": "characters", "code": "polestar_name_collision",
-                                         "text": f"Polestar saved 2 entries named Testc Twice: using the newest "
-                                                 f"({kept!r}), ignoring {dropped!r}."}])
+                                         "text": "Polestar saved 2 entries named Testc Twice: using the newest, "
+                                                 "ignoring 1 older (keys not printed: they can be GUIDs)."}])
 
     def test_missing_target_character_warns(self):
         doc, rows = self.rows()
@@ -485,3 +507,27 @@ class SyntheticOnly(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PcOverrides(unittest.TestCase):
+    def test_pc_overrides_must_be_the_named_config_files(self):
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+        tmp = tempfile.mkdtemp()
+        try:
+            inp = os.path.join(tmp, "acct")
+            shutil.copytree(os.path.join(FIX, "SavedVariables"), os.path.join(inp, "SavedVariables"))
+            readme = os.path.join(tmp, "README.md")
+            with open(readme, "w", encoding="utf-8") as fh:
+                fh.write("not a config")
+            link = os.path.join(tmp, "tracked_items.json")
+            os.symlink(CONFIG, link)
+            for flag, path in (("--tracked-items", readme), ("--tracked-characters", readme), ("--tracked-items", link)):
+                out, err = io.StringIO(), io.StringIO()
+                with redirect_stdout(out), redirect_stderr(err):
+                    code = ds.pc_main(["--input", inp, "--date", "2026-11-23", flag, path])
+                self.assertEqual((code, out.getvalue()), (2, ""), (flag, path))
+                self.assertIn("must be a regular file named", err.getvalue())
+        finally:
+            shutil.rmtree(tmp)
+

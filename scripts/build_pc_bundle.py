@@ -25,7 +25,7 @@ PY = r"$env:LOCALAPPDATA\Programs\Python\Python312\python.exe"
 ENGINE = r"$env:USERPROFILE\Waypoint\engine"
 WOW_ACCOUNT = r"<WOW>\_forever_\WTF\Account\<ACCOUNT>"
 # Imported only inside box-side functions (--prices / --history); not in the zip.
-BOX_ONLY = {"ah_prices", "day_diff"}
+BOX_ONLY = {"ah_prices", "day_diff", "roster"}  # roster: inventory.py box-side DB import only (lazy)
 
 FILES = (  # (path in zip, source path under ROOT)
     ("waypoint/__init__.py", "waypoint/__init__.py"),
@@ -44,13 +44,19 @@ FILES = (  # (path in zip, source path under ROOT)
     ("waypoint/tracked-characters.schema.json", "contract/v1/tracked-characters.schema.json"),
     # Writ item ids for characters[].writs (held writs); read with pkgutil inside the zip.
     ("waypoint/writs-data-craftmanshelper-1.11.1.json", "research/writs-data-craftmanshelper-1.11.1.json"),
+    # Full inventory + equipped gear (--inventory): a separate format, so the daily snapshot (v3) is unchanged.
+    ("waypoint/inventory.py", "waypoint/inventory.py"),
+    ("waypoint/inventory.schema.json", "contract/v1/inventory.schema.json"),
 )
 MAIN = (
     '"""Waypoint PC bundle: read-only daily snapshot, JSON to stdout. Writes nothing."""\n'
     "import sys\n"
     "if sys.version_info < (3, 10):\n"
     '    sys.exit("waypoint-pc needs Python 3.10+ (built for 3.12)")\n'
-    "from waypoint.daily_snapshot import pc_main\n"
+    "if '--inventory' in sys.argv[1:]:\n"
+    "    from waypoint.inventory import pc_main\n"
+    "else:\n"
+    "    from waypoint.daily_snapshot import pc_main\n"
     "sys.exit(pc_main())\n"
 )
 
@@ -174,6 +180,33 @@ python3 -m waypoint.daily_snapshot --date <date> --pc-json /workspace/waypoint/c
 
 That writes `/workspace/waypoint/snapshots/<date>.json` with `ah_writs` and
 `day_diff` (against the newest earlier snapshot in `snapshots/`).
+
+## Inventory (`--inventory`)
+
+Same zip, same read-only rules, a second JSON document (`waypoint-inventory`
+v1): full bags / bank / mail item counts, auctions, and equipped gear for the
+roster characters. It opens only `SavedVariables\\Mastercraft.lua` and
+`SavedVariables\\EllesmereUIBags_Alts.lua` (exact names; regular files directly in
+SavedVariables, never a symlink), reads each once, and prints no GUIDs, not even in
+error text. Only roster characters are parsed. A problem in EllesmereUIBags_Alts (the
+cross-check) is a warning, never a failure. In both modes an optional `--tracked-characters`
+/ `--tracked-items` override must be a regular file named exactly `tracked_characters.json` /
+`tracked_items.json` (never a symlink); the copies inside the zip are the default.
+
+```powershell
+& "{PY}" -B "{zip_path}" --inventory --input "{WOW_ACCOUNT}"
+```
+
+Save the output on the box (e.g. `/workspace/waypoint/cache/pc/inventory-<date>.json`), then:
+
+```sh
+python3 -m waypoint.inventory --date <date> --pc-json /workspace/waypoint/cache/pc/inventory-<date>.json
+python3 -m waypoint.gear_upgrades --date <date> --fetch-ah --lines
+```
+
+Offline days: running `waypoint.inventory` with the offline output is optional (it is recorded,
+but never replaces that day's good scan); always run `waypoint.gear_upgrades`, which uses the
+newest file on or before the date whose pc_status is "ok".
 """
 
 

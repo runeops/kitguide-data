@@ -1,0 +1,3699 @@
+{
+ "build": "1.60.1.71091",
+ "dataset": "gamedata-20b3d9415a0d9cc1cda8",
+ "format": "waypoint-forever-items",
+ "items": {
+  "10024": {
+   "armor": 49,
+   "bonding": 2,
+   "class": 4,
+   "id": 10024,
+   "level": 46,
+   "name": "Black Mageweave Headband",
+   "quality": 2,
+   "reqLevel": 41,
+   "slot": 1,
+   "stats": [
+    [
+     45,
+     13
+    ],
+    [
+     5,
+     12
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/10024/black-mageweave-headband"
+  },
+  "10026": {
+   "armor": 41,
+   "bonding": 2,
+   "class": 4,
+   "id": 10026,
+   "level": 46,
+   "name": "Black Mageweave Boots",
+   "quality": 2,
+   "reqLevel": 41,
+   "slot": 8,
+   "stats": [
+    [
+     45,
+     11
+    ],
+    [
+     5,
+     7
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/10026/black-mageweave-boots"
+  },
+  "10027": {
+   "armor": 45,
+   "bonding": 2,
+   "class": 4,
+   "id": 10027,
+   "level": 46,
+   "name": "Black Mageweave Shoulders",
+   "quality": 2,
+   "reqLevel": 41,
+   "slot": 3,
+   "stats": [
+    [
+     45,
+     10
+    ],
+    [
+     5,
+     9
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/10027/black-mageweave-shoulders"
+  },
+  "10029": {
+   "armor": 46,
+   "bonding": 2,
+   "class": 4,
+   "id": 10029,
+   "level": 47,
+   "name": "Red Mageweave Shoulders",
+   "quality": 2,
+   "reqLevel": 42,
+   "slot": 3,
+   "stats": [
+    [
+     5,
+     15
+    ],
+    [
+     45,
+     7
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/10029/red-mageweave-shoulders"
+  },
+  "10032": {
+   "armor": 51,
+   "bonding": 2,
+   "class": 4,
+   "id": 10032,
+   "level": 48,
+   "name": "Stormcloth Headband",
+   "quality": 2,
+   "reqLevel": 43,
+   "slot": 1,
+   "stats": [
+    [
+     6,
+     10
+    ],
+    [
+     5,
+     10
+    ],
+    [
+     41,
+     24
+    ],
+    [
+     42,
+     8
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/10032/stormcloth-headband"
+  },
+  "10033": {
+   "armor": 51,
+   "bonding": 2,
+   "class": 4,
+   "id": 10033,
+   "level": 48,
+   "name": "Red Mageweave Headband",
+   "quality": 2,
+   "reqLevel": 43,
+   "slot": 1,
+   "stats": [
+    [
+     5,
+     20
+    ],
+    [
+     45,
+     19
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/10033/red-mageweave-headband"
+  },
+  "10038": {
+   "armor": 48,
+   "bonding": 2,
+   "class": 4,
+   "id": 10038,
+   "level": 49,
+   "name": "Stormcloth Shoulders",
+   "quality": 2,
+   "reqLevel": 44,
+   "slot": 3,
+   "stats": [
+    [
+     7,
+     10
+    ],
+    [
+     41,
+     22
+    ],
+    [
+     42,
+     7
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/10038/stormcloth-shoulders"
+  },
+  "10039": {
+   "armor": 45,
+   "bonding": 2,
+   "class": 4,
+   "id": 10039,
+   "level": 50,
+   "name": "Stormcloth Boots",
+   "quality": 2,
+   "reqLevel": 45,
+   "slot": 8,
+   "stats": [
+    [
+     7,
+     10
+    ],
+    [
+     41,
+     24
+    ],
+    [
+     42,
+     8
+    ],
+    [
+     86,
+     16
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/10039/stormcloth-boots"
+  },
+  "10041": {
+   "armor": 58,
+   "bonding": 2,
+   "class": 4,
+   "id": 10041,
+   "level": 50,
+   "name": "Dreamweave Circlet",
+   "quality": 3,
+   "reqLevel": 45,
+   "slot": 1,
+   "stats": [
+    [
+     6,
+     12
+    ],
+    [
+     5,
+     10
+    ],
+    [
+     45,
+     21
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/10041/dreamweave-circlet"
+  },
+  "10047": {
+   "armor": 24,
+   "bonding": 2,
+   "class": 4,
+   "id": 10047,
+   "level": 15,
+   "name": "Simple Kilt",
+   "quality": 2,
+   "reqLevel": 10,
+   "slot": 7,
+   "stats": [
+    [
+     7,
+     3
+    ],
+    [
+     45,
+     2
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/10047/simple-kilt"
+  },
+  "10554": {
+   "armor": 22,
+   "bonding": 2,
+   "class": 4,
+   "id": 10554,
+   "level": 13,
+   "name": "Foreman Pants",
+   "quality": 2,
+   "reqLevel": 8,
+   "slot": 7,
+   "stats": [
+    [
+     4,
+     2
+    ],
+    [
+     7,
+     2
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/10554/foreman-pants"
+  },
+  "10629": {
+   "armor": 49,
+   "bonding": 2,
+   "class": 4,
+   "id": 10629,
+   "level": 50,
+   "name": "Mistwalker Boots",
+   "quality": 3,
+   "reqLevel": 45,
+   "slot": 8,
+   "stats": [
+    [
+     45,
+     9
+    ],
+    [
+     6,
+     18
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/10629/mistwalker-boots"
+  },
+  "10630": {
+   "armor": 59,
+   "bonding": 2,
+   "class": 4,
+   "id": 10630,
+   "level": 51,
+   "name": "Soulcatcher Halo",
+   "quality": 3,
+   "reqLevel": 46,
+   "slot": 1,
+   "stats": [
+    [
+     5,
+     25
+    ],
+    [
+     41,
+     18
+    ],
+    [
+     42,
+     6
+    ],
+    [
+     54,
+     5
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/10630/soulcatcher-halo"
+  },
+  "10632": {
+   "armor": 129,
+   "bonding": 2,
+   "class": 4,
+   "id": 10632,
+   "level": 49,
+   "name": "Slimescale Bracers",
+   "quality": 3,
+   "reqLevel": 44,
+   "slot": 9,
+   "stats": [
+    [
+     6,
+     13
+    ],
+    [
+     5,
+     4
+    ],
+    [
+     41,
+     9
+    ],
+    [
+     42,
+     3
+    ]
+   ],
+   "subclass": 3,
+   "url": "https://warcraftforever.com/items/10632/slimescale-bracers"
+  },
+  "10765": {
+   "armor": 81,
+   "bonding": 1,
+   "class": 4,
+   "id": 10765,
+   "level": 43,
+   "name": "Bonefingers",
+   "quality": 3,
+   "reqLevel": 38,
+   "slot": 10,
+   "stats": [
+    [
+     7,
+     9
+    ],
+    [
+     5,
+     9
+    ],
+    [
+     43,
+     4
+    ]
+   ],
+   "subclass": 2,
+   "url": "https://warcraftforever.com/items/10765/bonefingers"
+  },
+  "10769": {
+   "bonding": 1,
+   "class": 4,
+   "id": 10769,
+   "level": 41,
+   "name": "Glowing Eye of Mordresh",
+   "quality": 3,
+   "reqLevel": 36,
+   "slot": 2,
+   "stats": [
+    [
+     41,
+     20
+    ],
+    [
+     5,
+     8
+    ],
+    [
+     42,
+     7
+    ]
+   ],
+   "subclass": 0,
+   "url": "https://warcraftforever.com/items/10769/glowing-eye-of-mordresh"
+  },
+  "11287": {
+   "bonding": 2,
+   "class": 2,
+   "id": 11287,
+   "level": 15,
+   "name": "Lesser Magic Wand",
+   "quality": 2,
+   "reqLevel": 5,
+   "slot": 26,
+   "stats": [
+    [
+     45,
+     1
+    ]
+   ],
+   "subclass": 19,
+   "url": "https://warcraftforever.com/items/11287/lesser-magic-wand"
+  },
+  "1203": {
+   "armor": 1867,
+   "bonding": 2,
+   "class": 4,
+   "id": 1203,
+   "level": 54,
+   "name": "Aegis of Stormwind",
+   "quality": 3,
+   "reqLevel": 49,
+   "slot": 14,
+   "stats": [
+    [
+     7,
+     15
+    ],
+    [
+     4,
+     6
+    ]
+   ],
+   "subclass": 6,
+   "url": "https://warcraftforever.com/items/1203/aegis-of-stormwind"
+  },
+  "12055": {
+   "bonding": 2,
+   "class": 4,
+   "id": 12055,
+   "level": 52,
+   "name": "Stardust Band",
+   "quality": 2,
+   "reqLevel": 47,
+   "slot": 11,
+   "stats": [
+    [
+     7,
+     5
+    ],
+    [
+     5,
+     5
+    ],
+    [
+     6,
+     3
+    ]
+   ],
+   "subclass": 0,
+   "url": "https://warcraftforever.com/items/12055/stardust-band"
+  },
+  "12542": {
+   "armor": 73,
+   "bonding": 2,
+   "class": 4,
+   "id": 12542,
+   "level": 51,
+   "name": "Funeral Pyre Vestment",
+   "quality": 3,
+   "reqLevel": 46,
+   "slot": 20,
+   "stats": [
+    [
+     5,
+     13
+    ],
+    [
+     41,
+     26
+    ],
+    [
+     7,
+     13
+    ],
+    [
+     51,
+     10
+    ],
+    [
+     42,
+     9
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/12542/funeral-pyre-vestment"
+  },
+  "12546": {
+   "armor": 34,
+   "bonding": 2,
+   "class": 4,
+   "id": 12546,
+   "level": 54,
+   "name": "Aristocratic Cuffs",
+   "quality": 3,
+   "reqLevel": 49,
+   "slot": 9,
+   "stats": [
+    [
+     5,
+     15
+    ],
+    [
+     41,
+     11
+    ],
+    [
+     42,
+     4
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/12546/aristocratic-cuffs"
+  },
+  "12624": {
+   "armor": 322,
+   "bonding": 2,
+   "class": 4,
+   "id": 12624,
+   "level": 54,
+   "name": "Wildthorn Mail",
+   "quality": 3,
+   "reqLevel": 49,
+   "slot": 5,
+   "stats": [
+    [
+     45,
+     11
+    ],
+    [
+     7,
+     5
+    ],
+    [
+     31,
+     10
+    ]
+   ],
+   "subclass": 3,
+   "url": "https://warcraftforever.com/items/12624/wildthorn-mail"
+  },
+  "1287": {
+   "bonding": 2,
+   "class": 2,
+   "id": 1287,
+   "level": 15,
+   "name": "Giant Tarantula Fang",
+   "quality": 2,
+   "reqLevel": 10,
+   "slot": 13,
+   "stats": [
+    [
+     7,
+     1
+    ]
+   ],
+   "subclass": 15,
+   "url": "https://warcraftforever.com/items/1287/giant-tarantula-fang"
+  },
+  "13008": {
+   "armor": 65,
+   "bonding": 2,
+   "class": 4,
+   "id": 13008,
+   "level": 52,
+   "name": "Dalewind Trousers",
+   "quality": 3,
+   "reqLevel": 47,
+   "slot": 7,
+   "stats": [
+    [
+     6,
+     25
+    ],
+    [
+     5,
+     9
+    ],
+    [
+     7,
+     5
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/13008/dalewind-trousers"
+  },
+  "13082": {
+   "armor": 1612,
+   "bonding": 2,
+   "class": 4,
+   "id": 13082,
+   "level": 46,
+   "name": "Mountainside Buckler",
+   "quality": 3,
+   "reqLevel": 41,
+   "slot": 14,
+   "stats": [
+    [
+     6,
+     12
+    ],
+    [
+     5,
+     5
+    ]
+   ],
+   "subclass": 6,
+   "url": "https://warcraftforever.com/items/13082/mountainside-buckler"
+  },
+  "13085": {
+   "bonding": 2,
+   "class": 4,
+   "id": 13085,
+   "level": 51,
+   "name": "Horizon Choker",
+   "quality": 3,
+   "reqLevel": 46,
+   "slot": 2,
+   "stats": [
+    [
+     5,
+     14
+    ],
+    [
+     6,
+     4
+    ],
+    [
+     7,
+     4
+    ]
+   ],
+   "subclass": 0,
+   "url": "https://warcraftforever.com/items/13085/horizon-choker"
+  },
+  "13089": {
+   "bonding": 2,
+   "class": 4,
+   "id": 13089,
+   "level": 49,
+   "name": "Skibi's Pendant",
+   "quality": 3,
+   "reqLevel": 44,
+   "slot": 2,
+   "stats": [
+    [
+     4,
+     5
+    ],
+    [
+     3,
+     13
+    ],
+    [
+     6,
+     3
+    ]
+   ],
+   "subclass": 0,
+   "url": "https://warcraftforever.com/items/13089/skibis-pendant"
+  },
+  "13102": {
+   "armor": 55,
+   "bonding": 2,
+   "class": 4,
+   "id": 13102,
+   "level": 47,
+   "name": "Cassandra's Grace",
+   "quality": 3,
+   "reqLevel": 42,
+   "slot": 1,
+   "stats": [
+    [
+     6,
+     9
+    ],
+    [
+     7,
+     7
+    ],
+    [
+     41,
+     44
+    ],
+    [
+     42,
+     15
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/13102/cassandras-grace"
+  },
+  "13144": {
+   "armor": 43,
+   "bonding": 2,
+   "class": 4,
+   "id": 13144,
+   "level": 53,
+   "name": "Serenity Belt",
+   "quality": 3,
+   "reqLevel": 48,
+   "slot": 6,
+   "stats": [
+    [
+     5,
+     17
+    ],
+    [
+     7,
+     7
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/13144/serenity-belt"
+  },
+  "1315": {
+   "bonding": 2,
+   "class": 4,
+   "id": 1315,
+   "level": 51,
+   "name": "Lei of Lilies",
+   "quality": 4,
+   "reqLevel": 46,
+   "slot": 2,
+   "stats": [
+    [
+     7,
+     10
+    ],
+    [
+     6,
+     15
+    ]
+   ],
+   "subclass": 0,
+   "url": "https://warcraftforever.com/items/1315/lei-of-lilies"
+  },
+  "13856": {
+   "armor": 37,
+   "bonding": 2,
+   "class": 4,
+   "id": 13856,
+   "level": 51,
+   "name": "Runecloth Belt",
+   "quality": 2,
+   "reqLevel": 46,
+   "slot": 6,
+   "stats": [
+    [
+     5,
+     12
+    ],
+    [
+     45,
+     8
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/13856/runecloth-belt"
+  },
+  "13857": {
+   "armor": 68,
+   "bonding": 2,
+   "class": 4,
+   "id": 13857,
+   "level": 52,
+   "name": "Runecloth Tunic",
+   "quality": 2,
+   "reqLevel": 47,
+   "slot": 5,
+   "stats": [
+    [
+     45,
+     17
+    ],
+    [
+     5,
+     11
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/13857/runecloth-tunic"
+  },
+  "13858": {
+   "armor": 68,
+   "bonding": 2,
+   "class": 4,
+   "id": 13858,
+   "level": 52,
+   "name": "Runecloth Robe",
+   "quality": 2,
+   "reqLevel": 47,
+   "slot": 20,
+   "stats": [
+    [
+     5,
+     17
+    ],
+    [
+     45,
+     11
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/13858/runecloth-robe"
+  },
+  "13860": {
+   "armor": 34,
+   "bonding": 2,
+   "class": 4,
+   "id": 13860,
+   "level": 53,
+   "name": "Runecloth Cloak",
+   "quality": 2,
+   "reqLevel": 48,
+   "slot": 16,
+   "stats": [
+    [
+     45,
+     9
+    ],
+    [
+     5,
+     8
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/13860/runecloth-cloak"
+  },
+  "1394": {
+   "bonding": 2,
+   "class": 2,
+   "id": 1394,
+   "level": 15,
+   "name": "Driftwood Club",
+   "quality": 2,
+   "reqLevel": 10,
+   "slot": 21,
+   "stats": [
+    [
+     7,
+     1
+    ]
+   ],
+   "subclass": 4,
+   "url": "https://warcraftforever.com/items/1394/driftwood-club"
+  },
+  "14100": {
+   "armor": 70,
+   "bonding": 2,
+   "class": 4,
+   "id": 14100,
+   "level": 54,
+   "name": "Brightcloth Robe",
+   "quality": 2,
+   "reqLevel": 49,
+   "slot": 20,
+   "stats": [
+    [
+     52,
+     16
+    ],
+    [
+     54,
+     16
+    ],
+    [
+     45,
+     18
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/14100/brightcloth-robe"
+  },
+  "14101": {
+   "armor": 44,
+   "bonding": 2,
+   "class": 4,
+   "id": 14101,
+   "level": 54,
+   "name": "Brightcloth Gloves",
+   "quality": 2,
+   "reqLevel": 49,
+   "slot": 10,
+   "stats": [
+    [
+     52,
+     12
+    ],
+    [
+     54,
+     12
+    ],
+    [
+     45,
+     13
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/14101/brightcloth-gloves"
+  },
+  "14143": {
+   "armor": 39,
+   "bonding": 2,
+   "class": 4,
+   "id": 14143,
+   "level": 53,
+   "name": "Ghostweave Belt",
+   "quality": 2,
+   "reqLevel": 48,
+   "slot": 6,
+   "stats": [
+    [
+     45,
+     8
+    ],
+    [
+     6,
+     9
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/14143/ghostweave-belt"
+  },
+  "1421": {
+   "armor": 9,
+   "class": 4,
+   "id": 1421,
+   "level": 10,
+   "name": "Worn Hide Cloak",
+   "quality": 0,
+   "reqLevel": 5,
+   "slot": 16,
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/1421/worn-hide-cloak"
+  },
+  "14365": {
+   "armor": 14,
+   "bonding": 2,
+   "class": 4,
+   "id": 14365,
+   "level": 15,
+   "name": "Mystic's Cape",
+   "quality": 2,
+   "reqLevel": 10,
+   "slot": 16,
+   "stats": [
+    [
+     3,
+     1
+    ],
+    [
+     6,
+     1
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/14365/mystics-cape"
+  },
+  "14444": {
+   "armor": 59,
+   "bonding": 2,
+   "class": 4,
+   "id": 14444,
+   "level": 52,
+   "name": "Venomshroud Leggings",
+   "quality": 2,
+   "reqLevel": 47,
+   "slot": 7,
+   "stats": [
+    [
+     5,
+     15
+    ],
+    [
+     6,
+     12
+    ],
+    [
+     55,
+     6
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/14444/venomshroud-leggings"
+  },
+  "14447": {
+   "armor": 47,
+   "bonding": 2,
+   "class": 4,
+   "id": 14447,
+   "level": 53,
+   "name": "Highborne Footpads",
+   "quality": 2,
+   "reqLevel": 48,
+   "slot": 8,
+   "stats": [
+    [
+     5,
+     12
+    ],
+    [
+     3,
+     4
+    ],
+    [
+     7,
+     9
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/14447/highborne-footpads"
+  },
+  "14448": {
+   "armor": 30,
+   "bonding": 2,
+   "class": 4,
+   "id": 14448,
+   "level": 52,
+   "name": "Highborne Bracelets",
+   "quality": 2,
+   "reqLevel": 47,
+   "slot": 9,
+   "stats": [
+    [
+     5,
+     9
+    ],
+    [
+     7,
+     6
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/14448/highborne-bracelets"
+  },
+  "14450": {
+   "armor": 33,
+   "bonding": 2,
+   "class": 4,
+   "id": 14450,
+   "level": 51,
+   "name": "Highborne Cloak",
+   "quality": 2,
+   "reqLevel": 46,
+   "slot": 16,
+   "stats": [
+    [
+     7,
+     4
+    ],
+    [
+     5,
+     9
+    ],
+    [
+     6,
+     4
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/14450/highborne-cloak"
+  },
+  "1447": {
+   "bonding": 2,
+   "class": 4,
+   "id": 1447,
+   "level": 46,
+   "name": "Ring of Saviors",
+   "quality": 4,
+   "reqLevel": 41,
+   "slot": 11,
+   "stats": [
+    [
+     7,
+     15
+    ]
+   ],
+   "subclass": 0,
+   "url": "https://warcraftforever.com/items/1447/ring-of-saviors"
+  },
+  "14665": {
+   "armor": 31,
+   "bonding": 2,
+   "class": 4,
+   "id": 14665,
+   "level": 48,
+   "name": "Keeper's Cloak",
+   "quality": 2,
+   "reqLevel": 43,
+   "slot": 16,
+   "stats": [
+    [
+     5,
+     10
+    ],
+    [
+     7,
+     3
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/14665/keepers-cloak"
+  },
+  "14669": {
+   "armor": 101,
+   "bonding": 2,
+   "class": 4,
+   "id": 14669,
+   "level": 51,
+   "name": "Keeper's Mantle",
+   "quality": 2,
+   "reqLevel": 46,
+   "slot": 3,
+   "stats": [
+    [
+     5,
+     14
+    ],
+    [
+     7,
+     6
+    ]
+   ],
+   "subclass": 2,
+   "url": "https://warcraftforever.com/items/14669/keepers-mantle"
+  },
+  "14780": {
+   "armor": 1521,
+   "bonding": 2,
+   "class": 4,
+   "id": 14780,
+   "level": 49,
+   "name": "Khan's Buckler",
+   "quality": 2,
+   "reqLevel": 44,
+   "slot": 14,
+   "stats": [
+    [
+     7,
+     5
+    ],
+    [
+     5,
+     9
+    ],
+    [
+     3,
+     3
+    ]
+   ],
+   "subclass": 6,
+   "url": "https://warcraftforever.com/items/14780/khans-buckler"
+  },
+  "14790": {
+   "armor": 1663,
+   "bonding": 2,
+   "class": 4,
+   "id": 14790,
+   "level": 54,
+   "name": "Protector Buckler",
+   "quality": 2,
+   "reqLevel": 49,
+   "slot": 14,
+   "stats": [
+    [
+     3,
+     3
+    ],
+    [
+     6,
+     5
+    ],
+    [
+     5,
+     10
+    ]
+   ],
+   "subclass": 6,
+   "url": "https://warcraftforever.com/items/14790/protector-buckler"
+  },
+  "14791": {
+   "armor": 31,
+   "bonding": 2,
+   "class": 4,
+   "id": 14791,
+   "level": 48,
+   "name": "Protector Cape",
+   "quality": 2,
+   "reqLevel": 43,
+   "slot": 16,
+   "stats": [
+    [
+     7,
+     9
+    ],
+    [
+     4,
+     4
+    ],
+    [
+     3,
+     2
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/14791/protector-cape"
+  },
+  "14794": {
+   "armor": 188,
+   "bonding": 2,
+   "class": 4,
+   "id": 14794,
+   "level": 50,
+   "name": "Protector Ankleguards",
+   "quality": 2,
+   "reqLevel": 45,
+   "slot": 8,
+   "stats": [
+    [
+     7,
+     8
+    ],
+    [
+     6,
+     8
+    ],
+    [
+     5,
+     8
+    ]
+   ],
+   "subclass": 3,
+   "url": "https://warcraftforever.com/items/14794/protector-ankleguards"
+  },
+  "14852": {
+   "armor": 1663,
+   "bonding": 2,
+   "class": 4,
+   "id": 14852,
+   "level": 54,
+   "name": "Sunscale Shield",
+   "quality": 2,
+   "reqLevel": 49,
+   "slot": 14,
+   "stats": [
+    [
+     6,
+     3
+    ],
+    [
+     7,
+     10
+    ],
+    [
+     4,
+     5
+    ]
+   ],
+   "subclass": 6,
+   "url": "https://warcraftforever.com/items/14852/sunscale-shield"
+  },
+  "15045": {
+   "armor": 311,
+   "bonding": 2,
+   "class": 4,
+   "id": 15045,
+   "level": 52,
+   "name": "Green Dragonscale Breastplate",
+   "quality": 3,
+   "reqLevel": 47,
+   "slot": 5,
+   "stats": [
+    [
+     42,
+     21
+    ],
+    [
+     41,
+     10
+    ],
+    [
+     7,
+     10
+    ],
+    [
+     55,
+     11
+    ]
+   ],
+   "subclass": 3,
+   "url": "https://warcraftforever.com/items/15045/green-dragonscale-breastplate"
+  },
+  "15046": {
+   "armor": 282,
+   "bonding": 2,
+   "class": 4,
+   "id": 15046,
+   "level": 54,
+   "name": "Green Dragonscale Leggings",
+   "quality": 3,
+   "reqLevel": 49,
+   "slot": 7,
+   "stats": [
+    [
+     41,
+     22
+    ],
+    [
+     7,
+     10
+    ],
+    [
+     42,
+     17
+    ],
+    [
+     55,
+     11
+    ]
+   ],
+   "subclass": 3,
+   "url": "https://warcraftforever.com/items/15046/green-dragonscale-leggings"
+  },
+  "15061": {
+   "armor": 117,
+   "bonding": 2,
+   "class": 4,
+   "id": 15061,
+   "level": 54,
+   "name": "Living Shoulders",
+   "quality": 3,
+   "reqLevel": 49,
+   "slot": 3,
+   "stats": [
+    [
+     6,
+     13
+    ],
+    [
+     7,
+     8
+    ],
+    [
+     55,
+     3
+    ],
+    [
+     41,
+     31
+    ],
+    [
+     42,
+     10
+    ]
+   ],
+   "subclass": 2,
+   "url": "https://warcraftforever.com/items/15061/living-shoulders"
+  },
+  "15067": {
+   "armor": 117,
+   "bonding": 2,
+   "class": 4,
+   "id": 15067,
+   "level": 54,
+   "name": "Ironfeather Shoulders",
+   "quality": 3,
+   "reqLevel": 49,
+   "slot": 3,
+   "stats": [
+    [
+     5,
+     20
+    ],
+    [
+     6,
+     8
+    ],
+    [
+     45,
+     15
+    ]
+   ],
+   "subclass": 2,
+   "url": "https://warcraftforever.com/items/15067/ironfeather-shoulders"
+  },
+  "15091": {
+   "armor": 88,
+   "bonding": 2,
+   "class": 4,
+   "id": 15091,
+   "level": 54,
+   "name": "Runic Leather Gauntlets",
+   "quality": 2,
+   "reqLevel": 49,
+   "slot": 10,
+   "stats": [
+    [
+     45,
+     14
+    ],
+    [
+     5,
+     8
+    ]
+   ],
+   "subclass": 2,
+   "url": "https://warcraftforever.com/items/15091/runic-leather-gauntlets"
+  },
+  "15925": {
+   "bonding": 2,
+   "class": 4,
+   "id": 15925,
+   "level": 10,
+   "name": "Journeyman's Stave",
+   "quality": 2,
+   "reqLevel": 5,
+   "slot": 23,
+   "stats": [
+    [
+     7,
+     1
+    ]
+   ],
+   "subclass": 0,
+   "url": "https://warcraftforever.com/items/15925/journeymans-stave"
+  },
+  "15944": {
+   "bonding": 2,
+   "class": 4,
+   "id": 15944,
+   "level": 12,
+   "name": "Ancestral Orb",
+   "quality": 2,
+   "reqLevel": 7,
+   "slot": 23,
+   "stats": [
+    [
+     5,
+     1
+    ]
+   ],
+   "subclass": 0,
+   "url": "https://warcraftforever.com/items/15944/ancestral-orb"
+  },
+  "16059": {
+   "class": 4,
+   "id": 16059,
+   "level": 20,
+   "name": "Common Brown Shirt",
+   "quality": 1,
+   "slot": 4,
+   "subclass": 0,
+   "url": "https://warcraftforever.com/items/16059/common-brown-shirt"
+  },
+  "1607": {
+   "bonding": 2,
+   "class": 2,
+   "id": 1607,
+   "level": 54,
+   "name": "Soulkeeper",
+   "quality": 3,
+   "reqLevel": 49,
+   "slot": 17,
+   "stats": [
+    [
+     6,
+     26
+    ],
+    [
+     5,
+     11
+    ]
+   ],
+   "subclass": 10,
+   "url": "https://warcraftforever.com/items/1607/soulkeeper"
+  },
+  "17007": {
+   "armor": 209,
+   "bonding": 2,
+   "class": 4,
+   "id": 17007,
+   "level": 51,
+   "name": "Stonerender Gauntlets",
+   "quality": 4,
+   "reqLevel": 46,
+   "slot": 10,
+   "stats": [
+    [
+     4,
+     20
+    ],
+    [
+     7,
+     11
+    ],
+    [
+     5,
+     7
+    ],
+    [
+     45,
+     9
+    ]
+   ],
+   "subclass": 3,
+   "url": "https://warcraftforever.com/items/17007/stonerender-gauntlets"
+  },
+  "18709": {
+   "armor": 31,
+   "bonding": 2,
+   "class": 4,
+   "id": 18709,
+   "level": 50,
+   "name": "Arena Wristguards",
+   "quality": 3,
+   "reqLevel": 45,
+   "slot": 9,
+   "stats": [
+    [
+     6,
+     6
+    ],
+    [
+     32,
+     14
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/18709/arena-wristguards"
+  },
+  "1917": {
+   "bonding": 2,
+   "class": 2,
+   "id": 1917,
+   "level": 12,
+   "name": "Jeweled Dagger",
+   "quality": 2,
+   "reqLevel": 7,
+   "slot": 13,
+   "stats": [
+    [
+     7,
+     1
+    ]
+   ],
+   "subclass": 15,
+   "url": "https://warcraftforever.com/items/1917/jeweled-dagger"
+  },
+  "1979": {
+   "armor": 1937,
+   "bonding": 2,
+   "class": 4,
+   "id": 1979,
+   "level": 50,
+   "name": "Wall of the Dead",
+   "quality": 4,
+   "reqLevel": 45,
+   "slot": 14,
+   "stats": [
+    [
+     4,
+     11
+    ],
+    [
+     7,
+     15
+    ]
+   ],
+   "subclass": 6,
+   "url": "https://warcraftforever.com/items/1979/wall-of-the-dead"
+  },
+  "2048": {
+   "bonding": 1,
+   "class": 2,
+   "id": 2048,
+   "level": 5,
+   "name": "Anvilmar Hammer",
+   "quality": 1,
+   "slot": 21,
+   "subclass": 4,
+   "url": "https://warcraftforever.com/items/2048/anvilmar-hammer"
+  },
+  "2267": {
+   "bonding": 2,
+   "class": 2,
+   "id": 2267,
+   "level": 15,
+   "name": "Stonesplinter Mace",
+   "quality": 2,
+   "reqLevel": 10,
+   "slot": 21,
+   "stats": [
+    [
+     7,
+     1
+    ]
+   ],
+   "subclass": 4,
+   "url": "https://warcraftforever.com/items/2267/stonesplinter-mace"
+  },
+  "2283": {
+   "armor": 16,
+   "bonding": 2,
+   "class": 4,
+   "id": 2283,
+   "level": 15,
+   "name": "Rat Cloth Belt",
+   "quality": 2,
+   "reqLevel": 10,
+   "slot": 6,
+   "stats": [
+    [
+     7,
+     2
+    ],
+    [
+     6,
+     2
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/2283/rat-cloth-belt"
+  },
+  "2308": {
+   "armor": 14,
+   "bonding": 2,
+   "class": 4,
+   "id": 2308,
+   "level": 15,
+   "name": "Fine Leather Cloak",
+   "quality": 2,
+   "reqLevel": 10,
+   "slot": 16,
+   "stats": [
+    [
+     7,
+     2
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/2308/fine-leather-cloak"
+  },
+  "2326": {
+   "armor": 8,
+   "bonding": 1,
+   "class": 4,
+   "id": 2326,
+   "level": 10,
+   "name": "Ivy-weave Bracers",
+   "quality": 1,
+   "slot": 9,
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/2326/ivy-weave-bracers"
+  },
+  "250612": {
+   "bonding": 2,
+   "class": 2,
+   "id": 250612,
+   "level": 48,
+   "name": "Charged Mithril Battleaxe",
+   "quality": 2,
+   "reqLevel": 43,
+   "slot": 17,
+   "stats": [
+    [
+     45,
+     15
+    ],
+    [
+     4,
+     14
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/250612/charged-mithril-battleaxe"
+  },
+  "252544": {
+   "armor": 77,
+   "bonding": 2,
+   "class": 4,
+   "id": 252544,
+   "level": 52,
+   "name": "Tooled Leather Belt",
+   "quality": 2,
+   "reqLevel": 47,
+   "slot": 6,
+   "stats": [
+    [
+     5,
+     11
+    ],
+    [
+     45,
+     9
+    ],
+    [
+     6,
+     8
+    ]
+   ],
+   "subclass": 2,
+   "url": "https://warcraftforever.com/items/252544/tooled-leather-belt"
+  },
+  "252545": {
+   "armor": 96,
+   "bonding": 2,
+   "class": 4,
+   "id": 252545,
+   "level": 53,
+   "name": "Tooled Leather Boots",
+   "quality": 2,
+   "reqLevel": 48,
+   "slot": 8,
+   "stats": [
+    [
+     5,
+     5
+    ],
+    [
+     45,
+     8
+    ],
+    [
+     6,
+     8
+    ]
+   ],
+   "subclass": 2,
+   "url": "https://warcraftforever.com/items/252545/tooled-leather-boots"
+  },
+  "252574": {
+   "armor": 191,
+   "bonding": 2,
+   "class": 4,
+   "id": 252574,
+   "level": 51,
+   "name": "Supple Scorpid Boots",
+   "quality": 2,
+   "reqLevel": 46,
+   "slot": 8,
+   "stats": [
+    [
+     45,
+     8
+    ],
+    [
+     7,
+     10
+    ],
+    [
+     4,
+     8
+    ]
+   ],
+   "subclass": 3,
+   "url": "https://warcraftforever.com/items/252574/supple-scorpid-boots"
+  },
+  "252575": {
+   "armor": 156,
+   "bonding": 2,
+   "class": 4,
+   "id": 252575,
+   "level": 51,
+   "name": "Charged Scorpid Belt",
+   "quality": 2,
+   "reqLevel": 46,
+   "slot": 6,
+   "stats": [
+    [
+     5,
+     10
+    ],
+    [
+     45,
+     8
+    ],
+    [
+     6,
+     8
+    ]
+   ],
+   "subclass": 3,
+   "url": "https://warcraftforever.com/items/252575/charged-scorpid-belt"
+  },
+  "252580": {
+   "armor": 252,
+   "bonding": 2,
+   "class": 4,
+   "id": 252580,
+   "level": 53,
+   "name": "Supple Scorpid Leggings",
+   "quality": 2,
+   "reqLevel": 48,
+   "slot": 7,
+   "stats": [
+    [
+     45,
+     12
+    ],
+    [
+     7,
+     16
+    ],
+    [
+     4,
+     10
+    ]
+   ],
+   "subclass": 3,
+   "url": "https://warcraftforever.com/items/252580/supple-scorpid-leggings"
+  },
+  "252581": {
+   "armor": 234,
+   "bonding": 2,
+   "class": 4,
+   "id": 252581,
+   "level": 53,
+   "name": "Charged Scorpid Helm",
+   "quality": 2,
+   "reqLevel": 48,
+   "slot": 1,
+   "stats": [
+    [
+     5,
+     16
+    ],
+    [
+     45,
+     12
+    ],
+    [
+     6,
+     10
+    ]
+   ],
+   "subclass": 3,
+   "url": "https://warcraftforever.com/items/252581/charged-scorpid-helm"
+  },
+  "253885": {
+   "armor": 17,
+   "bonding": 1,
+   "class": 4,
+   "id": 253885,
+   "level": 15,
+   "name": "Novice Arcanist's Sash",
+   "quality": 3,
+   "reqLevel": 10,
+   "slot": 6,
+   "stats": [
+    [
+     45,
+     4
+    ],
+    [
+     5,
+     3
+    ],
+    [
+     7,
+     3
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/253885/novice-arcanists-sash"
+  },
+  "254073": {
+   "armor": 38,
+   "bonding": 2,
+   "class": 4,
+   "id": 254073,
+   "level": 52,
+   "name": "Ghostweave Cord",
+   "quality": 2,
+   "reqLevel": 47,
+   "slot": 6,
+   "stats": [
+    [
+     45,
+     14
+    ],
+    [
+     6,
+     11
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/254073/ghostweave-cord"
+  },
+  "254075": {
+   "armor": 42,
+   "bonding": 2,
+   "class": 4,
+   "id": 254075,
+   "level": 52,
+   "name": "Earthenweave Gloves",
+   "quality": 2,
+   "reqLevel": 47,
+   "slot": 10,
+   "stats": [
+    [
+     41,
+     26
+    ],
+    [
+     42,
+     9
+    ],
+    [
+     6,
+     11
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/254075/earthenweave-gloves"
+  },
+  "254077": {
+   "armor": 38,
+   "bonding": 2,
+   "class": 4,
+   "id": 254077,
+   "level": 52,
+   "name": "Earthenweave Cord",
+   "quality": 2,
+   "reqLevel": 47,
+   "slot": 6,
+   "stats": [
+    [
+     41,
+     26
+    ],
+    [
+     42,
+     9
+    ],
+    [
+     6,
+     11
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/254077/earthenweave-cord"
+  },
+  "254093": {
+   "armor": 48,
+   "bonding": 2,
+   "class": 4,
+   "id": 254093,
+   "level": 54,
+   "name": "Earthenweave Boots",
+   "quality": 2,
+   "reqLevel": 49,
+   "slot": 8,
+   "stats": [
+    [
+     41,
+     26
+    ],
+    [
+     42,
+     9
+    ],
+    [
+     6,
+     11
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/254093/earthenweave-boots"
+  },
+  "2569": {
+   "armor": 17,
+   "bonding": 2,
+   "class": 4,
+   "id": 2569,
+   "level": 13,
+   "name": "Linen Boots",
+   "quality": 2,
+   "reqLevel": 8,
+   "slot": 8,
+   "stats": [
+    [
+     7,
+     2
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/2569/linen-boots"
+  },
+  "2578": {
+   "armor": 26,
+   "bonding": 2,
+   "class": 4,
+   "id": 2578,
+   "level": 14,
+   "name": "Barbaric Linen Vest",
+   "quality": 2,
+   "reqLevel": 9,
+   "slot": 5,
+   "stats": [
+    [
+     7,
+     2
+    ],
+    [
+     45,
+     2
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/2578/barbaric-linen-vest"
+  },
+  "2580": {
+   "armor": 11,
+   "bonding": 2,
+   "class": 4,
+   "id": 2580,
+   "level": 12,
+   "name": "Reinforced Linen Cape",
+   "quality": 2,
+   "reqLevel": 7,
+   "slot": 16,
+   "stats": [
+    [
+     45,
+     1
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/2580/reinforced-linen-cape"
+  },
+  "263015": {
+   "armor": 23,
+   "bonding": 2,
+   "class": 4,
+   "id": 263015,
+   "level": 14,
+   "name": "Skyseer's Pants",
+   "quality": 2,
+   "reqLevel": 9,
+   "slot": 7,
+   "stats": [
+    [
+     6,
+     3
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/263015/skyseers-pants"
+  },
+  "263412": {
+   "bonding": 1,
+   "class": 4,
+   "id": 263412,
+   "level": 10,
+   "name": "Totem of Charged Flames",
+   "quality": 2,
+   "slot": 28,
+   "subclass": 9,
+   "url": "https://warcraftforever.com/items/263412/totem-of-charged-flames"
+  },
+  "263937": {
+   "bonding": 2,
+   "class": 2,
+   "id": 263937,
+   "level": 15,
+   "name": "Skyseeker's Greatstaff",
+   "quality": 2,
+   "reqLevel": 10,
+   "slot": 17,
+   "stats": [
+    [
+     5,
+     3
+    ],
+    [
+     6,
+     3
+    ]
+   ],
+   "subclass": 10,
+   "url": "https://warcraftforever.com/items/263937/skyseekers-greatstaff"
+  },
+  "270081": {
+   "bonding": 1,
+   "class": 4,
+   "id": 270081,
+   "level": 44,
+   "name": "Purified Ring",
+   "quality": 3,
+   "slot": 11,
+   "stats": [
+    [
+     5,
+     12
+    ],
+    [
+     45,
+     5
+    ]
+   ],
+   "subclass": 0,
+   "url": "https://warcraftforever.com/items/270081/purified-ring"
+  },
+  "273031": {
+   "bonding": 1,
+   "class": 4,
+   "id": 273031,
+   "level": 32,
+   "name": "Runemender's Seal",
+   "quality": 3,
+   "reqLevel": 27,
+   "slot": 11,
+   "stats": [
+    [
+     5,
+     6
+    ],
+    [
+     6,
+     6
+    ],
+    [
+     41,
+     9
+    ],
+    [
+     42,
+     3
+    ]
+   ],
+   "subclass": 0,
+   "url": "https://warcraftforever.com/items/273031/runemenders-seal"
+  },
+  "273044": {
+   "armor": 49,
+   "bonding": 1,
+   "class": 4,
+   "id": 273044,
+   "level": 32,
+   "name": "Violet Sorcerer's Robes",
+   "quality": 3,
+   "reqLevel": 27,
+   "slot": 20,
+   "stats": [
+    [
+     5,
+     15
+    ],
+    [
+     45,
+     9
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/273044/violet-sorcerers-robes"
+  },
+  "273051": {
+   "armor": 38,
+   "bonding": 1,
+   "class": 4,
+   "id": 273051,
+   "level": 35,
+   "name": "Violet Sorcerer's Mantle",
+   "quality": 3,
+   "reqLevel": 30,
+   "slot": 3,
+   "stats": [
+    [
+     5,
+     9
+    ],
+    [
+     47,
+     4
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/273051/violet-sorcerers-mantle"
+  },
+  "274615": {
+   "bonding": 1,
+   "class": 4,
+   "id": 274615,
+   "level": 40,
+   "name": "Heart of the Primeval",
+   "quality": 3,
+   "reqLevel": 35,
+   "slot": 12,
+   "stats": [
+    [
+     52,
+     18
+    ]
+   ],
+   "subclass": 0,
+   "url": "https://warcraftforever.com/items/274615/heart-of-the-primeval"
+  },
+  "274932": {
+   "armor": 47,
+   "bonding": 1,
+   "class": 4,
+   "id": 274932,
+   "level": 38,
+   "name": "Coyote Hide Wraps",
+   "quality": 2,
+   "slot": 9,
+   "stats": [
+    [
+     7,
+     5
+    ],
+    [
+     45,
+     6
+    ]
+   ],
+   "subclass": 2,
+   "url": "https://warcraftforever.com/items/274932/coyote-hide-wraps"
+  },
+  "275010": {
+   "armor": 55,
+   "bonding": 1,
+   "class": 4,
+   "id": 275010,
+   "level": 47,
+   "name": "Strongly Scented Hood",
+   "quality": 3,
+   "reqLevel": 42,
+   "slot": 1,
+   "stats": [
+    [
+     45,
+     15
+    ],
+    [
+     6,
+     21
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/275010/strongly-scented-hood"
+  },
+  "275023": {
+   "armor": 56,
+   "bonding": 1,
+   "class": 4,
+   "id": 275023,
+   "level": 44,
+   "name": "Bolder'ok Loincloth",
+   "quality": 3,
+   "slot": 7,
+   "stats": [
+    [
+     41,
+     26
+    ],
+    [
+     42,
+     9
+    ],
+    [
+     6,
+     13
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/275023/bolderok-loincloth"
+  },
+  "275042": {
+   "bonding": 1,
+   "class": 4,
+   "id": 275042,
+   "level": 20,
+   "name": "Farholde Keep Tabard",
+   "quality": 1,
+   "slot": 19,
+   "subclass": 0,
+   "url": "https://warcraftforever.com/items/275042/farholde-keep-tabard"
+  },
+  "277011": {
+   "armor": 8,
+   "bonding": 2,
+   "class": 4,
+   "id": 277011,
+   "level": 10,
+   "name": "Cloudy Stormsewn Cuffs",
+   "quality": 2,
+   "reqLevel": 5,
+   "slot": 9,
+   "stats": [
+    [
+     5,
+     1
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/277011/cloudy-stormsewn-cuffs"
+  },
+  "277012": {
+   "armor": 13,
+   "bonding": 2,
+   "class": 4,
+   "id": 277012,
+   "level": 11,
+   "name": "Cloudy Stormsewn Handwraps",
+   "quality": 2,
+   "reqLevel": 6,
+   "slot": 10,
+   "stats": [
+    [
+     6,
+     1
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/277012/cloudy-stormsewn-handwraps"
+  },
+  "277013": {
+   "armor": 11,
+   "bonding": 2,
+   "class": 4,
+   "id": 277013,
+   "level": 10,
+   "name": "Cloudy Stormsewn Cord",
+   "quality": 2,
+   "reqLevel": 5,
+   "slot": 6,
+   "stats": [
+    [
+     7,
+     1
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/277013/cloudy-stormsewn-cord"
+  },
+  "277014": {
+   "armor": 20,
+   "bonding": 2,
+   "class": 4,
+   "id": 277014,
+   "level": 12,
+   "name": "Cloudy Stormsewn Leggings",
+   "quality": 2,
+   "reqLevel": 7,
+   "slot": 7,
+   "stats": [
+    [
+     7,
+     2
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/277014/cloudy-stormsewn-leggings"
+  },
+  "277015": {
+   "armor": 14,
+   "bonding": 2,
+   "class": 4,
+   "id": 277015,
+   "level": 11,
+   "name": "Cloudy Stormsewn Shoes",
+   "quality": 2,
+   "reqLevel": 6,
+   "slot": 8,
+   "stats": [
+    [
+     6,
+     1
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/277015/cloudy-stormsewn-shoes"
+  },
+  "277035": {
+   "armor": 8,
+   "bonding": 2,
+   "class": 4,
+   "id": 277035,
+   "level": 10,
+   "name": "Azure Stormsewn Cuffs",
+   "quality": 2,
+   "reqLevel": 5,
+   "slot": 9,
+   "stats": [
+    [
+     5,
+     1
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/277035/azure-stormsewn-cuffs"
+  },
+  "277036": {
+   "armor": 13,
+   "bonding": 2,
+   "class": 4,
+   "id": 277036,
+   "level": 11,
+   "name": "Azure Stormsewn Handwraps",
+   "quality": 2,
+   "reqLevel": 6,
+   "slot": 10,
+   "stats": [
+    [
+     6,
+     1
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/277036/azure-stormsewn-handwraps"
+  },
+  "277037": {
+   "armor": 11,
+   "bonding": 2,
+   "class": 4,
+   "id": 277037,
+   "level": 10,
+   "name": "Azure Stormsewn Cord",
+   "quality": 2,
+   "reqLevel": 5,
+   "slot": 6,
+   "stats": [
+    [
+     7,
+     1
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/277037/azure-stormsewn-cord"
+  },
+  "277039": {
+   "armor": 14,
+   "bonding": 2,
+   "class": 4,
+   "id": 277039,
+   "level": 11,
+   "name": "Azure Stormsewn Shoes",
+   "quality": 2,
+   "reqLevel": 6,
+   "slot": 8,
+   "stats": [
+    [
+     6,
+     1
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/277039/azure-stormsewn-shoes"
+  },
+  "277078": {
+   "armor": 18,
+   "bonding": 2,
+   "class": 4,
+   "id": 277078,
+   "level": 11,
+   "name": "Al'Aketh Leggings",
+   "quality": 2,
+   "reqLevel": 6,
+   "slot": 7,
+   "stats": [
+    [
+     6,
+     2
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/277078/alaketh-leggings"
+  },
+  "279855": {
+   "armor": 30,
+   "bonding": 1,
+   "class": 4,
+   "id": 279855,
+   "level": 46,
+   "name": "Torn Cultist Cloak",
+   "quality": 2,
+   "reqLevel": 1,
+   "slot": 16,
+   "stats": [
+    [
+     5,
+     7
+    ],
+    [
+     43,
+     3
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/279855/torn-cultist-cloak"
+  },
+  "280605": {
+   "bonding": 1,
+   "class": 2,
+   "id": 280605,
+   "level": 40,
+   "name": "Tidebringer's Claw",
+   "quality": 3,
+   "reqLevel": 1,
+   "slot": 21,
+   "stats": [
+    [
+     7,
+     5
+    ]
+   ],
+   "subclass": 13,
+   "url": "https://warcraftforever.com/items/280605/tidebringers-claw"
+  },
+  "280696": {
+   "armor": 1078,
+   "bonding": 1,
+   "class": 4,
+   "id": 280696,
+   "level": 40,
+   "name": "Elementalist's Guard",
+   "quality": 3,
+   "reqLevel": 1,
+   "slot": 14,
+   "stats": [
+    [
+     7,
+     9
+    ],
+    [
+     5,
+     6
+    ],
+    [
+     43,
+     2
+    ]
+   ],
+   "subclass": 6,
+   "url": "https://warcraftforever.com/items/280696/elementalists-guard"
+  },
+  "280766": {
+   "bonding": 1,
+   "class": 4,
+   "id": 280766,
+   "level": 33,
+   "name": "Satchel of Potions",
+   "quality": 2,
+   "reqLevel": 1,
+   "slot": 12,
+   "subclass": 0,
+   "url": "https://warcraftforever.com/items/280766/satchel-of-potions"
+  },
+  "282014": {
+   "bonding": 2,
+   "class": 2,
+   "id": 282014,
+   "level": 50,
+   "name": "Twisted Shadow Staff",
+   "quality": 2,
+   "reqLevel": 45,
+   "slot": 17,
+   "stats": [
+    [
+     88,
+     52
+    ],
+    [
+     7,
+     21
+    ]
+   ],
+   "subclass": 10,
+   "url": "https://warcraftforever.com/items/282014/twisted-shadow-staff"
+  },
+  "283545": {
+   "armor": 101,
+   "bonding": 2,
+   "class": 4,
+   "id": 283545,
+   "level": 46,
+   "name": "Moonchaser's Headdress",
+   "quality": 2,
+   "reqLevel": 41,
+   "slot": 1,
+   "stats": [
+    [
+     5,
+     13
+    ],
+    [
+     45,
+     15
+    ]
+   ],
+   "subclass": 2,
+   "url": "https://warcraftforever.com/items/283545/moonchasers-headdress"
+  },
+  "284167": {
+   "armor": 28,
+   "bonding": 2,
+   "class": 4,
+   "id": 284167,
+   "level": 15,
+   "name": "Blackmoss Robes",
+   "quality": 2,
+   "reqLevel": 10,
+   "slot": 20,
+   "stats": [
+    [
+     7,
+     3
+    ],
+    [
+     5,
+     3
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/284167/blackmoss-robes"
+  },
+  "284847": {
+   "armor": 57,
+   "bonding": 2,
+   "class": 4,
+   "id": 284847,
+   "level": 50,
+   "name": "Hippogryph Down Leggings",
+   "quality": 2,
+   "reqLevel": 45,
+   "slot": 7,
+   "stats": [
+    [
+     5,
+     16
+    ],
+    [
+     42,
+     7
+    ],
+    [
+     41,
+     23
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/284847/hippogryph-down-leggings"
+  },
+  "285253": {
+   "armor": 13,
+   "bonding": 2,
+   "class": 4,
+   "id": 285253,
+   "level": 11,
+   "name": "Skyseer's Gloves",
+   "quality": 2,
+   "reqLevel": 6,
+   "slot": 10,
+   "stats": [
+    [
+     5,
+     1
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/285253/skyseers-gloves"
+  },
+  "285272": {
+   "armor": 11,
+   "bonding": 2,
+   "class": 4,
+   "id": 285272,
+   "level": 10,
+   "name": "Skyseer's Belt",
+   "quality": 2,
+   "reqLevel": 5,
+   "slot": 6,
+   "stats": [
+    [
+     6,
+     1
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/285272/skyseers-belt"
+  },
+  "286429": {
+   "armor": 37,
+   "bonding": 1,
+   "class": 4,
+   "id": 286429,
+   "level": 45,
+   "name": "Big-Belly Belt",
+   "quality": 3,
+   "reqLevel": 40,
+   "slot": 6,
+   "stats": [
+    [
+     41,
+     26
+    ],
+    [
+     42,
+     9
+    ],
+    [
+     6,
+     9
+    ],
+    [
+     4,
+     8
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/286429/big-belly-belt"
+  },
+  "286750": {
+   "bonding": 2,
+   "class": 2,
+   "id": 286750,
+   "level": 12,
+   "name": "Wisesight Wand",
+   "quality": 2,
+   "reqLevel": 7,
+   "slot": 26,
+   "stats": [
+    [
+     5,
+     1
+    ]
+   ],
+   "subclass": 19,
+   "url": "https://warcraftforever.com/items/286750/wisesight-wand"
+  },
+  "286751": {
+   "armor": 16,
+   "bonding": 2,
+   "class": 4,
+   "id": 286751,
+   "level": 12,
+   "name": "Ghostfang's Steps",
+   "quality": 2,
+   "reqLevel": 7,
+   "slot": 8,
+   "stats": [
+    [
+     6,
+     2
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/286751/ghostfangs-steps"
+  },
+  "286987": {
+   "armor": 34,
+   "bonding": 2,
+   "class": 4,
+   "id": 286987,
+   "level": 33,
+   "name": "Violet Sorcerer's Sandals",
+   "quality": 3,
+   "reqLevel": 28,
+   "slot": 8,
+   "stats": [
+    [
+     7,
+     7
+    ],
+    [
+     5,
+     11
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/286987/violet-sorcerers-sandals"
+  },
+  "287018": {
+   "armor": 47,
+   "bonding": 2,
+   "class": 4,
+   "id": 287018,
+   "level": 52,
+   "name": "Compound Gloves",
+   "quality": 3,
+   "reqLevel": 47,
+   "slot": 10,
+   "stats": [
+    [
+     7,
+     15
+    ],
+    [
+     45,
+     11
+    ],
+    [
+     31,
+     10
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/287018/compound-gloves"
+  },
+  "287025": {
+   "bonding": 2,
+   "class": 2,
+   "id": 287025,
+   "level": 54,
+   "name": "Enchantresses' Spire",
+   "quality": 3,
+   "reqLevel": 49,
+   "slot": 17,
+   "stats": [
+    [
+     7,
+     21
+    ],
+    [
+     5,
+     21
+    ]
+   ],
+   "subclass": 10,
+   "url": "https://warcraftforever.com/items/287025/enchantresses-spire"
+  },
+  "3223": {
+   "bonding": 2,
+   "class": 2,
+   "id": 3223,
+   "level": 13,
+   "name": "Frostmane Scepter",
+   "quality": 2,
+   "reqLevel": 8,
+   "slot": 21,
+   "stats": [
+    [
+     7,
+     1
+    ]
+   ],
+   "subclass": 4,
+   "url": "https://warcraftforever.com/items/3223/frostmane-scepter"
+  },
+  "3224": {
+   "armor": 10,
+   "bonding": 2,
+   "class": 4,
+   "id": 3224,
+   "level": 12,
+   "name": "Silver-lined Bracers",
+   "quality": 2,
+   "reqLevel": 7,
+   "slot": 9,
+   "stats": [
+    [
+     7,
+     1
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/3224/silver-lined-bracers"
+  },
+  "3291": {
+   "armor": 22,
+   "bonding": 2,
+   "class": 4,
+   "id": 3291,
+   "level": 13,
+   "name": "Ancestral Woollies",
+   "quality": 2,
+   "reqLevel": 8,
+   "slot": 7,
+   "stats": [
+    [
+     6,
+     3
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/3291/ancestral-woollies"
+  },
+  "3292": {
+   "armor": 25,
+   "bonding": 2,
+   "class": 4,
+   "id": 3292,
+   "level": 13,
+   "name": "Ancestral Tunic",
+   "quality": 2,
+   "reqLevel": 8,
+   "slot": 5,
+   "stats": [
+    [
+     5,
+     2
+    ],
+    [
+     7,
+     1
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/3292/ancestral-tunic"
+  },
+  "3307": {
+   "armor": 19,
+   "bonding": 2,
+   "class": 4,
+   "id": 3307,
+   "level": 15,
+   "name": "Barbaric Cloth Boots",
+   "quality": 2,
+   "reqLevel": 10,
+   "slot": 8,
+   "stats": [
+    [
+     5,
+     2
+    ],
+    [
+     7,
+     1
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/3307/barbaric-cloth-boots"
+  },
+  "3308": {
+   "armor": 17,
+   "bonding": 2,
+   "class": 4,
+   "id": 3308,
+   "level": 15,
+   "name": "Barbaric Cloth Gloves",
+   "quality": 2,
+   "reqLevel": 10,
+   "slot": 10,
+   "stats": [
+    [
+     6,
+     2
+    ],
+    [
+     7,
+     1
+    ],
+    [
+     4,
+     1
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/3308/barbaric-cloth-gloves"
+  },
+  "4307": {
+   "armor": 12,
+   "bonding": 2,
+   "class": 4,
+   "id": 4307,
+   "level": 10,
+   "name": "Heavy Linen Gloves",
+   "quality": 2,
+   "reqLevel": 5,
+   "slot": 10,
+   "stats": [
+    [
+     45,
+     1
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/4307/heavy-linen-gloves"
+  },
+  "4308": {
+   "armor": 10,
+   "bonding": 2,
+   "class": 4,
+   "id": 4308,
+   "level": 12,
+   "name": "Green Linen Bracers",
+   "quality": 2,
+   "reqLevel": 7,
+   "slot": 9,
+   "stats": [
+    [
+     6,
+     1
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/4308/green-linen-bracers"
+  },
+  "4309": {
+   "armor": 23,
+   "bonding": 2,
+   "class": 4,
+   "id": 4309,
+   "level": 14,
+   "name": "Handstitched Linen Britches",
+   "quality": 2,
+   "reqLevel": 9,
+   "slot": 7,
+   "stats": [
+    [
+     45,
+     2
+    ],
+    [
+     5,
+     2
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/4309/handstitched-linen-britches"
+  },
+  "4343": {
+   "armor": 17,
+   "bonding": 2,
+   "class": 4,
+   "id": 4343,
+   "level": 10,
+   "name": "Brown Linen Pants",
+   "quality": 2,
+   "reqLevel": 5,
+   "slot": 7,
+   "stats": [
+    [
+     45,
+     1
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/4343/brown-linen-pants"
+  },
+  "5029": {
+   "bonding": 2,
+   "class": 4,
+   "id": 5029,
+   "level": 47,
+   "name": "Talisman of the Naga Lord",
+   "quality": 2,
+   "reqLevel": 42,
+   "slot": 2,
+   "stats": [
+    [
+     4,
+     2
+    ],
+    [
+     7,
+     10
+    ]
+   ],
+   "subclass": 0,
+   "url": "https://warcraftforever.com/items/5029/talisman-of-the-naga-lord"
+  },
+  "5266": {
+   "bonding": 2,
+   "class": 4,
+   "id": 5266,
+   "level": 53,
+   "name": "Eye of Adaegus",
+   "quality": 3,
+   "reqLevel": 48,
+   "slot": 11,
+   "stats": [
+    [
+     6,
+     12
+    ],
+    [
+     7,
+     5
+    ],
+    [
+     5,
+     6
+    ]
+   ],
+   "subclass": 0,
+   "url": "https://warcraftforever.com/items/5266/eye-of-adaegus"
+  },
+  "53": {
+   "class": 4,
+   "id": 53,
+   "level": 1,
+   "name": "Neophyte's Shirt",
+   "quality": 1,
+   "slot": 4,
+   "subclass": 0,
+   "url": "https://warcraftforever.com/items/53/neophytes-shirt"
+  },
+  "6173": {
+   "armor": 7,
+   "bonding": 1,
+   "class": 4,
+   "id": 6173,
+   "level": 5,
+   "name": "Snow Boots",
+   "quality": 1,
+   "slot": 8,
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/6173/snow-boots"
+  },
+  "6239": {
+   "armor": 23,
+   "bonding": 2,
+   "class": 4,
+   "id": 6239,
+   "level": 12,
+   "name": "Red Linen Vest",
+   "quality": 2,
+   "reqLevel": 7,
+   "slot": 5,
+   "stats": [
+    [
+     5,
+     2
+    ],
+    [
+     45,
+     1
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/6239/red-linen-vest"
+  },
+  "6240": {
+   "armor": 23,
+   "bonding": 2,
+   "class": 4,
+   "id": 6240,
+   "level": 12,
+   "name": "Blue Linen Vest",
+   "quality": 2,
+   "reqLevel": 7,
+   "slot": 5,
+   "stats": [
+    [
+     6,
+     2
+    ],
+    [
+     45,
+     1
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/6240/blue-linen-vest"
+  },
+  "6242": {
+   "armor": 26,
+   "bonding": 2,
+   "class": 4,
+   "id": 6242,
+   "level": 14,
+   "name": "Blue Linen Robe",
+   "quality": 2,
+   "reqLevel": 9,
+   "slot": 20,
+   "stats": [
+    [
+     6,
+     3
+    ],
+    [
+     45,
+     2
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/6242/blue-linen-robe"
+  },
+  "6511": {
+   "armor": 21,
+   "bonding": 2,
+   "class": 4,
+   "id": 6511,
+   "level": 11,
+   "name": "Journeyman's Robe",
+   "quality": 2,
+   "reqLevel": 6,
+   "slot": 20,
+   "stats": [
+    [
+     5,
+     2
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/6511/journeymans-robe"
+  },
+  "6527": {
+   "armor": 25,
+   "bonding": 2,
+   "class": 4,
+   "id": 6527,
+   "level": 13,
+   "name": "Ancestral Robe",
+   "quality": 2,
+   "reqLevel": 8,
+   "slot": 20,
+   "stats": [
+    [
+     5,
+     2
+    ],
+    [
+     7,
+     1
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/6527/ancestral-robe"
+  },
+  "719": {
+   "armor": 6,
+   "bonding": 1,
+   "class": 4,
+   "id": 719,
+   "level": 5,
+   "name": "Rabbit Handler Gloves",
+   "quality": 1,
+   "slot": 10,
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/719/rabbit-handler-gloves"
+  },
+  "7553": {
+   "bonding": 2,
+   "class": 4,
+   "id": 7553,
+   "level": 48,
+   "name": "Band of the Unicorn",
+   "quality": 2,
+   "reqLevel": 43,
+   "slot": 11,
+   "stats": [
+    [
+     45,
+     13
+    ]
+   ],
+   "subclass": 0,
+   "url": "https://warcraftforever.com/items/7553/band-of-the-unicorn"
+  },
+  "7611": {
+   "bonding": 2,
+   "class": 4,
+   "id": 7611,
+   "level": 46,
+   "name": "Mistscape Stave",
+   "quality": 2,
+   "reqLevel": 41,
+   "slot": 23,
+   "stats": [
+    [
+     7,
+     3
+    ],
+    [
+     5,
+     9
+    ]
+   ],
+   "subclass": 0,
+   "url": "https://warcraftforever.com/items/7611/mistscape-stave"
+  },
+  "79": {
+   "armor": 9,
+   "bonding": 1,
+   "class": 4,
+   "id": 79,
+   "level": 5,
+   "name": "Dwarven Cloth Britches",
+   "quality": 1,
+   "slot": 7,
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/79/dwarven-cloth-britches"
+  },
+  "8108": {
+   "armor": 27,
+   "bonding": 2,
+   "class": 4,
+   "id": 8108,
+   "level": 47,
+   "name": "Hibernal Bracers",
+   "quality": 2,
+   "reqLevel": 42,
+   "slot": 9,
+   "stats": [
+    [
+     7,
+     3
+    ],
+    [
+     5,
+     10
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/8108/hibernal-bracers"
+  },
+  "812": {
+   "bonding": 2,
+   "class": 2,
+   "id": 812,
+   "level": 54,
+   "name": "Glowing Brightwood Staff",
+   "quality": 4,
+   "reqLevel": 49,
+   "slot": 17,
+   "stats": [
+    [
+     5,
+     29
+    ],
+    [
+     7,
+     15
+    ],
+    [
+     6,
+     9
+    ],
+    [
+     55,
+     15
+    ]
+   ],
+   "subclass": 10,
+   "url": "https://warcraftforever.com/items/812/glowing-brightwood-staff"
+  },
+  "8185": {
+   "armor": 226,
+   "bonding": 2,
+   "class": 4,
+   "id": 8185,
+   "level": 47,
+   "name": "Turtle Scale Leggings",
+   "quality": 2,
+   "reqLevel": 42,
+   "slot": 7,
+   "stats": [
+    [
+     7,
+     11
+    ],
+    [
+     45,
+     11
+    ],
+    [
+     5,
+     10
+    ]
+   ],
+   "subclass": 3,
+   "url": "https://warcraftforever.com/items/8185/turtle-scale-leggings"
+  },
+  "8202": {
+   "armor": 110,
+   "bonding": 2,
+   "class": 4,
+   "id": 8202,
+   "level": 47,
+   "name": "Big Voodoo Pants",
+   "quality": 2,
+   "reqLevel": 42,
+   "slot": 7,
+   "stats": [
+    [
+     45,
+     15
+    ],
+    [
+     5,
+     10
+    ]
+   ],
+   "subclass": 2,
+   "url": "https://warcraftforever.com/items/8202/big-voodoo-pants"
+  },
+  "8216": {
+   "armor": 31,
+   "bonding": 2,
+   "class": 4,
+   "id": 8216,
+   "level": 48,
+   "name": "Big Voodoo Cloak",
+   "quality": 2,
+   "reqLevel": 43,
+   "slot": 16,
+   "stats": [
+    [
+     5,
+     9
+    ],
+    [
+     45,
+     5
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/8216/big-voodoo-cloak"
+  },
+  "8247": {
+   "armor": 29,
+   "bonding": 2,
+   "class": 4,
+   "id": 8247,
+   "level": 51,
+   "name": "Imperial Red Bracers",
+   "quality": 2,
+   "reqLevel": 46,
+   "slot": 9,
+   "stats": [
+    [
+     7,
+     3
+    ],
+    [
+     5,
+     11
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/8247/imperial-red-bracers"
+  },
+  "8248": {
+   "armor": 33,
+   "bonding": 2,
+   "class": 4,
+   "id": 8248,
+   "level": 50,
+   "name": "Imperial Red Cloak",
+   "quality": 2,
+   "reqLevel": 45,
+   "slot": 16,
+   "stats": [
+    [
+     6,
+     4
+    ],
+    [
+     5,
+     11
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/8248/imperial-red-cloak"
+  },
+  "8263": {
+   "armor": 104,
+   "bonding": 2,
+   "class": 4,
+   "id": 8263,
+   "level": 53,
+   "name": "Serpentskin Spaulders",
+   "quality": 2,
+   "reqLevel": 48,
+   "slot": 3,
+   "stats": [
+    [
+     5,
+     12
+    ],
+    [
+     6,
+     11
+    ]
+   ],
+   "subclass": 2,
+   "url": "https://warcraftforever.com/items/8263/serpentskin-spaulders"
+  },
+  "8268": {
+   "armor": 165,
+   "bonding": 2,
+   "class": 4,
+   "id": 8268,
+   "level": 54,
+   "name": "Ebonhold Girdle",
+   "quality": 2,
+   "reqLevel": 49,
+   "slot": 6,
+   "stats": [
+    [
+     7,
+     7
+    ],
+    [
+     5,
+     14
+    ]
+   ],
+   "subclass": 3,
+   "url": "https://warcraftforever.com/items/8268/ebonhold-girdle"
+  },
+  "8272": {
+   "armor": 220,
+   "bonding": 2,
+   "class": 4,
+   "id": 8272,
+   "level": 54,
+   "name": "Ebonhold Shoulderpads",
+   "quality": 2,
+   "reqLevel": 49,
+   "slot": 3,
+   "stats": [
+    [
+     5,
+     12
+    ],
+    [
+     6,
+     11
+    ]
+   ],
+   "subclass": 3,
+   "url": "https://warcraftforever.com/items/8272/ebonhold-shoulderpads"
+  },
+  "8346": {
+   "armor": 85,
+   "bonding": 2,
+   "class": 4,
+   "id": 8346,
+   "level": 46,
+   "name": "Gauntlets of the Sea",
+   "quality": 3,
+   "reqLevel": 41,
+   "slot": 10,
+   "stats": [
+    [
+     3,
+     7
+    ],
+    [
+     42,
+     18
+    ],
+    [
+     41,
+     6
+    ]
+   ],
+   "subclass": 2,
+   "url": "https://warcraftforever.com/items/8346/gauntlets-of-the-sea"
+  },
+  "8349": {
+   "armor": 146,
+   "bonding": 2,
+   "class": 4,
+   "id": 8349,
+   "level": 50,
+   "name": "Feathered Breastplate",
+   "quality": 3,
+   "reqLevel": 45,
+   "slot": 5,
+   "stats": [
+    [
+     6,
+     24
+    ],
+    [
+     5,
+     10
+    ],
+    [
+     45,
+     19
+    ]
+   ],
+   "subclass": 2,
+   "url": "https://warcraftforever.com/items/8349/feathered-breastplate"
+  },
+  "8350": {
+   "bonding": 2,
+   "class": 4,
+   "id": 8350,
+   "level": 15,
+   "name": "The 1 Ring",
+   "quality": 2,
+   "reqLevel": 10,
+   "slot": 11,
+   "stats": [
+    [
+     4,
+     1
+    ],
+    [
+     3,
+     1
+    ],
+    [
+     7,
+     1
+    ],
+    [
+     6,
+     1
+    ],
+    [
+     5,
+     1
+    ]
+   ],
+   "subclass": 0,
+   "url": "https://warcraftforever.com/items/8350/the-1-ring"
+  },
+  "940": {
+   "armor": 74,
+   "bonding": 2,
+   "class": 4,
+   "id": 940,
+   "level": 47,
+   "name": "Robes of Insight",
+   "quality": 4,
+   "reqLevel": 42,
+   "slot": 20,
+   "stats": [
+    [
+     5,
+     24
+    ],
+    [
+     41,
+     33
+    ],
+    [
+     42,
+     11
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/940/robes-of-insight"
+  },
+  "9433": {
+   "armor": 29,
+   "bonding": 2,
+   "class": 4,
+   "id": 9433,
+   "level": 46,
+   "name": "Forgotten Wraps",
+   "quality": 3,
+   "reqLevel": 41,
+   "slot": 9,
+   "stats": [
+    [
+     5,
+     12
+    ],
+    [
+     7,
+     4
+    ],
+    [
+     3,
+     3
+    ]
+   ],
+   "subclass": 1,
+   "url": "https://warcraftforever.com/items/9433/forgotten-wraps"
+  }
+ },
+ "observed_at": "2026-11-25",
+ "schema_version": 1
+}

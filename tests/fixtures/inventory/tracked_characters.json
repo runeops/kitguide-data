@@ -1,0 +1,11 @@
+{
+  "format": "waypoint-tracked-characters",
+  "schema_version": 1,
+  "source": "Synthetic roster for inventory tests.",
+  "characters": [
+    {"name": "Testa", "surname": "Shaman"},
+    {"name": "Testo", "surname": "Druid"},
+    {"name": "Testi", "surname": "Hunter"},
+    {"name": "Testn", "surname": "Ever", "note": "In the roster, saved by neither addon."}
+  ]
+}
