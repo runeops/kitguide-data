@@ -140,18 +140,30 @@ def _container_counts(container, where, counts, slots=None):
 
 
 def _eui_list_counts(entries, where, counts):
-    for i, e in svc._as_map(entries, where).items():
+    # Entries are named by position, never by key (a key could be any saved text, even a GUID).
+    for i, e in enumerate(svc._as_map(entries, where).values(), 1):
         if not isinstance(e, dict):
-            raise InventoryError(f"{where}[{i}]: expected a table")
-        item, n = decode_enc(e.get("e"), f"{where}[{i}].e")
+            raise InventoryError(f"{where} entry #{i}: expected a table")
+        item, n = decode_enc(e.get("e"), f"{where} entry #{i}.e")
         if n:
             counts[item] = counts.get(item, 0) + n
+
+
+def _stamp(value, where):
+    """An optional epoch that must also convert to a CT time (checked here, inside the entry)."""
+    t = svc._int(value, where, 0) or None
+    if t is not None:
+        try:
+            svc.ct_time(t)
+        except (ValueError, OverflowError, OSError):
+            raise InventoryError(f"{where}: not a usable time") from None
+    return t
 
 
 def _eui_char(c, full):
     """One EllesmereUIBagsAltsDB.chars entry -> {"places", "equipped", "seen"}. Raises InventoryError."""
     where = f"EllesmereUIBagsAltsDB.chars[{full}]"
-    seen = svc._int(c.get("lastSeen"), f"{where}.lastSeen", 0) or None
+    seen = _stamp(c.get("lastSeen"), f"{where}.lastSeen")
     places = {}
     bag_map = svc._as_map(c.get("bags"), f"{where}.bags") if c.get("bags") is not None else {}
     # The addon resets bags to {} on load (Core/DB.lua SanitizeChar): only a saved backpack
@@ -163,7 +175,7 @@ def _eui_char(c, full):
         places["bags"] = {"scanned": seen, "counts": bags}
     else:
         places["bags"] = {"scanned": None, "counts": None}
-    bank_at = svc._int(c.get("bankAt"), f"{where}.bankAt", 0) or None
+    bank_at = _stamp(c.get("bankAt"), f"{where}.bankAt")
     if c.get("bank") is not None and bank_at:
         bank = {}
         for tab, cont in svc._as_map(c["bank"], f"{where}.bank").items():
@@ -172,7 +184,7 @@ def _eui_char(c, full):
     else:
         places["bank"] = {"scanned": None, "counts": None}
     mail = c.get("mail") if isinstance(c.get("mail"), dict) else None
-    mail_at = svc._int((mail or {}).get("scannedAt") or c.get("mailAt"), f"{where}.mailAt", 0) or None
+    mail_at = _stamp((mail or {}).get("scannedAt") or c.get("mailAt"), f"{where}.mailAt")
     if mail is not None and mail_at:
         counts = {}
         _eui_list_counts(mail.get("items"), f"{where}.mail.items", counts)
@@ -181,7 +193,7 @@ def _eui_char(c, full):
     else:
         places["mail"] = {"scanned": None, "counts": None}
     auc = c.get("auctions") if isinstance(c.get("auctions"), dict) else None
-    auc_at = svc._int((auc or {}).get("scannedAt"), f"{where}.auctions.scannedAt", 0) or None
+    auc_at = _stamp((auc or {}).get("scannedAt"), f"{where}.auctions.scannedAt")
     if auc is not None and auc_at:
         counts = {}
         _eui_list_counts(auc.get("items"), f"{where}.auctions.items", counts)
@@ -495,7 +507,7 @@ def latest(out_dir, on_or_before):
     for n in names:
         path = os.path.join(out_dir, n)
         try:
-            if load_doc(path)["pc_status"] == "ok":  # also skips files that no longer validate
+            if load_doc(path, n[:10])["pc_status"] == "ok":  # also skips invalid or misdated files
                 return path
         except (OSError, ValueError, AttributeError, SchemaError):
             continue
@@ -626,13 +638,9 @@ def pc_main(argv=None):
     ap.add_argument("--tracked-characters", default=None)
     args = ap.parse_args(argv)
     try:
-        if args.tracked_characters:
-            from .daily_snapshot import check_input_path, InputRefused
-            check_input_path(args.tracked_characters, "--tracked-characters")
-            # Only a roster file is ever opened on the PC: never an arbitrary path.
-            if (os.path.basename(args.tracked_characters) != "tracked_characters.json"
-                    or os.path.islink(args.tracked_characters) or not os.path.isfile(args.tracked_characters)):
-                raise InputRefused("--tracked-characters must be a regular file named tracked_characters.json")
+        if args.tracked_characters:  # only a roster file is ever opened on the PC
+            from .daily_snapshot import check_pc_config_file
+            check_pc_config_file(args.tracked_characters, "--tracked-characters", "tracked_characters.json")
         doc = build(args.date, args.input, args.tracked_characters)
     except _errors() as exc:
         print(f"waypoint-pc --inventory: FAILED: {_safe_error(exc)}", file=sys.stderr)

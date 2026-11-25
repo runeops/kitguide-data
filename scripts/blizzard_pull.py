@@ -538,8 +538,8 @@ def prune_raw(days=RETENTION_DAYS, now=None, keep=None):
 
 def prune_gear_reports(days=RETENTION_DAYS, now=None):
     """30-day rule: reports/gear/<YYYY-MM-DD>.json (waypoint.gear_upgrades) holds equipped gear from
-    the Blizzard API. A file goes once its date, or the oldest gear it used (equipped_as_of), is
-    more than `days` ago. Other entries in the folder are left alone."""
+    the Blizzard API. A file goes once its date, or the oldest Blizzard API gear it used
+    (equipped_as_of where equipped_source is blizzard-api), is more than `days` ago. Other entries in the folder are left alone."""
     root = os.path.join(BASE, 'reports', 'gear')
     removed = []
     if not os.path.isdir(root):
@@ -557,12 +557,19 @@ def prune_gear_reports(days=RETENTION_DAYS, now=None):
         try:
             with open(path, encoding='utf-8') as fh:
                 doc = json.load(fh)
-            for r in doc.get('characters') or []:
-                as_of = (r or {}).get('equipped_as_of')
-                if isinstance(as_of, str) and re.match(r'\d{4}-\d{2}-\d{2}', as_of):
+        except (OSError, ValueError):
+            doc = None  # unreadable: the file date decides
+        rows = doc.get('characters') if isinstance(doc, dict) else None
+        for r in rows if isinstance(rows, list) else []:
+            # Only Blizzard API gear is API-derived; an old addon gear scan never shortens the file's life.
+            if not isinstance(r, dict) or r.get('equipped_source') != 'blizzard-api':
+                continue
+            as_of = r.get('equipped_as_of')
+            if isinstance(as_of, str) and re.match(r'\d{4}-\d{2}-\d{2}', as_of):
+                try:
                     oldest = min(oldest, datetime.date.fromisoformat(as_of[:10]))
-        except (OSError, ValueError, AttributeError):
-            pass  # unreadable: the file date decides
+                except ValueError:
+                    pass
         if oldest < cutoff:
             os.remove(path)
             removed.append(name)

@@ -173,10 +173,19 @@ def api_observed(raw_dir, slug, taken_at, notes):
     path = os.path.join(raw_dir, taken_at[:10], slug, "equipment.json")
     if not os.path.isfile(path):
         return {}
-    with open(path, encoding="utf-8") as fh:
-        doc = json.load(fh)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        items = doc.get("equipped_items") or []
+        if not isinstance(items, list):
+            raise ValueError("equipped_items is not a list")
+    except (OSError, ValueError, AttributeError):
+        notes.append("Raw equipment.json unreadable: item data stats used instead of observed ones.")
+        return {}
     out, unknown = {}, set()
-    for it in doc.get("equipped_items") or []:
+    for it in items:
+        if not isinstance(it, dict):
+            continue
         slot = API_SLOT.get(((it.get("slot") or {}).get("name")) or "")
         stats = []
         for s in it.get("stats") or []:
@@ -228,11 +237,10 @@ def equipped_for(slug, info, inv_row, db, raw_dir, notes, report_date=None):
             known = _stats_known(stats, rec)
             slots[sid] = {"item_id": g["id"], "name": g.get("name") or (rec or {}).get("name"), "stats": stats,
                           "inv": (rec or {}).get("inv"), "known": known}
-        if bad:  # an occupied slot we cannot place: an empty-looking slot would be scored against 0
-            notes.append(f"Unknown Blizzard slot names ({', '.join(sorted(bad))}): gear partly unknown, "
-                         "no suggestions.")
-            return None, None, {}
-        return "blizzard-api", info["api_taken_at"][:16] + " CT", slots
+        if not bad:
+            return "blizzard-api", info["api_taken_at"][:16] + " CT", slots
+        # An occupied slot we cannot place: an empty-looking slot would be scored against 0.
+        notes.append(f"Unknown Blizzard slot names ({', '.join(sorted(bad))}): API gear not used.")
     if inv_row and inv_row.get("equipped"):
         slots = {}
         for g in inv_row["equipped"]["items"]:
@@ -295,7 +303,7 @@ def placements(item, base, weights, slots, cls=None, level=0, cfg=None):
         return []  # already wearing it
     sc = score(item["stats"], weights)
     main_inv = (slots.get(16) or {}).get("inv")
-    main_unknown = 16 in slots and main_inv is None  # could be a two-hander
+    main_unknown = 16 in slots and not main_inv  # None or 0 (no slot in the record): could be a two-hander
     options = []
     if item["inv"] == TWO_HAND:  # replaces main + off hand
         options.append((16, (16, 17)))
@@ -331,9 +339,13 @@ def set_loss(item, displaced, slots, db, worn_sets):
     for d in displaced:  # pieces of one set taken off together count together (a two-hander)
         rec = db.get(slots[d]["item_id"]) if d in slots and slots[d].get("item_id") else None
         sid = (rec or {}).get("set") or 0
-        if sid and sid != item.get("set"):
+        if sid:
             off[sid] = off.get(sid, 0) + 1
+    if item.get("set") in off:
+        off[item["set"]] -= 1  # the new item is a piece of that set too
     for sid, k in off.items():
+        if k <= 0:
+            continue
         info_set = db.sets.get(sid)
         n = worn_sets.get(sid, 0)
         lost = [t for t in (info_set or {}).get("thresholds", []) if n - k < t <= n]
@@ -390,7 +402,7 @@ def suggest(slug, info, inv_row, db, cfg, ah_prices, rewards, raw_dir, report_da
     src, as_of, slots = equipped_for(slug, info, inv_row, db, raw_dir, out["notes"], report_date)
     out["equipped_source"], out["equipped_as_of"] = src, as_of
     if not slots:
-        out["notes"].append("Equipped gear unknown (under 10 for the Blizzard API and no Mastercraft or "
+        out["notes"].append("Equipped gear unknown (no usable Blizzard API gear and no Mastercraft or "
                             "EllesmereUIBags_Alts gear scan on the box): no suggestions.")
         return out
     if level is None:
@@ -531,7 +543,7 @@ def build(report_date, db_path, raw_dir, inventory_path, ah_path, cfg=None, db=N
                      "): upgrades not checked; goal lines still reported.")
     elif not db.computed:
         notes.append("No Forever client index (run python3 -m waypoint.itemdb --build-cache"
-                     "): AH candidates not searched, class masks and item sets unknown.")
+                     "): no new AH candidates searched (cached prices still used), class masks and item sets unknown.")
     chars = db_characters(db_path, report_date)
     inv_doc = inv_mod.load_doc(inventory_path) if inventory_path else None
     if inv_doc and inv_doc["date"] > report_date:
@@ -545,11 +557,15 @@ def build(report_date, db_path, raw_dir, inventory_path, ah_path, cfg=None, db=N
     except GearError as exc:  # an unusable optional cache never blocks the report
         ah_prices, ah_as_of = None, None
         notes.append(f"AH not checked ({exc}).")
-    if ah_as_of and ah_as_of[:10] > report_date:
-        notes.append(f"AH gear prices are from {ah_as_of[:10]}, after --date {report_date}: not used.")
+    ah_day = _ct_day(ah_as_of) if ah_as_of else None  # as_of is UTC; report dates are CT
+    if ah_as_of and ah_day is None:
+        notes.append("AH not checked (gear price cache has no usable as_of).")
         ah_prices, ah_as_of = None, None
-    if ah_as_of and _days_between(ah_as_of[:10], report_date) > 1:
-        notes.append(f"AH gear prices are from {ah_as_of[:10]} (stale).")
+    elif ah_day and ah_day > report_date:
+        notes.append(f"AH not checked (gear prices are from {ah_day} CT, after --date {report_date}).")
+        ah_prices, ah_as_of = None, None
+    elif ah_day and _days_between(ah_day, report_date) > 1:
+        notes.append(f"AH prices stale (from {ah_day} CT).")
     rewards = load_rewards() if rewards is None else rewards
     rows = []
     for slug in cfg["characters"]:
@@ -568,6 +584,15 @@ def build(report_date, db_path, raw_dir, inventory_path, ah_path, cfg=None, db=N
             "ah_as_of": ah_as_of, "item_data": {"build": db.build, "connector_items": len(db.connector),
                                                 "computed_items": len(db.computed)},
             "weights_note": cfg["weights_note"], "notes": notes, "characters": rows}
+
+
+def _ct_day(as_of):
+    """UTC as_of -> CT date 'YYYY-MM-DD', or None when unparseable."""
+    from . import ah_prices
+    try:
+        return ah_prices.scanned_at_ct(as_of)[:10]
+    except (ah_prices.PricesError, ValueError, TypeError, AttributeError):
+        return None
 
 
 def lines(doc):
@@ -601,15 +626,17 @@ def lines(doc):
         day = doc.get("date") or ""
         if day and r.get("equipped_as_of") and r["equipped_as_of"][:10] < day:
             text += f" [gear as of {r['equipped_as_of'][:10]}]"
-        if any(u["kind"] == "ah" for u in r["upgrades"]) and day and doc.get("ah_as_of") and doc["ah_as_of"][:10] < day:
-            text += f" [AH prices from {doc['ah_as_of'][:10]}]"
+        ah_day = _ct_day(doc["ah_as_of"]) if doc.get("ah_as_of") else None
+        if any(u["kind"] == "ah" for u in r["upgrades"]) and day and ah_day and ah_day < day:
+            text += f" [AH prices from {ah_day}]"
         line = f"{name}: {text}"
         for g in r.get("goals") or []:
             line += f" · {g['text']}"
         out.append(line)
-    if any(n.startswith(("AH not checked", "AH refresh failed", "No Forever")) for n in doc.get("notes", [])):
-        out.append("Gear notes: " + " ".join(n for n in doc["notes"]
-                                              if n.startswith(("AH not checked", "AH refresh failed", "No Forever"))))
+    shown = ("AH not checked", "AH refresh failed", "AH prices stale", "No Forever", "Client index",
+             "Connector export")
+    if any(n.startswith(shown) for n in doc.get("notes", [])):
+        out.append("Gear notes: " + " ".join(n for n in doc["notes"] if n.startswith(shown)))
     return out
 
 

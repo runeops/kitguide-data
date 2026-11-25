@@ -121,6 +121,49 @@ class ItemDbGuards(unittest.TestCase):
         finally:
             shutil.rmtree(tmp)
 
+    def test_explicit_approval_must_be_literal_true_too(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            def opener(*a, **k):
+                raise AssertionError("network used without approval")
+            with self.assertRaises(itemdb.ItemDataError):
+                itemdb.download("b9", tmp, opener=opener, approved="false")
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_approved_download_fetches_missing_tables_and_skips_cached_ones(self):
+        from unittest import mock
+        tmp = tempfile.mkdtemp()
+        try:
+            folder = os.path.join(tmp, "wago-b9")
+            os.makedirs(folder)
+            with open(os.path.join(folder, "Item.csv"), "w", encoding="utf-8") as fh:
+                fh.write("ID,x\n1,2\n")
+            asked = []
+
+            class Resp(io.BytesIO):
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *a):
+                    return False
+
+            def opener(req, timeout):
+                asked.append(req.full_url)
+                return Resp(b"ID,y\n1,3\n")
+            with mock.patch.object(itemdb.time, "sleep"):
+                itemdb.download("b9", tmp, opener=opener, approved=True)
+            self.assertEqual(len(asked), len(itemdb.TABLES) - 1)          # Item.csv was cached
+            self.assertTrue(all("build=b9" in u and u.startswith("https://wago.tools/") for u in asked))
+            self.assertEqual(sorted(os.listdir(folder)), sorted(f"{t}.csv" for t in itemdb.TABLES))
+            def bad(req, timeout):
+                return Resp(b"<html>")
+            os.remove(os.path.join(folder, "ItemSet.csv"))
+            with mock.patch.object(itemdb.time, "sleep"), self.assertRaises(itemdb.ItemDataError):
+                itemdb.download("b9", tmp, opener=bad, approved=True)       # not a CSV: refused
+        finally:
+            shutil.rmtree(tmp)
+
     def test_connector_export_without_a_build_is_not_used(self):
         tmp = tempfile.mkdtemp()
         try:
@@ -377,6 +420,45 @@ class Suggest(unittest.TestCase):
         self.assertNotIn("us-111 AH", self.row(doc)["checked"])
         self.assertTrue(any("after --date" in n for n in doc["notes"]))
 
+    def test_evening_ah_prices_are_the_same_ct_day(self):
+        evening = self.write_ah({"500": {"min_unit": 50000}}, "evening.json", as_of="2026-11-26T02:00:00Z")  # 8 PM CT
+        doc = self.build(ah_path=evening)
+        self.assertIn("us-111 AH", self.row(doc)["checked"])
+        future = self.write_ah({"500": {"min_unit": 50000}}, "future2.json", as_of="2026-11-26T07:00:00Z")  # 1 AM CT
+        doc = self.build(ah_path=future)
+        self.assertNotIn("us-111 AH", self.row(doc)["checked"])
+        self.assertIn("after --date 2026-11-25", gu.lines(doc)[-1])
+        stale = self.write_ah({"500": {"min_unit": 50000}}, "stale2.json", as_of="2026-11-20T15:00:00Z")
+        self.assertIn("AH prices stale (from 2026-11-20 CT)", gu.lines(self.build(ah_path=stale))[-1])
+
+    def test_corrupt_item_index_is_a_note_and_the_connector_still_used(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            cfg = os.path.join(tmp, "gear.json")
+            with open(cfg, "w", encoding="utf-8") as fh:
+                json.dump({"client_build": "b2"}, fh)
+            with open(os.path.join(tmp, "itemdb-b2.json"), "w", encoding="utf-8") as fh:
+                fh.write("[1, 2")
+            conn = os.path.join(tmp, "items.json")
+            with open(conn, "w", encoding="utf-8") as fh:
+                json.dump({"build": "b2", "items": {"1": {"id": 1, "stats": [[5, 1]]}}}, fh)
+            db = itemdb.ItemDB.load(cfg, conn, tmp)
+            self.assertEqual((len(db.connector), db.computed), (1, {}))
+            self.assertTrue(any("unreadable" in n for n in db.notes))
+            with open(conn, "w", encoding="utf-8") as fh:
+                fh.write("[]")                                      # not even a dict
+            self.assertEqual(itemdb.ItemDB.load(cfg, conn, tmp).connector, {})
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_unmapped_api_slot_falls_back_to_the_addon_gear_scan(self):
+        info = dict(gu.db_characters(self.db_path)["testa-shaman"])
+        info["api_gear"] = info["api_gear"] + [{"slot": "Mystery Slot", "id": 1}]
+        row = gu.suggest("testa-shaman", info, {r["slug"]: r for r in self.inv_doc["characters"]}["testa-shaman"],
+                         self.db, CFG, None, [], os.path.join(self.tmp, "raw"), "2026-11-25")
+        self.assertNotEqual(row["equipped_source"], "blizzard-api")
+        self.assertIsNotNone(row["equipped_source"])
+
     def test_checked_names_only_scanned_places(self):
         inv_doc = copy.deepcopy(self.inv_doc)
         for r in inv_doc["characters"]:
@@ -435,6 +517,35 @@ class Direct(unittest.TestCase):
         sets = {9: {"name": "Trio", "items": [1, 2, 3], "thresholds": [2]}}
         row = self.run_suggest(gear, items, {4: {"min_unit": 100}}, sets)
         self.assertEqual(row["upgrades"][0]["breaks_set"], {"name": "Trio", "worn": 3, "lost_bonus_at": 2})
+
+    def test_same_set_two_hander_replacing_two_set_pieces_breaks_the_bonus(self):
+        items = {1: item(1, "Set Hood", 1, [[45, 1]], sub=1), 2: item(2, "Set Mace", 13, [[45, 1]], cls=2, sub=4),
+                 3: item(3, "Set Shield", 14, [[45, 1]], sub=6), 4: item(4, "Set Staff", 17, [[45, 30]], req=45, cls=2, sub=10)}
+        for i in (1, 2, 3, 4):
+            items[i]["set"] = 9
+        gear = [{"slot": "Head", "id": 1}, {"slot": "Main Hand", "id": 2}, {"slot": "Off Hand", "id": 3}]
+        sets = {9: {"name": "Trio", "items": [1, 2, 3, 4], "thresholds": [3]}}    # 3 worn -> 2 after the swap
+        row = self.run_suggest(gear, items, {4: {"min_unit": 100}}, sets)
+        self.assertEqual(row["upgrades"][0]["breaks_set"], {"name": "Trio", "worn": 3, "lost_bonus_at": 3})
+
+    def test_no_off_hand_or_one_hander_beside_a_main_hand_record_without_a_slot(self):
+        conn = {77: {"id": 77, "name": "Partial Mace", "quality": 2, "class": 2, "subclass": 4,
+                     "reqLevel": 40, "stats": [[45, 5]]}}       # no "slot": inv 0
+        items = {3: item(3, "Shield", 14, [[45, 10]], req=45, sub=6),
+                 5: item(5, "Dagger", 13, [[45, 10]], req=45, cls=2, sub=15)}
+        info = {"name": "Testa", "surname": "Shaman", "class": "Shaman", "level": 49,
+                "api_gear": [{"slot": "Main Hand", "id": 77}], "api_taken_at": "2026-11-25 09:00:00"}
+        db = itemdb.ItemDB(items, conn, "test")
+        row = gu.suggest("testa-shaman", info, None, db, self.cfg(), {3: {"min_unit": 100}, 5: {"min_unit": 100}},
+                         [], "/nonexistent", "2026-11-25")
+        self.assertEqual(row["upgrades"], [])
+
+    def test_api_gear_age_boundary(self):
+        items = {1: item(1, "Hood", 1, [[45, 1]], sub=1)}
+        self.assertEqual(self.run_suggest([{"slot": "Head", "id": 1}], items, None,
+                                          taken="2026-11-18 09:00:00")["equipped_source"], "blizzard-api")   # 7 days
+        self.assertIsNone(self.run_suggest([{"slot": "Head", "id": 1}], items, None,
+                                           taken="2026-11-17 09:00:00")["equipped_source"])                # 8 days
 
     def test_no_off_hand_beside_a_main_hand_of_unknown_type(self):
         items = {3: item(3, "Shield", 14, [[45, 10]], req=45, sub=6)}

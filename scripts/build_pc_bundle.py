@@ -189,7 +189,9 @@ roster characters. It opens only `SavedVariables\\Mastercraft.lua` and
 `SavedVariables\\EllesmereUIBags_Alts.lua` (exact names; regular files directly in
 SavedVariables, never a symlink), reads each once, and prints no GUIDs, not even in
 error text. Only roster characters are parsed. A problem in EllesmereUIBags_Alts (the
-cross-check) is a warning, never a failure.
+cross-check) is a warning, never a failure. In both modes an optional `--tracked-characters`
+/ `--tracked-items` override must be a regular file named exactly `tracked_characters.json` /
+`tracked_items.json` (never a symlink); the copies inside the zip are the default.
 
 ```powershell
 & "{PY}" -B "{zip_path}" --inventory --input "{WOW_ACCOUNT}"

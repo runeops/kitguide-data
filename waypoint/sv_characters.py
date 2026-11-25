@@ -470,8 +470,8 @@ def build_characters_full(docs: dict, slug_of, writs=None, tracked_config=None, 
                          "saved it (not logged in with the addons yet, or the name differs)."[:300]}
                 for n, sn in characters if f"{n} {sn}" not in mc and f"{n} {sn}" not in ps]
     warnings += [{"section": "characters", "code": "polestar_name_collision", "text": (
-        f"Polestar saved {len(drop) + 1} entries named {full}: using the newest ({keep!r}), "
-        f"ignoring {', '.join(repr(k) for k in drop)}.")[:300]} for full, keep, drop in collisions]
+        f"Polestar saved {len(drop) + 1} entries named {full}: using the newest, ignoring "
+        f"{len(drop)} older (keys not printed: they can be GUIDs).")[:300]} for full, keep, drop in collisions]
     if tracked is not None:
         warnings += dup_warnings + tracked_items.target_warnings(tracked_config, matched, mc, ps)
     return rows, warnings

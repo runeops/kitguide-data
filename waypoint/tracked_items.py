@@ -88,8 +88,9 @@ def load(path: str | None = None) -> dict:
                                          "exactly one of character / guid")
             key = t.get("character") or t.get("guid")
             if key in who:
+                label = t.get("character") or "one GUID"  # never print a GUID
                 raise TrackedConfigError(f"tracked items config {name}: item {item['item_id']} has two targets "
-                                         f"for {key}")
+                                         f"for {label}")
             who.add(key)
     return doc
 
@@ -97,7 +98,7 @@ def load(path: str | None = None) -> dict:
 def _place_counts(inv, where, area, stamp):
     """-> (counts dict or None when never scanned, scan epoch or None)."""
     t = svc._int(inv.get(stamp), f"{where}.{stamp}", 0)
-    if not t:
+    if not t or inv.get(area) is None:  # a scan time with no saved container proves nothing
         return None, None
     counts = {}
     for item, n in svc._as_map(inv.get(area), f"{where}.{area}").items():
@@ -190,7 +191,7 @@ def target_warnings(config, matched, mc_chars, ps_chars):
         for i, t in enumerate(item["targets"]):
             if (item["item_id"], i) in matched:
                 continue
-            who = t.get("character") or t.get("guid")
+            who = t.get("character") or "a GUID target"  # never print a GUID
             in_data = ((t.get("character") is not None and t["character"] in names)
                        or (t.get("guid") is not None and any(m["guid"] == t["guid"] for m in mc_chars.values())))
             code = "target_character_not_tracked" if in_data else "target_character_not_found"

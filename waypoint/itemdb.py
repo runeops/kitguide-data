@@ -89,7 +89,7 @@ def download(build, cache_dir=CACHE_DIR, opener=urllib.request.urlopen, approved
         path = os.path.join(out, f"{table}.csv")
         if os.path.isfile(path) and os.path.getsize(path) > 0:
             continue
-        if not approved:
+        if approved is not True:  # a literal true only, from config or the caller
             raise ItemDataError(f"{table}.csv for build {build} is not cached and the wago.tools download is not "
                                 "approved (config/gear.json client_tables_download.approved; needs Nathan's OK)")
         req = urllib.request.Request(WAGO.format(table=table, build=build), headers={"User-Agent": USER_AGENT})
@@ -97,9 +97,7 @@ def download(build, cache_dir=CACHE_DIR, opener=urllib.request.urlopen, approved
             data = resp.read()
         if not data.startswith(b"ID,"):
             raise ItemDataError(f"{table}: unexpected download (not a CSV)")
-        with open(path + ".tmp", "wb") as fh:
-            fh.write(data)
-        os.replace(path + ".tmp", path)
+        _atomic_write(path, data)
         time.sleep(1)
     return out
 
@@ -163,10 +161,25 @@ def build_cache(build, cache_dir=CACHE_DIR):
     table_dir = download(build, cache_dir)
     idx = compute_index(table_dir)
     path = os.path.join(cache_dir, f"itemdb-{build}.json")
-    with open(path + ".tmp", "w", encoding="utf-8") as fh:
-        json.dump({"build": build, "items": idx, "sets": compute_sets(table_dir)}, fh, separators=(",", ":"))
-    os.replace(path + ".tmp", path)
+    data = json.dumps({"build": build, "items": idx, "sets": compute_sets(table_dir)}, separators=(",", ":"))
+    _atomic_write(path, data.encode("utf-8"))
     return path, len(idx)
+
+
+def _atomic_write(path, data):
+    """Unique temp file in the same folder, then rename: concurrent builders never share a temp name."""
+    folder = os.path.dirname(os.path.abspath(path))
+    os.makedirs(folder, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
 
 
 def _from_connector(rec):
@@ -193,23 +206,32 @@ class ItemDB:
         build = cfg["client_build"]
         computed, sets = {}, {}
         idx = os.path.join(cache_dir, f"itemdb-{build}.json")
-        if os.path.isfile(idx):
-            with open(idx, encoding="utf-8") as fh:
-                doc = json.load(fh)
-            if doc.get("build") == build:
-                computed = {int(k): v for k, v in doc["items"].items()}
-                sets = {int(k): v for k, v in doc.get("sets", {}).items()}
         connector, notes = {}, []
-        if os.path.isfile(idx) and not computed:
-            notes.append(f"Client index {os.path.basename(idx)} is not marked build {build}: not used.")
+        # Each source is optional and loaded on its own: one broken file never hides the other.
+        if os.path.isfile(idx):
+            try:
+                with open(idx, encoding="utf-8") as fh:
+                    doc = json.load(fh)
+                if doc.get("build") == build:
+                    computed = {int(k): v for k, v in doc["items"].items()}
+                    sets = {int(k): v for k, v in doc.get("sets", {}).items()}
+                else:
+                    notes.append(f"Client index {os.path.basename(idx)} is not marked build {build}: not used.")
+            except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+                computed, sets = {}, {}
+                notes.append(f"Client index {os.path.basename(idx)} unreadable ({type(exc).__name__}): not used.")
         if os.path.isfile(connector_path):
-            with open(connector_path, encoding="utf-8") as fh:
-                doc = json.load(fh)
-            if doc.get("build") != build:
-                # Records from another (or an unnamed) client build never stand in for this build's values.
-                notes.append(f"Connector export is for build {doc.get('build')}, not {build}: not used.")
-            else:
-                connector = {int(k): v for k, v in doc.get("items", {}).items()}
+            try:
+                with open(connector_path, encoding="utf-8") as fh:
+                    doc = json.load(fh)
+                if doc.get("build") != build:
+                    # Records from another (or an unnamed) client build never stand in for this build's values.
+                    notes.append(f"Connector export is for build {doc.get('build')}, not {build}: not used.")
+                else:
+                    connector = {int(k): v for k, v in doc.get("items", {}).items()}
+            except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+                connector = {}
+                notes.append(f"Connector export unreadable ({type(exc).__name__}): not used.")
         db = cls(computed, connector, build, sets)
         db.notes = notes
         return db
@@ -264,6 +286,7 @@ def merge_connector(path, connector_path=CONNECTOR_FILE, client_build=None):
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(doc, fh, indent=1, sort_keys=True)
             fh.write("\n")
+        os.chmod(tmp, 0o644)
         os.replace(tmp, connector_path)
     except BaseException:
         if os.path.exists(tmp):

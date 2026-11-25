@@ -357,6 +357,15 @@ def _emit(doc):
         sys.stdout.flush(); buf.write(data); buf.flush()
 
 
+def check_pc_config_file(path, flag, expected):
+    """PC overrides open only a regular file with the expected name (never an arbitrary path,
+    never through a symlink); the resolved path also passes the credential/config denylist."""
+    check_input_path(path, flag)
+    if (os.path.basename(path) != expected or os.path.islink(path) or not os.path.isfile(path)):
+        raise InputRefused(f"{flag} must be a regular file named {expected}")
+    check_input_path(os.path.realpath(path), flag)
+
+
 def pc_main(argv=None):
     """Read-only PC entry (the zip's __main__): JSON to stdout, writes nothing.
 
@@ -371,6 +380,10 @@ def pc_main(argv=None):
                     help="tracked-characters JSON (default: the copy inside the zip)")
     args = ap.parse_args(argv)
     try:
+        if args.tracked_items:
+            check_pc_config_file(args.tracked_items, "--tracked-items", "tracked_items.json")
+        if args.tracked_characters:
+            check_pc_config_file(args.tracked_characters, "--tracked-characters", "tracked_characters.json")
         doc = build(args.date, args.input, tracked_items_path=args.tracked_items,
                     tracked_characters_path=args.tracked_characters)
     except (InputRefused, SavedVariablesError, sv_characters.DataError, SchemaError) + _late_errors() as exc:

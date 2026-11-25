@@ -14,8 +14,8 @@ The output names input files only (`SavedVariables/Mastercraft.lua`), never
 the folder path. It writes no files: run from the zip it compiles in memory,
 and `-B` stops `.pyc` files in any case.
 
-- File: `waypoint-pc.zip` (187137 bytes, stored, not compressed)
-- sha256: `2605b8f0e1454b6a839a8680f99edb671f4c804d29effd4c4eb05b952ed9a540`
+- File: `waypoint-pc.zip` (188217 bytes, stored, not compressed)
+- sha256: `c23ee60851626cff8e5e7c6582a200ef852ca1d1d2417731ae8db6c5eabddca3`
 - Install location: `$env:USERPROFILE\Waypoint\engine\waypoint-pc.zip` (copy the zip only; do not unzip)
 - Built by `python3 scripts/build_pc_bundle.py` (reproducible; `--check` verifies).
 
@@ -81,7 +81,9 @@ roster characters. It opens only `SavedVariables\Mastercraft.lua` and
 `SavedVariables\EllesmereUIBags_Alts.lua` (exact names; regular files directly in
 SavedVariables, never a symlink), reads each once, and prints no GUIDs, not even in
 error text. Only roster characters are parsed. A problem in EllesmereUIBags_Alts (the
-cross-check) is a warning, never a failure.
+cross-check) is a warning, never a failure. In both modes an optional `--tracked-characters`
+/ `--tracked-items` override must be a regular file named exactly `tracked_characters.json` /
+`tracked_items.json` (never a symlink); the copies inside the zip are the default.
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe" -B "$env:USERPROFILE\Waypoint\engine\waypoint-pc.zip" --inventory --input "<WOW>\_forever_\WTF\Account\<ACCOUNT>"

@@ -290,12 +290,18 @@ class BlizzardPull(unittest.TestCase):
             os.makedirs(os.path.join(gear, '2026-01-01.json'))           # a folder named like a report
             open(os.path.join(gear, '2026-02-31.json'), 'w').write('{}')  # not a real date
             with open(os.path.join(gear, '2026-11-20.json'), 'w') as fh:  # recent file, 40-day-old gear
-                json.dump({"characters": [{"equipped_as_of": "2026-10-14 09:00 CT"}]}, fh)
+                json.dump({"characters": [{"equipped_source": "blizzard-api", "equipped_as_of": "2026-10-14 09:00 CT"}]}, fh)
             with open(os.path.join(gear, '2026-11-21.json'), 'w') as fh:
-                json.dump({"characters": [{"equipped_as_of": "2026-11-20 09:00 CT"}]}, fh)
+                json.dump({"characters": [{"equipped_source": "Mastercraft", "equipped_as_of": "2026-10-01 09:00 CT"},
+                                          {"equipped_source": "blizzard-api", "equipped_as_of": "2026-11-20 09:00 CT"}]}, fh)
+            with open(os.path.join(gear, '2026-11-19.json'), 'w') as fh:  # odd shape ahead of an expired one
+                json.dump({"characters": 1}, fh)
+            with open(os.path.join(gear, '2026-10-01.json'), 'w') as fh:
+                fh.write('{broken')
             now = datetime.datetime(2026, 11, 23, tzinfo=m.CT)
-            self.assertEqual(m.prune_gear_reports(days=30, now=now), ['2026-11-20.json'])
-            self.assertEqual(sorted(os.listdir(gear)), ['2026-01-01.json', '2026-02-31.json', '2026-11-21.json'])
+            self.assertEqual(m.prune_gear_reports(days=30, now=now), ['2026-10-01.json', '2026-11-20.json'])
+            self.assertEqual(sorted(os.listdir(gear)),
+                             ['2026-01-01.json', '2026-02-31.json', '2026-11-19.json', '2026-11-21.json'])
 
     def test_cleanup_strips_guildmate_raw_and_writes_journey_summary(self):
         m = load()

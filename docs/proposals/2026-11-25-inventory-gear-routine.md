@@ -1,8 +1,8 @@
 # Proposed changes: inventory + gear upgrades in the daily report (needs Nathan's OK)
 
-Branch `ledger/inventory-gear-upgrades`. Nothing below is applied yet: the
-routine prompt and WAYPOINT.md change only with Nathan's OK (WAYPOINT.md Hard
-rules). The new PC zip also needs his OK before it is copied to the PC.
+Branch `ledger/inventory-gear-upgrades`. Section 0 (wago.tools) is approved and
+applied in config/gear.json. Nothing else below is applied yet: the routine prompt
+and WAYPOINT.md change only with Nathan's OK (WAYPOINT.md Hard rules). The new PC zip also needs his OK before it is copied to the PC.
 
 ## 0. New network source: APPROVED (Nathan, card, 2026-11-25 12:26 CT)
 
@@ -28,7 +28,7 @@ Inventory and gear (after import_snapshot):
   (exit 0 ok; 2 bad input, nothing written; 3 file written but the DB append failed - not fatal.
   A stderr WARNING "different content at an existing scan time" means the row was not updated.)
 - PC offline: skip the PC step (or import the offline output: it never replaces that day's
-  good scan). gear_upgrades uses the newest earlier inventory file whose
+  good scan). gear_upgrades uses the newest inventory file on or before the date whose
   pc_status is "ok" and prints its date.
 - Always: python3 -m waypoint.gear_upgrades --date <date> --fetch-ah --lines
   It never fails because the AH is down (it adds a note and uses the previous gear price cache).

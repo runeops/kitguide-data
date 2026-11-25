@@ -275,6 +275,21 @@ class Inputs(unittest.TestCase):
         a = by_slug(build(inp))["testa-shaman"]
         self.assertEqual(a["places"]["bags"]["status"], "unscanned")
 
+    def test_mail_entry_key_never_reaches_a_warning(self):
+        inp = self.copy("Mastercraft.lua", "EllesmereUIBags_Alts.lua")
+        self.edit(inp, "EllesmereUIBags_Alts.lua", '{ ["e"] = "8170,20", ["x"] = 1795999999 },',
+                  '["Player-0000-0000E777"] = 5,')
+        doc = build(inp)
+        self.assertIn("crosscheck_entry_skipped", [w["code"] for w in doc["warnings"]])
+        self.assertNotIn("Player-", json.dumps(doc))
+
+    def test_bad_optional_time_is_a_warning_and_mastercraft_kept(self):
+        inp = self.copy("Mastercraft.lua", "EllesmereUIBags_Alts.lua")
+        self.edit(inp, "EllesmereUIBags_Alts.lua", '["bankAt"] = 1795276900,', '["bankAt"] = 99999999999999999,')
+        doc = build(inp)
+        self.assertIn("crosscheck_entry_skipped", [w["code"] for w in doc["warnings"]])
+        self.assertEqual(by_slug(doc)["testa-shaman"]["found_in"], ["Mastercraft"])
+
     def test_false_backpack_is_unscanned(self):
         inp = self.copy("EllesmereUIBags_Alts.lua")
         self.edit(inp, "EllesmereUIBags_Alts.lua", '[0] = { ["size"] = 16, ["items"] = "1:2504,1,!" },', '[0] = false,')
@@ -418,6 +433,13 @@ class Cli(unittest.TestCase):
         with open(os.path.join(out, "2026-11-26.json"), "w", encoding="utf-8") as fh:
             json.dump({"format": inv.FORMAT, "schema_version": inv.VERSION, "pc_status": "ok"}, fh)
         self.assertEqual(inv.latest(out, "2026-11-26"), os.path.join(out, f"{DATE}.json"))
+
+    def test_latest_skips_a_misdated_file(self):
+        out = os.path.join(self.tmp, "inv")
+        self.assertEqual(run("--date", DATE, "--input", FIX, "--tracked-characters", ROSTER, "--out", out,
+                             "--no-db")[0], 0)
+        shutil.copy(os.path.join(out, f"{DATE}.json"), os.path.join(out, "2026-11-27.json"))  # says 11-25 inside
+        self.assertEqual(inv.latest(out, "2026-11-27"), os.path.join(out, f"{DATE}.json"))
 
     def test_gear_only_change_at_same_scan_time_is_reported(self):
         out = os.path.join(self.tmp, "inv")
