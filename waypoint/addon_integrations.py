@@ -38,7 +38,7 @@ import tempfile
 from datetime import date, timedelta
 
 from . import sv_characters as svc
-from .lua_sv import SavedVariablesError, parse_bytes, read_capped
+from .lua_sv import SavedVariablesError, parse_bytes, parse_text, read_capped
 from .schema_check import SchemaError, validate_or_raise
 from .tracked_items import TrackedConfigError, load_characters
 
@@ -278,7 +278,15 @@ def _open_sv(path, addon, warnings, per_character=False):
     """-> (doc or None, source or None). Failures append a warning and return None."""
     try:
         raw = read_capped(path)
-        doc = parse_bytes(raw, os.path.basename(path))
+        name = os.path.basename(path)
+        try:
+            doc = parse_bytes(raw, name)
+        except SavedVariablesError as exc:
+            # Live Auctionator.lua stores raw CBOR bytes; the file is not UTF-8.
+            if name == "Auctionator.lua" and "not UTF-8" in str(exc):
+                doc = parse_text(raw.decode("latin-1"))
+            else:
+                raise
         modified = svc.ct_time(int(os.path.getmtime(path)))
         if not modified:
             _note(warnings, f"{_code(addon)}_mtime",
@@ -491,8 +499,13 @@ def parse_craftmans(doc, index, warnings):
         _note(warnings, "craftmans_unreadable", f"Craftman's Helper skipped: {_safe_error(exc)}")
         return out
     buckets = {}
-    for key, row in chars.items():
+    nested = chars.get("characters") if isinstance(chars.get("characters"), dict) else {}
+    for key, row in list(chars.items()) + list(nested.items()):
+        if key == "characters":
+            continue
         who = match_key(key, index)
+        if not who and isinstance(row, dict) and isinstance(row.get("name"), str) and isinstance(row.get("surname"), str):
+            who = index.get((row["name"].lower(), row["surname"].lower()))
         if not who or not isinstance(row, dict):
             continue
         buckets.setdefault(slug_of(*who), {}).update(row)
@@ -547,16 +560,27 @@ def parse_polestar_char(doc, warnings, slug):
         _note(warnings, "polestar_unreadable",
               f"Polestar guides for {slug} skipped: {_safe_error(exc)}")
         return None
+    # Live Polestar  (2026-11-25): recentGuides is under ui, started under flags,
+    # and the current guide is db.guide. Older saves used the top-level keys.
+    ui = db.get("ui") if isinstance(db.get("ui"), dict) else {}
+    flags = db.get("flags") if isinstance(db.get("flags"), dict) else {}
+    recent_src = db.get("recentGuides")
+    if recent_src is None:
+        recent_src = ui.get("recentGuides")
     recent = []
-    for g in _as_list(db.get("recentGuides")):
+    for g in _as_list(recent_src):
         if isinstance(g, str) and g and len(g) <= 200:
             recent.append(scrub(g))
-    started = _pairs(db.get("started"))
+    started_src = db.get("started")
+    if started_src is None:
+        started_src = flags.get("started")
+    started = _pairs(started_src)
+    last = recent[0] if recent else (scrub(db["guide"]) if isinstance(db.get("guide"), str) and db["guide"] else None)
     return {
         "status": "ok",
         "recent_guides": recent[:8],
         "started": len(started),
-        "last_guide": recent[0] if recent else None,
+        "last_guide": last,
     }
 
 
