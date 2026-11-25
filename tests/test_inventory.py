@@ -45,7 +45,7 @@ class Build(unittest.TestCase):
         text = json.dumps(self.doc)
         self.assertNotIn("Testy", text)          # in Mastercraft, not in the roster
         self.assertNotIn("Testu", text)          # pre-0.10 EUI key, no full name
-        self.assertNotIn("Player-0000", text)    # GUIDs join the addons but are never output
+        self.assertNotIn("Player-0000", text)    # GUIDs are never output
 
     def test_mastercraft_first_then_ellesmere(self):
         a = self.rows["testa-shaman"]["places"]
@@ -71,10 +71,12 @@ class Build(unittest.TestCase):
         bank = [d for d in dis if d["place"] == "bank"]
         self.assertEqual(bank, [{"place": "bank", "item_id": 8170, "mastercraft": 500, "ellesmere": 20,
                                  "mastercraft_scanned_ct": "2026-11-21 10:00 CT",
-                                 "ellesmere_scanned_ct": "2026-11-21 10:01 CT"}])
+                                 "ellesmere_scanned_ct": "2026-11-21 10:01 CT", "newer": "EllesmereUIBags_Alts"}])
         eq = [d for d in dis if d["place"] == "equipped"]
         self.assertEqual(eq, [{"place": "equipped", "item_id": 279855, "slot_id": 15,
-                               "mastercraft_item_id": None, "ellesmere_item_id": 279855}])
+                               "mastercraft_item_id": None, "ellesmere_item_id": 279855,
+                               "mastercraft_scanned_ct": "2026-11-22 20:00 CT",
+                               "ellesmere_scanned_ct": "2026-11-22 20:01 CT"}])
         self.assertFalse([d for d in dis if d["place"] == "bags"])  # 40 = 20 + 20 across two EUI slots
 
     def test_item_total(self):
@@ -86,6 +88,40 @@ class Build(unittest.TestCase):
         b["places"]["mail"] = {"status": "unscanned", "source": None, "scanned_ct": None, "items": None}
         t = inv.item_total(b, 8170)
         self.assertEqual((t["total"], t["status"]), (540, "partial"))
+
+
+class Merge(unittest.TestCase):
+    def place(self, t, counts):
+        return {"scanned": t, "counts": counts}
+
+    def eui(self, **places):
+        base = {p: {"scanned": None, "counts": None} for p in inv.PLACES}
+        base.update(places)
+        return {"places": base, "equipped": None, "seen": 1}
+
+    def test_ellesmere_fills_bank_and_mail(self):
+        row = inv.merge_character("A", "B", "a-b", None, self.eui(bank=self.place(1795276900, {8170: 30}),
+                                                                   mail=self.place(1795276900, {8170: 5})))
+        self.assertEqual(row["places"]["bank"]["source"], "EllesmereUIBags_Alts")
+        self.assertEqual(inv.item_total(row, 8170)["bank"], 30)
+        self.assertEqual(row["places"]["bags"]["status"], "unscanned")
+
+    def test_tracked_item_never_truncated(self):
+        mc = {"inv": {"bags": {i: 1 for i in range(1, 60)} | {8170: 9}, "bagsScanned": 1795399200}}
+        eui = self.eui(bags=self.place(1795399300, {i: 2 for i in range(1, 60)} | {8170: 4}))
+        row = inv.merge_character("A", "B", "a-b", mc, eui, priority=frozenset({8170}))
+        self.assertEqual(len(row["disagreements"]), inv.MAX_DISAGREEMENTS)
+        self.assertEqual(row["disagreements"][0]["item_id"], 8170)
+        self.assertEqual(row["disagreements_truncated"], 60 - inv.MAX_DISAGREEMENTS)
+
+    def test_schema_rejects_ok_place_without_items(self):
+        doc = build()
+        doc["characters"][0]["places"]["bank"]["items"] = None
+        self.assertTrue(errors_for(doc, load_schema(inv.SCHEMA)))
+        doc = build()
+        d = doc["characters"][0]["disagreements"][0]
+        d.pop("ellesmere")
+        self.assertTrue(errors_for(doc, load_schema(inv.SCHEMA)))
 
 
 class Inputs(unittest.TestCase):
@@ -120,15 +156,88 @@ class Inputs(unittest.TestCase):
             with self.assertRaises(InputRefused):
                 inv.build(DATE, os.path.join(self.tmp, bad), ROSTER)
 
-    def test_bad_item_string_fails_loudly(self):
-        inp = self.copy("Mastercraft.lua", "EllesmereUIBags_Alts.lua")
-        p = os.path.join(inp, "SavedVariables", "EllesmereUIBags_Alts.lua")
+    def edit(self, inp, name, old, new):
+        p = os.path.join(inp, "SavedVariables", name)
         with open(p, encoding="utf-8") as fh:
-            text = fh.read().replace('"1:8170,20;', '"1:notanitem;')
+            text = fh.read()
+        self.assertIn(old, text)
         with open(p, "w", encoding="utf-8") as fh:
-            fh.write(text)
+            fh.write(text.replace(old, new))
+
+    def test_bad_crosscheck_entry_is_a_warning_not_a_failure(self):
+        inp = self.copy("Mastercraft.lua", "EllesmereUIBags_Alts.lua")
+        self.edit(inp, "EllesmereUIBags_Alts.lua", '"1:8170,20;', '"1:notanitem;')
+        doc = build(inp)
+        self.assertIn("crosscheck_entry_skipped", [w["code"] for w in doc["warnings"]])
+        a = by_slug(doc)["testa-shaman"]
+        self.assertEqual(a["found_in"], ["Mastercraft"])            # Mastercraft data kept
+        self.assertIn({"item_id": 8170, "count": 500}, a["places"]["bank"]["items"])
+        self.assertNotIn("Player-0000", json.dumps(doc))
+
+    def test_unreadable_crosscheck_file_is_a_warning(self):
+        inp = self.copy("Mastercraft.lua", "EllesmereUIBags_Alts.lua")
+        self.edit(inp, "EllesmereUIBags_Alts.lua", '["schema"] = 1,', '["schema"] = = 1,')
+        doc = build(inp)
+        self.assertEqual(doc["pc_status"], "ok")
+        self.assertIn("crosscheck_unreadable", [w["code"] for w in doc["warnings"]])
+        self.assertEqual([s["addon"] for s in doc["sources"]], ["Mastercraft"])
+
+    def test_untracked_bad_entry_is_never_parsed(self):
+        inp = self.copy("Mastercraft.lua", "EllesmereUIBags_Alts.lua")
+        self.edit(inp, "EllesmereUIBags_Alts.lua", '"1:2504,1,!"', '"1:junk"')  # Testi Hunter's bags
+        doc = inv.build(DATE, inp, self.roster(["Testa", "Shaman"]))
+        self.assertEqual([w["code"] for w in doc["warnings"]], [])
+
+    def roster(self, *people):
+        p = os.path.join(self.tmp, "roster.json")
+        with open(p, "w", encoding="utf-8") as fh:
+            json.dump({"format": "waypoint-tracked-characters", "schema_version": 1,
+                       "characters": [{"name": n, "surname": s} for n, s in people]}, fh)
+        return p
+
+    def test_errors_never_name_a_guid(self):
+        inp = self.copy("Mastercraft.lua")
+        self.edit(inp, "Mastercraft.lua", '["Player-0000-0000E009"] = {\n\t\t\t["name"] = "Testy",',
+                  '["Player-0000-0000E009"] = 5, ["X"] = {\n\t\t\t["name"] = "Testy",')
+        with self.assertRaises(Exception) as cm:
+            build(inp)
+        self.assertIn("entry #", str(cm.exception))
+        self.assertNotIn("Player-", str(cm.exception))
+        code, out, err = run("--date", DATE, "--input", inp, "--tracked-characters", ROSTER, "--stdout")
+        self.assertEqual((code, out), (2, ""))
+        self.assertNotIn("Player-", err)
+
+    def test_empty_bag_table_is_unscanned(self):
+        # EllesmereUIBags_Alts resets bags to {} on load: no backpack (bag 0) saved = not scanned.
+        inp = self.copy("EllesmereUIBags_Alts.lua")
+        self.edit(inp, "EllesmereUIBags_Alts.lua", '[0] = { ["size"] = 16, ["items"] = "1:2504,1,!" },', '')
+        h = by_slug(build(inp))["testi-hunter"]
+        self.assertEqual(h["places"]["bags"]["status"], "unscanned")
+
+    def test_duplicate_names_keep_newest_and_warn(self):
+        inp = self.copy("Mastercraft.lua", "EllesmereUIBags_Alts.lua")
+        self.edit(inp, "EllesmereUIBags_Alts.lua", '["Testu-Normal"] = {',
+                  '["Player-0000-0000E0FF"] = { ["name"] = "Testi Hunter", ["lastSeen"] = 1700000000,'
+                  ' ["bags"] = { [0] = { ["size"] = 4, ["items"] = "1:9999,7" } } },\n\t\t["Testu-Normal"] = {')
+        doc = build(inp)
+        self.assertIn("duplicate_name", [w["code"] for w in doc["warnings"]])
+        h = by_slug(doc)["testi-hunter"]
+        self.assertEqual(h["places"]["bags"]["items"], [{"item_id": 2504, "count": 1}])  # newer entry, not merged
+
+    def test_symlinked_saved_variables_refused(self):
+        inp = self.copy("Mastercraft.lua")
+        target = os.path.join(self.tmp, "elsewhere.lua")
+        shutil.copy(os.path.join(FIX, "SavedVariables", "EllesmereUIBags_Alts.lua"), target)
+        os.symlink(target, os.path.join(inp, "SavedVariables", "EllesmereUIBags_Alts.lua"))
         with self.assertRaises(inv.InventoryError):
             build(inp)
+
+    def test_zero_counts_are_dropped(self):
+        inp = self.copy("EllesmereUIBags_Alts.lua")
+        self.edit(inp, "EllesmereUIBags_Alts.lua", '"1:2504,1,!"', '"1:2504,1,!;2:6948,0"')
+        doc = build(inp)
+        self.assertEqual(errors_for(doc, load_schema(inv.SCHEMA)), [])
+        self.assertEqual(by_slug(doc)["testi-hunter"]["places"]["bags"]["items"], [{"item_id": 2504, "count": 1}])
 
     def test_decode_enc(self):
         self.assertEqual(inv.decode_enc("14774,1,!item:14774::::", "x"), (14774, 1))
@@ -168,6 +277,10 @@ class Cli(unittest.TestCase):
         self.assertIn("written", msg)
         rows = self.rows()
         self.assertEqual([(r[0], r[1], r[2]) for r in rows], [("Testa", "pc-inventory", "2026-11-22 20:00:00")])
+        with open(os.path.join(out, f"{DATE}.json"), encoding="utf-8") as fh:
+            saved = json.load(fh)
+        self.assertNotIn("Testi", json.dumps(saved))     # a guildmate in the DB: dropped before the file
+        self.assertIn("rows_dropped", [w["code"] for w in saved["warnings"]])
         extra = json.loads(rows[0][4])
         self.assertEqual(extra["inventory"]["places"]["bank"]["items"][1], {"item_id": 8170, "count": 500})
         self.assertNotIn("Player-0000", rows[0][4])
@@ -189,6 +302,42 @@ class Cli(unittest.TestCase):
         code, _, err = run("--date", "2026-11-26", "--pc-json", pc, "--out", out, "--no-db")
         self.assertEqual(code, 2)
         self.assertIn("is not --date 2026-11-26", err)
+
+    def test_inventory_rows_never_become_the_companion_latest(self):
+        con = sqlite3.connect(self.db)
+        con.execute("INSERT INTO snapshots(character_id, taken_at, source, level, gold_copper) "
+                    "VALUES (1, '2026-11-22 19:00:00', 'blizzard-api', 49, 100)")
+        con.commit(); con.close()
+        out = os.path.join(self.tmp, "inv")
+        self.assertEqual(run("--date", DATE, "--input", FIX, "--tracked-characters", ROSTER, "--out", out,
+                             "--db", self.db)[0], 0)
+        con = sqlite3.connect(self.db)
+        try:
+            latest = con.execute("SELECT source, level FROM v_companion_latest WHERE character_id=1").fetchone()
+        finally:
+            con.close()
+        self.assertEqual(latest, ("blizzard-api", 49))   # the newer pc-inventory row has no level
+
+    def test_changed_content_at_same_scan_time_is_reported_not_updated(self):
+        out = os.path.join(self.tmp, "inv")
+        args = ["--date", DATE, "--input", FIX, "--tracked-characters", ROSTER, "--out", out, "--db", self.db]
+        self.assertEqual(run(*args)[0], 0)
+        con = sqlite3.connect(self.db)
+        con.execute("UPDATE snapshots SET extra_json = json_set(extra_json, '$.inventory.missing.x', 'y')")
+        con.commit(); con.close()
+        code, msg, err = run(*args)
+        self.assertEqual(code, 0)
+        self.assertIn("different content at an existing scan time", err)
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_latest_skips_offline_days(self):
+        out = os.path.join(self.tmp, "inv")
+        self.assertEqual(run("--date", DATE, "--input", FIX, "--tracked-characters", ROSTER, "--out", out,
+                             "--no-db")[0], 0)
+        self.assertEqual(run("--date", "2026-11-26", "--input", os.path.join(self.tmp, "gone"),
+                             "--tracked-characters", ROSTER, "--out", out, "--no-db")[0], 0)
+        self.assertTrue(os.path.isfile(os.path.join(out, "2026-11-26.json")))
+        self.assertEqual(inv.latest(out, "2026-11-26"), os.path.join(out, f"{DATE}.json"))
 
     def test_missing_db_is_exit_3_and_file_kept(self):
         out = os.path.join(self.tmp, "inv")

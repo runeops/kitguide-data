@@ -8,14 +8,20 @@ Format ``waypoint-inventory`` schema_version 1 (contract/v1/inventory.schema.jso
 A separate format from the daily snapshot (v3 stays unchanged, so an older PC
 zip keeps working for the daily snapshot).
 
-Only three files are opened from ``--input``, by exact name:
-``SavedVariables/Mastercraft.lua`` (MastercraftDB), ``SavedVariables/Polestar.lua``
-(names only, for characters Mastercraft has not saved) and
-``SavedVariables/EllesmereUIBags_Alts.lua`` (EllesmereUIBagsAltsDB). Nothing
-else in the folder is read, so Config.wtf and other account files are never
-touched. Only the tracked characters (config/tracked_characters.json, Nathan's
-roster) are output; guildmates never appear in SavedVariables and are never
-stored. GUIDs are used to join the two addons and are never output.
+Only two files are opened from ``--input``, by exact name, and only when each is a
+regular file directly inside ``SavedVariables/`` (no symlink or other alias):
+``SavedVariables/Mastercraft.lua`` (MastercraftDB) and
+``SavedVariables/EllesmereUIBags_Alts.lua`` (EllesmereUIBagsAltsDB). Each is read
+once (byte cap enforced) and the same bytes are hashed and parsed. Nothing else in
+the folder is read, so Config.wtf and other account files are never touched.
+
+Only the tracked characters (config/tracked_characters.json, Nathan's roster) are
+parsed and output; guildmates never appear in SavedVariables, and the box side
+drops any row whose waypoint.db owner is not Nathan before anything is written.
+The two addons are joined by the saved full name ("First Last"). When one addon
+saved two entries with that name (a deleted and recreated character), the newest
+is kept and a ``duplicate_name`` warning is written; the two are never merged.
+GUIDs are never output, not even in error text (entries are named by position).
 
 Formats (addon sources on the box):
   MastercraftDB.inv[GUID] = {bags={[itemID]=n}, bagsScanned, bank={...}, bankScanned,
@@ -28,12 +34,23 @@ Formats (addon sources on the box):
       (research/euibags-alts/src, EllesmereUIBags_Alts 0.12.0 Core/DB.lua + Core/Keys.lua)
 
 Merge: bags/bank/mail come from Mastercraft when it scanned that place, else
-from EllesmereUIBags_Alts; auctions come from EllesmereUIBags_Alts only. When
-both scanned a place, every item whose counts differ is listed in
-``disagreements`` with both scan times (a difference usually means one addon
-scanned later). Equipped gear: Mastercraft's gear scan, else
-EllesmereUIBags_Alts' equipped container; differing slots are listed too. A
-place no addon scanned is ``unscanned`` (unknown), never an empty list.
+from EllesmereUIBags_Alts; auctions come from EllesmereUIBags_Alts only (Nathan's
+choice: Mastercraft first). When both scanned a place, every item whose counts
+differ is listed in ``disagreements`` with both scan times and which scan is
+``newer`` (a difference usually means one addon scanned later). Tracked items
+(config/tracked_items.json, e.g. Rugged Leather) are listed first and never cut by
+the MAX_DISAGREEMENTS cap. Equipped gear: Mastercraft's gear scan, else
+EllesmereUIBags_Alts' equipped container; differing slots are listed too, with
+both scan times. A place no addon scanned is ``unscanned`` (unknown), never an
+empty list. EllesmereUIBags_Alts resets ``bags`` to {} on every load, so its bags
+count as scanned only when the backpack (bag 0) is saved. Its ``mailIncoming``
+(mail an own character sent, not yet read) is added to mail, as the addon's own
+totals do (Collect/Mail.lua clears it when the inbox is read).
+
+EllesmereUIBags_Alts is the cross-check: an entry it saved in a shape this module
+does not know becomes a ``crosscheck_entry_skipped`` warning (that character then
+uses Mastercraft only), and an unreadable file a ``crosscheck_unreadable`` warning;
+neither stops the scan.
 """
 from __future__ import annotations
 
@@ -47,7 +64,7 @@ import sys
 import tempfile
 
 from . import sv_characters as svc
-from .lua_sv import SavedVariablesError, parse_file
+from .lua_sv import SavedVariablesError, parse_bytes, read_capped
 from .schema_check import SchemaError, validate_or_raise
 
 FORMAT, VERSION, SCHEMA = "waypoint-inventory", 1, "v1/inventory.schema.json"
@@ -55,8 +72,7 @@ LIVE_ROOT = "/workspace/waypoint"
 DEFAULT_OUT = os.path.join(LIVE_ROOT, "snapshots", "inventory")
 DEFAULT_DB = os.path.join(LIVE_ROOT, "waypoint.db")
 DB_SOURCE = "pc-inventory"
-SV_FILES = (("Mastercraft", "Mastercraft.lua"), ("Polestar", "Polestar.lua"),
-            ("EllesmereUIBags_Alts", "EllesmereUIBags_Alts.lua"))
+SV_FILES = (("Mastercraft", "Mastercraft.lua"), ("EllesmereUIBags_Alts", "EllesmereUIBags_Alts.lua"))
 PLACES = ("bags", "bank", "mail", "auctions")
 MC_PLACES = (("bags", "bagsScanned"), ("bank", "bankScanned"), ("mail", "mailScanned"))
 MAX_DISAGREEMENTS = 40
@@ -115,7 +131,7 @@ def _container_counts(container, where, counts, slots=None):
         item, n = decode_enc(enc, f"{where}.items[{slot}]")
         if slots is not None:
             slots[int(slot)] = item
-        else:
+        elif n:
             counts[item] = counts.get(item, 0) + n
 
 
@@ -124,64 +140,94 @@ def _eui_list_counts(entries, where, counts):
         if not isinstance(e, dict):
             raise InventoryError(f"{where}[{i}]: expected a table")
         item, n = decode_enc(e.get("e"), f"{where}[{i}].e")
-        counts[item] = counts.get(item, 0) + n
+        if n:
+            counts[item] = counts.get(item, 0) + n
 
 
-def ellesmere_chars(doc):
-    """-> {full name: {"places": {...}, "equipped": {...}|None, "guid": key}}."""
+def _eui_char(c, full):
+    """One EllesmereUIBagsAltsDB.chars entry -> {"places", "equipped", "seen"}. Raises InventoryError."""
+    where = f"EllesmereUIBagsAltsDB.chars[{full}]"
+    seen = svc._int(c.get("lastSeen"), f"{where}.lastSeen", 0) or None
+    places = {}
+    bag_map = svc._as_map(c.get("bags"), f"{where}.bags") if c.get("bags") is not None else {}
+    # The addon resets bags to {} on load (Core/DB.lua SanitizeChar): only a saved backpack
+    # (bag 0) proves a bag scan.
+    if seen and any(str(k) == "0" for k in bag_map):
+        bags = {}
+        for bag, cont in bag_map.items():
+            _container_counts(cont, f"{where}.bags[{bag}]", bags)
+        places["bags"] = {"scanned": seen, "counts": bags}
+    else:
+        places["bags"] = {"scanned": None, "counts": None}
+    bank_at = svc._int(c.get("bankAt"), f"{where}.bankAt", 0) or None
+    if c.get("bank") is not None and bank_at:
+        bank = {}
+        for tab, cont in svc._as_map(c["bank"], f"{where}.bank").items():
+            _container_counts(cont, f"{where}.bank[{tab}]", bank)
+        places["bank"] = {"scanned": bank_at, "counts": bank}
+    else:
+        places["bank"] = {"scanned": None, "counts": None}
+    mail = c.get("mail") if isinstance(c.get("mail"), dict) else None
+    mail_at = svc._int((mail or {}).get("scannedAt") or c.get("mailAt"), f"{where}.mailAt", 0) or None
+    if mail is not None and mail_at:
+        counts = {}
+        _eui_list_counts(mail.get("items"), f"{where}.mail.items", counts)
+        _eui_list_counts(c.get("mailIncoming"), f"{where}.mailIncoming", counts)
+        places["mail"] = {"scanned": mail_at, "counts": counts}
+    else:
+        places["mail"] = {"scanned": None, "counts": None}
+    auc = c.get("auctions") if isinstance(c.get("auctions"), dict) else None
+    auc_at = svc._int((auc or {}).get("scannedAt"), f"{where}.auctions.scannedAt", 0) or None
+    if auc is not None and auc_at:
+        counts = {}
+        _eui_list_counts(auc.get("items"), f"{where}.auctions.items", counts)
+        places["auctions"] = {"scanned": auc_at, "counts": counts}
+    else:
+        places["auctions"] = {"scanned": None, "counts": None}
+    equipped = None
+    if isinstance(c.get("equipped"), dict) and c["equipped"].get("items"):
+        slots = {}
+        _container_counts(c["equipped"], f"{where}.equipped", None, slots)
+        equipped = {"scanned": seen, "slots": {s: i for s, i in slots.items() if s in _EUI_SLOT_TO_SV}}
+    return {"places": places, "equipped": equipped, "seen": seen or 0}
+
+
+def ellesmere_chars(doc, wanted=None, warnings=None):
+    """-> {full name: {"places", "equipped", "seen"}} for the names in `wanted` (all when None).
+    With a `warnings` list, an entry in an unknown shape is skipped with a warning; without
+    one it raises InventoryError. Entries are named by name or position, never by key (a GUID)."""
     db = doc.get("EllesmereUIBagsAltsDB")
     if db is None:
         return {}
     db = svc._as_map(db, "EllesmereUIBagsAltsDB")
     out = {}
-    for key, c in svc._as_map(db.get("chars"), "EllesmereUIBagsAltsDB.chars").items():
+    for n, c in enumerate(svc._as_map(db.get("chars"), "EllesmereUIBagsAltsDB.chars").values(), 1):
         if not isinstance(c, dict):
-            raise InventoryError(f"EllesmereUIBagsAltsDB.chars[{key!r}]: expected a table")
+            if warnings is None:
+                raise InventoryError(f"EllesmereUIBagsAltsDB.chars entry #{n}: expected a table")
+            continue  # cannot tell whose entry it is: not one we would read anyway
         name = c.get("name")
         if not isinstance(name, str) or " " not in name.strip():
             continue  # pre-0.10 entry or a non-Forever name: no full name to match on
         full = name.strip()
-        where = f"EllesmereUIBagsAltsDB.chars[{full}]"
-        seen = svc._int(c.get("lastSeen"), f"{where}.lastSeen", 0) or None
-        places = {}
-        bags = {}
-        if c.get("bags") is not None:
-            for bag, cont in svc._as_map(c["bags"], f"{where}.bags").items():
-                _container_counts(cont, f"{where}.bags[{bag}]", bags)
-            places["bags"] = {"scanned": seen, "counts": bags}
-        else:
-            places["bags"] = {"scanned": None, "counts": None}
-        bank_at = svc._int(c.get("bankAt"), f"{where}.bankAt", 0) or None
-        if c.get("bank") is not None and bank_at:
-            bank = {}
-            for tab, cont in svc._as_map(c["bank"], f"{where}.bank").items():
-                _container_counts(cont, f"{where}.bank[{tab}]", bank)
-            places["bank"] = {"scanned": bank_at, "counts": bank}
-        else:
-            places["bank"] = {"scanned": None, "counts": None}
-        mail = c.get("mail") if isinstance(c.get("mail"), dict) else None
-        mail_at = svc._int((mail or {}).get("scannedAt") or c.get("mailAt"), f"{where}.mail.scannedAt", 0) or None
-        if mail is not None and mail_at:
-            counts = {}
-            _eui_list_counts(mail.get("items"), f"{where}.mail.items", counts)
-            _eui_list_counts(c.get("mailIncoming"), f"{where}.mailIncoming", counts)
-            places["mail"] = {"scanned": mail_at, "counts": counts}
-        else:
-            places["mail"] = {"scanned": None, "counts": None}
-        auc = c.get("auctions") if isinstance(c.get("auctions"), dict) else None
-        auc_at = svc._int((auc or {}).get("scannedAt"), f"{where}.auctions.scannedAt", 0) or None
-        if auc is not None and auc_at:
-            counts = {}
-            _eui_list_counts(auc.get("items"), f"{where}.auctions.items", counts)
-            places["auctions"] = {"scanned": auc_at, "counts": counts}
-        else:
-            places["auctions"] = {"scanned": None, "counts": None}
-        equipped = None
-        if isinstance(c.get("equipped"), dict):
-            slots = {}
-            _container_counts(c["equipped"], f"{where}.equipped", None, slots)
-            equipped = {"scanned": seen, "slots": {s: i for s, i in slots.items() if s in _EUI_SLOT_TO_SV}}
-        out[full] = {"places": places, "equipped": equipped, "guid": str(key)}
+        if wanted is not None and full not in wanted:
+            continue  # not a tracked character: never parsed
+        try:
+            rec = _eui_char(c, full)
+        except (InventoryError, svc.DataError) as exc:
+            if warnings is None:
+                raise
+            warnings.append({"code": "crosscheck_entry_skipped",
+                             "text": f"EllesmereUIBags_Alts entry for {full} skipped (Mastercraft only): {exc}"[:300]})
+            continue
+        if full in out:
+            if warnings is not None:
+                warnings.append({"code": "duplicate_name",
+                                 "text": f"EllesmereUIBags_Alts saved two entries named {full}; kept the newest "
+                                         "(lastSeen), never merged."})
+            if rec["seen"] <= out[full]["seen"]:
+                continue
+        out[full] = rec
     return out
 
 
@@ -191,8 +237,9 @@ def _rows(counts):
     return [{"item_id": i, "count": n} for i, n in sorted(counts.items())]
 
 
-def merge_character(name, surname, slug, mc, eui):
-    """mc: sv_characters.mastercraft_chars() entry or None; eui: ellesmere_chars() entry or None."""
+def merge_character(name, surname, slug, mc, eui, priority=()):
+    """mc: sv_characters.mastercraft_chars() entry or None; eui: ellesmere_chars() entry or None.
+    priority: item ids (tracked items) whose disagreements are listed first and never truncated."""
     full = f"{name} {surname}"
     missing, found = {}, []
     mc_places = None
@@ -221,9 +268,11 @@ def merge_character(name, surname, slug, mc, eui):
             for item in sorted(set(a["counts"]) | set(b["counts"])):
                 x, y = a["counts"].get(item, 0), b["counts"].get(item, 0)
                 if x != y:
+                    newer = ("same" if a["scanned"] == b["scanned"] else
+                             "Mastercraft" if a["scanned"] > b["scanned"] else "EllesmereUIBags_Alts")
                     disagreements.append({"place": place, "item_id": item, "mastercraft": x, "ellesmere": y,
                                           "mastercraft_scanned_ct": svc.ct_time(a["scanned"]),
-                                          "ellesmere_scanned_ct": svc.ct_time(b["scanned"])})
+                                          "ellesmere_scanned_ct": svc.ct_time(b["scanned"]), "newer": newer})
     equipped = None
     mc_gear = None
     if mc is not None:
@@ -242,7 +291,9 @@ def merge_character(name, surname, slug, mc, eui):
                 if mine.get(slot) != eui_eq["slots"].get(slot):
                     disagreements.append({"place": "equipped", "item_id": mine.get(slot) or eui_eq["slots"].get(slot),
                                           "slot_id": slot, "mastercraft_item_id": mine.get(slot),
-                                          "ellesmere_item_id": eui_eq["slots"].get(slot)})
+                                          "ellesmere_item_id": eui_eq["slots"].get(slot),
+                                          "mastercraft_scanned_ct": equipped["scanned_ct"],
+                                          "ellesmere_scanned_ct": svc.ct_time(eui_eq["scanned"])})
     elif eui_eq:
         equipped = {"source": "EllesmereUIBags_Alts", "scanned_ct": svc.ct_time(eui_eq["scanned"]),
                     "items": [{"slot_id": s, "slot": svc.SLOTS[s], "item_id": i} for s, i in sorted(eui_eq["slots"].items())]}
@@ -251,10 +302,12 @@ def merge_character(name, surname, slug, mc, eui):
                                if found else "Character not in Mastercraft or EllesmereUIBags_Alts SavedVariables.")
     if not found:
         missing["places"] = "Character not in Mastercraft or EllesmereUIBags_Alts SavedVariables."
-    extra = len(disagreements) - MAX_DISAGREEMENTS
+    pri = [d for d in disagreements if d["item_id"] in priority and d["place"] != "equipped"]
+    rest = [d for d in disagreements if d not in pri]
+    keep = pri + rest[:max(0, MAX_DISAGREEMENTS - len(pri))]
     return {"slug": slug, "name": name, "surname": surname, "found_in": found, "places": places,
-            "equipped": equipped, "disagreements": disagreements[:MAX_DISAGREEMENTS],
-            "disagreements_truncated": max(0, extra), "missing": dict(sorted(missing.items()))}
+            "equipped": equipped, "disagreements": keep,
+            "disagreements_truncated": len(disagreements) - len(keep), "missing": dict(sorted(missing.items()))}
 
 
 def item_total(row, item_id):
@@ -274,50 +327,87 @@ def item_total(row, item_id):
 
 # --------------------------------------------------------------------------- build
 
+def _sv_file_ok(sv_dir, path):
+    """Only a regular file that really sits directly in SavedVariables/ (no symlink or alias)."""
+    if os.path.islink(path) or not os.path.isfile(path):
+        return False
+    return os.path.dirname(os.path.realpath(path)) == os.path.realpath(sv_dir)
+
+
 def read_input(input_dir):
-    """-> (pc_status, pc_reason, sources, docs). Same refusal and status rules as daily_snapshot."""
+    """-> (pc_status, pc_reason, sources, docs, warnings). Same refusal and status rules as daily_snapshot."""
     from .daily_snapshot import check_input_path
     check_input_path(input_dir)
     if not os.path.isdir(input_dir):
-        return "offline", "Input folder not found (--input).", [], {}
+        return "offline", "Input folder not found (--input).", [], {}, []
     sv_dir = os.path.join(input_dir, "SavedVariables")
     try:
         os.listdir(sv_dir if os.path.isdir(sv_dir) else input_dir)  # readability probe only
     except OSError as exc:
-        return "offline", f"Input folder unreadable (--input): {exc.strerror}.", [], {}
-    sources, docs = [], {}
+        return "offline", f"Input folder unreadable (--input): {exc.strerror}.", [], {}, []
+    sources, docs, warnings = [], {}, []
     for addon, fname in SV_FILES:
         path = os.path.join(sv_dir, fname)
-        if not os.path.isfile(path):
+        if not os.path.lexists(path):
             continue
-        with open(path, "rb") as fh:
-            raw = fh.read()
-        docs[addon] = parse_file(path)
+        if not _sv_file_ok(sv_dir, path):
+            raise InventoryError(f"SavedVariables/{fname} is not a regular file in SavedVariables/ (symlink or alias): "
+                                 "not read")
+        raw = read_capped(path)  # once: the hash and the parse use the same bytes
+        mtime = int(os.path.getmtime(path))
+        try:
+            docs[addon] = parse_bytes(raw, fname)
+        except SavedVariablesError as exc:
+            if addon == "Mastercraft":
+                raise
+            warnings.append({"code": "crosscheck_unreadable",
+                             "text": f"{fname} unreadable, Mastercraft only: {exc}"[:300]})
+            continue
         sources.append({"addon": addon, "file": f"SavedVariables/{fname}",
                         "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
-                        "modified_ct": svc.ct_time(int(os.path.getmtime(path)))})
+                        "modified_ct": svc.ct_time(mtime)})
     if "Mastercraft" not in docs and "EllesmereUIBags_Alts" not in docs:
-        return "no_data", "No Mastercraft.lua or EllesmereUIBags_Alts.lua under SavedVariables/.", sources, docs
-    return "ok", None, sources, docs
+        return "no_data", "No readable Mastercraft.lua or EllesmereUIBags_Alts.lua under SavedVariables/.", sources, docs, warnings
+    return "ok", None, sources, docs, warnings
+
+
+def tracked_item_ids():
+    """Item ids of config/tracked_items.json (bundled on the PC): disagreements never truncated."""
+    from . import tracked_items
+    try:
+        return frozenset(i["item_id"] for i in tracked_items.load()["items"])
+    except tracked_items.TrackedConfigError:
+        return frozenset()
 
 
 def build(report_date, input_dir, tracked_characters_path=None):
     from . import tracked_items
     characters = tracked_items.load_characters(tracked_characters_path)
-    status, reason, sources, docs = read_input(input_dir)
-    rows, warnings = [], []
+    status, reason, sources, docs, warnings = read_input(input_dir)
+    rows = []
     if status == "ok":
-        mc = svc.mastercraft_chars(docs.get("Mastercraft") or {})
-        eui = ellesmere_chars(docs.get("EllesmereUIBags_Alts") or {})
+        wanted = {f"{n} {s}" for n, s in characters}
+        collisions = []
+        mc = svc.mastercraft_chars(docs.get("Mastercraft") or {}, collisions)
+        for full in sorted(set(collisions) & wanted):
+            warnings.append({"code": "duplicate_name",
+                             "text": f"Mastercraft saved two entries named {full}; kept the newest scan, never merged."})
+        try:
+            eui = ellesmere_chars(docs.get("EllesmereUIBags_Alts") or {}, wanted, warnings)
+        except (InventoryError, svc.DataError) as exc:
+            eui = {}
+            warnings.append({"code": "crosscheck_unreadable",
+                             "text": f"EllesmereUIBags_Alts data unreadable, Mastercraft only: {exc}"[:300]})
+        priority = tracked_item_ids()
         for name, surname in characters:
             full = f"{name} {surname}"
-            rows.append(merge_character(name, surname, _slug(name, surname), mc.get(full), eui.get(full)))
+            rows.append(merge_character(name, surname, _slug(name, surname), mc.get(full), eui.get(full), priority))
             if full not in mc and full not in eui:
                 warnings.append({"code": "character_not_found",
                                  "text": f"{full} is tracked but neither Mastercraft nor EllesmereUIBags_Alts saved it."})
         if "EllesmereUIBags_Alts" not in docs:
-            warnings.append({"code": "no_crosscheck", "text": "EllesmereUIBags_Alts.lua not found: no cross-check, "
-                                                              "no auctions; Mastercraft only."})
+            warnings.append({"code": "no_crosscheck", "text": "EllesmereUIBags_Alts.lua not found or unreadable: no "
+                                                              "cross-check, no auctions; Mastercraft only."})
     doc = {"format": FORMAT, "schema_version": VERSION, "date": report_date, "timezone": "America/Chicago",
            "pc_status": status, "pc_reason": reason,
            "sources": [{k: s[k] for k in ("addon", "file", "sha256", "bytes", "modified_ct")} for s in sources],
@@ -356,18 +446,34 @@ def write(doc, out_dir):
             if fh.read() == data:
                 return path, False
     fd, tmp = tempfile.mkstemp(dir=out_dir, suffix=".tmp")
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(data)
-    os.replace(tmp, path)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(data)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
     return path, True
 
 
 def latest(out_dir, on_or_before):
-    """Newest inventory file dated on or before the given date -> path or None (offline days)."""
+    """Newest usable inventory file (pc_status ok) dated on or before the given date -> path or None.
+    Offline / no_data days are skipped, so they never hide the last good scan."""
     if not os.path.isdir(out_dir):
         return None
-    names = sorted(n for n in os.listdir(out_dir) if re.fullmatch(r"\d{4}-\d{2}-\d{2}\.json", n) and n[:10] <= on_or_before)
-    return os.path.join(out_dir, names[-1]) if names else None
+    names = sorted((n for n in os.listdir(out_dir)
+                    if re.fullmatch(r"\d{4}-\d{2}-\d{2}\.json", n) and n[:10] <= on_or_before), reverse=True)
+    for n in names:
+        path = os.path.join(out_dir, n)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                if json.load(fh).get("pc_status") == "ok":
+                    return path
+        except (OSError, ValueError, AttributeError):
+            continue
+    return None
 
 
 # --------------------------------------------------------------------------- DB import
@@ -379,13 +485,30 @@ def _taken_at(row):
     return (max(stamps)[:16] + ":00") if stamps else None
 
 
+def _row_extra(row, doc, file_sha):
+    return json.dumps({"inventory": {k: row[k] for k in ("places", "disagreements", "disagreements_truncated",
+                                                         "found_in", "missing")},
+                       "equipped_source": (row.get("equipped") or {}).get("source"),
+                       "snapshot": {"date": doc["date"], "format": FORMAT, "schema_version": VERSION,
+                                    "file_sha256": file_sha}}, sort_keys=True)
+
+
+def _content_key(extra_json):
+    """The part of a stored row that describes the inventory itself (not which file carried it)."""
+    d = json.loads(extra_json)
+    d.pop("snapshot", None)
+    return json.dumps(d, sort_keys=True)
+
+
 def import_db(doc, db_path, file_sha):
-    """Insert one snapshots row (source pc-inventory) per Nathan character with data. Insert-only and
-    idempotent (character + taken_at + source). Never creates the DB; never writes guildmate rows."""
+    """-> (written, already_there, changed_names). Insert-only: a row whose (character, taken_at,
+    source) exists is never updated; when its content differs it is reported in changed_names."""
+    from . import roster
     if not os.path.isfile(db_path):
         raise InventoryError("database not found (it is never created here)")
     con = sqlite3.connect(db_path, timeout=10)
     written = skipped = 0
+    changed = []
     try:
         con.execute("BEGIN IMMEDIATE")
         for row in doc["characters"]:
@@ -394,29 +517,59 @@ def import_db(doc, db_path, file_sha):
             taken = _taken_at(row)
             if taken is None:
                 continue
-            hit = con.execute("SELECT id, owner FROM characters WHERE name=? AND surname=?",
-                              (row["name"], row["surname"])).fetchone()
+            hit = roster.find(con, row["name"], row["surname"])
             if hit is None or hit[1] != "Nathan":
                 continue  # not in the roster, or a guildmate: never stored
             gear = json.dumps(row["equipped"]["items"]) if row.get("equipped") else None
-            extra = json.dumps({"inventory": {k: row[k] for k in ("places", "disagreements", "disagreements_truncated",
-                                                                   "found_in", "missing")},
-                                "equipped_source": (row.get("equipped") or {}).get("source"),
-                                "snapshot": {"date": doc["date"], "format": FORMAT, "schema_version": VERSION,
-                                             "file_sha256": file_sha}}, sort_keys=True)
-            cur = con.execute(
-                "INSERT INTO snapshots (character_id, taken_at, source, gear_json, extra_json) "
-                "SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM snapshots WHERE character_id=? AND taken_at=? AND source=?)",
-                (hit[0], taken, DB_SOURCE, gear, extra, hit[0], taken, DB_SOURCE))
-            written += cur.rowcount
-            skipped += 1 - cur.rowcount
+            extra = _row_extra(row, doc, file_sha)
+            old = con.execute("SELECT extra_json FROM snapshots WHERE character_id=? AND taken_at=? AND source=?",
+                              (hit[0], taken, DB_SOURCE)).fetchone()
+            if old is not None:
+                skipped += 1
+                if old[0] and _content_key(old[0]) != _content_key(extra):
+                    changed.append(f"{row['name']} {row['surname']}")
+                continue
+            con.execute("INSERT INTO snapshots (character_id, taken_at, source, gear_json, extra_json) "
+                        "VALUES (?, ?, ?, ?, ?)", (hit[0], taken, DB_SOURCE, gear, extra))
+            written += 1
         con.commit()
     except Exception:
         con.rollback()
         raise
     finally:
         con.close()
-    return written, skipped
+    return written, skipped, changed
+
+
+def owned_rows(doc, tracked_characters_path=None, db_path=None):
+    """Drop any row that is not a tracked character or (when the DB exists) whose owner is not
+    Nathan, before anything is written. -> list of dropped full names (guildmates never stored)."""
+    from . import roster, tracked_items
+    keep = {f"{n} {s}" for n, s in tracked_items.load_characters(tracked_characters_path)}
+    owners = {}
+    if db_path and os.path.isfile(db_path):
+        con = sqlite3.connect(f"file:{_quote_path(db_path)}?mode=ro", uri=True)
+        try:
+            for r in doc["characters"]:
+                hit = roster.find(con, r["name"], r["surname"])
+                owners[(r["name"], r["surname"])] = hit[1] if hit else None
+        finally:
+            con.close()
+    dropped, rows = [], []
+    for r in doc["characters"]:
+        full = f"{r['name']} {r['surname']}"
+        # Not in the DB yet (a new character) is fine; a known non-Nathan owner never is.
+        if full in keep and owners.get((r["name"], r["surname"])) in (None, "Nathan"):
+            rows.append(r)
+        else:
+            dropped.append(full)
+    doc["characters"] = rows
+    return dropped
+
+
+def _quote_path(path):
+    from urllib.parse import quote
+    return quote(os.path.abspath(path))
 
 
 # --------------------------------------------------------------------------- entry points
@@ -426,6 +579,13 @@ def _errors():
     from .tracked_items import TrackedConfigError
     return (InputRefused, SavedVariablesError, svc.DataError, SchemaError, InventoryError, TrackedConfigError,
             OSError, ValueError)
+
+
+def _safe_error(exc):
+    """OSError text carries the full path (a Windows user name on the PC): strerror only."""
+    if isinstance(exc, OSError):
+        return exc.strerror or type(exc).__name__
+    return str(exc)
 
 
 def pc_main(argv=None):
@@ -443,7 +603,7 @@ def pc_main(argv=None):
             check_input_path(args.tracked_characters, "--tracked-characters")
         doc = build(args.date, args.input, args.tracked_characters)
     except _errors() as exc:
-        print(f"waypoint-pc --inventory: FAILED: {exc}", file=sys.stderr)
+        print(f"waypoint-pc --inventory: FAILED: {_safe_error(exc)}", file=sys.stderr)
         return 2
     _emit(doc)
     return 0
@@ -470,8 +630,17 @@ def main(argv=None):
         doc = (load_doc(args.pc_json, args.date) if args.pc_json
                else build(args.date, args.input, args.tracked_characters))
     except _errors() as exc:
-        print(f"inventory: FAILED, nothing written: {exc}", file=sys.stderr)
+        print(f"inventory: FAILED, nothing written: {_safe_error(exc)}", file=sys.stderr)
         return 2
+    try:
+        dropped = owned_rows(doc, args.tracked_characters, None if args.no_db else args.db)
+    except (InventoryError, sqlite3.Error) + _errors() as exc:
+        print(f"inventory: FAILED, nothing written: {_safe_error(exc)}", file=sys.stderr)
+        return 2
+    if dropped:
+        doc["warnings"].append({"code": "rows_dropped",
+                                "text": f"Dropped {len(dropped)} row(s) that are not Nathan's tracked characters "
+                                        "(never stored)."})
     if args.stdout:
         _emit(doc)
         return 0
@@ -480,8 +649,11 @@ def main(argv=None):
     if not args.no_db and doc["pc_status"] == "ok":
         sha = hashlib.sha256(dumps(doc).encode("utf-8")).hexdigest()
         try:
-            w, s = import_db(doc, args.db, sha)
-            msg += f"; db rows written {w}, already there {s}"
+            w, s_, changed_names = import_db(doc, args.db, sha)
+            msg += f"; db rows written {w}, already there {s_}"
+            if changed_names:
+                print(f"inventory: WARNING: different content at an existing scan time, not updated (insert-only): "
+                      f"{', '.join(changed_names)}", file=sys.stderr)
         except (InventoryError, sqlite3.Error) as exc:
             print(msg)
             print(f"inventory: DB import failed, file kept: {exc}", file=sys.stderr)

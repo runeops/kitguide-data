@@ -25,7 +25,7 @@ PY = r"$env:LOCALAPPDATA\Programs\Python\Python312\python.exe"
 ENGINE = r"$env:USERPROFILE\Waypoint\engine"
 WOW_ACCOUNT = r"<WOW>\_forever_\WTF\Account\<ACCOUNT>"
 # Imported only inside box-side functions (--prices / --history); not in the zip.
-BOX_ONLY = {"ah_prices", "day_diff"}
+BOX_ONLY = {"ah_prices", "day_diff", "roster"}  # roster: inventory.py box-side DB import only (lazy)
 
 FILES = (  # (path in zip, source path under ROOT)
     ("waypoint/__init__.py", "waypoint/__init__.py"),
@@ -185,9 +185,11 @@ That writes `/workspace/waypoint/snapshots/<date>.json` with `ah_writs` and
 
 Same zip, same read-only rules, a second JSON document (`waypoint-inventory`
 v1): full bags / bank / mail item counts, auctions, and equipped gear for the
-roster characters. It opens only `SavedVariables\\Mastercraft.lua`,
-`SavedVariables\\Polestar.lua` and `SavedVariables\\EllesmereUIBags_Alts.lua`
-(exact names) and prints no GUIDs.
+roster characters. It opens only `SavedVariables\\Mastercraft.lua` and
+`SavedVariables\\EllesmereUIBags_Alts.lua` (exact names; regular files directly in
+SavedVariables, never a symlink), reads each once, and prints no GUIDs, not even in
+error text. Only roster characters are parsed. A problem in EllesmereUIBags_Alts (the
+cross-check) is a warning, never a failure.
 
 ```powershell
 & "{PY}" -B "{zip_path}" --inventory --input "{WOW_ACCOUNT}"
@@ -199,6 +201,9 @@ Save the output on the box (e.g. `/workspace/waypoint/cache/pc/inventory-<date>.
 python3 -m waypoint.inventory --date <date> --pc-json /workspace/waypoint/cache/pc/inventory-<date>.json
 python3 -m waypoint.gear_upgrades --date <date> --fetch-ah --lines
 ```
+
+Offline days: still run `waypoint.inventory` with the offline output (it is recorded) and
+`waypoint.gear_upgrades`; it uses the newest earlier file whose pc_status is "ok".
 """
 
 

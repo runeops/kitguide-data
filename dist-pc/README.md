@@ -14,8 +14,8 @@ The output names input files only (`SavedVariables/Mastercraft.lua`), never
 the folder path. It writes no files: run from the zip it compiles in memory,
 and `-B` stops `.pyc` files in any case.
 
-- File: `waypoint-pc.zip` (171442 bytes, stored, not compressed)
-- sha256: `37c29a0266ca55e70c4e7539dd2f64274f45bfb0f7819846a62ffd0508363336`
+- File: `waypoint-pc.zip` (184350 bytes, stored, not compressed)
+- sha256: `b5d7debb3335ff75670b3c184478cc48dc030b65fe9c4b9fd14f02cc14b828d5`
 - Install location: `$env:USERPROFILE\Waypoint\engine\waypoint-pc.zip` (copy the zip only; do not unzip)
 - Built by `python3 scripts/build_pc_bundle.py` (reproducible; `--check` verifies).
 
@@ -77,9 +77,11 @@ That writes `/workspace/waypoint/snapshots/<date>.json` with `ah_writs` and
 
 Same zip, same read-only rules, a second JSON document (`waypoint-inventory`
 v1): full bags / bank / mail item counts, auctions, and equipped gear for the
-roster characters. It opens only `SavedVariables\Mastercraft.lua`,
-`SavedVariables\Polestar.lua` and `SavedVariables\EllesmereUIBags_Alts.lua`
-(exact names) and prints no GUIDs.
+roster characters. It opens only `SavedVariables\Mastercraft.lua` and
+`SavedVariables\EllesmereUIBags_Alts.lua` (exact names; regular files directly in
+SavedVariables, never a symlink), reads each once, and prints no GUIDs, not even in
+error text. Only roster characters are parsed. A problem in EllesmereUIBags_Alts (the
+cross-check) is a warning, never a failure.
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe" -B "$env:USERPROFILE\Waypoint\engine\waypoint-pc.zip" --inventory --input "<WOW>\_forever_\WTF\Account\<ACCOUNT>"
@@ -91,3 +93,6 @@ Save the output on the box (e.g. `/workspace/waypoint/cache/pc/inventory-<date>.
 python3 -m waypoint.inventory --date <date> --pc-json /workspace/waypoint/cache/pc/inventory-<date>.json
 python3 -m waypoint.gear_upgrades --date <date> --fetch-ah --lines
 ```
+
+Offline days: still run `waypoint.inventory` with the offline output (it is recorded) and
+`waypoint.gear_upgrades`; it uses the newest earlier file whose pc_status is "ok".

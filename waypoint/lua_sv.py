@@ -199,6 +199,36 @@ def parse_text(text: str) -> dict:
     return _Parser(text.lstrip("\ufeff")).document()
 
 
+def read_capped(path: str) -> bytes:
+    """Read one SavedVariables file once (credential-name refusal and byte cap enforced on the
+    open file), so a caller can hash and parse the same bytes. Raises SavedVariablesError."""
+    if os.path.basename(path).lower() in FORBIDDEN_NAMES:
+        raise SavedVariablesError(f"refusing to open {os.path.basename(path)} (credential/config file)")
+    try:
+        with open(path, "rb") as fh:
+            size = os.fstat(fh.fileno()).st_size
+            if size > MAX_FILE_BYTES:
+                raise SavedVariablesError(f"{os.path.basename(path)}: {size} bytes is over the {MAX_FILE_BYTES} byte cap")
+            raw = fh.read(MAX_FILE_BYTES + 1)
+    except OSError as exc:
+        raise SavedVariablesError(f"{os.path.basename(path)}: cannot read ({exc.strerror})") from exc
+    if len(raw) > MAX_FILE_BYTES:
+        raise SavedVariablesError(f"{os.path.basename(path)}: over the {MAX_FILE_BYTES} byte cap")
+    return raw
+
+
+def parse_bytes(raw: bytes, name: str) -> dict:
+    """Parse bytes from read_capped(); `name` (a file name, never a path) labels errors."""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise SavedVariablesError(f"{name}: not UTF-8 ({exc})") from exc
+    try:
+        return parse_text(text)
+    except SavedVariablesError as exc:
+        raise SavedVariablesError(f"{name}: {exc}") from None
+
+
 def parse_file(path: str) -> dict:
     """Read and parse one SavedVariables file. Raises SavedVariablesError."""
     if os.path.basename(path).lower() in FORBIDDEN_NAMES:

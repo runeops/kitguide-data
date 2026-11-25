@@ -134,7 +134,7 @@ def _full_name(name, surname):
     return name
 
 
-def mastercraft_chars(doc: dict) -> dict:
+def mastercraft_chars(doc: dict, collisions: list | None = None) -> dict:
     db = doc.get("MastercraftDB")
     if db is None:
         return {}
@@ -142,13 +142,31 @@ def mastercraft_chars(doc: dict) -> dict:
     gear = _as_map(db.get("gear"), "MastercraftDB.gear")
     inv = _as_map(db.get("inv"), "MastercraftDB.inv")
     out = {}
-    for guid, c in _as_map(db.get("chars"), "MastercraftDB.chars").items():
+    # Error text names the entry by its position, never its key: keys are character GUIDs.
+    for n, (guid, c) in enumerate(_as_map(db.get("chars"), "MastercraftDB.chars").items(), 1):
         if not isinstance(c, dict):
-            raise DataError(f"MastercraftDB.chars[{guid!r}]: expected a table")
+            raise DataError(f"MastercraftDB.chars entry #{n}: expected a table")
         full = _full_name(c.get("name"), c.get("surname"))
-        if full:
-            out[full] = {"c": c, "gear": gear.get(guid), "inv": inv.get(guid), "guid": guid, "full": full}
+        if not full:
+            continue
+        rec = {"c": c, "gear": gear.get(guid), "inv": inv.get(guid), "guid": guid, "full": full}
+        if full in out:
+            # Two entries with one name (a deleted and recreated character): keep the newest
+            # scan, report it, never merge the two.
+            if collisions is not None:
+                collisions.append(full)
+            if _mc_seen(rec) <= _mc_seen(out[full]):
+                continue
+        out[full] = rec
     return out
+
+
+def _mc_seen(rec) -> int:
+    stamps = []
+    for src, keys in ((rec.get("inv"), ("bagsScanned", "bankScanned", "mailScanned")), (rec.get("gear"), ("t",))):
+        if isinstance(src, dict):
+            stamps += [src.get(k) for k in keys if isinstance(src.get(k), (int, float))]
+    return int(max(stamps)) if stamps else 0
 
 
 def polestar_chars(doc: dict, collisions: list | None = None) -> dict:

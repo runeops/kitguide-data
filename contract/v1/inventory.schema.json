@@ -116,61 +116,79 @@
       ],
       "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} CT$"
     },
-    "item_rows": {
-      "type": [
-        "array",
-        "null"
-      ],
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "item_id",
-          "count"
-        ],
-        "properties": {
-          "item_id": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "count": {
-            "type": "integer",
-            "minimum": 1
+    "place": {
+      "description": "One storage place. status unscanned = unknown (no addon scanned it): source, scanned_ct and items are null, never an empty list. status ok always has a source, a scan time and a list (possibly empty).",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "source",
+            "scanned_ct",
+            "items"
+          ],
+          "properties": {
+            "status": {
+              "const": "ok"
+            },
+            "source": {
+              "enum": [
+                "Mastercraft",
+                "EllesmereUIBags_Alts"
+              ]
+            },
+            "scanned_ct": {
+              "$ref": "#/$defs/ct_set"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "item_id",
+                  "count"
+                ],
+                "properties": {
+                  "item_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "source",
+            "scanned_ct",
+            "items"
+          ],
+          "properties": {
+            "status": {
+              "const": "unscanned"
+            },
+            "source": {
+              "type": "null"
+            },
+            "scanned_ct": {
+              "type": "null"
+            },
+            "items": {
+              "type": "null"
+            }
           }
         }
-      }
-    },
-    "place": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "status",
-        "source",
-        "scanned_ct",
-        "items"
-      ],
-      "description": "One storage place. status unscanned = unknown (no addon scanned it): source, scanned_ct and items are null, never an empty list.",
-      "properties": {
-        "status": {
-          "enum": [
-            "ok",
-            "unscanned"
-          ]
-        },
-        "source": {
-          "enum": [
-            "Mastercraft",
-            "EllesmereUIBags_Alts",
-            null
-          ]
-        },
-        "scanned_ct": {
-          "$ref": "#/$defs/ct"
-        },
-        "items": {
-          "$ref": "#/$defs/item_rows"
-        }
-      }
+      ]
     },
     "equipped": {
       "type": [
@@ -222,58 +240,102 @@
       }
     },
     "disagreement": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "place",
-        "item_id"
-      ],
-      "properties": {
-        "place": {
-          "enum": [
-            "bags",
-            "bank",
-            "mail",
-            "auctions",
-            "equipped"
-          ]
+      "description": "A count disagreement (bags/bank/mail/auctions) or an equipped-slot disagreement, each with both scan times.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "place",
+            "item_id",
+            "mastercraft",
+            "ellesmere",
+            "mastercraft_scanned_ct",
+            "ellesmere_scanned_ct",
+            "newer"
+          ],
+          "properties": {
+            "place": {
+              "enum": [
+                "bags",
+                "bank",
+                "mail",
+                "auctions"
+              ]
+            },
+            "item_id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "mastercraft": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "ellesmere": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "mastercraft_scanned_ct": {
+              "$ref": "#/$defs/ct_set"
+            },
+            "ellesmere_scanned_ct": {
+              "$ref": "#/$defs/ct_set"
+            },
+            "newer": {
+              "enum": [
+                "Mastercraft",
+                "EllesmereUIBags_Alts",
+                "same"
+              ]
+            }
+          }
         },
-        "item_id": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "mastercraft": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "ellesmere": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "mastercraft_scanned_ct": {
-          "$ref": "#/$defs/ct"
-        },
-        "ellesmere_scanned_ct": {
-          "$ref": "#/$defs/ct"
-        },
-        "slot_id": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 19
-        },
-        "mastercraft_item_id": {
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "ellesmere_item_id": {
-          "type": [
-            "integer",
-            "null"
-          ]
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "place",
+            "item_id",
+            "slot_id",
+            "mastercraft_item_id",
+            "ellesmere_item_id",
+            "mastercraft_scanned_ct",
+            "ellesmere_scanned_ct"
+          ],
+          "properties": {
+            "place": {
+              "const": "equipped"
+            },
+            "item_id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "slot_id": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 19
+            },
+            "mastercraft_item_id": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "ellesmere_item_id": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "mastercraft_scanned_ct": {
+              "$ref": "#/$defs/ct"
+            },
+            "ellesmere_scanned_ct": {
+              "$ref": "#/$defs/ct"
+            }
+          }
         }
-      }
+      ]
     },
     "character": {
       "type": "object",
@@ -292,7 +354,7 @@
       "properties": {
         "slug": {
           "type": "string",
-          "pattern": "^[a-z]+-[a-z]+$"
+          "pattern": "^[^A-Z\\s/\\\\]+-[^A-Z\\s/\\\\]+$"
         },
         "name": {
           "type": "string"
@@ -354,6 +416,10 @@
           }
         }
       }
+    },
+    "ct_set": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} CT$"
     }
   }
 }
