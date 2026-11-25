@@ -25,7 +25,7 @@ PY = r"$env:LOCALAPPDATA\Programs\Python\Python312\python.exe"
 ENGINE = r"$env:USERPROFILE\Waypoint\engine"
 WOW_ACCOUNT = r"<WOW>\_forever_\WTF\Account\<ACCOUNT>"
 # Imported only inside box-side functions (--prices / --history); not in the zip.
-BOX_ONLY = {"ah_prices", "day_diff", "roster"}  # roster: inventory.py box-side DB import only (lazy)
+BOX_ONLY = {"ah_prices", "day_diff", "roster", "itemdb"}  # roster/itemdb: box-side only (lazy)
 
 FILES = (  # (path in zip, source path under ROOT)
     ("waypoint/__init__.py", "waypoint/__init__.py"),
@@ -47,13 +47,20 @@ FILES = (  # (path in zip, source path under ROOT)
     # Full inventory + equipped gear (--inventory): a separate format, so the daily snapshot (v3) is unchanged.
     ("waypoint/inventory.py", "waypoint/inventory.py"),
     ("waypoint/inventory.schema.json", "contract/v1/inventory.schema.json"),
+    # Addon integrations (--addons): a separate format, so the daily snapshot (v3) is unchanged.
+    ("waypoint/cbor_lite.py", "waypoint/cbor_lite.py"),
+    ("waypoint/addon_integrations.py", "waypoint/addon_integrations.py"),
+    ("waypoint/addon-integrations.schema.json", "contract/v1/addon-integrations.schema.json"),
+    ("waypoint/addon_integrations.json", "config/addon_integrations.json"),
 )
 MAIN = (
     '"""Waypoint PC bundle: read-only daily snapshot, JSON to stdout. Writes nothing."""\n'
     "import sys\n"
     "if sys.version_info < (3, 10):\n"
     '    sys.exit("waypoint-pc needs Python 3.10+ (built for 3.12)")\n'
-    "if '--inventory' in sys.argv[1:]:\n"
+    "if '--addons' in sys.argv[1:]:\n"
+    "    from waypoint.addon_integrations import pc_main\n"
+    "elif '--inventory' in sys.argv[1:]:\n"
     "    from waypoint.inventory import pc_main\n"
     "else:\n"
     "    from waypoint.daily_snapshot import pc_main\n"
@@ -207,6 +214,31 @@ python3 -m waypoint.gear_upgrades --date <date> --fetch-ah --lines
 Offline days: running `waypoint.inventory` with the offline output is optional (it is recorded,
 but never replaces that day's good scan); always run `waypoint.gear_upgrades`, which uses the
 newest file on or before the date whose pc_status is "ok".
+
+## Addon integrations (`--addons`)
+
+Same zip, same read-only rules, a third JSON document (`waypoint-addon-integrations`
+v1): ForeverLevelingBiS spec / off-specs / wish-list ids (never its weight tables),
+Auctionator PvE Alliance 21-day prices, Questie completed quests, Wayscribe Legacy
+and mounts, Craftman's Helper writs, and Polestar guide progress. Account-level
+files are opened by exact name under `SavedVariables\\`; Wayscribe and Polestar
+character saves only under tracked `<Name>-<Surname>\\SavedVariables\\` folders.
+A missing or unreadable addon is a note, never a failure. No GUIDs, not even in
+error text. Veilwind is skipped (retired).
+
+```powershell
+& "{PY}" -B "{zip_path}" --addons --input "{WOW_ACCOUNT}"
+```
+
+Save the output on the box (e.g. `/workspace/waypoint/cache/pc/addons-<date>.json`), then:
+
+```sh
+python3 -m waypoint.addon_integrations --date <date> --pc-json /workspace/waypoint/cache/pc/addons-<date>.json \
+    --inventory-json /workspace/waypoint/cache/pc/inventory-<date>.json \
+    --prices /workspace/waypoint/cache/ah/us-111-latest.json --print-lines
+```
+
+Those lines go in the daily report. Offline days: running `--addons` is optional.
 """
 
 
