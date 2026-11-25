@@ -57,12 +57,22 @@ class CborLite(unittest.TestCase):
         with self.assertRaises(CborError):
             decode(b"\x5a")  # 4-byte length, no payload
 
+    def test_depth_and_unhashable_key_are_cbor_errors(self):
+        # tag wrapping repeated past MAX_DEPTH
+        deep = b"\xc1" * 40 + b"\x07"
+        with self.assertRaises(CborError):
+            decode(deep)
+        # definite map of 1, array (unhashable) as key, int 1 as value: 0xa1 0x81 0x01 0x01
+        with self.assertRaises(CborError):
+            decode(b"\xa1\x81\x01\x01")
+
 
 class Helpers(unittest.TestCase):
     def test_parse_char_key_and_retired(self):
         self.assertEqual(parse_char_key("Testa Shaman-"), ("Testa", "Shaman"))
         self.assertEqual(parse_char_key("-Testa Shaman"), ("Testa", "Shaman"))
         self.assertEqual(parse_char_key("Testa-Shaman"), ("Testa", "Shaman"))
+        self.assertIsNone(parse_char_key("Testa Other Shaman"))
         self.assertTrue(is_retired("Arcanet", "Veilwind"))
         self.assertFalse(is_retired("Testa", "Shaman"))
 
@@ -139,10 +149,20 @@ class Build(unittest.TestCase):
         self.assertEqual(ah["last_seen_ct"], "2026-11-25 00:00 CT")
         self.assertEqual(ah["prices"]["8170"]["last_min"], 12345)  # numeric key, not the suffix key
         self.assertEqual(ah["prices"]["4304"]["last_min"], 100)
+        self.assertEqual(ah["prices"]["8170"]["last_seen_ct"], "2026-11-25 00:00 CT")
         self.assertNotIn("99", ah["prices"])  # Horde realm ignored
 
 
 class Lines(unittest.TestCase):
+    def setUp(self):
+        import waypoint.addon_integrations as m
+        self._db, self._tried = m._ITEMDB, m._ITEMDB_TRIED
+        m._ITEMDB, m._ITEMDB_TRIED = None, True  # do not read the checkout item cache
+
+    def tearDown(self):
+        import waypoint.addon_integrations as m
+        m._ITEMDB, m._ITEMDB_TRIED = self._db, self._tried
+
     def test_mismatch_wish_and_crosscheck(self):
         doc = _build(FIX)
         inv = {
@@ -167,7 +187,7 @@ class Lines(unittest.TestCase):
         self.assertIn("20 mail", text)
         self.assertIn("2g", text)  # forever-ah 20000 copper
         self.assertIn("Auctionator", text)
-        self.assertIn("Questie 3 complete", text)
+        self.assertIn("Questie 3 complete, 2 journey", text)
         self.assertIn("2 Legacy done", text)
         self.assertIn("1 mount", text)
         self.assertIn("writs 2 held", text)
@@ -293,15 +313,68 @@ class Inputs(unittest.TestCase):
 
     def test_unreadable_account_file_is_a_warning(self):
         root = self.copy_tree("Questie.lua", "ForeverLevelingBiS.lua", chars=False)
-        os.chmod(os.path.join(root, "SavedVariables", "ForeverLevelingBiS.lua"), 0)
+        path = os.path.join(root, "SavedVariables", "ForeverLevelingBiS.lua")
+        os.chmod(path, 0)
+        unreadable = not os.access(path, os.R_OK)
         try:
             doc = _build(root)
         finally:
-            os.chmod(os.path.join(root, "SavedVariables", "ForeverLevelingBiS.lua"), 0o644)
-        if os.access(os.path.join(root, "SavedVariables", "ForeverLevelingBiS.lua"), os.R_OK):
+            os.chmod(path, 0o644)
+        if not unreadable:
             self.skipTest("running as a user that can read mode-0 files")
         self.assertEqual(by_slug(doc)["testa-shaman"]["questie"]["status"], "ok")
         self.assertTrue(any("flb" in w["code"] or "unreadable" in w["code"] for w in doc["warnings"]))
+
+    def test_dense_questie_complete_is_counted(self):
+        root = self.copy_tree("Questie.lua", chars=False)
+        path = os.path.join(root, "SavedVariables", "Questie.lua")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("QuestieConfig = { [\"char\"] = { [\"Testa Shaman\"] = { "
+                     "[\"complete\"] = { [1] = true, [2] = true }, "
+                     "[\"journey\"] = { { [\"Event\"] = \"Quest\" }, { [\"Event\"] = \"Level\" } } } } }\n")
+        doc = _build(root)
+        self.assertEqual(by_slug(doc)["testa-shaman"]["questie"]["complete"], 2)
+        self.assertEqual(by_slug(doc)["testa-shaman"]["questie"]["journey"], 2)
+
+    def test_float_price_and_suffix_key_are_skipped_for_base(self):
+        from waypoint.cbor_lite import encode
+        root = self.copy_tree(chars=False)
+        realm = {
+            "8170": {"m": 0.5, "h": {"2520": 0.5}},
+            "gr:4304:of the Bear": {"m": 50, "h": {"2520": 50}},
+        }
+        esc = "".join("\\%03d" % b for b in encode(realm))
+        path = os.path.join(root, "SavedVariables", "Auctionator.lua")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("AUCTIONATOR_PRICE_DATABASE = { [\"__dbversion\"] = 8, "
+                     f"[\"PvE Alliance\"] = \"{esc}\", }}\n")
+        doc = _build(root)
+        dumps(doc)
+        # no usable plain-id prices
+        self.assertEqual(doc["auctionator"]["prices"], {})
+
+    def test_character_folder_symlink_is_skipped(self):
+        root = self.copy_tree("Questie.lua", chars=True)
+        real = os.path.join(root, "91", "Testa-Shaman")
+        moved = os.path.join(self.tmp, "elsewhere")
+        os.rename(real, moved)
+        os.symlink(moved, real)
+        doc = _build(root)
+        self.assertEqual(by_slug(doc)["testa-shaman"]["wayscribe"]["status"], "missing")
+        self.assertEqual(by_slug(doc)["testo-druid"]["wayscribe"]["status"], "ok")
+
+    def test_offline_rerun_does_not_replace_ok_scan(self):
+        out = os.path.join(self.tmp, "snaps")
+        ok = _build(FIX)
+        path, changed = write(ok, out)
+        self.assertTrue(changed)
+        offline = _build(os.path.join(self.tmp, "missing"))
+        self.assertEqual(offline["pc_status"], "offline")
+        path2, changed = write(offline, out)
+        self.assertFalse(changed)
+        self.assertEqual(path, path2)
+        with open(path, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["pc_status"], "ok")
 
 
 class Cli(unittest.TestCase):

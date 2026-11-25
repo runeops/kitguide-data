@@ -35,8 +35,7 @@ import os
 import re
 import sys
 import tempfile
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import date, timedelta
 
 from . import sv_characters as svc
 from .lua_sv import SavedVariablesError, parse_bytes, read_capped
@@ -46,10 +45,10 @@ from .tracked_items import TrackedConfigError, load_characters
 FORMAT, VERSION, SCHEMA = "waypoint-addon-integrations", 1, "v1/addon-integrations.schema.json"
 LIVE_ROOT = "/workspace/waypoint"
 DEFAULT_OUT = os.path.join(LIVE_ROOT, "snapshots", "addons")
-CT = ZoneInfo("America/Chicago")
 # Auctionator.Constants.SCAN_DAY_0 = time({year=2020, month=1, day=1, hour=0}) on the client.
-# Nathan's client is America/Chicago; day indexes are labeled in that zone.
-SCAN_DAY_0 = datetime(2020, 1, 1, 0, 0, 0, tzinfo=CT)
+# Day 0 is 2020-01-01; labels are midnight CT, using calendar dates so missing
+# tzdata (Windows Python without the zoneinfo database) cannot break import.
+SCAN_DAY_0 = date(2020, 1, 1)
 AUCTIONATOR_REALM = "PvE Alliance"
 DEFAULT_HISTORY_DAYS = 21
 MAX_WISH_LINE = 6
@@ -166,14 +165,20 @@ def display(surname: str) -> str:
 
 
 def parse_char_key(key) -> tuple[str, str] | None:
-    """'Arcanet Runestorm-', 'Arcanet Runestorm', '-Arcanet Runestorm', 'Arcanet-Runestorm'."""
+    """'Arcanet Runestorm-', 'Arcanet Runestorm', '-Arcanet Runestorm', 'Arcanet-Runestorm'.
+
+    Exactly two name parts: 'Testa Other Shaman' is not a match for Testa Shaman.
+    """
     if not isinstance(key, str):
         return None
-    s = key.strip().strip("-").replace("-", " ")
-    parts = [p for p in s.split() if p]
-    if len(parts) < 2:
+    s = key.strip().strip("-")
+    if s.count("-") == 1 and " " not in s:
+        parts = s.split("-", 1)
+    else:
+        parts = [p for p in s.replace("-", " ").split() if p]
+    if len(parts) != 2:
         return None
-    return parts[0], parts[-1]
+    return parts[0], parts[1]
 
 
 def is_retired(name, surname) -> bool:
@@ -197,11 +202,33 @@ def match_key(key, index):
     return index.get((parsed[0].lower(), parsed[1].lower()))
 
 
-def _sv_file_ok(sv_dir, path) -> bool:
-    """Only a regular file that really sits directly in the expected SavedVariables/ folder."""
-    if os.path.islink(path) or not os.path.isfile(path):
+def _note(warnings, code, text):
+    warnings.append({"code": code, "text": scrub(text)[:300]})
+
+
+def _under_input(path, input_dir) -> bool:
+    root = os.path.realpath(input_dir)
+    real = os.path.realpath(path)
+    return real == root or real.startswith(root + os.sep)
+
+
+def _is_link(path) -> bool:
+    return os.path.islink(path) or os.path.islink(os.path.normpath(path))
+
+
+def _sv_file_ok(sv_dir, path, input_dir=None) -> bool:
+    """Only a regular file that really sits directly in the expected SavedVariables/ folder.
+
+    The folder itself, and every ancestor up to --input, must not be a symlink
+    or junction we can detect, and the resolved path must stay under --input.
+    """
+    if _is_link(path) or _is_link(sv_dir) or not os.path.isfile(path):
         return False
-    return os.path.dirname(os.path.realpath(path)) == os.path.realpath(sv_dir)
+    if os.path.dirname(os.path.realpath(path)) != os.path.realpath(sv_dir):
+        return False
+    if input_dir is not None and (not _under_input(path, input_dir) or not _under_input(sv_dir, input_dir)):
+        return False
+    return True
 
 
 def _int(value, where, minimum=None):
@@ -229,6 +256,15 @@ def _as_list(value):
     return []
 
 
+def _pairs(value):
+    """Lua table as (key, value) pairs. Lists use 1-based keys (lua_sv dense tables)."""
+    if isinstance(value, list):
+        return list(enumerate(value, start=1))
+    if isinstance(value, dict):
+        return list(value.items())
+    return []
+
+
 def money(copper):
     if copper is None:
         return "?"
@@ -238,22 +274,27 @@ def money(copper):
 
 # --------------------------------------------------------------------------- file reads
 
-def _open_sv(path, addon, warnings):
+def _open_sv(path, addon, warnings, per_character=False):
     """-> (doc or None, source or None). Failures append a warning and return None."""
     try:
         raw = read_capped(path)
         doc = parse_bytes(raw, os.path.basename(path))
+        modified = svc.ct_time(int(os.path.getmtime(path)))
+        if not modified:
+            _note(warnings, f"{_code(addon)}_mtime",
+                  f"{addon} SavedVariables has no usable modification time; the file was still read.")
+            modified = "1970-01-01 00:00 CT"
         src = {
             "addon": addon,
-            "file": _source_label(path),
+            "file": _source_label(path, per_character=per_character),
             "sha256": hashlib.sha256(raw).hexdigest(),
             "bytes": len(raw),
-            "modified_ct": svc.ct_time(int(os.path.getmtime(path))),
+            "modified_ct": modified,
         }
         return doc, src
     except (SavedVariablesError, OSError, ValueError, OverflowError) as exc:
-        warnings.append({"code": f"{_code(addon)}_unreadable",
-                         "text": f"{addon} SavedVariables unreadable, skipped: {_safe_error(exc)}"})
+        _note(warnings, f"{_code(addon)}_unreadable",
+              f"{addon} SavedVariables unreadable, skipped: {_safe_error(exc)}")
         return None, None
 
 
@@ -261,37 +302,37 @@ def _code(addon: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", addon.lower()).strip("_")
 
 
-def _source_label(path: str) -> str:
+def _source_label(path: str, per_character=False) -> str:
     """SavedVariables/Name.lua or SavedVariables/Name.lua (per-character). Never a full path."""
     base = os.path.basename(path)
-    parent = os.path.basename(os.path.dirname(path))
-    if parent == "SavedVariables":
-        grand = os.path.basename(os.path.dirname(os.path.dirname(path)))
-        if "-" in grand:  # Arcanet-Runestorm
-            return f"SavedVariables/{base} (per-character)"
-        return f"SavedVariables/{base}"
-    return f"SavedVariables/{base}"
+    if not base.endswith(".lua"):
+        base = "Unknown.lua"
+    suffix = " (per-character)" if per_character else ""
+    return f"SavedVariables/{base}{suffix}"
 
 
 def _account_docs(input_dir, warnings):
     from .daily_snapshot import check_input_path
     check_input_path(input_dir)
     sources, docs = [], {}
-    if not os.path.isdir(input_dir):
+    if not os.path.isdir(input_dir) or _is_link(input_dir):
         return "offline", "Input folder not found (--input).", sources, docs
-    sv_dir = os.path.join(input_dir, "SavedVariables")
     try:
-        if os.path.isdir(sv_dir):
-            os.listdir(sv_dir)
-        else:
-            os.listdir(input_dir)
+        os.listdir(input_dir)
     except OSError as exc:
         return "offline", f"Input folder unreadable (--input): {_safe_error(exc)}.", sources, docs
-    if not os.path.isdir(sv_dir):
+    sv_dir = os.path.join(input_dir, "SavedVariables")
+    if not os.path.isdir(sv_dir) or _is_link(sv_dir):
+        return "ok", None, sources, docs
+    try:
+        os.listdir(sv_dir)
+    except OSError as exc:
+        _note(warnings, "account_sv_unreadable",
+              f"Account SavedVariables folder unreadable: {_safe_error(exc)}")
         return "ok", None, sources, docs
     for addon, fname in ACCOUNT_FILES:
         path = os.path.join(sv_dir, fname)
-        if not _sv_file_ok(sv_dir, path):
+        if not _sv_file_ok(sv_dir, path, input_dir):
             continue
         doc, src = _open_sv(path, addon, warnings)
         if src:
@@ -309,8 +350,8 @@ def _char_docs(input_dir, roster, warnings):
     try:
         realms = os.listdir(input_dir)
     except OSError as exc:
-        warnings.append({"code": "char_folders_unreadable",
-                         "text": f"Character folders unreadable: {_safe_error(exc)}"})
+        _note(warnings, "char_folders_unreadable",
+              f"Character folders unreadable: {_safe_error(exc)}")
         return {}, []
     extra_sources = []
     for realm in realms:
@@ -327,12 +368,17 @@ def _char_docs(input_dir, roster, warnings):
             slug = wanted.get(folder)
             if not slug:
                 continue
-            sv_dir = os.path.join(rpath, folder, "SavedVariables")
+            cpath = os.path.join(rpath, folder)
+            if _is_link(cpath) or not os.path.isdir(cpath):
+                continue
+            sv_dir = os.path.join(cpath, "SavedVariables")
+            if _is_link(sv_dir):
+                continue
             for addon, fname in CHAR_FILES:
                 path = os.path.join(sv_dir, fname)
-                if not _sv_file_ok(sv_dir, path):
+                if not _sv_file_ok(sv_dir, path, input_dir):
                     continue
-                doc, src = _open_sv(path, addon, warnings)
+                doc, src = _open_sv(path, addon, warnings, per_character=True)
                 if not src:
                     continue
                 try:
@@ -341,10 +387,10 @@ def _char_docs(input_dir, roster, warnings):
                     mtime = 0
                 key = (slug, addon)
                 prev = found.get(key)
-                if prev and prev[0] != mtime:
-                    warnings.append({"code": "duplicate_character_folder",
-                                     "text": f"{folder} had two {addon} saves; kept the newest, never merged."})
-                    if mtime < prev[0]:
+                if prev:
+                    _note(warnings, "duplicate_character_folder",
+                          f"{folder} had two {addon} saves; kept the newest, never merged.")
+                    if mtime <= prev[0]:  # equal mtime: keep the first seen
                         continue
                 found[key] = (mtime, doc, src)
     by_slug = {}
@@ -368,15 +414,15 @@ def parse_flb(doc, index, warnings):
         chars = _map(db, "ForeverLevelingBiSDB").get("chars") or {}
         chars = _map(chars, "ForeverLevelingBiSDB.chars")
     except AddonError as exc:
-        warnings.append({"code": "flb_unreadable", "text": f"ForeverLevelingBiS skipped: {_safe_error(exc)}"})
+        _note(warnings, "flb_unreadable", f"ForeverLevelingBiS skipped: {_safe_error(exc)}")
         return out
     for key, row in chars.items():
         who = match_key(key, index)
         if not who:
             continue
         if not isinstance(row, dict):
-            warnings.append({"code": "flb_entry_skipped",
-                             "text": f"ForeverLevelingBiS entry for {who[0]} {who[1]} skipped (unexpected shape)."})
+            _note(warnings, "flb_entry_skipped",
+                  f"ForeverLevelingBiS entry for {who[0]} {who[1]} skipped (unexpected shape).")
             continue
         wish = []
         for e in _as_list(row.get("wish")):
@@ -386,7 +432,7 @@ def parse_flb(doc, index, warnings):
                 except AddonError:
                     continue
                 suf = e.get("suffix")
-                item["suffix"] = str(suf) if suf not in (None, False) else None
+                item["suffix"] = suf if isinstance(suf, str) and 0 < len(suf) <= 80 else None
                 wish.append(item)
             elif isinstance(e, (int, float)) and not isinstance(e, bool) and int(e) == e and int(e) >= 1:
                 wish.append({"item_id": int(e), "suffix": None})
@@ -394,9 +440,10 @@ def parse_flb(doc, index, warnings):
         for e in _as_list(row.get("offSpecs")):
             if not isinstance(e, dict) or not isinstance(e.get("spec"), str):
                 continue
+            setup = e.get("setup")
             offs.append({
-                "spec": e["spec"].lower(),
-                "setup": e["setup"] if isinstance(e.get("setup"), str) else None,
+                "spec": e["spec"].lower()[:40],
+                "setup": setup if isinstance(setup, str) and len(setup) <= 80 else None,
             })
         spec = row.get("spec")
         out[slug_of(*who)] = {
@@ -418,18 +465,15 @@ def parse_questie(doc, index, warnings):
             raise AddonError("QuestieConfig missing")
         chars = _map(_map(cfg, "QuestieConfig").get("char") or {}, "QuestieConfig.char")
     except AddonError as exc:
-        warnings.append({"code": "questie_unreadable", "text": f"Questie skipped: {_safe_error(exc)}"})
+        _note(warnings, "questie_unreadable", f"Questie skipped: {_safe_error(exc)}")
         return out
     for key, row in chars.items():
         who = match_key(key, index)
         if not who or not isinstance(row, dict):
             continue
-        complete = row.get("complete") or {}
-        journey = row.get("journey") or []
-        n_complete = 0
-        if isinstance(complete, dict):
-            n_complete = sum(1 for k, v in complete.items() if v and isinstance(k, (int, float)))
-        n_journey = len(journey) if isinstance(journey, list) else 0
+        n_complete = sum(1 for k, v in _pairs(row.get("complete"))
+                         if v and isinstance(k, (int, float)) and not isinstance(k, bool))
+        n_journey = sum(1 for _k, v in _pairs(row.get("journey")) if v)
         out[slug_of(*who)] = {"status": "ok", "complete": n_complete, "journey": n_journey}
     return out
 
@@ -444,7 +488,7 @@ def parse_craftmans(doc, index, warnings):
             raise AddonError("CraftmansHelperDB missing")
         chars = _map(_map(db, "CraftmansHelperDB").get("char") or {}, "CraftmansHelperDB.char")
     except AddonError as exc:
-        warnings.append({"code": "craftmans_unreadable", "text": f"Craftman's Helper skipped: {_safe_error(exc)}"})
+        _note(warnings, "craftmans_unreadable", f"Craftman's Helper skipped: {_safe_error(exc)}")
         return out
     buckets = {}
     for key, row in chars.items():
@@ -453,16 +497,17 @@ def parse_craftmans(doc, index, warnings):
             continue
         buckets.setdefault(slug_of(*who), {}).update(row)
     for slug, row in buckets.items():
-        writs = row.get("writs") or {}
-        n = len(writs) if isinstance(writs, dict) else 0
+        n = sum(1 for _k, v in _pairs(row.get("writs")) if v)
         standing = None
         st = row.get("standing")
         if isinstance(st, dict) and isinstance(st.get("standing"), str):
+            name = st["standing"][:40]
+            nxt = st["nextName"] if isinstance(st.get("nextName"), str) else None
             standing = {
-                "name": st["standing"],
-                "value": int(st["value"]) if isinstance(st.get("value"), (int, float)) else None,
-                "max": int(st["max"]) if isinstance(st.get("max"), (int, float)) else None,
-                "next": st["nextName"] if isinstance(st.get("nextName"), str) else None,
+                "name": name,
+                "value": int(st["value"]) if isinstance(st.get("value"), int) and not isinstance(st["value"], bool) else None,
+                "max": int(st["max"]) if isinstance(st.get("max"), int) and not isinstance(st["max"], bool) else None,
+                "next": nxt[:40] if nxt else None,
             }
         out[slug] = {"status": "ok", "writs": n, "standing": standing,
                      "diplomat": int(row["diplomat"]) if isinstance(row.get("diplomat"), (int, float)) else None}
@@ -478,15 +523,14 @@ def parse_wayscribe(doc, warnings, slug):
             raise AddonError("WayscribeCharDB missing")
         state = _map(_map(db, "WayscribeCharDB").get("state") or {}, "WayscribeCharDB.state")
     except AddonError as exc:
-        warnings.append({"code": "wayscribe_unreadable",
-                         "text": f"Wayscribe for {slug} skipped: {_safe_error(exc)}"})
+        _note(warnings, "wayscribe_unreadable",
+              f"Wayscribe for {slug} skipped: {_safe_error(exc)}")
         return None
     legacy = state.get("legacy") if isinstance(state.get("legacy"), dict) else {}
-    done = legacy.get("done") if isinstance(legacy, dict) else None
-    n_legacy = len(done) if isinstance(done, dict) else 0
+    n_legacy = sum(1 for _k, v in _pairs(legacy.get("done") if isinstance(legacy, dict) else None) if v)
     coll = state.get("collections") if isinstance(state.get("collections"), dict) else {}
-    mounts = coll.get("mounts") if isinstance(coll, dict) else {}
-    n_mounts = sum(1 for k, v in mounts.items() if v) if isinstance(mounts, dict) else 0
+    n_mounts = sum(1 for k, v in _pairs(coll.get("mounts") if isinstance(coll, dict) else None)
+                   if v and not (isinstance(k, str) and k.lower() == "hadmount"))
     # gear / gold / guild are intentionally not read
     return {"status": "ok", "legacy_done": n_legacy, "mounts": n_mounts}
 
@@ -500,11 +544,14 @@ def parse_polestar_char(doc, warnings, slug):
             raise AddonError("PolestarCharDB missing")
         db = _map(db, "PolestarCharDB")
     except AddonError as exc:
-        warnings.append({"code": "polestar_unreadable",
-                         "text": f"Polestar guides for {slug} skipped: {_safe_error(exc)}"})
+        _note(warnings, "polestar_unreadable",
+              f"Polestar guides for {slug} skipped: {_safe_error(exc)}")
         return None
-    recent = [g for g in _as_list(db.get("recentGuides")) if isinstance(g, str)]
-    started = db.get("started") if isinstance(db.get("started"), dict) else {}
+    recent = []
+    for g in _as_list(db.get("recentGuides")):
+        if isinstance(g, str) and g and len(g) <= 200:
+            recent.append(scrub(g))
+    started = _pairs(db.get("started"))
     return {
         "status": "ok",
         "recent_guides": recent[:8],
@@ -525,80 +572,85 @@ def parse_auctionator(doc, warnings):
         db = _map(db, "AUCTIONATOR_PRICE_DATABASE")
         version = db.get("__dbversion")
         if version not in (7, 8):
-            raise AddonError(f"unsupported price DB version {version!r}")
+            raise AddonError("unsupported Auctionator price DB version")
         raw = db.get(AUCTIONATOR_REALM)
         if raw is None:
-            warnings.append({"code": "auctionator_no_realm",
-                             "text": f"Auctionator has no {AUCTIONATOR_REALM} price table; not used."})
+            _note(warnings, "auctionator_no_realm",
+                  f"Auctionator has no {AUCTIONATOR_REALM} price table; not used.")
             empty["status"] = "no_realm"
             return empty
         realm = _decode_realm(raw)
         cfg = doc.get("AUCTIONATOR_CONFIG") if isinstance(doc.get("AUCTIONATOR_CONFIG"), dict) else {}
         days = cfg.get("price_history_days")
-        history_days = int(days) if isinstance(days, (int, float)) and int(days) == days and days > 0 else DEFAULT_HISTORY_DAYS
-    except (AddonError, ValueError) as exc:
-        warnings.append({"code": "auctionator_unreadable",
-                         "text": f"Auctionator price DB skipped: {_safe_error(exc)}"})
+        history_days = int(days) if isinstance(days, int) and not isinstance(days, bool) and days > 0 else DEFAULT_HISTORY_DAYS
+    except (AddonError, ValueError, TypeError, RecursionError, MemoryError, OverflowError) as exc:
+        _note(warnings, "auctionator_unreadable",
+              f"Auctionator price DB skipped: {_safe_error(exc)}")
         empty["status"] = "unreadable"
         return empty
     prices, last_day = {}, None
     for key, entry in realm.items():
-        if key in ("version",) or not isinstance(key, str):
+        if key in ("version",):
+            continue
+        if isinstance(key, int) and not isinstance(key, bool):
+            key = str(key)
+        if not isinstance(key, str):
             continue
         item = _auctionator_entry(key, entry)
         if not item:
             continue
         item_id = item["item_id"]
-        bucket = prices.setdefault(str(item_id), {"item_id": item_id, "last_min": None, "by_key": {}})
-        bucket["by_key"][item["db_key"]] = item["last_min"]
-        if item["db_key"] == str(item_id) or bucket["last_min"] is None:
-            if item["db_key"] == str(item_id):
-                bucket["last_min"] = item["last_min"]
-            elif bucket["last_min"] is None:
-                bucket["last_min"] = item["last_min"]
+        bucket = prices.setdefault(str(item_id), {"item_id": item_id, "last_min": None, "last_day": None})
+        if item["db_key"] == str(item_id):
+            bucket["last_min"] = item["last_min"]
+            bucket["last_day"] = item.get("latest_day")
         if item.get("latest_day") is not None:
             last_day = item["latest_day"] if last_day is None else max(last_day, item["latest_day"])
+    # Keep prices whose last min comes from the plain item-id key (not a suffix variant).
+    # Drop quotes older than the configured history window, relative to the newest day.
+    slim = {}
+    for k, v in prices.items():
+        if v["last_min"] is None:
+            continue
+        if last_day is not None and v["last_day"] is not None and v["last_day"] < last_day - history_days:
+            continue
+        slim[k] = {"item_id": v["item_id"], "last_min": v["last_min"],
+                   "last_seen_ct": _scan_day_ct(v["last_day"]) if v["last_day"] is not None else None}
     last_ct = _scan_day_ct(last_day) if last_day is not None else None
-    # Drop by_key from the public document (keep last_min only) to stay small and schema-simple.
-    slim = {k: {"item_id": v["item_id"], "last_min": v["last_min"]} for k, v in prices.items()
-            if v["last_min"] is not None}
     return {"status": "ok", "realm": AUCTIONATOR_REALM, "items": len(slim),
-            "last_seen_ct": last_ct, "history_days": history_days, "prices": slim,
-            "_by_key": {k: v["by_key"] for k, v in prices.items()}}  # stripped before schema validate
+            "last_seen_ct": last_ct, "history_days": history_days, "prices": slim}
 
 
 def _decode_realm(raw):
+    from .cbor_lite import CborError, decode
+    fail = (CborError, UnicodeEncodeError, TypeError, RecursionError, MemoryError, OverflowError, ValueError)
     if isinstance(raw, dict):
         realm = raw
     elif isinstance(raw, str):
-        from .cbor_lite import CborError, decode
         try:
             realm = decode(raw.encode("latin-1"))
-        except (CborError, UnicodeEncodeError) as exc:
-            raise AddonError(f"PvE Alliance table is not CBOR: {exc}") from exc
+        except fail as exc:
+            raise AddonError("PvE Alliance table is not CBOR") from exc
         if not isinstance(realm, dict):
             raise AddonError("decoded PvE Alliance table is not a map")
     elif isinstance(raw, (bytes, bytearray)):
-        from .cbor_lite import CborError, decode
         try:
             realm = decode(raw)
-        except CborError as exc:
-            raise AddonError(f"PvE Alliance table is not CBOR: {exc}") from exc
+        except fail as exc:
+            raise AddonError("PvE Alliance table is not CBOR") from exc
         if not isinstance(realm, dict):
             raise AddonError("decoded PvE Alliance table is not a map")
     else:
         raise AddonError("PvE Alliance table has an unexpected type")
-    # Per-item values may still be CBOR strings (older layout).
     out = {}
-    from .cbor_lite import CborError, decode
     for key, item in realm.items():
         if key in ("version",):
             continue
-        if isinstance(item, (bytes, bytearray, str)) and key != "version":
+        if isinstance(item, (bytes, bytearray, str)):
             blob = item.encode("latin-1") if isinstance(item, str) else item
             try:
                 item = decode(blob)
-            except (CborError, UnicodeEncodeError):
+            except fail:
                 continue
         out[key] = item
     return out
@@ -612,14 +664,20 @@ def _auctionator_entry(key, entry):
     if item_id is None:
         return None
     last = entry.get("m")
-    if not isinstance(last, (int, float)) or isinstance(last, bool) or last <= 0:
+    if isinstance(last, bool) or not isinstance(last, int) or last <= 0:
         return None
     latest = None
     hist = entry.get("h")
-    if isinstance(hist, dict):
-        days = [int(d) for d in hist if str(d).isdigit()]
-        if days:
-            latest = max(days)
+    days = []
+    for d, _v in _pairs(hist):
+        if isinstance(d, bool):
+            continue
+        if isinstance(d, int) and d >= 0:
+            days.append(d)
+        elif isinstance(d, str) and d.isdigit():
+            days.append(int(d))
+    if days:
+        latest = max(days)
     return {"db_key": db_key, "item_id": item_id, "last_min": int(last), "latest_day": latest}
 
 
@@ -632,8 +690,10 @@ def _item_id_from_dbkey(key: str):
     return None  # pets (p:) and other keys are ignored for item-id lookups
 
 
-def _scan_day_ct(day: int) -> str:
-    return (SCAN_DAY_0 + timedelta(days=int(day))).strftime("%Y-%m-%d %H:%M CT")
+def _scan_day_ct(day: int) -> str | None:
+    if not isinstance(day, int) or isinstance(day, bool) or day < 0 or day > 40000:
+        return None
+    return f"{(SCAN_DAY_0 + timedelta(days=day)).isoformat()} 00:00 CT"
 
 
 # --------------------------------------------------------------------------- build
@@ -677,12 +737,14 @@ def build(report_date, input_dir, tracked_characters_path=None, roster=None, pla
     index = roster_index(roster)
     status, reason, sources, docs = _account_docs(input_dir, warnings)
     char_docs, char_sources = ({}, [])
-    if status == "ok":
+    if status != "offline":
         char_docs, char_sources = _char_docs(input_dir, roster, warnings)
         sources = list(sources) + char_sources
-        if not sources:
+        if not sources and status == "ok":
             status = "no_data"
             reason = "No addon SavedVariables found."
+        elif sources and status == "ok":
+            reason = None
     flb = parse_flb(docs.get("ForeverLevelingBiS"), index, warnings)
     questie = parse_questie(docs.get("Questie"), index, warnings)
     craftmans = parse_craftmans(docs.get("CraftmansHelper"), index, warnings)
@@ -743,10 +805,25 @@ def build(report_date, input_dir, tracked_characters_path=None, roster=None, pla
     return doc
 
 
+def _scrub_tree(value):
+    if isinstance(value, str):
+        return scrub(value) if _GUID.search(value) else value
+    if isinstance(value, list):
+        return [_scrub_tree(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _scrub_tree(v) for k, v in value.items()}
+    return value
+
+
 def dumps(doc) -> str:
     out = {k: v for k, v in doc.items() if not k.startswith("_")}
+    out = _scrub_tree(out)
     validate_or_raise(out, SCHEMA)
-    return json.dumps(out, indent=2, sort_keys=True) + "\n"
+    text = json.dumps(out, indent=2, sort_keys=True) + "\n"
+    if _GUID.search(text):
+        text = _GUID.sub("[id]", text)
+    return text
+
 
 
 def write(doc, out_dir):
@@ -755,13 +832,25 @@ def write(doc, out_dir):
     text = dumps(doc)
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as fh:
-            if fh.read() == text:
-                return path, False
+            old = fh.read()
+        if old == text:
+            return path, False
+        if doc.get("pc_status") != "ok":
+            try:
+                if json.loads(old).get("pc_status") == "ok":
+                    return path, False  # a later offline rerun never replaces that day's good scan
+            except (ValueError, AttributeError):
+                pass
     fd, tmp = tempfile.mkstemp(dir=out_dir, prefix=f".{doc['date']}.", suffix=".tmp")
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(text)
-    os.chmod(tmp, 0o644)
-    os.replace(tmp, path)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
     return path, True
 
 
@@ -778,6 +867,20 @@ def load_doc(path, report_date):
     if doc.get("date") != report_date:
         raise SchemaError(f"--pc-json is for {doc.get('date')}, not {report_date}")
     validate_or_raise(doc, SCHEMA)
+    load_addon_config()
+    kept = []
+    for c in doc.get("characters") or []:
+        if not isinstance(c, dict) or not isinstance(c.get("name"), str) or not isinstance(c.get("surname"), str):
+            continue
+        if is_retired(c["name"], c["surname"]):
+            continue
+        kept.append(c)
+    doc["characters"] = kept
+    ah = doc.get("auctionator") or {}
+    if ah.get("status") == "ok" and ah.get("realm") != AUCTIONATOR_REALM:
+        ah["status"] = "no_realm"
+        ah["prices"] = {}
+        ah["items"] = 0
     return doc
 
 
@@ -841,8 +944,10 @@ def _wish_price_bit(item_id, auctionator, prices_doc):
         hit = (auctionator.get("prices") or {}).get(str(item_id))
         if hit and hit.get("last_min"):
             aa = int(hit["last_min"])
-    ah_day = auctionator.get("last_seen_ct") if auctionator else None
-    ah_day = (ah_day or "")[:10] or None
+    ah_day = None
+    if auctionator and auctionator.get("status") == "ok":
+        hit = (auctionator.get("prices") or {}).get(str(item_id)) or {}
+        ah_day = (hit.get("last_seen_ct") or auctionator.get("last_seen_ct") or "")[:10] or None
     fa_as_of = None
     if prices_doc and prices_doc.get("as_of"):
         try:
@@ -865,6 +970,8 @@ def _wish_price_bit(item_id, auctionator, prices_doc):
 def lines(doc, inventory_doc=None, prices_doc=None):
     """Short, scannable daily-report lines. Waypoint's own gear weights stay an estimate."""
     out = []
+    if doc.get("pc_status") in ("offline", "no_data") and doc.get("pc_reason"):
+        out.append(doc["pc_reason"])
     ah = doc.get("auctionator") or {}
     if ah.get("status") == "ok":
         when = (ah.get("last_seen_ct") or "")[:10] or "unknown day"
@@ -908,7 +1015,7 @@ def lines(doc, inventory_doc=None, prices_doc=None):
                 bits.append("wish list empty")
         q = r.get("questie") or {}
         if q.get("status") == "ok":
-            bits.append(f"Questie {q.get('complete') or 0} complete")
+            bits.append(f"Questie {q.get('complete') or 0} complete, {q.get('journey') or 0} journey")
         w = r.get("wayscribe") or {}
         if w.get("status") == "ok":
             n_leg = w.get("legacy_done") or 0
@@ -932,8 +1039,7 @@ def lines(doc, inventory_doc=None, prices_doc=None):
             out.append(f"{name}: " + " · ".join(bits))
         elif r.get("missing"):
             out.append(f"{name}: no addon rows yet")
-    if any((flb := (r.get("flb") or {})).get("status") == "ok" for r in doc.get("characters") or []):
-        out.append("Gear scores: Waypoint hybrid weights are estimates. In-game arrows follow FLB's picked spec.")
+    out.append("Gear scores: Waypoint hybrid weights are estimates. In-game arrows follow FLB's picked spec.")
     for w in doc.get("warnings") or []:
         out.append("Note: " + w["text"])
     return out
@@ -1002,17 +1108,27 @@ def main(argv=None):
         doc = (load_doc(args.pc_json, args.date) if args.pc_json
                else build(args.date, args.input, args.tracked_characters))
         prices_doc = inventory_doc = None
+        enrich_notes = []
         if args.prices:
-            from .ah_prices import load_prices
-            prices_doc, _ = load_prices(args.prices)
+            try:
+                from .ah_prices import load_prices
+                prices_doc, _ = load_prices(args.prices)
+            except Exception as exc:
+                enrich_notes.append(f"forever-ah prices not used: {_safe_error(exc)}")
+                prices_doc = None
         if args.inventory_json:
-            with open(args.inventory_json, encoding="utf-8") as fh:
-                inventory_doc = json.load(fh)
+            try:
+                from . import inventory as inv_mod
+                inventory_doc = inv_mod.load_doc(args.inventory_json, args.date)
+            except Exception as exc:
+                enrich_notes.append(f"inventory counts not used: {_safe_error(exc)}")
+                inventory_doc = None
     except _errors() as exc:
         print(f"addon_integrations: FAILED, nothing written: {_safe_error(exc)}", file=sys.stderr)
         return 2
+    printed = [f"Note: {n}" for n in enrich_notes] + lines(doc, inventory_doc, prices_doc)
     if args.print_lines:
-        sys.stdout.write("\n".join(lines(doc, inventory_doc, prices_doc)) + "\n")
+        sys.stdout.write("\n".join(printed) + "\n")
         if args.stdout:
             return 0
     if args.stdout and not args.print_lines:
@@ -1021,7 +1137,8 @@ def main(argv=None):
     if not args.stdout:
         path, changed = write(doc, args.out)
         print(f"addon_integrations: {path} ({'written' if changed else 'unchanged'}; "
-              f"pc_status={doc['pc_status']}; {len(doc['characters'])} characters)")
+              f"pc_status={doc['pc_status']}; {len(doc['characters'])} characters)",
+              file=(sys.stderr if args.print_lines else sys.stdout))
     if args.print_lines and not args.stdout:
         pass  # already printed
     return 0
