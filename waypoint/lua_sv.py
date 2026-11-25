@@ -105,6 +105,17 @@ def _number(raw: str, line: int):
         raise SavedVariablesError(f"line {line}: bad number {raw}") from exc
 
 
+def _describe(tok):
+    """Name a token by its kind only: a string or name token can hold a character
+    GUID or other saved text, which never goes into an error message."""
+    kind, val = tok[0], tok[1]
+    if kind == "eof":
+        return "end of file"
+    if kind == "p":
+        return repr(val)
+    return {"str": "a string", "num": "a number", "name": "a name"}.get(kind, "a token")
+
+
 class _Parser:
     def __init__(self, text: str):
         self.toks = _tokens(text)
@@ -120,7 +131,7 @@ class _Parser:
         tok = self.advance()
         if tok[0] != kind or (value is not None and tok[1] != value):
             want = value or kind
-            got = "end of file" if tok[0] == "eof" else repr(tok[1])
+            got = _describe(tok)
             raise SavedVariablesError(f"line {tok[2]}: expected {want!r}, got {got}")
         return tok
 
@@ -140,10 +151,10 @@ class _Parser:
                 return {"true": True, "false": False, "nil": None}[val]
             if val in ("inf", "nan"):  # never written by the game; refuse rather than guess
                 raise SavedVariablesError(f"line {line}: non-finite number {val}")
-            raise SavedVariablesError(f"line {line}: unexpected name {val!r} (not data)")
+            raise SavedVariablesError(f"line {line}: unexpected bare name (not data)")
         if kind == "p" and val == "{":
             return self.table(depth + 1)
-        got = "end of file" if kind == "eof" else repr(val)
+        got = _describe(self.cur)
         raise SavedVariablesError(f"line {line}: expected a value, got {got}")
 
     def table(self, depth):
@@ -169,7 +180,7 @@ class _Parser:
             if self.cur[0] == "p" and self.cur[1] in (",", ";"):
                 self.advance()
             elif not (self.cur[0] == "p" and self.cur[1] == "}"):
-                got = "end of file" if self.cur[0] == "eof" else repr(self.cur[1])
+                got = _describe(self.cur)
                 raise SavedVariablesError(f"line {self.cur[2]}: expected ',' or '}}', got {got}")
         self.expect("p", "}")
         for i, v in enumerate(seq, 1):

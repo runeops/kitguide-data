@@ -28,11 +28,12 @@ Inventory and gear (after import_snapshot):
   cd /workspace/waypoint && python3 -m waypoint.inventory --date <date> --pc-json cache/pc/inventory-<date>.json
   (exit 0 ok; 2 bad input, nothing written; 3 file written but the DB append failed - not fatal.
   A stderr WARNING "different content at an existing scan time" means the row was not updated.)
-- PC offline: skip the PC step. gear_upgrades uses the newest earlier inventory file whose
+- PC offline: skip the PC step (or import the offline output: it never replaces that day's
+  good scan). gear_upgrades uses the newest earlier inventory file whose
   pc_status is "ok" and prints its date.
 - Always: python3 -m waypoint.gear_upgrades --date <date> --fetch-ah --lines
   It never fails because the AH is down (it adds a note and uses the previous gear price cache).
-  It uses Blizzard API gear (level 10+), else the inventory's addon gear scan. Forever data only:
+  It uses Blizzard API gear (level 10+, at most 7 days old), else the inventory's addon gear scan. Forever data only:
   the warcraft-forever connector export, then Forever client data.
   Gains are estimates (marked "est."). Weapon DPS, armor, trinkets and relics are not scored.
   Weapons are never suggested for Galefang/Oathforge (score_weapons false) and are labeled
@@ -66,7 +67,9 @@ Goal lines from config/tracked_items.json follow, e.g. Runestorm's "Rugged Leath
 - "at least N" when mail was never scanned
 - "bank scan >7 days old"
 - "addons disagree: ... (newer: ...)"
-A swap that "loses <set> N-pc bonus" is never a top pick. Mention it only if nothing else is listed.
+A swap that "loses <set> N-pc bonus" is always listed after the swaps that keep every set bonus;
+keep that note when you show it. Keep "[gear as of <date>]" / "[AH prices from <date>]" and any
+"Gear notes:" line (AH not checked, no Forever item data).
 ```
 
 The routine's character list is stale: it still names Veilwind and says to ignore Oathforge.

@@ -538,17 +538,33 @@ def prune_raw(days=RETENTION_DAYS, now=None, keep=None):
 
 def prune_gear_reports(days=RETENTION_DAYS, now=None):
     """30-day rule: reports/gear/<YYYY-MM-DD>.json (waypoint.gear_upgrades) holds equipped gear from
-    the Blizzard API, so files dated more than `days` ago are deleted. A report only reads API rows
-    dated on or before its own date, so the file date is never younger than the data in it."""
+    the Blizzard API. A file goes once its date, or the oldest gear it used (equipped_as_of), is
+    more than `days` ago. Other entries in the folder are left alone."""
     root = os.path.join(BASE, 'reports', 'gear')
     removed = []
     if not os.path.isdir(root):
         return removed
     cutoff = (now or datetime.datetime.now(CT)).date() - datetime.timedelta(days=days)
     for name in sorted(os.listdir(root)):
+        path = os.path.join(root, name)
         m = re.fullmatch(r'(\d{4}-\d{2}-\d{2})\.json', name)
-        if m and datetime.date.fromisoformat(m.group(1)) < cutoff:
-            os.remove(os.path.join(root, name))
+        if not m or not os.path.isfile(path) or os.path.islink(path):
+            continue
+        try:
+            oldest = datetime.date.fromisoformat(m.group(1))
+        except ValueError:
+            continue  # not a real date: not one of ours
+        try:
+            with open(path, encoding='utf-8') as fh:
+                doc = json.load(fh)
+            for r in doc.get('characters') or []:
+                as_of = (r or {}).get('equipped_as_of')
+                if isinstance(as_of, str) and re.match(r'\d{4}-\d{2}-\d{2}', as_of):
+                    oldest = min(oldest, datetime.date.fromisoformat(as_of[:10]))
+        except (OSError, ValueError, AttributeError):
+            pass  # unreadable: the file date decides
+        if oldest < cutoff:
+            os.remove(path)
             removed.append(name)
     return removed
 

@@ -104,6 +104,37 @@ class ItemDbGuards(unittest.TestCase):
         finally:
             shutil.rmtree(tmp)
 
+    def test_only_a_literal_true_approves_the_download(self):
+        from unittest import mock
+        tmp = tempfile.mkdtemp()
+        try:
+            def opener(*a, **k):
+                raise AssertionError("network used without approval")
+            for value in ("false", "true", 1, None):
+                with mock.patch.object(itemdb, "load_config",
+                                       return_value={"client_tables_download": {"approved": value}}):
+                    with self.assertRaises(itemdb.ItemDataError):
+                        itemdb.download("b9", tmp, opener=opener)
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_connector_export_without_a_build_is_not_used(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            cfg = os.path.join(tmp, "gear.json")
+            with open(cfg, "w", encoding="utf-8") as fh:
+                json.dump({"client_build": "b2"}, fh)
+            conn = os.path.join(tmp, "items.json")
+            with open(conn, "w", encoding="utf-8") as fh:
+                json.dump({"items": {"1": {"id": 1, "stats": [[5, 1]]}}}, fh)
+            with open(os.path.join(tmp, "itemdb-b2.json"), "w", encoding="utf-8") as fh:
+                json.dump({"build": "b1", "items": {"1": {"id": 1}}}, fh)     # index for another build
+            db = itemdb.ItemDB.load(cfg, conn, tmp)
+            self.assertEqual((db.connector, db.computed), ({}, {}))
+            self.assertEqual(len(db.notes), 2)
+        finally:
+            shutil.rmtree(tmp)
+
     def test_connector_export_from_another_build_is_not_used(self):
         tmp = tempfile.mkdtemp()
         try:
@@ -219,13 +250,13 @@ class Suggest(unittest.TestCase):
     def test_safe_swap_beats_bigger_set_breaking_swap_in_the_same_slot(self):
         items = copy.deepcopy(ITEMS)
         items[275010]["set"] = items[10769]["set"] = 7
-        items[601] = item(601, "Safe Neck", 2, [[45, 25], [41, 20], [5, 8], [42, 7]], req=45, sub=0)
+        items[601] = item(601, "Safe Neck", 2, [[45, 20]], req=45, sub=0)   # +4.45, below AH Neck's +14.45
         items[601]["set"] = 7                                    # same set: keeps the bonus
         db = itemdb.ItemDB(items, {}, "test", {7: {"name": "Test Vestments", "items": [275010, 10769, 601],
                                                    "thresholds": [2]}})
         ah_path = self.write_ah({"500": {"min_unit": 50000}, "601": {"min_unit": 900}}, "ah3.json")
         neck = [u for u in self.row(self.build(db=db, ah_path=ah_path))["upgrades"] if u["slot"] == "Neck"]
-        self.assertEqual([(u["name"], "breaks_set" in u) for u in neck], [("Safe Neck", False)])
+        self.assertEqual([(u["name"], u["gain"], "breaks_set" in u) for u in neck], [("Safe Neck", 4.45, False)])
 
     def test_no_inventory_and_no_ah(self):
         row = {r["slug"]: r for r in self.build(inventory=False, ah=False)["characters"]}["testa-shaman"]
@@ -324,6 +355,35 @@ class Suggest(unittest.TestCase):
         chars = gu.db_characters(self.db_path)
         self.assertEqual(sorted(chars), ["testa-shaman", "testo-druid"])
 
+    def test_no_item_data_still_reports_goals(self):
+        doc = self.build(db=itemdb.ItemDB({}, {}, "test"))
+        line = gu.lines(doc)[0]
+        self.assertIn("upgrades not checked (no Forever item data)", line)
+        self.assertIn("Rugged Leather banked:", line)
+
+    def test_unusable_or_future_ah_cache_is_a_note(self):
+        bad = os.path.join(self.tmp, "corrupt.json")
+        with open(bad, "w", encoding="utf-8") as fh:
+            fh.write("{not json")
+        doc = self.build(ah_path=bad)
+        self.assertIsNone(doc["ah_as_of"])
+        self.assertTrue(any(n.startswith("AH not checked") for n in doc["notes"]))
+        self.assertTrue(gu.lines(doc)[-1].startswith("Gear notes: AH not checked"))
+        future = self.write_ah({"500": {"min_unit": 50000}}, "future.json", as_of="2026-12-10T00:00:00Z")
+        doc = self.build(ah_path=future)
+        self.assertNotIn("us-111 AH", self.row(doc)["checked"])
+        self.assertTrue(any("after --date" in n for n in doc["notes"]))
+
+    def test_checked_names_only_scanned_places(self):
+        inv_doc = copy.deepcopy(self.inv_doc)
+        for r in inv_doc["characters"]:
+            for p in ("bags", "bank", "mail"):
+                r["places"][p] = {"status": "unscanned", "source": None, "scanned_ct": None, "items": None}
+        row = gu.suggest("testa-shaman", gu.db_characters(self.db_path)["testa-shaman"],
+                         {r["slug"]: r for r in inv_doc["characters"]}["testa-shaman"], self.db, CFG, None, [],
+                         os.path.join(self.tmp, "raw"), "2026-11-25")
+        self.assertEqual(row["checked"], [])
+
     def test_wrong_house_refused(self):
         bad = os.path.join(self.tmp, "bad.json")
         with open(bad, "w", encoding="utf-8") as fh:
@@ -334,6 +394,63 @@ class Suggest(unittest.TestCase):
             json.dump(dict(prices_doc({}), house_key=2), fh)          # right name, wrong key: refused too
         with self.assertRaises(gu.GearError):
             gu.load_ah(bad)
+
+
+class Direct(unittest.TestCase):
+    """suggest() on hand-made gear (no DB)."""
+    W = {"45": 1.0}
+
+    def cfg(self):
+        cfg = copy.deepcopy(CFG)
+        cfg["characters"]["testa-shaman"]["weights"] = dict(self.W)
+        cfg["characters"]["testa-shaman"]["score_weapons"] = True
+        return cfg
+
+    def run_suggest(self, gear, items, prices, sets=None, taken="2026-11-25 09:00:00", date="2026-11-25"):
+        info = {"name": "Testa", "surname": "Shaman", "class": "Shaman", "level": 49, "api_gear": gear,
+                "api_taken_at": taken}
+        db = itemdb.ItemDB(items, {}, "test", sets or {})
+        return gu.suggest("testa-shaman", info, None, db, self.cfg(), prices, [], "/nonexistent", date)
+
+    def test_ring_goes_where_it_keeps_the_set_bonus(self):
+        items = {1: item(1, "Set Hood", 1, [[45, 10]], req=40, sub=1), 2: item(2, "Set Ring", 11, [[45, 1]], sub=0),
+                 3: item(3, "Plain Ring", 11, [[45, 4]], sub=0), 4: item(4, "New Ring", 11, [[45, 10]], req=45, sub=0)}
+        items[1]["set"] = items[2]["set"] = 9
+        gear = [{"slot": "Head", "id": 1}, {"slot": "Finger 1", "id": 2}, {"slot": "Finger 2", "id": 3}]
+        sets = {9: {"name": "Pair", "items": [1, 2], "thresholds": [2]}}
+        row = self.run_suggest(gear, items, {4: {"min_unit": 100}}, sets)
+        # +9 over the set ring would break the pair: +6 over the plain ring keeps it
+        self.assertEqual([(u["replaces"], u["gain"], "breaks_set" in u) for u in row["upgrades"]],
+                         [("Plain Ring", 6.0, False)])
+
+    def test_two_hander_taking_off_two_pieces_of_one_set(self):
+        items = {1: item(1, "Set Hood", 1, [[45, 1]], sub=1), 2: item(2, "Set Mace", 13, [[45, 1]], cls=2, sub=4),
+                 3: item(3, "Set Shield", 14, [[45, 1]], sub=6), 4: item(4, "Big Staff", 17, [[45, 30]], req=45, cls=2, sub=10)}
+        for i in (1, 2, 3):
+            items[i]["set"] = 9
+        gear = [{"slot": "Head", "id": 1}, {"slot": "Main Hand", "id": 2}, {"slot": "Off Hand", "id": 3}]
+        sets = {9: {"name": "Trio", "items": [1, 2, 3], "thresholds": [2]}}
+        row = self.run_suggest(gear, items, {4: {"min_unit": 100}}, sets)
+        self.assertEqual(row["upgrades"][0]["breaks_set"], {"name": "Trio", "worn": 3, "lost_bonus_at": 2})
+
+    def test_no_off_hand_beside_a_main_hand_of_unknown_type(self):
+        items = {3: item(3, "Shield", 14, [[45, 10]], req=45, sub=6)}
+        gear = [{"slot": "Main Hand", "id": 77, "name": "Mystery"}]      # not in the item data
+        row = self.run_suggest(gear, items, {3: {"min_unit": 100}})
+        self.assertEqual(row["upgrades"], [])
+
+    def test_unmapped_slot_name_means_gear_unknown(self):
+        items = {1: item(1, "Hood", 1, [[45, 1]], sub=1), 4: item(4, "Belt", 6, [[45, 10]], req=45, sub=1)}
+        row = self.run_suggest([{"slot": "Head", "id": 1}, {"slot": "Waist Thing", "id": 5}], items,
+                               {4: {"min_unit": 100}})
+        self.assertIsNone(row["equipped_source"])
+        self.assertEqual(row["upgrades"], [])
+
+    def test_api_gear_older_than_7_days_is_not_used(self):
+        items = {1: item(1, "Hood", 1, [[45, 1]], sub=1)}
+        row = self.run_suggest([{"slot": "Head", "id": 1}], items, None, taken="2026-11-10 09:00:00")
+        self.assertIsNone(row["equipped_source"])
+        self.assertTrue(any("over 7 days old" in n for n in row["notes"]))
 
 
 class Hands(unittest.TestCase):
@@ -459,6 +576,23 @@ class Cli(unittest.TestCase):
         self.assertTrue(buf.getvalue().startswith("Shaman: "))
         with open(os.path.join(out, "2026-11-25.json"), encoding="utf-8") as fh:
             self.assertTrue(any("AH refresh failed" in n for n in json.load(fh)["notes"]))
+
+
+    def test_any_ah_refresh_error_does_not_block_the_report(self):
+        import http.client
+        from unittest import mock
+        t = Suggest
+        out = os.path.join(t.tmp, "reports2")
+        with mock.patch.object(gu, "fetch_ah", side_effect=http.client.IncompleteRead(b"")), \
+                mock.patch.object(gu, "load_config", return_value=CFG), \
+                mock.patch.object(gu.ItemDB, "load", return_value=t.db):
+            buf, err = io.StringIO(), io.StringIO()
+            from contextlib import redirect_stderr, redirect_stdout
+            with redirect_stdout(buf), redirect_stderr(err):
+                code = gu.main(["--date", "2026-11-25", "--db", t.db_path, "--inventory", t.inv_path, "--ah", t.ah,
+                                "--fetch-ah", "--out", out, "--lines", "--raw", os.path.join(t.tmp, "raw")])
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertIn("Gear notes: AH refresh failed (IncompleteRead)", buf.getvalue())
 
 
 class Config(unittest.TestCase):

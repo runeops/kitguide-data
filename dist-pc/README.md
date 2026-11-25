@@ -14,8 +14,8 @@ The output names input files only (`SavedVariables/Mastercraft.lua`), never
 the folder path. It writes no files: run from the zip it compiles in memory,
 and `-B` stops `.pyc` files in any case.
 
-- File: `waypoint-pc.zip` (184350 bytes, stored, not compressed)
-- sha256: `b5d7debb3335ff75670b3c184478cc48dc030b65fe9c4b9fd14f02cc14b828d5`
+- File: `waypoint-pc.zip` (187137 bytes, stored, not compressed)
+- sha256: `2605b8f0e1454b6a839a8680f99edb671f4c804d29effd4c4eb05b952ed9a540`
 - Install location: `$env:USERPROFILE\Waypoint\engine\waypoint-pc.zip` (copy the zip only; do not unzip)
 - Built by `python3 scripts/build_pc_bundle.py` (reproducible; `--check` verifies).
 
@@ -94,5 +94,6 @@ python3 -m waypoint.inventory --date <date> --pc-json /workspace/waypoint/cache/
 python3 -m waypoint.gear_upgrades --date <date> --fetch-ah --lines
 ```
 
-Offline days: still run `waypoint.inventory` with the offline output (it is recorded) and
-`waypoint.gear_upgrades`; it uses the newest earlier file whose pc_status is "ok".
+Offline days: running `waypoint.inventory` with the offline output is optional (it is recorded,
+but never replaces that day's good scan); always run `waypoint.gear_upgrades`, which uses the
+newest file on or before the date whose pc_status is "ok".

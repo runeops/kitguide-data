@@ -229,8 +229,72 @@ class Inputs(unittest.TestCase):
         target = os.path.join(self.tmp, "elsewhere.lua")
         shutil.copy(os.path.join(FIX, "SavedVariables", "EllesmereUIBags_Alts.lua"), target)
         os.symlink(target, os.path.join(inp, "SavedVariables", "EllesmereUIBags_Alts.lua"))
-        with self.assertRaises(inv.InventoryError):
+        doc = build(inp)  # the cross-check file is optional: refused with a warning, never read
+        self.assertIn("crosscheck_unreadable", [w["code"] for w in doc["warnings"]])
+        self.assertEqual([s["addon"] for s in doc["sources"]], ["Mastercraft"])
+        mc = os.path.join(inp, "SavedVariables", "Mastercraft.lua")
+        os.rename(mc, os.path.join(self.tmp, "mc.lua"))
+        os.symlink(os.path.join(self.tmp, "mc.lua"), mc)
+        with self.assertRaises(inv.InventoryError):  # Mastercraft is required: a symlink fails the scan
             build(inp)
+
+    def test_parser_errors_never_quote_a_saved_string(self):
+        inp = self.copy("Mastercraft.lua")
+        self.edit(inp, "Mastercraft.lua", '["Player-0000-0000E009"] = {', '[9] "Player-0000-0000E009" = {')
+        with self.assertRaises(Exception) as cm:
+            build(inp)
+        self.assertNotIn("Player-", str(cm.exception))
+        self.assertIn("a string", str(cm.exception))
+
+    def test_crosscheck_parse_error_warning_names_no_guid(self):
+        inp = self.copy("Mastercraft.lua", "EllesmereUIBags_Alts.lua")
+        self.edit(inp, "EllesmereUIBags_Alts.lua", '["Player-0000-0000E003"] = {', '"Player-0000-0000E003" {')
+        doc = build(inp)
+        self.assertIn("crosscheck_unreadable", [w["code"] for w in doc["warnings"]])
+        self.assertNotIn("Player-", json.dumps(doc))
+
+    def test_unreadable_crosscheck_read_is_a_warning(self):
+        inp = self.copy("Mastercraft.lua", "EllesmereUIBags_Alts.lua")
+        real = inv.read_capped
+        def fake(path):
+            if path.endswith("EllesmereUIBags_Alts.lua"):
+                raise inv.SavedVariablesError("EllesmereUIBags_Alts.lua: larger than the cap")
+            return real(path)
+        inv.read_capped = fake
+        try:
+            doc = build(inp)
+        finally:
+            inv.read_capped = real
+        self.assertEqual(doc["pc_status"], "ok")
+        self.assertIn("crosscheck_unreadable", [w["code"] for w in doc["warnings"]])
+
+    def test_scan_time_without_container_is_unscanned(self):
+        inp = self.copy("Mastercraft.lua")
+        self.edit(inp, "Mastercraft.lua", '["Player-0000-0000E001"] = {\n\t\t\t["bags"] = {',
+                  '["Player-0000-0000E001"] = {\n\t\t\t["nobags"] = {')
+        a = by_slug(build(inp))["testa-shaman"]
+        self.assertEqual(a["places"]["bags"]["status"], "unscanned")
+
+    def test_false_backpack_is_unscanned(self):
+        inp = self.copy("EllesmereUIBags_Alts.lua")
+        self.edit(inp, "EllesmereUIBags_Alts.lua", '[0] = { ["size"] = 16, ["items"] = "1:2504,1,!" },', '[0] = false,')
+        self.assertEqual(by_slug(build(inp))["testi-hunter"]["places"]["bags"]["status"], "unscanned")
+
+    def test_item_id_zero_skips_the_entry(self):
+        inp = self.copy("Mastercraft.lua", "EllesmereUIBags_Alts.lua")
+        self.edit(inp, "EllesmereUIBags_Alts.lua", '"1:2504,1,!"', '"1:0,1"')
+        doc = build(inp)
+        self.assertEqual(errors_for(doc, load_schema(inv.SCHEMA)), [])
+        self.assertIn("crosscheck_entry_skipped", [w["code"] for w in doc["warnings"]])
+
+    def test_different_guids_with_one_name_are_never_merged(self):
+        inp = self.copy("Mastercraft.lua", "EllesmereUIBags_Alts.lua")
+        self.edit(inp, "EllesmereUIBags_Alts.lua", '["Player-0000-0000E001"] = {', '["Player-0000-0000E0FF"] = {')
+        doc = build(inp)
+        self.assertIn("different_characters", [w["code"] for w in doc["warnings"]])
+        a = by_slug(doc)["testa-shaman"]
+        self.assertEqual(a["found_in"], ["Mastercraft"])
+        self.assertNotIn("Player-", json.dumps(doc))
 
     def test_zero_counts_are_dropped(self):
         inp = self.copy("EllesmereUIBags_Alts.lua")
@@ -339,6 +403,40 @@ class Cli(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(out, "2026-11-26.json")))
         self.assertEqual(inv.latest(out, "2026-11-26"), os.path.join(out, f"{DATE}.json"))
 
+    def test_offline_rerun_never_replaces_the_days_good_scan(self):
+        out = os.path.join(self.tmp, "inv")
+        base = ("--date", DATE, "--tracked-characters", ROSTER, "--out", out, "--no-db")
+        self.assertEqual(run("--input", FIX, *base)[0], 0)
+        code, msg, _ = run("--input", os.path.join(self.tmp, "gone"), *base)
+        self.assertEqual(code, 0); self.assertIn("unchanged", msg)
+        self.assertEqual(inv.load_doc(os.path.join(out, f"{DATE}.json"))["pc_status"], "ok")
+
+    def test_latest_skips_a_file_that_no_longer_validates(self):
+        out = os.path.join(self.tmp, "inv")
+        self.assertEqual(run("--date", DATE, "--input", FIX, "--tracked-characters", ROSTER, "--out", out,
+                             "--no-db")[0], 0)
+        with open(os.path.join(out, "2026-11-26.json"), "w", encoding="utf-8") as fh:
+            json.dump({"format": inv.FORMAT, "schema_version": inv.VERSION, "pc_status": "ok"}, fh)
+        self.assertEqual(inv.latest(out, "2026-11-26"), os.path.join(out, f"{DATE}.json"))
+
+    def test_gear_only_change_at_same_scan_time_is_reported(self):
+        out = os.path.join(self.tmp, "inv")
+        args = ["--date", DATE, "--input", FIX, "--tracked-characters", ROSTER, "--out", out, "--db", self.db]
+        self.assertEqual(run(*args)[0], 0)
+        con = sqlite3.connect(self.db)
+        con.execute("UPDATE snapshots SET gear_json = '[]'")
+        con.commit(); con.close()
+        code, _, err = run(*args)
+        self.assertEqual(code, 0)
+        self.assertIn("different content at an existing scan time", err)
+
+    def test_dropped_rows_leave_no_warnings_behind(self):
+        doc = build()
+        doc["warnings"].append({"code": "x", "text": "Testi Hunter something"})
+        dropped = inv.owned_rows(doc, ROSTER, self.db)
+        self.assertEqual(dropped, ["Testi Hunter"])
+        self.assertNotIn("Testi Hunter", json.dumps(doc))
+
     def test_missing_db_is_exit_3_and_file_kept(self):
         out = os.path.join(self.tmp, "inv")
         code, _, err = run("--date", DATE, "--input", FIX, "--tracked-characters", ROSTER, "--out", out,
@@ -346,6 +444,21 @@ class Cli(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertTrue(os.path.isfile(os.path.join(out, f"{DATE}.json")))
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "nope.db")))  # never created
+
+
+class PcRoster(unittest.TestCase):
+    def test_pc_opens_only_a_file_named_tracked_characters_json(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            other = os.path.join(tmp, "notes.json")
+            shutil.copy(ROSTER, other)
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                code = inv.pc_main(["--inventory", "--input", FIX, "--date", DATE, "--tracked-characters", other])
+            self.assertEqual((code, out.getvalue()), (2, ""))
+            self.assertIn("tracked_characters.json", err.getvalue())
+        finally:
+            shutil.rmtree(tmp)
 
 
 class PcZipInventory(unittest.TestCase):

@@ -102,14 +102,18 @@ def mastercraft_places(inv, where):
     inv = inv if isinstance(inv, dict) else {}
     for place, stamp in MC_PLACES:
         t = svc._int(inv.get(stamp), f"{where}.{stamp}", 0) or None
-        out[place] = {"scanned": t, "counts": _counts_map(inv.get(place), f"{where}.{place}") if t else None}
+        # A scan time with no saved container proves nothing: unknown, never "scanned, 0".
+        if t and inv.get(place) is not None:
+            out[place] = {"scanned": t, "counts": _counts_map(inv.get(place), f"{where}.{place}")}
+        else:
+            out[place] = {"scanned": None, "counts": None}
     return out
 
 
 def decode_enc(enc, where):
     """EllesmereUIBags_Alts item string -> (item_id, count)."""
     m = _ENC.match(enc) if isinstance(enc, str) else None
-    if not m:
+    if not m or int(m.group(1)) < 1:
         raise InventoryError(f"{where}: not an item string")
     return int(m.group(1)), int(m.group(2))
 
@@ -152,7 +156,7 @@ def _eui_char(c, full):
     bag_map = svc._as_map(c.get("bags"), f"{where}.bags") if c.get("bags") is not None else {}
     # The addon resets bags to {} on load (Core/DB.lua SanitizeChar): only a saved backpack
     # (bag 0) proves a bag scan.
-    if seen and any(str(k) == "0" for k in bag_map):
+    if seen and any(str(k) == "0" and isinstance(v, dict) for k, v in bag_map.items()):
         bags = {}
         for bag, cont in bag_map.items():
             _container_counts(cont, f"{where}.bags[{bag}]", bags)
@@ -201,7 +205,7 @@ def ellesmere_chars(doc, wanted=None, warnings=None):
         return {}
     db = svc._as_map(db, "EllesmereUIBagsAltsDB")
     out = {}
-    for n, c in enumerate(svc._as_map(db.get("chars"), "EllesmereUIBagsAltsDB.chars").values(), 1):
+    for n, (key, c) in enumerate(svc._as_map(db.get("chars"), "EllesmereUIBagsAltsDB.chars").items(), 1):
         if not isinstance(c, dict):
             if warnings is None:
                 raise InventoryError(f"EllesmereUIBagsAltsDB.chars entry #{n}: expected a table")
@@ -227,8 +231,18 @@ def ellesmere_chars(doc, wanted=None, warnings=None):
                                          "(lastSeen), never merged."})
             if rec["seen"] <= out[full]["seen"]:
                 continue
+        rec["key"] = key  # in memory only (identity check against Mastercraft); never written
         out[full] = rec
     return out
+
+
+def same_character(mc, eui):
+    """False only when both addons saved a character GUID for the name and they differ
+    (a deleted and recreated character): then the two are never merged."""
+    a, b = (mc or {}).get("guid"), (eui or {}).get("key")
+    if not (isinstance(a, str) and isinstance(b, str) and a.startswith("Player-") and b.startswith("Player-")):
+        return True
+    return a == b
 
 
 # --------------------------------------------------------------------------- merge
@@ -350,18 +364,18 @@ def read_input(input_dir):
         path = os.path.join(sv_dir, fname)
         if not os.path.lexists(path):
             continue
-        if not _sv_file_ok(sv_dir, path):
-            raise InventoryError(f"SavedVariables/{fname} is not a regular file in SavedVariables/ (symlink or alias): "
-                                 "not read")
-        raw = read_capped(path)  # once: the hash and the parse use the same bytes
-        mtime = int(os.path.getmtime(path))
         try:
+            if not _sv_file_ok(sv_dir, path):
+                raise InventoryError(f"SavedVariables/{fname} is not a regular file in SavedVariables/ "
+                                     "(symlink or alias): not read")
+            raw = read_capped(path)  # once: the hash and the parse use the same bytes
+            mtime = int(os.path.getmtime(path))
             docs[addon] = parse_bytes(raw, fname)
-        except SavedVariablesError as exc:
+        except (SavedVariablesError, InventoryError, OSError) as exc:
             if addon == "Mastercraft":
                 raise
             warnings.append({"code": "crosscheck_unreadable",
-                             "text": f"{fname} unreadable, Mastercraft only: {exc}"[:300]})
+                             "text": f"{fname} unreadable, Mastercraft only: {_safe_error(exc)}"[:300]})
             continue
         sources.append({"addon": addon, "file": f"SavedVariables/{fname}",
                         "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw),
@@ -401,7 +415,13 @@ def build(report_date, input_dir, tracked_characters_path=None):
         priority = tracked_item_ids()
         for name, surname in characters:
             full = f"{name} {surname}"
-            rows.append(merge_character(name, surname, _slug(name, surname), mc.get(full), eui.get(full), priority))
+            e = eui.get(full)
+            if e is not None and full in mc and not same_character(mc[full], e):
+                warnings.append({"code": "different_characters",
+                                 "text": f"Mastercraft and EllesmereUIBags_Alts saved different characters named "
+                                         f"{full} (deleted and recreated?): Mastercraft only, never merged."})
+                e = None
+            rows.append(merge_character(name, surname, _slug(name, surname), mc.get(full), e, priority))
             if full not in mc and full not in eui:
                 warnings.append({"code": "character_not_found",
                                  "text": f"{full} is tracked but neither Mastercraft nor EllesmereUIBags_Alts saved it."})
@@ -443,8 +463,15 @@ def write(doc, out_dir):
     data = dumps(doc)
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as fh:
-            if fh.read() == data:
-                return path, False
+            old = fh.read()
+        if old == data:
+            return path, False
+        if doc["pc_status"] != "ok":
+            try:
+                if json.loads(old).get("pc_status") == "ok":
+                    return path, False  # a later offline rerun never replaces that day's good scan
+            except (ValueError, AttributeError):
+                pass
     fd, tmp = tempfile.mkstemp(dir=out_dir, suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -468,10 +495,9 @@ def latest(out_dir, on_or_before):
     for n in names:
         path = os.path.join(out_dir, n)
         try:
-            with open(path, encoding="utf-8") as fh:
-                if json.load(fh).get("pc_status") == "ok":
-                    return path
-        except (OSError, ValueError, AttributeError):
+            if load_doc(path)["pc_status"] == "ok":  # also skips files that no longer validate
+                return path
+        except (OSError, ValueError, AttributeError, SchemaError):
             continue
     return None
 
@@ -493,11 +519,11 @@ def _row_extra(row, doc, file_sha):
                                     "file_sha256": file_sha}}, sort_keys=True)
 
 
-def _content_key(extra_json):
-    """The part of a stored row that describes the inventory itself (not which file carried it)."""
-    d = json.loads(extra_json)
+def _content_key(gear_json, extra_json):
+    """The part of a stored row that describes the scan itself (not which file carried it)."""
+    d = json.loads(extra_json) if extra_json else {}
     d.pop("snapshot", None)
-    return json.dumps(d, sort_keys=True)
+    return json.dumps([json.loads(gear_json) if gear_json else None, d], sort_keys=True)
 
 
 def import_db(doc, db_path, file_sha):
@@ -522,11 +548,11 @@ def import_db(doc, db_path, file_sha):
                 continue  # not in the roster, or a guildmate: never stored
             gear = json.dumps(row["equipped"]["items"]) if row.get("equipped") else None
             extra = _row_extra(row, doc, file_sha)
-            old = con.execute("SELECT extra_json FROM snapshots WHERE character_id=? AND taken_at=? AND source=?",
-                              (hit[0], taken, DB_SOURCE)).fetchone()
+            old = con.execute("SELECT gear_json, extra_json FROM snapshots WHERE character_id=? AND taken_at=? "
+                              "AND source=?", (hit[0], taken, DB_SOURCE)).fetchone()
             if old is not None:
                 skipped += 1
-                if old[0] and _content_key(old[0]) != _content_key(extra):
+                if _content_key(*old) != _content_key(gear, extra):
                     changed.append(f"{row['name']} {row['surname']}")
                 continue
             con.execute("INSERT INTO snapshots (character_id, taken_at, source, gear_json, extra_json) "
@@ -564,6 +590,8 @@ def owned_rows(doc, tracked_characters_path=None, db_path=None):
         else:
             dropped.append(full)
     doc["characters"] = rows
+    # Warnings naming a dropped character go too: nothing about them is kept.
+    doc["warnings"] = [w for w in doc["warnings"] if not any(d in w.get("text", "") for d in dropped)]
     return dropped
 
 
@@ -599,11 +627,18 @@ def pc_main(argv=None):
     args = ap.parse_args(argv)
     try:
         if args.tracked_characters:
-            from .daily_snapshot import check_input_path
+            from .daily_snapshot import check_input_path, InputRefused
             check_input_path(args.tracked_characters, "--tracked-characters")
+            # Only a roster file is ever opened on the PC: never an arbitrary path.
+            if (os.path.basename(args.tracked_characters) != "tracked_characters.json"
+                    or os.path.islink(args.tracked_characters) or not os.path.isfile(args.tracked_characters)):
+                raise InputRefused("--tracked-characters must be a regular file named tracked_characters.json")
         doc = build(args.date, args.input, args.tracked_characters)
     except _errors() as exc:
         print(f"waypoint-pc --inventory: FAILED: {_safe_error(exc)}", file=sys.stderr)
+        return 2
+    except Exception as exc:  # never a traceback (paths carry the Windows user name)
+        print(f"waypoint-pc --inventory: FAILED: unexpected {type(exc).__name__}", file=sys.stderr)
         return 2
     _emit(doc)
     return 0

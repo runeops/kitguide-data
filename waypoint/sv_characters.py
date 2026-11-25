@@ -111,7 +111,7 @@ def _int(value, where, minimum=None):
     if isinstance(value, float) and value.is_integer():
         value = int(value)
     if not isinstance(value, int) or isinstance(value, bool):
-        raise DataError(f"{where}: expected an integer, got {value!r}")
+        raise DataError(f"{where}: expected an integer, got {type(value).__name__}")
     if minimum is not None and value < minimum:
         raise DataError(f"{where}: {value} is below {minimum}")
     return value
@@ -121,14 +121,14 @@ def _str(value, where):
     if value is None or value == "":
         return None
     if not isinstance(value, str):
-        raise DataError(f"{where}: expected a string, got {value!r}")
+        raise DataError(f"{where}: expected a string, got {type(value).__name__}")
     return value
 
 
 def _full_name(name, surname):
     """Mastercraft saves name + surname (older saves: the full name in `name`)."""
-    name = (name or "").strip()
-    surname = (surname or "").strip()
+    name = name.strip() if isinstance(name, str) else ""
+    surname = surname.strip() if isinstance(surname, str) else ""
     if surname and not name.endswith(" " + surname):
         return f"{name} {surname}"
     return name
@@ -332,11 +332,11 @@ def build_character(name, surname, mc, ps, slug_of, writs=(), tracked=None):
         for item in tracked[0]["items"]:  # record matches even when this character has no inventory scan
             hits = targets_for(item)
             if len(hits) > 1:
-                used = hits[0].get("character") or hits[0].get("guid")
+                used = hits[0].get("character") or "a GUID target"  # never print a GUID
                 tracked[3].append({"section": "characters", "code": "target_duplicate", "text": (
                     f"{item['name']} ({item['item_id']}): {len(hits)} targets match {full}; using the first "
                     f"({used}, goal {hits[0]['goal']}), ignoring "
-                    + ", ".join(f"{h.get('character') or h.get('guid')} goal {h['goal']}" for h in hits[1:]))[:300]})
+                    + ", ".join(f"{h.get('character') or 'a GUID target'} goal {h['goal']}" for h in hits[1:]))[:300]})
     missing = dict(ALWAYS_MISSING)
     sources = []
     c = mc["c"] if mc else None

@@ -202,8 +202,9 @@ python3 -m waypoint.inventory --date <date> --pc-json /workspace/waypoint/cache/
 python3 -m waypoint.gear_upgrades --date <date> --fetch-ah --lines
 ```
 
-Offline days: still run `waypoint.inventory` with the offline output (it is recorded) and
-`waypoint.gear_upgrades`; it uses the newest earlier file whose pc_status is "ok".
+Offline days: running `waypoint.inventory` with the offline output is optional (it is recorded,
+but never replaces that day's good scan); always run `waypoint.gear_upgrades`, which uses the
+newest file on or before the date whose pc_status is "ok".
 """
 
 

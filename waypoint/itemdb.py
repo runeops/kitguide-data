@@ -40,6 +40,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import tempfile
 import math
 import os
 import sys
@@ -81,7 +82,7 @@ def download(build, cache_dir=CACHE_DIR, opener=urllib.request.urlopen, approved
     """Fetch the client tables (TABLES) for one build (skips ones already cached). A table that
     is not cached is fetched only when the wago.tools download is approved (config/gear.json)."""
     if approved is None:
-        approved = bool((load_config().get("client_tables_download") or {}).get("approved"))
+        approved = (load_config().get("client_tables_download") or {}).get("approved") is True  # literal true only
     out = os.path.join(cache_dir, f"wago-{build}")
     os.makedirs(out, exist_ok=True)
     for table in TABLES:
@@ -195,14 +196,17 @@ class ItemDB:
         if os.path.isfile(idx):
             with open(idx, encoding="utf-8") as fh:
                 doc = json.load(fh)
-            computed = {int(k): v for k, v in doc["items"].items()}
-            sets = {int(k): v for k, v in doc.get("sets", {}).items()}
+            if doc.get("build") == build:
+                computed = {int(k): v for k, v in doc["items"].items()}
+                sets = {int(k): v for k, v in doc.get("sets", {}).items()}
         connector, notes = {}, []
+        if os.path.isfile(idx) and not computed:
+            notes.append(f"Client index {os.path.basename(idx)} is not marked build {build}: not used.")
         if os.path.isfile(connector_path):
             with open(connector_path, encoding="utf-8") as fh:
                 doc = json.load(fh)
-            if doc.get("build") not in (None, build):
-                # Records from another client build never override this build's values.
+            if doc.get("build") != build:
+                # Records from another (or an unnamed) client build never stand in for this build's values.
                 notes.append(f"Connector export is for build {doc.get('build')}, not {build}: not used.")
             else:
                 connector = {int(k): v for k, v in doc.get("items", {}).items()}
@@ -244,8 +248,8 @@ def merge_connector(path, connector_path=CONNECTOR_FILE, client_build=None):
     if os.path.isfile(connector_path):
         with open(connector_path, encoding="utf-8") as fh:
             doc = json.load(fh)
-        if doc.get("build") not in (None, build):
-            doc["items"] = {}  # another build: start over rather than mix
+        if doc.get("build") != build:
+            doc["items"] = {}  # another or an unnamed build: start over rather than mix
     keep = ("id", "name", "quality", "class", "subclass", "slot", "level", "reqLevel", "bonding", "stats", "armor", "url")
     for rec in ans["data"]:
         doc["items"][str(rec["id"])] = {k: rec.get(k) for k in keep if k in rec}
@@ -253,11 +257,18 @@ def merge_connector(path, connector_path=CONNECTOR_FILE, client_build=None):
     doc["build"] = build
     doc["observed_at"] = (ans.get("source") or {}).get("observedAt")
     doc["items"] = dict(sorted(doc["items"].items(), key=lambda kv: int(kv[0])))
-    os.makedirs(os.path.dirname(connector_path), exist_ok=True)
-    with open(connector_path + ".tmp", "w", encoding="utf-8") as fh:
-        json.dump(doc, fh, indent=1, sort_keys=True)
-        fh.write("\n")
-    os.replace(connector_path + ".tmp", connector_path)
+    folder = os.path.dirname(os.path.abspath(connector_path))
+    os.makedirs(folder, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh, indent=1, sort_keys=True)
+            fh.write("\n")
+        os.replace(tmp, connector_path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
     return len(ans["data"])
 
 

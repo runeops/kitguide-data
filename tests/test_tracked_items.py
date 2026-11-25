@@ -160,7 +160,8 @@ class Targets(Base):
         self.assertEqual(self.item(rows, "testa-banker")["target"]["goal"], 800)
         dup = [w["text"] for w in doc["warnings"] if w["code"] == "target_duplicate"]
         self.assertEqual(dup, ["Rugged Leather (8170): 2 targets match Testa Banker; using the first "
-                               "(Testa Banker, goal 800), ignoring Player-0000-0000F001 goal 300"])
+                               "(Testa Banker, goal 800), ignoring a GUID target goal 300"])
+        self.assertNotIn("Player-", json.dumps(doc))
 
     def test_same_target_twice_is_a_config_error(self):
         code, _, err = run("--date", "2026-11-23", "--input", self.inp, "--stdout", "--tracked-items",
