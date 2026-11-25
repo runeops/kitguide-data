@@ -100,7 +100,10 @@ class ItemDbGuards(unittest.TestCase):
             with self.assertRaises(itemdb.ItemDataError) as cm:
                 itemdb.download("b9", tmp, opener=opener, approved=False)
             self.assertIn("needs Nathan's OK", str(cm.exception))
-            self.assertFalse(REAL_CFG["client_tables_download"]["approved"])   # off until Nathan says so
+            # Nathan approved wago.tools on 2026-11-25 12:26 CT (card): the shipped config must say so,
+            # and only a literal true counts (see test_only_a_literal_true_approves_the_download).
+            self.assertIs(REAL_CFG["client_tables_download"]["approved"], True)
+            self.assertIn("Nathan", REAL_CFG["client_tables_download"]["approved_by"])
         finally:
             shutil.rmtree(tmp)
 

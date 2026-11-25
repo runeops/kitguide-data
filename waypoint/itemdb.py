@@ -15,8 +15,8 @@ Two Forever sources, in this order (WAYPOINT.md: Forever game data first; Classi
    ItemSparse, Item, RandPropPoints, ItemSet and ItemSetSpell for the build pinned
    in config/gear.json. Downloaded once per build into cache/gear/ (gitignored),
    and ONLY when config/gear.json ``client_tables_download.approved`` is true:
-   wago.tools is a network source that needs Nathan's OK (WAYPOINT.md), so it is
-   never enabled silently. Stat values are computed as
+   wago.tools is a network source that needed Nathan's OK (WAYPOINT.md); he approved
+   it on 2026-11-25 12:26 CT (card), recorded in config/gear.json approved_by. Stat values are computed as
    floor(StatPercentEditor / 10000 x RandPropPoints[ilvl][quality][slot group] + 0.5).
    Scope of the check (25 Nov 2026): all 161 records in the connector export
    (equipped items + AH candidates) matched exactly, comparing only the stat ids

@@ -527,11 +527,11 @@ def build(report_date, db_path, raw_dir, inventory_path, ah_path, cfg=None, db=N
     db = db or ItemDB.load()
     notes = list(notes or []) + list(getattr(db, "notes", []) or [])
     if not db.computed and not db.connector:
-        notes.append("No Forever item data (python3 -m waypoint.itemdb --build-cache, needs Nathan's OK for "
-                     "wago.tools): upgrades not checked; goal lines still reported.")
+        notes.append("No Forever item data (run python3 -m waypoint.itemdb --build-cache"
+                     "): upgrades not checked; goal lines still reported.")
     elif not db.computed:
-        notes.append("No Forever client index (python3 -m waypoint.itemdb --build-cache, needs Nathan's OK for "
-                     "wago.tools): AH candidates not searched, class masks and item sets unknown.")
+        notes.append("No Forever client index (run python3 -m waypoint.itemdb --build-cache"
+                     "): AH candidates not searched, class masks and item sets unknown.")
     chars = db_characters(db_path, report_date)
     inv_doc = inv_mod.load_doc(inventory_path) if inventory_path else None
     if inv_doc and inv_doc["date"] > report_date:

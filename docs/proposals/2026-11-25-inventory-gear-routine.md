@@ -4,19 +4,18 @@ Branch `ledger/inventory-gear-upgrades`. Nothing below is applied yet: the
 routine prompt and WAYPOINT.md change only with Nathan's OK (WAYPOINT.md Hard
 rules). The new PC zip also needs his OK before it is copied to the PC.
 
-## 0. Needs Nathan's OK first (new network source)
+## 0. New network source: APPROVED (Nathan, card, 2026-11-25 12:26 CT)
 
 `python3 -m waypoint.itemdb --build-cache` downloads 5 Forever client tables from
 **wago.tools** (`https://wago.tools/db2/<Table>/csv?build=<build>&useHotfixes=1`), once per
-client build. That is a new network source. It stays off until Nathan approves it: set
-`client_tables_download.approved` to `true` in `config/gear.json`. Until then the download
-refuses with "needs Nathan's OK". The warcraft-forever connector names the same URLs as its own
-source.
+client build. Nathan approved it on a card on 2026-11-25 at 12:26 CT ("Yes, approve
+wago.tools"). `config/gear.json` now has `client_tables_download.approved: true`, and
+`approved_by` records who approved it and when. Set it back to `false` to stop the download;
+only a literal `true` enables it. The warcraft-forever connector names the same URLs as its
+own source.
 
 Without the cache there are no AH candidates, class masks or item sets. Owned items, the
-connector export and goal lines still work, and the report says so in a note. A cache built
-during development on 25 Nov 2026 is already on the box and keeps working for build
-1.60.1.71091.
+connector export and goal lines still work, and the report says so in a note.
 
 ## 1. Routine `wow-forever-daily-report`: add after the daily snapshot / import steps
 
@@ -38,7 +37,7 @@ Inventory and gear (after import_snapshot):
   Gains are estimates (marked "est."). Weapon DPS, armor, trinkets and relics are not scored.
   Weapons are never suggested for Galefang/Oathforge (score_weapons false) and are labeled
   "stats only" for the others.
-- Once per client build (only after Nathan's OK in section 0): python3 -m waypoint.itemdb --build-cache.
+- Once per client build (approved, section 0): python3 -m waypoint.itemdb --build-cache.
   When warcraft-forever discover_data shows a new build, change config/gear.json client_build first.
 - Optional, for suggested items whose stats_source is "computed" (in reports/gear/<date>.json):
   python3 -m waypoint.itemdb --missing <ids>, fetch those with the warcraft-forever connector
