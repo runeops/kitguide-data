@@ -266,6 +266,25 @@ class Inputs(unittest.TestCase):
         doc = _build(root)
         self.assertEqual(doc["auctionator"]["status"], "no_realm")
 
+    def test_auctionator_latin1_cbor_file_is_readable(self):
+        from waypoint.cbor_lite import encode
+        root = self.copy_tree(chars=False)
+        realm = {"8170": {"m": 12345, "h": {"2520": 12345}}}
+        esc = "".join("\\%03d" % b for b in encode(realm))
+        path = os.path.join(root, "SavedVariables", "Auctionator.lua")
+        prefix = (
+            'AUCTIONATOR_PRICE_DATABASE = { ["__dbversion"] = 8, '
+            '["PvE Alliance"] = "' + esc + '", '
+            '["note"] = "'
+        )
+        with open(path, "wb") as fh:
+            fh.write(prefix.encode("ascii") + bytes([0xB9]) + b'", }\n')
+        doc = _build(root)
+        dumps(doc)
+        self.assertEqual(doc["auctionator"]["status"], "ok")
+        self.assertEqual(doc["auctionator"]["prices"]["8170"]["last_min"], 12345)
+
+
     def test_refuses_credential_paths(self):
         for bad in ("WTF/Config.wtf", "x/auth.json", "a/.codex/b"):
             with self.assertRaises(InputRefused):
