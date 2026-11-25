@@ -1,3 +1,5 @@
+Tracker: https://github.com/runeops/waypoint/issues/5
+
 # T-005 Import the daily PC snapshot into waypoint.db and seed Galefang and Oathforge (owner: Ledger) — opened 2026-11-23 14:10 CT
 
 Goal: each day's v3 PC snapshot (`snapshots/<date>.json`) is imported into `waypoint.db` as append-only snapshot rows, and Arcanet Galefang and Arcanet Oathforge are seeded in `characters` so `scripts/blizzard_pull.py` includes them. A 404 for a character under level 10 is expected, not a failure. Prefer one roster source of truth: consider making `blizzard_pull` read `config/tracked_characters.json`.
