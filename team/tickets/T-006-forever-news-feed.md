@@ -1,3 +1,5 @@
+Tracker: https://github.com/runeops/waypoint/issues/6
+
 # T-006 Poll Blizzard's Forever news feed for the 5 PM digest (owner: Ledger) — opened 2026-11-23 14:10 CT
 
 Goal: a deterministic script polls Blizzard's Forever-filtered news API, appends new items to `news_seen`, and the 5 PM CT official news digest summarizes only those new rows, citing the official article, while keeping the Forever-only rule.

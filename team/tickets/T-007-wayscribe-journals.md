@@ -1,3 +1,5 @@
+Tracker: https://github.com/runeops/waypoint/issues/7
+
 # T-007 Parse per-character Wayscribe journals (DEFERRED until 2026-11-27) (owner: Ledger) — opened 2026-11-23 14:10 CT
 
 Status: **DEFERRED.** Do not start this build before 2026-11-27. Nathan asked for the ticket now, but parsing starts only after a few days of Wayscribe data exist. Addon Wayscribe 0.1.1-forever is new; its SavedVariables schema may change.

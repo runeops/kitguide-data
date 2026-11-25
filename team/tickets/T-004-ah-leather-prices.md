@@ -1,3 +1,5 @@
+Tracker: https://github.com/runeops/waypoint/issues/4
+
 # T-004 Add Rugged Leather and Cured Rugged Hide to the daily us-111 price fetch (owner: Ledger) — opened 2026-11-23 14:10 CT
 
 Goal: the daily us-111 price fetch includes Rugged Leather (item 8170) and Cured Rugged Hide (item 15407), appends those prices to `waypoint.ah_prices`, and the daily report can show the us-111 price next to `Rugged Leather banked: N / 600` (and the Cured Rugged Hide price in the same block, for the 270–300 re-price reminder).
