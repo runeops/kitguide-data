@@ -308,7 +308,7 @@ FROM (
          s.professions_json, s.is_summary, s.extra_json,
          ROW_NUMBER() OVER (PARTITION BY s.character_id ORDER BY s.taken_at DESC, s.id DESC) AS rn
   FROM snapshots s
-  WHERE s.source != 'journey-summary'
+  WHERE s.source NOT IN ('journey-summary', 'pc-inventory')
 ) x WHERE rn = 1;
 
 CREATE VIEW IF NOT EXISTS v_companion_trends AS
@@ -536,6 +536,22 @@ def prune_raw(days=RETENTION_DAYS, now=None, keep=None):
             removed.append(name)
     return removed
 
+def prune_gear_reports(days=RETENTION_DAYS, now=None):
+    """30-day rule: reports/gear/<YYYY-MM-DD>.json (waypoint.gear_upgrades) holds equipped gear from
+    the Blizzard API, so files dated more than `days` ago are deleted. A report only reads API rows
+    dated on or before its own date, so the file date is never younger than the data in it."""
+    root = os.path.join(BASE, 'reports', 'gear')
+    removed = []
+    if not os.path.isdir(root):
+        return removed
+    cutoff = (now or datetime.datetime.now(CT)).date() - datetime.timedelta(days=days)
+    for name in sorted(os.listdir(root)):
+        m = re.fullmatch(r'(\d{4}-\d{2}-\d{2})\.json', name)
+        if m and datetime.date.fromisoformat(m.group(1)) < cutoff:
+            os.remove(os.path.join(root, name))
+            removed.append(name)
+    return removed
+
 def _slim_guildmate_summary_entry(entry):
     if not isinstance(entry, dict):
         return entry
@@ -638,6 +654,7 @@ def cleanup(con, days=RETENTION_DAYS, now=None, keep_raw=None):
     upsert_journey_summaries(con)
     write_journey_files(con)
     removed = prune_raw(days=days, now=now, keep=keep_raw)
+    prune_gear_reports(days=days, now=now)
     strip_guildmate_raw(con)
     return removed
 

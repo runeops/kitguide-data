@@ -4,6 +4,20 @@ Branch `ledger/inventory-gear-upgrades`. Nothing below is applied yet: the
 routine prompt and WAYPOINT.md change only with Nathan's OK (WAYPOINT.md Hard
 rules). The new PC zip also needs his OK before it is copied to the PC.
 
+## 0. Needs Nathan's OK first (new network source)
+
+`python3 -m waypoint.itemdb --build-cache` downloads 5 Forever client tables from
+**wago.tools** (`https://wago.tools/db2/<Table>/csv?build=<build>&useHotfixes=1`), once per
+client build. That is a new network source. It stays off until Nathan approves it: set
+`client_tables_download.approved` to `true` in `config/gear.json`. Until then the download
+refuses with "needs Nathan's OK". The warcraft-forever connector names the same URLs as its own
+source.
+
+Without the cache there are no AH candidates, class masks or item sets. Owned items, the
+connector export and goal lines still work, and the report says so in a note. A cache built
+during development on 25 Nov 2026 is already on the box and keeps working for build
+1.60.1.71091.
+
 ## 1. Routine `wow-forever-daily-report`: add after the daily snapshot / import steps
 
 ```
@@ -12,34 +26,51 @@ Inventory and gear (after import_snapshot):
   & "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe" -B "$env:USERPROFILE\Waypoint\engine\waypoint-pc.zip" --inventory --input "<WOW>\_forever_\WTF\Account\<ACCOUNT>"
   Save the output on the box as cache/pc/inventory-<date>.json, then:
   cd /workspace/waypoint && python3 -m waypoint.inventory --date <date> --pc-json cache/pc/inventory-<date>.json
-  (exit 0 ok; 2 bad input, nothing written; 3 file written but the DB append failed)
-- Always (PC online or not): python3 -m waypoint.gear_upgrades --date <date> --fetch-ah --lines
-  It uses the newest inventory file on or before <date> (say its date when it is not today) and the
-  Blizzard API gear from step 1. Forever data only (warcraft-forever connector export, then Forever
-  client data); stat weights are estimates; weapon DPS, armor, trinkets and relics are not scored.
-- If gear_upgrades lists equipped or suggested items whose stats_source is "computed", fetch them with
-  the warcraft-forever connector (get_records, items, up to 50 ids) and store the answer with
-  python3 -m waypoint.itemdb --merge-connector <file>; then rerun gear_upgrades. (Optional: computed
-  values matched the connector on 161/161 items, 25 Nov 2026.)
-- Never store guildmate gear. Never suggest buying anything: these are suggestions for Nathan.
+  (exit 0 ok; 2 bad input, nothing written; 3 file written but the DB append failed - not fatal.
+  A stderr WARNING "different content at an existing scan time" means the row was not updated.)
+- PC offline: skip the PC step. gear_upgrades uses the newest earlier inventory file whose
+  pc_status is "ok" and prints its date.
+- Always: python3 -m waypoint.gear_upgrades --date <date> --fetch-ah --lines
+  It never fails because the AH is down (it adds a note and uses the previous gear price cache).
+  It uses Blizzard API gear (level 10+), else the inventory's addon gear scan. Forever data only:
+  the warcraft-forever connector export, then Forever client data.
+  Gains are estimates (marked "est."). Weapon DPS, armor, trinkets and relics are not scored.
+  Weapons are never suggested for Galefang/Oathforge (score_weapons false) and are labeled
+  "stats only" for the others.
+- Once per client build (only after Nathan's OK in section 0): python3 -m waypoint.itemdb --build-cache.
+  When warcraft-forever discover_data shows a new build, change config/gear.json client_build first.
+- Optional, for suggested items whose stats_source is "computed" (in reports/gear/<date>.json):
+  python3 -m waypoint.itemdb --missing <ids>, fetch those with the warcraft-forever connector
+  (get_records, items, up to 50 ids), save the answer, then
+  python3 -m waypoint.itemdb --merge-connector <file>, and rerun gear_upgrades. The merge
+  refuses an answer from a different build than config/gear.json.
+  (Scope of the 25 Nov check: computed stats matched the connector on all 161 exported items,
+  comparing the stat ids both sources carry; effect stats are dropped by both.)
+- Never store guildmate gear. Never buy anything: these are suggestions for Nathan.
 ```
 
-Replace the PC hash check line's accepted hashes with the new zip's sha256:
-`37c29a0266ca55e70c4e7539dd2f64274f45bfb0f7819846a62ffd0508363336` (dist-pc/README.md;
-the old 762f24c2… zip still works for the daily snapshot but has no --inventory).
+In the PC hash check line, replace the accepted hashes with the new zip's sha256 (see
+dist-pc/README.md; this PR's rebuilt zip). The old 762f24c2… zip still works for the daily
+snapshot, but it has no `--inventory`.
 
 Report format, inside "one compact line per character":
 
 ```
-Each character line ends with its gear line from gear_upgrades --lines: the best 1-3 upgrades
-("Slot: Item (+gain, AH price | in your bags/bank/mail | reward source)"), or "no upgrades found" /
-"gear unknown". Runestorm's line carries "Rugged Leather banked: N / 600 (bags, bank, mail; inventory
-<date>)"; when Mastercraft and EllesmereUIBags_Alts disagree on Rugged Leather, say so in one clause.
-A swap that "loses <set> N-pc bonus" is never a top pick; mention it only if nothing else is listed.
+Each character line ends with its gear line from gear_upgrades --lines:
+- the best 1-3 upgrades, as "Slot: Item (+gain est., AH price | in your bags/bank/mail | reward
+  source)"; or
+- "no upgrades found (checked ...)", "upgrades not checked (...)" or "gear unknown".
+Show "[Slot: stats unknown]" as printed.
+Goal lines from config/tracked_items.json follow, e.g. Runestorm's "Rugged Leather banked: N / 600
+(bags, bank, mail; bank scan <date>; inventory <date>)". Never drop the qualifiers:
+- "at least N" when mail was never scanned
+- "bank scan >7 days old"
+- "addons disagree: ... (newer: ...)"
+A swap that "loses <set> N-pc bonus" is never a top pick. Mention it only if nothing else is listed.
 ```
 
-Also update the routine's stale character list (it still names Veilwind and says to ignore
-Oathforge); WAYPOINT.md's roster already overrides it.
+The routine's character list is stale: it still names Veilwind and says to ignore Oathforge.
+Update it too. WAYPOINT.md's roster already overrides it.
 
 ## 2. WAYPOINT.md
 
@@ -63,7 +94,10 @@ Add under Data sources, item 7 (References):
 ```
    Gear upgrades use Forever item data only: the warcraft-forever connector (exported to
    data/gear/items-forever.json), then the Forever client tables it is built from
-   (waypoint/itemdb.py). Classic data only as a labeled fallback, never in the scripts.
+   (waypoint/itemdb.py, downloaded from wago.tools once per build after Nathan's OK).
+   Armor/weapon proficiency also comes from Forever client data (SkillRaceClassInfo) and
+   Blizzard's Forever class deep dives. What is still assumed: the skill is trained at the level
+   it opens, and Shaman dual wield stays off (config/gear.json proficiency_note).
 ```
 
 Layout, add:
@@ -71,4 +105,11 @@ Layout, add:
 ```
 - `waypoint/inventory.py`, `waypoint/itemdb.py`, `waypoint/gear_upgrades.py` — full inventory,
   Forever item data, per-slot upgrades (`config/gear.json` holds the estimated stat weights)
+```
+
+Hard rules, Blizzard API secrets bullet: in the 30-day sentence, after "delete `raw/blizzard-api/<date>/` folders older than 30 days", add:
+
+```
+and `reports/gear/<date>.json` files older than 30 days (they hold API-derived equipped gear;
+scripts/blizzard_pull.py cleanup does both)
 ```

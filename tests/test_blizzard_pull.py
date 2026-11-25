@@ -268,6 +268,19 @@ class BlizzardPull(unittest.TestCase):
             self.assertTrue(__import__('os').path.isdir(__import__('os').path.join(raw, '2026-10-24')))
             self.assertTrue(__import__('os').path.isdir(__import__('os').path.join(raw, '2026-10-25')))
 
+    def test_prune_gear_reports_older_than_30_days(self):
+        import os, datetime
+        m = load()
+        with Tmp() as t:
+            m.BASE = t.d
+            gear = os.path.join(t.d, 'reports', 'gear')
+            os.makedirs(gear)
+            for name in ('2026-10-23.json', '2026-10-24.json', '2026-11-23.json', 'notes.txt'):
+                open(os.path.join(gear, name), 'w').write('{}')
+            now = datetime.datetime(2026, 11, 23, tzinfo=m.CT)
+            self.assertEqual(m.prune_gear_reports(days=30, now=now), ['2026-10-23.json'])
+            self.assertEqual(sorted(os.listdir(gear)), ['2026-10-24.json', '2026-11-23.json', 'notes.txt'])
+
     def test_cleanup_strips_guildmate_raw_and_writes_journey_summary(self):
         m = load()
         with Tmp() as t:
