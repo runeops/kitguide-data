@@ -44,13 +44,19 @@ FILES = (  # (path in zip, source path under ROOT)
     ("waypoint/tracked-characters.schema.json", "contract/v1/tracked-characters.schema.json"),
     # Writ item ids for characters[].writs (held writs); read with pkgutil inside the zip.
     ("waypoint/writs-data-craftmanshelper-1.11.1.json", "research/writs-data-craftmanshelper-1.11.1.json"),
+    # Full inventory + equipped gear (--inventory): a separate format, so the daily snapshot (v3) is unchanged.
+    ("waypoint/inventory.py", "waypoint/inventory.py"),
+    ("waypoint/inventory.schema.json", "contract/v1/inventory.schema.json"),
 )
 MAIN = (
     '"""Waypoint PC bundle: read-only daily snapshot, JSON to stdout. Writes nothing."""\n'
     "import sys\n"
     "if sys.version_info < (3, 10):\n"
     '    sys.exit("waypoint-pc needs Python 3.10+ (built for 3.12)")\n'
-    "from waypoint.daily_snapshot import pc_main\n"
+    "if '--inventory' in sys.argv[1:]:\n"
+    "    from waypoint.inventory import pc_main\n"
+    "else:\n"
+    "    from waypoint.daily_snapshot import pc_main\n"
     "sys.exit(pc_main())\n"
 )
 
@@ -174,6 +180,25 @@ python3 -m waypoint.daily_snapshot --date <date> --pc-json /workspace/waypoint/c
 
 That writes `/workspace/waypoint/snapshots/<date>.json` with `ah_writs` and
 `day_diff` (against the newest earlier snapshot in `snapshots/`).
+
+## Inventory (`--inventory`)
+
+Same zip, same read-only rules, a second JSON document (`waypoint-inventory`
+v1): full bags / bank / mail item counts, auctions, and equipped gear for the
+roster characters. It opens only `SavedVariables\\Mastercraft.lua`,
+`SavedVariables\\Polestar.lua` and `SavedVariables\\EllesmereUIBags_Alts.lua`
+(exact names) and prints no GUIDs.
+
+```powershell
+& "{PY}" -B "{zip_path}" --inventory --input "{WOW_ACCOUNT}"
+```
+
+Save the output on the box (e.g. `/workspace/waypoint/cache/pc/inventory-<date>.json`), then:
+
+```sh
+python3 -m waypoint.inventory --date <date> --pc-json /workspace/waypoint/cache/pc/inventory-<date>.json
+python3 -m waypoint.gear_upgrades --date <date> --fetch-ah --lines
+```
 """
 
 
