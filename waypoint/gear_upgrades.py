@@ -17,12 +17,22 @@ Inputs (all read-only except the outputs below):
 - quest/dungeon rewards: data/gear/reward_candidates.json (curated; may be empty).
 
 Score = sum(weight x stat) with the per-spec weights in config/gear.json (ESTIMATES; weapon
-DPS and armor are not scored). Gain = candidate score - equipped score for that slot (rings
-and trinkets: the weaker of the two; a two-hander: main + off hand). Only gains >= min_gain
-are kept; top_n per character.
+DPS and armor are not scored, so weapons are labeled "stats only" and skipped entirely for
+characters with score_weapons false). Gain = candidate score - the score of everything it
+displaces (rings: the weaker of the two; a two-hander: main + off hand; an off-hand item is
+never suggested beside a two-hander; a one-hander goes in the off hand only with dual wield).
+A slot whose equipped item has unknown stats gets no suggestion (never compared against 0);
+with no gear scan at all there are no suggestions. Per slot, a swap that keeps every worn set
+bonus beats one that breaks one. Only gains >= min_gain are kept; top_n per character.
+Goal lines (config/tracked_items.json, e.g. Rugged Leather banked N / 600) come from the same
+inventory, with the bank scan date, a stale flag and any addon disagreement.
 
-Outputs: <out>/<date>.json (default reports/gear/, gitignored) and, with --lines, one compact
-line per character for the daily report. Exit 0 ok; 2 bad input. Never prints secrets.
+Only DB rows, inventory files and prices dated on or before --date are used. An AH refresh
+failure is a note, never a failed report.
+
+Outputs: <out>/<date>.json (default reports/gear/, gitignored; holds API-derived gear, so the
+Blizzard pull's 30-day cleanup deletes files older than 30 days) and, with --lines, one
+compact line per character for the daily report. Exit 0 ok; 2 bad input. Never prints secrets.
 """
 from __future__ import annotations
 
@@ -42,8 +52,6 @@ DEFAULT_RAW = os.path.join(LIVE_ROOT, "raw", "blizzard-api")
 DEFAULT_OUT = os.path.join(LIVE_ROOT, "reports", "gear")
 DEFAULT_AH = os.path.join(LIVE_ROOT, "cache", "ah", "us-111-gear.json")
 REWARDS = os.path.join(ROOT, "data", "gear", "reward_candidates.json")
-RUGGED = 8170
-RUGGED_GOAL = 600
 
 # Character slot ids (sv_characters.SLOTS) <- Blizzard API slot names.
 API_SLOT = {"Head": 1, "Neck": 2, "Shoulders": 3, "Shoulder": 3, "Shirt": 4, "Chest": 5, "Waist": 6, "Legs": 7,
@@ -79,20 +87,20 @@ def money(copper):
 
 
 def usable(item, cls, level, cfg):
-    """Can this class wear/wield it at this level? (proficiency table: Classic rules, assumed)."""
-    if item is None or item["inv"] not in INV_SLOTS or item["inv"] in NOT_SCORED_INV:
+    """Can this class wear/wield it at this level? (proficiency: Forever client data, config/gear.json)."""
+    if item is None or item.get("inv") not in INV_SLOTS or item["inv"] in NOT_SCORED_INV:
         return False
-    if item.get("req", 0) > level:
+    if (item.get("req") or 0) > level:
         return False
     mask = cfg["class_mask"].get(cls)
     allow = item.get("allow", -1)
-    if mask and allow not in (-1, 0) and not (allow & mask):
+    if mask and allow not in (-1, 0, None) and not (allow & mask):
         return False
     prof = cfg["proficiency"].get(cls)
     if prof is None:
         return False
     if item["cls"] == 4:  # armor
-        if item["sub"] == 0:  # misc: neck, rings, trinkets, cloaks are cloth (1)
+        if item["sub"] == 0:  # misc: neck, rings, trinkets
             return True
         if item["inv"] == 16:
             return True  # cloaks are all cloth for every class
@@ -101,10 +109,18 @@ def usable(item, cls, level, cfg):
         allowed = set(prof["armor"]) | (set(prof["armor_at_40"]) if level >= 40 else set())
         return item["sub"] in allowed
     if item["cls"] == 2:  # weapon
-        if item["inv"] == 22 and not prof["dual_wield"]:
+        if item["inv"] == 22 and not can_dual_wield(cls, level, cfg):
             return False  # off-hand weapons need dual wield
+        opens = (prof.get("weapons_at") or {}).get(str(item["sub"]))
+        if opens is not None and level < opens:
+            return False
         return item["sub"] in prof["weapons"]
     return False
+
+
+def can_dual_wield(cls, level, cfg):
+    lvl = (cfg["proficiency"].get(cls) or {}).get("dual_wield_level")
+    return lvl is not None and level >= lvl
 
 
 def score(stats, weights):
@@ -117,20 +133,27 @@ def stat_text(stats):
 
 # --------------------------------------------------------------------------- inputs
 
-def db_characters(db_path):
-    """Nathan's characters: {slug: {name, surname, class, level, api_gear, api_taken_at}} (read-only)."""
+def _db_uri(db_path):
+    from urllib.parse import quote
+    return f"file:{quote(os.path.abspath(db_path))}?mode=ro"
+
+
+def db_characters(db_path, report_date=None):
+    """Nathan's US characters: {slug: {name, surname, class, level, api_gear, api_taken_at}} (read-only).
+    Only rows taken on or before report_date (CT) are used, so a back-dated report never sees later data."""
     from .daily_snapshot import _companion
     slug_of = _companion().slug_of
-    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    cutoff = f"{report_date} 23:59:59" if report_date else "9999-12-31 23:59:59"
+    con = sqlite3.connect(_db_uri(db_path), uri=True)
     try:
         out = {}
         for cid, name, surname, cls in con.execute(
-                "SELECT id, name, surname, class FROM characters WHERE owner='Nathan'"):
+                "SELECT id, name, surname, class FROM characters WHERE owner='Nathan' AND region='us'"):
             lvl = con.execute("SELECT level FROM snapshots WHERE character_id=? AND level IS NOT NULL "
-                              "ORDER BY taken_at DESC, id DESC LIMIT 1", (cid,)).fetchone()
+                              "AND taken_at <= ? ORDER BY taken_at DESC, id DESC LIMIT 1", (cid, cutoff)).fetchone()
             api = con.execute("SELECT gear_json, taken_at FROM snapshots WHERE character_id=? AND source='blizzard-api' "
-                              "AND gear_json IS NOT NULL AND is_summary=0 ORDER BY taken_at DESC, id DESC LIMIT 1",
-                              (cid,)).fetchone()
+                              "AND gear_json IS NOT NULL AND is_summary=0 AND taken_at <= ? "
+                              "ORDER BY taken_at DESC, id DESC LIMIT 1", (cid, cutoff)).fetchone()
             out[slug_of(name, surname)] = {"name": name, "surname": surname, "class": cls,
                                            "level": lvl[0] if lvl else None,
                                            "api_gear": json.loads(api[0]) if api else None,
@@ -140,8 +163,9 @@ def db_characters(db_path):
         con.close()
 
 
-def api_suffix_stats(raw_dir, slug, taken_at):
-    """{item_id: stats} from that day's raw equipment.json (exact, incl. random suffixes)."""
+def api_observed(raw_dir, slug, taken_at, notes):
+    """{slot_id: (item_id, stats)} from that day's raw equipment.json (the observed instance, incl.
+    random suffixes); keyed by slot so two copies of one ring keep their own stats."""
     if not taken_at:
         return {}
     path = os.path.join(raw_dir, taken_at[:10], slug, "equipment.json")
@@ -149,37 +173,61 @@ def api_suffix_stats(raw_dir, slug, taken_at):
         return {}
     with open(path, encoding="utf-8") as fh:
         doc = json.load(fh)
-    out = {}
+    out, unknown = {}, set()
     for it in doc.get("equipped_items") or []:
+        slot = API_SLOT.get(((it.get("slot") or {}).get("name")) or "")
         stats = []
         for s in it.get("stats") or []:
-            sid = API_STAT.get((s.get("type") or {}).get("type"))
+            t = (s.get("type") or {}).get("type")
+            sid = API_STAT.get(t)
             if sid:
                 stats.append([sid, int(s.get("value") or 0)])
-        out[(it.get("item") or {}).get("id")] = stats
+            elif t:
+                unknown.add(t)
+        if slot:
+            out[slot] = ((it.get("item") or {}).get("id"), stats)
+    if unknown:
+        notes.append(f"Unmapped Blizzard stat types ignored: {', '.join(sorted(unknown))}.")
     return out
 
 
-def equipped_for(slug, info, inv_row, db, raw_dir):
-    """-> (source, as_of, {slot_id: {item_id, name, stats, score_src}}) or (None, None, {})."""
+def _stats_known(stats, rec):
+    """No stats is only believable for a known white/grey item; a green+ item with no stats is
+    usually a random-suffix item whose rolled stats we did not see."""
+    return bool(stats) or (rec is not None and (rec.get("quality") or 0) <= 1)
+
+
+def equipped_for(slug, info, inv_row, db, raw_dir, notes):
+    """-> (source, as_of, {slot_id: {item_id, name, stats, inv, known}}) or (None, None, {}).
+    known False = the item's stats are unknown: its slot gets no suggestions (never scored as 0).
+    A slot missing from a gear scan is a confirmed empty slot (baseline 0)."""
     if info and info.get("api_gear") and (info.get("level") or 0) >= 10:
-        exact = api_suffix_stats(raw_dir, slug, info["api_taken_at"])
-        slots = {}
+        observed = api_observed(raw_dir, slug, info["api_taken_at"], notes)
+        slots, bad = {}, set()
         for g in info["api_gear"]:
             sid = API_SLOT.get(g.get("slot"))
             if not sid:
+                bad.add(str(g.get("slot")))
                 continue
             rec = db.get(g["id"])
-            stats = rec["stats"] if rec and rec["stats"] else exact.get(g["id"], [])
-            src = (rec or {}).get("source", "blizzard-api") if rec and rec["stats"] else "blizzard-api"
-            slots[sid] = {"item_id": g["id"], "name": g.get("name") or (rec or {}).get("name"), "stats": stats, "src": src}
+            obs = observed.get(sid)
+            if obs and obs[0] == g["id"] and obs[1]:
+                stats = obs[1]  # the observed instance first
+            else:
+                stats = (rec or {}).get("stats") or []
+            known = _stats_known(stats, rec)
+            slots[sid] = {"item_id": g["id"], "name": g.get("name") or (rec or {}).get("name"), "stats": stats,
+                          "inv": (rec or {}).get("inv"), "known": known}
+        if bad:
+            notes.append(f"Unknown Blizzard slot names ignored: {', '.join(sorted(bad))}.")
         return "blizzard-api", info["api_taken_at"][:16] + " CT", slots
     if inv_row and inv_row.get("equipped"):
         slots = {}
         for g in inv_row["equipped"]["items"]:
             rec = db.get(g["item_id"])
             slots[g["slot_id"]] = {"item_id": g["item_id"], "name": (rec or {}).get("name"),
-                                   "stats": (rec or {}).get("stats", []), "src": (rec or {}).get("source", "unknown")}
+                                   "stats": (rec or {}).get("stats") or [], "inv": (rec or {}).get("inv"),
+                                   "known": _stats_known((rec or {}).get("stats"), rec)}
         return inv_row["equipped"]["source"], inv_row["equipped"]["scanned_ct"], slots
     return None, None, {}
 
@@ -202,46 +250,78 @@ def load_rewards(path=REWARDS):
 
 
 def load_ah(path):
+    """-> (prices {id: row}, as_of) or (None, None) when there is no cache. Validated like the main
+    price file (ah_prices.load_prices: us-111 house id and key, schema, as_of)."""
+    from . import ah_prices
     if not path or not os.path.isfile(path):
         return None, None
-    with open(path, encoding="utf-8") as fh:
-        doc = json.load(fh)
-    if doc.get("house") != "us-111":
-        raise GearError(f"{os.path.basename(path)}: house {doc.get('house')!r} is not us-111")
+    try:
+        doc, _ = ah_prices.load_prices(path)
+    except ah_prices.PricesError as exc:
+        raise GearError(str(exc)) from None
     return {int(k): v for k, v in doc["prices"].items()}, doc.get("as_of")
 
 
 # --------------------------------------------------------------------------- core
 
+TWO_HAND = 17
+OFF_HAND_INV = (14, 22, 23)  # shield, off-hand weapon, held in off hand
+WEAPON_SLOTS = (16, 17, 18)
+
+
 def slot_baseline(slots, weights):
-    """{slot_id: score} for equipped slots 1..18 (missing slot = 0)."""
-    return {s: score(slots[s]["stats"], weights) if s in slots else 0.0 for s in SLOT_NAMES}
+    """{slot_id: score} for slots 1..18 with known contents (a confirmed empty slot = 0)."""
+    return {s: (score(slots[s]["stats"], weights) if s in slots else 0.0)
+            for s in SLOT_NAMES if s not in slots or slots[s]["known"]}
 
 
-def gain_for(item, base, weights, slots):
-    """-> (gain, replaced slot_id) for the best slot this item can fill."""
+def gain_for(item, base, weights, slots, cls=None, level=0, cfg=None):
+    """-> (gain, replaced slot_id, displaced slot ids) for the best legal slot, or (None, None, ()).
+    A slot whose equipped item has unknown stats is never compared (no gain against a fake 0)."""
+    if any(slots.get(x, {}).get("item_id") == item["id"] for x in INV_SLOTS[item["inv"]]):
+        return None, None, ()  # already wearing it
     sc = score(item["stats"], weights)
+    main_inv = (slots.get(16) or {}).get("inv")
+    options = []
+    if item["inv"] == TWO_HAND:  # replaces main + off hand
+        options.append((16, (16, 17)))
+    elif item["inv"] in OFF_HAND_INV:
+        if main_inv != TWO_HAND:  # beside a two-hander it cannot be equipped
+            options.append((17, (17,)))
+    elif item["inv"] == 13:  # one-hand: main hand, or off hand with dual wield
+        options.append((16, (16,) + ((17,) if main_inv == TWO_HAND else ())))
+        if cfg and can_dual_wield(cls, level, cfg) and main_inv != TWO_HAND:
+            options.append((17, (17,)))
+    else:
+        options += [(s, (s,)) for s in INV_SLOTS[item["inv"]]]
     best = None
-    for s in INV_SLOTS[item["inv"]]:
-        if item["inv"] == 17:  # two-hander replaces main + off hand
-            g = sc - base[16] - base.get(17, 0.0)
-        else:
-            g = sc - base[s]
-        if any(slots.get(x, {}).get("item_id") == item["id"] for x in INV_SLOTS[item["inv"]]):
-            return None, None  # already wearing it
+    for slot, displaced in options:
+        if any(d not in base for d in displaced):
+            continue  # unknown stats in a displaced slot
+        g = sc - sum(base[d] for d in displaced)
         if best is None or g > best[0]:
-            best = (g, s)
-    return round(best[0], 2), best[1]
+            best = (g, slot, displaced)
+    if best is None:
+        return None, None, ()
+    return round(best[0], 2), best[1], best[2]
 
 
-def ah_candidate_ids(db, cls, level, cfg, weights):
-    """Per slot, the best ah_candidates_per_slot not-BoP usable items in the level window (by computed score)."""
+def in_ah_window(item, level, cfg):
     lo = max(1, level - cfg["ah_req_level_window"])
+    return lo <= (item.get("req") or 0) <= level
+
+
+def weapon_like(item):
+    return item["cls"] == 2 or item["inv"] in (15, 25, 26, 28)
+
+
+def ah_candidate_ids(db, cls, level, cfg, weights, score_weapons=True):
+    """Per slot, the best ah_candidates_per_slot not-BoP usable items in the level window (by computed score)."""
     per_slot = {}
     for item in db.candidates():
-        if item["bop"] or item["quality"] < 2 or not (lo <= item["req"] <= level):
+        if item["bop"] or item["quality"] < 2 or not in_ah_window(item, level, cfg):
             continue
-        if not usable(item, cls, level, cfg):
+        if not usable(item, cls, level, cfg) or (not score_weapons and weapon_like(item)):
             continue
         sc = score(item["stats"], weights)
         if sc <= 0:
@@ -260,37 +340,48 @@ def suggest(slug, info, inv_row, db, cfg, ah_prices, rewards, raw_dir):
     cls = (info or {}).get("class") or (ccfg or {}).get("class")
     level = (info or {}).get("level")
     out = {"slug": slug, "class": cls, "level": level, "spec": (ccfg or {}).get("spec"),
-           "equipped_source": None, "equipped_as_of": None, "upgrades": [], "notes": []}
+           "equipped_source": None, "equipped_as_of": None, "unknown_slots": [], "checked": [],
+           "upgrades": [], "notes": []}
     if ccfg is None:
         out["notes"].append("No stat weights for this character in config/gear.json.")
         return out
     weights = ccfg["weights"]
-    src, as_of, slots = equipped_for(slug, info, inv_row, db, raw_dir)
+    score_weapons = ccfg.get("score_weapons", True)
+    src, as_of, slots = equipped_for(slug, info, inv_row, db, raw_dir, out["notes"])
     out["equipped_source"], out["equipped_as_of"] = src, as_of
     if not slots:
         out["notes"].append("Equipped gear unknown (under 10 for the Blizzard API and no Mastercraft or "
-                            "EllesmereUIBags_Alts gear scan on the box).")
-    if level is None:
-        out["notes"].append("Level unknown.")
+                            "EllesmereUIBags_Alts gear scan on the box): no suggestions.")
         return out
-    nostats = [v["name"] or str(v["item_id"]) for v in slots.values() if not v["stats"] and v["item_id"] not in (None,)]
+    if level is None:
+        out["notes"].append("Level unknown: no suggestions.")
+        return out
+    never = {13, 14} | ({18} if cls in RELIC_FOR else set())  # trinkets, relics: never suggested anyway
+    out["unknown_slots"] = sorted({SLOT_NAMES[s] for s, v in slots.items()
+                                   if not v["known"] and s in SLOT_NAMES and s not in never})
     base = slot_baseline(slots, weights)
     cands = []
-    for iid, place in owned_items(inv_row).items():
-        item = db.get(iid)
-        if usable(item, cls, level, cfg) and item["stats"]:
-            cands.append((item, {"kind": "owned", "where": place}))
+    if inv_row is not None:
+        out["checked"].append("bags/bank/mail")
+        for iid, place in owned_items(inv_row).items():
+            item = db.get(iid)
+            if usable(item, cls, level, cfg) and item["stats"]:
+                cands.append((item, {"kind": "owned", "where": place}))
     if ah_prices is not None:
+        out["checked"].append("us-111 AH")
+        cap = cfg["ah_max_copper_per_level"] * level
         for iid, p in ah_prices.items():
             item = db.get(iid)
-            cap = cfg["ah_max_copper_per_level"] * level
-            if item and usable(item, cls, level, cfg) and not item["bop"] and p.get("min_unit") and p["min_unit"] <= cap:
+            if (item and usable(item, cls, level, cfg) and not item["bop"] and in_ah_window(item, level, cfg)
+                    and p.get("min_unit") and p["min_unit"] <= cap):
                 cands.append((item, {"kind": "ah", "where": "us-111 AH", "price": p["min_unit"],
                                      "listed": p.get("quantity")}))
-    for r in rewards:
-        item = db.get(r["item_id"])
-        if usable(item, cls, level, cfg) and item["stats"]:
-            cands.append((item, {"kind": "reward", "where": r.get("source", "quest/dungeon reward")}))
+    if rewards:
+        out["checked"].append("rewards")
+        for r in rewards:
+            item = db.get(r["item_id"])
+            if usable(item, cls, level, cfg) and item["stats"]:
+                cands.append((item, {"kind": "reward", "where": r.get("source", "quest/dungeon reward")}))
     worn_sets = {}
     for v in slots.values():
         rec = db.get(v["item_id"]) if v.get("item_id") else None
@@ -298,106 +389,182 @@ def suggest(slug, info, inv_row, db, cfg, ah_prices, rewards, raw_dir):
             worn_sets[rec["set"]] = worn_sets.get(rec["set"], 0) + 1
     best = {}
     for item, how in cands:
-        g, slot = gain_for(item, base, weights, slots)
+        if not score_weapons and weapon_like(item):
+            continue
+        g, slot, displaced = gain_for(item, base, weights, slots, cls, level, cfg)
         if g is None or g < cfg["min_gain"]:
             continue
         how = dict(how)
-        cur_rec = db.get(slots[slot]["item_id"]) if slot in slots else None
-        sid = (cur_rec or {}).get("set") or 0
-        info_set = db.sets.get(sid) if sid else None
-        if info_set and sid != item.get("set"):
-            n = worn_sets.get(sid, 0)
-            lost = [t for t in info_set["thresholds"] if n - 1 < t <= n]
-            if lost:  # swapping this piece drops a set bonus the stat score cannot see
-                how["breaks_set"] = {"name": info_set["name"], "worn": n, "lost_bonus_at": lost[0]}
-        key = SLOT_NAMES[slot] if item["inv"] != 17 else "Main Hand"
-        rank = (g, how["kind"] == "owned", -(how.get("price") or 0))
+        for d in displaced:  # every displaced item counts for set loss
+            cur_rec = db.get(slots[d]["item_id"]) if d in slots else None
+            sid = (cur_rec or {}).get("set") or 0
+            info_set = db.sets.get(sid) if sid else None
+            if info_set and sid != item.get("set"):
+                n = worn_sets.get(sid, 0)
+                lost = [t for t in info_set["thresholds"] if n - 1 < t <= n]
+                if lost:  # swapping this piece drops a set bonus the stat score cannot see
+                    how["breaks_set"] = {"name": info_set["name"], "worn": n, "lost_bonus_at": lost[0]}
+                    break
+        if weapon_like(item):
+            how["stats_only"] = True  # weapon damage/DPS not scored
+        key = "Main Hand" if item["inv"] == TWO_HAND else SLOT_NAMES[slot]
+        # Per slot: a swap that keeps every set bonus always beats one that breaks one.
+        rank = ("breaks_set" not in how, g, how["kind"] == "owned", -(how.get("price") or 0))
         if key not in best or rank > best[key][0]:
             cur = slots.get(slot) or {}
             best[key] = (rank, {"slot": key, "item_id": item["id"], "name": item["name"], "gain": g,
                                 "stats": stat_text(item["stats"]), "stats_source": item["source"],
                                 "req_level": item["req"], "replaces": cur.get("name"), **how})
-    # Set-breaking swaps go last: the lost bonus is a spell the score cannot weigh.
     ups = sorted((v for _, v in best.values()), key=lambda u: ("breaks_set" in u, -u["gain"], u["slot"]))
     out["upgrades"] = ups[:cfg["top_n"]]
-    if nostats:
-        out["notes"].append(f"No Forever stats for equipped {', '.join(sorted(nostats)[:4])}; scored as 0.")
-    if cls in ("Hunter", "Paladin", "Druid", "Shaman"):
-        out["notes"].append("Weapon DPS is not scored.")
+    if out["unknown_slots"]:
+        out["notes"].append(f"No Forever stats for the item in {', '.join(out['unknown_slots'])}: "
+                            "no suggestions for those slots.")
+    if not score_weapons:
+        out["notes"].append("Weapons not suggested (weapon DPS is not scored).")
     out["notes"].append("Trinkets and relics are not scored (on-use effects).")
     if inv_row is None:
         out["notes"].append("No inventory scan on the box: bags/bank/mail not checked.")
     return out
 
 
-def rugged(inv_row, inv_date):
+def _days_between(ct_text, report_date):
+    from datetime import date
+    return (date.fromisoformat(report_date) - date.fromisoformat(ct_text[:10])).days
+
+
+def tracked_lines(inv_row, inv_date, full_name, report_date, tracked=None):
+    """Goal lines (config/tracked_items.json targets for this character), e.g. Rugged Leather banked."""
+    from . import tracked_items
+    tracked = tracked if tracked is not None else tracked_items.load()
+    out = []
+    for item in tracked["items"]:
+        for t in item["targets"]:
+            if t.get("character") != full_name:
+                continue
+            out.append(goal_line(inv_row, inv_date, item["item_id"], item["name"], t["goal"], report_date))
+    return out
+
+
+def goal_line(inv_row, inv_date, item_id, name, goal, report_date):
+    head = f"{name} banked:"
     if inv_row is None:
-        return {"status": "unknown", "text": f"Rugged Leather banked: unknown / {RUGGED_GOAL} (no inventory scan on the box)"}
-    t = inv_mod.item_total(inv_row, RUGGED)
+        return {"item_id": item_id, "status": "unknown", "total": None,
+                "text": f"{head} unknown / {goal} (no inventory scan on the box)"}
+    t = inv_mod.item_total(inv_row, item_id)
+    t["item_id"] = item_id
     if t["status"] == "unknown":
         miss = [p for p in ("bags", "bank") if t[p] is None]
-        return {**t, "text": f"Rugged Leather banked: unknown / {RUGGED_GOAL} ({' and '.join(miss)} never scanned)"}
-    parts = f"bags {t['bags']}, bank {t['bank']}" + (f", mail {t['mail']}" if t["mail"] is not None else ", mail not scanned")
-    dis = [d for d in inv_row.get("disagreements", []) if d.get("item_id") == RUGGED and d["place"] != "equipped"]
-    warn = ""
+        return {**t, "text": f"{head} unknown / {goal} ({' and '.join(miss)} never scanned)"}
+    bank_ct = inv_row["places"]["bank"]["scanned_ct"]
+    quals = [f"bags {t['bags']}, bank {t['bank']}" + (f", mail {t['mail']}" if t["mail"] is not None else "")]
+    if t["mail"] is None:
+        quals.append("mail never scanned")
+    quals.append(f"bank scan {bank_ct[:10]}")
+    stale = _days_between(bank_ct, report_date) > inv_mod_bank_stale()
+    if stale:
+        quals.append(f"bank scan >{inv_mod_bank_stale()} days old")
+    t["bank_stale"] = stale
+    dis = [d for d in inv_row.get("disagreements", []) if d.get("item_id") == item_id and d["place"] != "equipped"]
     if dis:
-        warn = "; addons disagree: " + ", ".join(f"{d['place']} Mastercraft {d['mastercraft']} vs EllesmereUI {d['ellesmere']}" for d in dis)
-    return {**t, "text": f"Rugged Leather banked: {t['total']} / {RUGGED_GOAL} ({parts}; inventory {inv_date}{warn})"}
+        quals.append("addons disagree: " + ", ".join(
+            f"{d['place']} Mastercraft {d['mastercraft']} vs EllesmereUI {d['ellesmere']}"
+            + (f" (newer: {'EllesmereUI' if d['newer'] == 'EllesmereUIBags_Alts' else d['newer']})"
+               if d.get("newer") and d["newer"] != "same" else "") for d in dis))
+    have = f"at least {t['total']}" if t["mail"] is None else str(t["total"])
+    return {**t, "text": f"{head} {have} / {goal} ({'; '.join(quals)}; inventory {inv_date})"}
 
 
-def build(report_date, db_path, raw_dir, inventory_path, ah_path, cfg=None, db=None, rewards=None):
+def inv_mod_bank_stale():
+    from .tracked_items import BANK_STALE_DAYS
+    return BANK_STALE_DAYS
+
+
+def build(report_date, db_path, raw_dir, inventory_path, ah_path, cfg=None, db=None, rewards=None,
+          notes=None, tracked=None):
     cfg = cfg or load_config()
     db = db or ItemDB.load()
     if not db.computed and not db.connector:
         raise GearError("no Forever item data: run python3 -m waypoint.itemdb --build-cache")
-    chars = db_characters(db_path)
+    notes = list(notes or []) + list(getattr(db, "notes", []) or [])
+    if not db.computed:
+        notes.append("No Forever client index (python3 -m waypoint.itemdb --build-cache, needs Nathan's OK for "
+                     "wago.tools): AH candidates not searched, class masks and item sets unknown.")
+    chars = db_characters(db_path, report_date)
     inv_doc = inv_mod.load_doc(inventory_path) if inventory_path else None
+    if inv_doc and inv_doc["date"] > report_date:
+        raise GearError(f"inventory {inv_doc['date']} is after --date {report_date}")
+    if inv_doc and inv_doc["pc_status"] != "ok":
+        notes.append(f"Inventory {inv_doc['date']} has pc_status {inv_doc['pc_status']}: no inventory used.")
+        inv_doc = None
     inv_rows = {r["slug"]: r for r in (inv_doc or {}).get("characters", []) if r["found_in"]}
     ah_prices, ah_as_of = load_ah(ah_path)
+    if ah_as_of and _days_between(ah_as_of[:10], report_date) > 1:
+        notes.append(f"AH gear prices are from {ah_as_of[:10]} (stale).")
     rewards = load_rewards() if rewards is None else rewards
     rows = []
     for slug in cfg["characters"]:
         info = chars.get(slug)
         row = suggest(slug, info, inv_rows.get(slug), db, cfg, ah_prices, rewards, raw_dir)
-        if slug == "arcanet-runestorm":
-            row["rugged_leather"] = rugged(inv_rows.get(slug), inv_doc["date"] if inv_doc else None)
+        full = f"{info['name']} {info['surname']}" if info else None
+        if full is None:
+            first, _, last = slug.partition("-")
+            full = f"{first.capitalize()} {last.capitalize()}"
+        row["goals"] = tracked_lines(inv_rows.get(slug), inv_doc["date"] if inv_doc else None, full,
+                                     report_date, tracked)
         rows.append(row)
     return {"format": "waypoint-gear-upgrades", "schema_version": 1, "date": report_date,
             "inventory_date": inv_doc["date"] if inv_doc else None,
             "inventory_pc_status": inv_doc["pc_status"] if inv_doc else None,
             "ah_as_of": ah_as_of, "item_data": {"build": db.build, "connector_items": len(db.connector),
                                                 "computed_items": len(db.computed)},
-            "weights_note": cfg["weights_note"], "characters": rows}
+            "weights_note": cfg["weights_note"], "notes": notes, "characters": rows}
 
 
 def lines(doc):
+    """One line per character. Gains are estimates (config/gear.json weights): marked 'est.'."""
     out = []
     for r in doc["characters"]:
         name = r["slug"].split("-", 1)[1].capitalize()
         bits = []
         for u in r["upgrades"]:
             how = {"owned": f"in your {u['where']}", "ah": f"AH {money(u.get('price'))}", "reward": u["where"]}[u["kind"]]
+            if u.get("stats_only"):
+                how += ", stats only (DPS not scored)"
             if u.get("breaks_set"):
                 b = u["breaks_set"]
                 how += f", loses {b['name']} {b['lost_bonus_at']}-pc bonus"
-            bits.append(f"{u['slot']}: {u['name']} (+{u['gain']:g}, {how})")
-        text = "; ".join(bits) if bits else ("no upgrades found" if r["equipped_source"] else "gear unknown")
+            bits.append(f"{u['slot']}: {u['name']} (+{u['gain']:g} est., {how})")
+        if bits:
+            text = "; ".join(bits)
+        elif not r["equipped_source"]:
+            text = "gear unknown"
+        elif r["level"] is None:
+            text = "level unknown"
+        elif not r.get("checked"):
+            text = "upgrades not checked (no inventory, AH or reward data)"
+        else:
+            text = f"no upgrades found (checked {', '.join(r['checked'])})"
+        if r.get("unknown_slots"):
+            text += f" [{', '.join(r['unknown_slots'])}: stats unknown]"
         line = f"{name}: {text}"
-        if r.get("rugged_leather"):
-            line += f" · {r['rugged_leather']['text']}"
+        for g in r.get("goals") or []:
+            line += f" · {g['text']}"
         out.append(line)
     return out
 
 
 def fetch_ah(report_date, db_path, cfg, db, path):
-    """Price the candidate ids on us-111 into their own cache file (the main price pull is untouched)."""
+    """Price the candidate ids on us-111 into their own cache file (the main price pull is untouched).
+    -> number of ids priced, or None when there was nothing to price."""
     from . import ah_prices
-    chars = db_characters(db_path)
+    chars = db_characters(db_path, report_date)
     ids = set()
     for slug, c in cfg["characters"].items():
         info = chars.get(slug) or {}
         if info.get("level"):
-            ids |= ah_candidate_ids(db, info.get("class") or c["class"], info["level"], cfg, c["weights"])
+            ids |= ah_candidate_ids(db, info.get("class") or c["class"], info["level"], cfg, c["weights"],
+                                    c.get("score_weapons", True))
     doc = ah_prices.fetch(sorted(ids)) if ids else None
     if doc is None:
         return None
@@ -409,40 +576,49 @@ def fetch_ah(report_date, db_path, cfg, db, path):
 
 
 def main(argv=None):
+    from . import ah_prices
     from .daily_snapshot import _emit, _iso_date, _today_ct, check_input_path
     ap = argparse.ArgumentParser(prog="python3 -m waypoint.gear_upgrades", description=__doc__.split("\n\n")[0])
     ap.add_argument("--date", type=_iso_date, default=_today_ct())
-    ap.add_argument("--inventory", default=None, help="inventory JSON (default: newest snapshots/inventory/<date>.json on or before --date)")
+    ap.add_argument("--inventory", default=None, help="inventory JSON (default: newest usable file in "
+                                                      "$WAYPOINT_INVENTORY_DIR or snapshots/inventory/ on or before --date)")
     ap.add_argument("--db", default=os.environ.get("WAYPOINT_DB", DEFAULT_DB))
     ap.add_argument("--raw", default=DEFAULT_RAW)
     ap.add_argument("--ah", default=DEFAULT_AH, help="us-111 gear prices cache (default cache/ah/us-111-gear.json)")
     ap.add_argument("--fetch-ah", action="store_true", help="refresh --ah from forever-ah.com first (~1 req/s)")
     ap.add_argument("--out", default=DEFAULT_OUT)
-    ap.add_argument("--stdout", action="store_true")
-    ap.add_argument("--lines", action="store_true", help="print the daily-report lines")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--stdout", action="store_true", help="print the JSON (no file)")
+    mode.add_argument("--lines", action="store_true", help="write the file and print the daily-report lines")
     args = ap.parse_args(argv)
+    notes = []
     try:
         for flag, v in (("--inventory", args.inventory), ("--db", args.db), ("--raw", args.raw), ("--ah", args.ah), ("--out", args.out)):
             if v:
                 check_input_path(v, flag)
-        inv_path = args.inventory or inv_mod.latest(inv_mod.DEFAULT_OUT, args.date)
+        inv_dir = os.environ.get("WAYPOINT_INVENTORY_DIR", inv_mod.DEFAULT_OUT)
+        inv_path = args.inventory or inv_mod.latest(inv_dir, args.date)
         cfg, db = load_config(), ItemDB.load()
         if args.fetch_ah:
-            n = fetch_ah(args.date, args.db, cfg, db, args.ah)
-            print(f"gear_upgrades: priced {n} candidate ids on us-111 -> {args.ah}", file=sys.stderr)
-        doc = build(args.date, args.db, args.raw, inv_path, args.ah, cfg, db)
+            try:
+                n = fetch_ah(args.date, args.db, cfg, db, args.ah)
+                print(f"gear_upgrades: priced {n or 0} candidate ids on us-111 -> {args.ah}", file=sys.stderr)
+            except (ah_prices.PricesError, OSError) as exc:  # an unavailable source never blocks the report
+                notes.append(f"AH refresh failed ({type(exc).__name__}); using the previous gear price cache if any.")
+                print(f"gear_upgrades: AH refresh failed, continuing: {exc}", file=sys.stderr)
+        doc = build(args.date, args.db, args.raw, inv_path, args.ah, cfg, db, notes=notes)
     except (GearError, inv_mod.InventoryError, OSError, ValueError, KeyError, sqlite3.Error) as exc:
         print(f"gear_upgrades: FAILED: {exc}", file=sys.stderr)
         return 2
     if args.stdout:
         _emit(doc)
-    else:
-        os.makedirs(args.out, exist_ok=True)
-        path = os.path.join(args.out, f"{args.date}.json")
-        with open(path + ".tmp", "w", encoding="utf-8") as fh:
-            json.dump(doc, fh, indent=1, sort_keys=True)
-        os.replace(path + ".tmp", path)
-        print(f"gear_upgrades: {path}", file=sys.stderr)
+        return 0
+    os.makedirs(args.out, exist_ok=True)
+    path = os.path.join(args.out, f"{args.date}.json")
+    with open(path + ".tmp", "w", encoding="utf-8") as fh:
+        json.dump(doc, fh, indent=1, sort_keys=True)
+    os.replace(path + ".tmp", path)
+    print(f"gear_upgrades: {path}", file=sys.stderr)
     if args.lines:
         print("\n".join(lines(doc)))
     return 0

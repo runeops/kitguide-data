@@ -12,14 +12,21 @@ Two Forever sources, in this order (WAYPOINT.md: Forever game data first; Classi
    ``--merge-connector``; committed (public game data, no character data).
 2. The Forever client tables the connector itself is built from (its records
    name ``https://wago.tools/db2/<Table>/csv?build=<build>&useHotfixes=1``):
-   ItemSparse, Item and RandPropPoints for the build pinned in config/gear.json.
-   Downloaded once per build into cache/gear/ (gitignored). Stat values are
-   computed as round(StatPercentEditor / 10000 x RandPropPoints[ilvl][quality][slot group]),
-   which matched the connector exactly on 46 of 50 random equippable items
-   (25 Nov 2026); the 4 misses were spell-effect stats the client rows do not
-   carry (school damage "Equip:" spells) and one off-by-one on a bow. Records
-   from this source are labeled ``computed`` and used for candidate discovery
-   and for items the connector export lacks.
+   ItemSparse, Item, RandPropPoints, ItemSet and ItemSetSpell for the build pinned
+   in config/gear.json. Downloaded once per build into cache/gear/ (gitignored),
+   and ONLY when config/gear.json ``client_tables_download.approved`` is true:
+   wago.tools is a network source that needs Nathan's OK (WAYPOINT.md), so it is
+   never enabled silently. Stat values are computed as
+   floor(StatPercentEditor / 10000 x RandPropPoints[ilvl][quality][slot group] + 0.5).
+   Scope of the check (25 Nov 2026): all 161 records in the connector export
+   (equipped items + AH candidates) matched exactly, comparing only the stat ids
+   both sources carry (STAT_NAMES); effect stats such as connector id 88 and the
+   client's "Equip:" spells are dropped by both paths. Python's round()
+   (half-to-even) gave the same 161/161; half-up is used because the client's
+   rounding is not documented. An earlier 50-item sample had 4 misses before the
+   weapon slot groups were refitted. Records from this source are labeled
+   ``computed`` and are the only source for AH candidate discovery, class masks
+   and item sets.
 
 Item record (both sources): {id, name, quality, ilvl, req, inv (InventoryType),
 cls (ItemClass), sub (subclass), allow (AllowableClass mask, -1/0 = all), bop
@@ -33,6 +40,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import os
 import sys
 import time
@@ -69,18 +77,20 @@ def load_config(path=CONFIG):
         return json.load(fh)
 
 
-def _index_path(build):
-    return os.path.join(CACHE_DIR, f"itemdb-{build}.json")
-
-
-def download(build, cache_dir=CACHE_DIR, opener=urllib.request.urlopen):
-    """Fetch the three tables for one build (skips ones already cached)."""
+def download(build, cache_dir=CACHE_DIR, opener=urllib.request.urlopen, approved=None):
+    """Fetch the client tables (TABLES) for one build (skips ones already cached). A table that
+    is not cached is fetched only when the wago.tools download is approved (config/gear.json)."""
+    if approved is None:
+        approved = bool((load_config().get("client_tables_download") or {}).get("approved"))
     out = os.path.join(cache_dir, f"wago-{build}")
     os.makedirs(out, exist_ok=True)
     for table in TABLES:
         path = os.path.join(out, f"{table}.csv")
         if os.path.isfile(path) and os.path.getsize(path) > 0:
             continue
+        if not approved:
+            raise ItemDataError(f"{table}.csv for build {build} is not cached and the wago.tools download is not "
+                                "approved (config/gear.json client_tables_download.approved; needs Nathan's OK)")
         req = urllib.request.Request(WAGO.format(table=table, build=build), headers={"User-Agent": USER_AGENT})
         with opener(req, timeout=120) as resp:
             data = resp.read()
@@ -117,7 +127,7 @@ def compute_index(table_dir):
                 sid = int(r[f"StatModifier_bonusStat_{k}"])
                 pct = int(r[f"StatPercentEditor_{k}"])
                 if sid in STAT_NAMES and pct and col and group is not None and pts_row:
-                    val = round(pct * int(pts_row[f"{col}_{group}"]) / 10000)
+                    val = math.floor(pct * int(pts_row[f"{col}_{group}"]) / 10000 + 0.5)
                     if val:
                         stats.append([sid, val])
             out[iid] = {"id": iid, "name": r["Display_lang"], "quality": q, "ilvl": ilvl,
@@ -174,6 +184,7 @@ class ItemDB:
         self.connector = connector or {}
         self.build = build
         self.sets = sets or {}
+        self.notes = []
 
     @classmethod
     def load(cls, config_path=CONFIG, connector_path=CONNECTOR_FILE, cache_dir=CACHE_DIR):
@@ -186,12 +197,18 @@ class ItemDB:
                 doc = json.load(fh)
             computed = {int(k): v for k, v in doc["items"].items()}
             sets = {int(k): v for k, v in doc.get("sets", {}).items()}
-        connector = {}
+        connector, notes = {}, []
         if os.path.isfile(connector_path):
             with open(connector_path, encoding="utf-8") as fh:
                 doc = json.load(fh)
-            connector = {int(k): v for k, v in doc.get("items", {}).items()}
-        return cls(computed, connector, build, sets)
+            if doc.get("build") not in (None, build):
+                # Records from another client build never override this build's values.
+                notes.append(f"Connector export is for build {doc.get('build')}, not {build}: not used.")
+            else:
+                connector = {int(k): v for k, v in doc.get("items", {}).items()}
+        db = cls(computed, connector, build, sets)
+        db.notes = notes
+        return db
 
     def get(self, item_id):
         item_id = int(item_id)
@@ -209,28 +226,38 @@ class ItemDB:
         return self.computed.values()
 
 
-def merge_connector(path, connector_path=CONNECTOR_FILE):
-    """Add a get_records answer (JSON, possibly wrapped in other text) to the committed export."""
+def merge_connector(path, connector_path=CONNECTOR_FILE, client_build=None):
+    """Add a get_records answer (JSON, possibly wrapped in other text) to the committed export.
+    The answer's build must be the pinned client build; records from an older build in the file
+    are dropped (never mixed). Written atomically."""
     with open(path, encoding="utf-8") as fh:
         raw = fh.read()
     ans = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
     if ans.get("resource") != "items" or not isinstance(ans.get("data"), list):
         raise ItemDataError("not a warcraft-forever get_records items answer")
+    build = (ans.get("source") or {}).get("build")
+    client_build = client_build if client_build is not None else load_config()["client_build"]
+    if build != client_build:
+        raise ItemDataError(f"answer is for build {build!r}, config/gear.json pins {client_build!r}: "
+                            "change client_build (and rebuild the cache) first")
     doc = {"format": "waypoint-forever-items", "schema_version": 1, "items": {}}
     if os.path.isfile(connector_path):
         with open(connector_path, encoding="utf-8") as fh:
             doc = json.load(fh)
+        if doc.get("build") not in (None, build):
+            doc["items"] = {}  # another build: start over rather than mix
     keep = ("id", "name", "quality", "class", "subclass", "slot", "level", "reqLevel", "bonding", "stats", "armor", "url")
     for rec in ans["data"]:
         doc["items"][str(rec["id"])] = {k: rec.get(k) for k in keep if k in rec}
     doc["dataset"] = ans.get("dataset")
-    doc["build"] = (ans.get("source") or {}).get("build")
+    doc["build"] = build
     doc["observed_at"] = (ans.get("source") or {}).get("observedAt")
     doc["items"] = dict(sorted(doc["items"].items(), key=lambda kv: int(kv[0])))
     os.makedirs(os.path.dirname(connector_path), exist_ok=True)
-    with open(connector_path, "w", encoding="utf-8") as fh:
+    with open(connector_path + ".tmp", "w", encoding="utf-8") as fh:
         json.dump(doc, fh, indent=1, sort_keys=True)
         fh.write("\n")
+    os.replace(connector_path + ".tmp", connector_path)
     return len(ans["data"])
 
 

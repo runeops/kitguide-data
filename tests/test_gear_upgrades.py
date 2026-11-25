@@ -34,6 +34,15 @@ CFG["characters"] = {"testa-shaman": {"class": "Shaman", "spec": "test", "weight
                                                                                     "41": 0.3, "42": 0.85}},
                      "testo-druid": {"class": "Druid", "spec": "test", "weights": {"45": 1.0}}}
 CFG["top_n"] = 5
+TRACKED = {"items": [{"item_id": 8170, "name": "Rugged Leather",
+                      "targets": [{"character": "Testa Shaman", "goal": 600}]}]}
+
+
+def prices_doc(prices, as_of="2026-11-25T15:26:12Z"):
+    return {"format": "waypoint-ah-prices", "schema_version": 1, "house": "us-111", "house_id": 111, "house_key": 3,
+            "region": "us", "as_of": as_of, "source": "test",
+            "prices": {k: {"median_unit": None, "min_unit": v["min_unit"], "quantity": v.get("quantity")}
+                       for k, v in prices.items()}}
 
 
 class ItemDbCompute(unittest.TestCase):
@@ -46,6 +55,10 @@ class ItemDbCompute(unittest.TestCase):
         self.assertNotIn(90002, idx)                                              # bags are not gear
         self.assertEqual([s for s, _ in idx[90003]["stats"]], [5])                # unknown stat id dropped
 
+    def test_item_sets(self):
+        self.assertEqual(itemdb.compute_sets(FIX), {7: {"name": "Test Vestments", "items": [10769, 275010],
+                                                        "thresholds": [2, 4]}})
+
     def test_connector_first_and_merge(self):
         tmp = tempfile.mkdtemp()
         try:
@@ -55,17 +68,54 @@ class ItemDbCompute(unittest.TestCase):
                          '"data":[{"id":275010,"name":"Strongly Scented Hood","quality":3,"class":4,"subclass":1,"slot":1,'
                          '"level":47,"reqLevel":42,"bonding":1,"stats":[[45,16],[6,21],[86,9]]}],"missingIds":[]} suffix')
             out = os.path.join(tmp, "items.json")
-            self.assertEqual(itemdb.merge_connector(ans, out), 1)
+            self.assertEqual(itemdb.merge_connector(ans, out, client_build="b1"), 1)
+            with self.assertRaises(itemdb.ItemDataError):             # not the pinned build
+                itemdb.merge_connector(ans, out, client_build="b2")
             with open(out, encoding="utf-8") as fh:
                 doc = json.load(fh)
             db = itemdb.ItemDB(itemdb.compute_index(FIX), {int(k): v for k, v in doc["items"].items()}, "b1")
             rec = db.get(275010)
             self.assertEqual((rec["source"], rec["stats"]), ("warcraft-forever", [[45, 16], [6, 21]]))  # 86 inferred: dropped
             self.assertEqual(db.get(10769)["source"], "computed")
+            # a newer build replaces, never mixes
+            with open(ans, "w", encoding="utf-8") as fh:
+                fh.write('{"resource":"items","source":{"build":"b2"},"data":[{"id":10769,"name":"Eye","stats":[[5,9]]}]}')
+            itemdb.merge_connector(ans, out, client_build="b2")
+            with open(out, encoding="utf-8") as fh:
+                self.assertEqual(sorted(json.load(fh)["items"]), ["10769"])
             with open(ans, "w", encoding="utf-8") as fh:
                 fh.write('{"resource":"recipes","data":[]}')
             with self.assertRaises(itemdb.ItemDataError):
-                itemdb.merge_connector(ans, out)
+                itemdb.merge_connector(ans, out, client_build="b2")
+        finally:
+            shutil.rmtree(tmp)
+
+
+class ItemDbGuards(unittest.TestCase):
+    def test_download_needs_approval(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            def opener(*a, **k):
+                raise AssertionError("network used without approval")
+            with self.assertRaises(itemdb.ItemDataError) as cm:
+                itemdb.download("b9", tmp, opener=opener, approved=False)
+            self.assertIn("needs Nathan's OK", str(cm.exception))
+            self.assertFalse(REAL_CFG["client_tables_download"]["approved"])   # off until Nathan says so
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_connector_export_from_another_build_is_not_used(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            cfg = os.path.join(tmp, "gear.json")
+            with open(cfg, "w", encoding="utf-8") as fh:
+                json.dump({"client_build": "b2"}, fh)
+            conn = os.path.join(tmp, "items.json")
+            with open(conn, "w", encoding="utf-8") as fh:
+                json.dump({"build": "b1", "items": {"1": {"id": 1, "stats": [[5, 1]]}}}, fh)
+            db = itemdb.ItemDB.load(cfg, conn, tmp)
+            self.assertEqual(db.connector, {})
+            self.assertTrue(db.notes)
         finally:
             shutil.rmtree(tmp)
 
@@ -79,9 +129,23 @@ class Usable(unittest.TestCase):
         self.assertFalse(u(504))                       # trinkets never suggested
         self.assertFalse(u(505))                       # AllowableClass = priest
         self.assertTrue(u(506))                        # mail at 40
-        self.assertFalse(u(506, lvl=39))
+        early_mail = dict(ITEMS[506], req=30)
+        self.assertFalse(gu.usable(early_mail, "Shaman", 39, CFG))   # mail opens at 40 (Forever client data)
+        self.assertTrue(gu.usable(early_mail, "Shaman", 40, CFG))
         self.assertFalse(u(506, cls="Priest"))
         self.assertTrue(u(505, cls="Priest"))
+
+    def test_forever_weapon_rules(self):
+        polearm = item(700, "Polearm", 17, [[3, 10]], req=10, cls=2, sub=6)
+        self.assertFalse(gu.usable(polearm, "Hunter", 19, CFG))        # polearms open at 20
+        self.assertTrue(gu.usable(polearm, "Hunter", 20, CFG))
+        self.assertTrue(gu.usable(polearm, "Druid", 20, CFG))          # Forever: druids too
+        off = item(701, "Off-hand Axe", 22, [[3, 10]], req=10, cls=2, sub=0)
+        self.assertFalse(gu.usable(off, "Hunter", 19, CFG))            # dual wield at 20
+        self.assertTrue(gu.usable(off, "Hunter", 20, CFG))
+        self.assertFalse(gu.usable(off, "Shaman", 49, CFG))            # not verified for Forever: off
+        mace2h = item(702, "Maul", 17, [[4, 10]], req=10, cls=2, sub=5)
+        self.assertTrue(gu.usable(mace2h, "Shaman", 49, CFG))          # Forever: baseline for shamans
 
 
 class Suggest(unittest.TestCase):
@@ -104,20 +168,27 @@ class Suggest(unittest.TestCase):
         cls.inv_path = os.path.join(cls.tmp, "inv.json")
         with open(cls.inv_path, "w", encoding="utf-8") as fh:
             fh.write(inv.dumps(cls.inv_doc))
-        cls.ah = os.path.join(cls.tmp, "ah.json")
-        with open(cls.ah, "w", encoding="utf-8") as fh:
-            json.dump({"house": "us-111", "as_of": "2026-11-25T15:26:12Z", "prices": {
-                "500": {"min_unit": 50000, "quantity": 3}, "501": {"min_unit": 500000, "quantity": 1},
-                "502": {"min_unit": 100, "quantity": 1}}}, fh)
+        cls.ah = cls.write_ah({"500": {"min_unit": 50000, "quantity": 3}, "501": {"min_unit": 500000, "quantity": 1},
+                               "502": {"min_unit": 100, "quantity": 1}})
         cls.db = itemdb.ItemDB(ITEMS, {}, "test")
+
+    @classmethod
+    def write_ah(cls, prices, name="ah.json", as_of="2026-11-25T15:26:12Z"):
+        path = os.path.join(cls.tmp, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(prices_doc(prices, as_of), fh)
+        return path
 
     @classmethod
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp)
 
-    def build(self, inventory=True, ah=True):
-        return gu.build("2026-11-25", self.db_path, os.path.join(self.tmp, "raw"), self.inv_path if inventory else None,
-                        self.ah if ah else None, CFG, self.db, rewards=[])
+    def build(self, inventory=True, ah=True, db=None, cfg=None, ah_path=None, date="2026-11-25"):
+        return gu.build(date, self.db_path, os.path.join(self.tmp, "raw"), self.inv_path if inventory else None,
+                        (ah_path or self.ah) if ah else None, cfg or CFG, db or self.db, rewards=[], tracked=TRACKED)
+
+    def row(self, doc, slug="testa-shaman"):
+        return {r["slug"]: r for r in doc["characters"]}[slug]
 
     def test_owned_and_ah_upgrades_ranked(self):
         doc = self.build()
@@ -134,33 +205,120 @@ class Suggest(unittest.TestCase):
         items[275010]["set"] = items[10769]["set"] = 7   # head + neck: a worn 2-piece set
         db = itemdb.ItemDB(items, {}, "test", {7: {"name": "Test Vestments", "items": [275010, 10769], "thresholds": [2]}})
         cfg = copy.deepcopy(CFG)
-        doc = gu.build("2026-11-25", self.db_path, os.path.join(self.tmp, "raw"), self.inv_path, self.ah, cfg, db, rewards=[])
-        row = {r["slug"]: r for r in doc["characters"]}["testa-shaman"]
+        row = self.row(self.build(db=db, cfg=cfg))
         self.assertEqual([u["name"] for u in row["upgrades"]], ["AH Neck", "Owned Crown"])
         for u in row["upgrades"]:
             self.assertEqual(u["breaks_set"], {"name": "Test Vestments", "worn": 2, "lost_bonus_at": 2})
         self.assertIn("loses Test Vestments 2-pc bonus", gu.lines({"characters": [row]})[0])
         # a non-breaking upgrade ranks ahead of a bigger set-breaking one
-        items[600] = item(600, "Mail Legs Plus", 7, [[45, 5]], req=40, sub=3)
-        with open(self.ah, encoding="utf-8") as fh:
-            ah = json.load(fh)
-        ah["prices"]["600"] = {"min_unit": 100, "quantity": 1}
-        ah_path = os.path.join(self.tmp, "ah2.json")
-        with open(ah_path, "w", encoding="utf-8") as fh:
-            json.dump(ah, fh)
-        doc = gu.build("2026-11-25", self.db_path, os.path.join(self.tmp, "raw"), self.inv_path, ah_path, cfg, db, rewards=[])
-        row = {r["slug"]: r for r in doc["characters"]}["testa-shaman"]
+        items[600] = item(600, "Mail Legs Plus", 7, [[45, 5]], req=45, sub=3)
+        ah_path = self.write_ah({"500": {"min_unit": 50000}, "600": {"min_unit": 100}}, "ah2.json")
+        row = self.row(self.build(db=db, cfg=cfg, ah_path=ah_path))
         self.assertEqual([u["name"] for u in row["upgrades"]], ["Mail Legs Plus", "AH Neck", "Owned Crown"])
+
+    def test_safe_swap_beats_bigger_set_breaking_swap_in_the_same_slot(self):
+        items = copy.deepcopy(ITEMS)
+        items[275010]["set"] = items[10769]["set"] = 7
+        items[601] = item(601, "Safe Neck", 2, [[45, 25], [41, 20], [5, 8], [42, 7]], req=45, sub=0)
+        items[601]["set"] = 7                                    # same set: keeps the bonus
+        db = itemdb.ItemDB(items, {}, "test", {7: {"name": "Test Vestments", "items": [275010, 10769, 601],
+                                                   "thresholds": [2]}})
+        ah_path = self.write_ah({"500": {"min_unit": 50000}, "601": {"min_unit": 900}}, "ah3.json")
+        neck = [u for u in self.row(self.build(db=db, ah_path=ah_path))["upgrades"] if u["slot"] == "Neck"]
+        self.assertEqual([(u["name"], "breaks_set" in u) for u in neck], [("Safe Neck", False)])
 
     def test_no_inventory_and_no_ah(self):
         row = {r["slug"]: r for r in self.build(inventory=False, ah=False)["characters"]}["testa-shaman"]
         self.assertEqual(row["upgrades"], [])
         self.assertIn("No inventory scan on the box: bags/bank/mail not checked.", row["notes"])
 
-    def test_under_ten_uses_inventory_gear_or_unknown(self):
-        row = {r["slug"]: r for r in self.build()["characters"]}["testo-druid"]
+    def test_unknown_gear_gives_no_suggestions(self):
+        items = copy.deepcopy(ITEMS)
+        items[800] = item(800, "Cheap Druid Neck", 2, [[45, 30]], req=1, sub=0)   # would be "+30" against 0
+        ah_path = self.write_ah({"800": {"min_unit": 10}}, "ah4.json")
+        row = self.row(self.build(db=itemdb.ItemDB(items, {}, "test"), ah_path=ah_path), "testo-druid")
         self.assertIsNone(row["equipped_source"])     # fixture druid has no gear scan
+        self.assertEqual(row["upgrades"], [])
         self.assertTrue(any(n.startswith("Equipped gear unknown") for n in row["notes"]))
+        self.assertEqual(gu.lines({"characters": [row]}), ["Druid: gear unknown"])
+
+    def test_slot_with_unknown_stats_is_skipped(self):
+        items = copy.deepcopy(ITEMS)
+        items[10769]["stats"] = []                   # green neck, no stats seen (random suffix?)
+        row = self.row(self.build(db=itemdb.ItemDB(items, {}, "test")))
+        self.assertNotIn("Neck", [u["slot"] for u in row["upgrades"]])
+        self.assertEqual(row["unknown_slots"], ["Neck"])
+        self.assertIn("[Neck: stats unknown]", gu.lines({"characters": [row]})[0])
+
+    def test_ah_level_window_per_character(self):
+        items = copy.deepcopy(ITEMS)
+        items[801] = item(801, "Low Neck", 2, [[45, 40]], req=10, sub=0)   # fetched for a low alt
+        ah_path = self.write_ah({"801": {"min_unit": 10}}, "ah5.json")
+        row = self.row(self.build(db=itemdb.ItemDB(items, {}, "test"), ah_path=ah_path, inventory=False))
+        self.assertEqual(row["upgrades"], [])        # req 10 is outside 49's window of 8
+
+    def test_report_date_cutoff(self):
+        row = self.row(self.build(date="2026-11-24", inventory=False, ah=False))
+        self.assertIsNone(row["equipped_source"])    # the 25 Nov API row is in the future for 24 Nov
+        with self.assertRaises(gu.GearError):
+            self.build(date="2026-11-24")             # 25 Nov inventory file is after --date
+
+    def test_stale_ah_prices_noted(self):
+        old = self.write_ah({"500": {"min_unit": 50000}}, "ah6.json", as_of="2026-11-20T15:00:00Z")
+        doc = self.build(ah_path=old)
+        self.assertTrue(any("stale" in n for n in doc["notes"]))
+
+    def test_reward_candidates(self):
+        rewards = [{"item_id": 506, "source": "Quest: Test Legs"}]
+        doc = gu.build("2026-11-25", self.db_path, os.path.join(self.tmp, "raw"), None, None, CFG, self.db,
+                       rewards=rewards, tracked=TRACKED)
+        up = self.row(doc)["upgrades"]
+        self.assertEqual([(u["name"], u["kind"], u["where"]) for u in up], [("Mail Legs", "reward", "Quest: Test Legs")])
+
+    def test_ah_candidate_ids_window_and_weapons(self):
+        items = copy.deepcopy(ITEMS)
+        items[901] = item(901, "Sword", 13, [[45, 50]], req=45, cls=2, sub=7)          # shaman: no swords
+        items[902] = item(902, "Mace", 13, [[45, 50]], req=45, cls=2, sub=4)
+        db = itemdb.ItemDB(items, {}, "test")
+        w = {"45": 1.0}
+        ids = gu.ah_candidate_ids(db, "Shaman", 49, CFG, w)
+        self.assertIn(902, ids)
+        self.assertNotIn(901, ids)
+        self.assertNotIn(275010, ids)                                                    # BoP
+        self.assertNotIn(14774, ids)                                                     # req 40 < 41
+        self.assertNotIn(902, gu.ah_candidate_ids(db, "Shaman", 49, CFG, w, score_weapons=False))
+
+    def test_fetch_ah_writes_its_own_cache(self):
+        from unittest import mock
+        from waypoint import ah_prices
+        items = copy.deepcopy(ITEMS)
+        items[902] = item(902, "Mace", 13, [[45, 50]], req=45, cls=2, sub=4)
+        cfg = copy.deepcopy(CFG)
+        path = os.path.join(self.tmp, "gear-cache.json")
+        with mock.patch.object(ah_prices, "fetch", return_value=prices_doc({"902": {"min_unit": 5}})) as f:
+            n = gu.fetch_ah("2026-11-25", self.db_path, cfg, itemdb.ItemDB(items, {}, "test"), path)
+        self.assertGreaterEqual(n, 1)
+        self.assertIn(902, f.call_args[0][0])
+        self.assertEqual(gu.load_ah(path)[0][902]["min_unit"], 5)
+
+    def test_observed_api_stats_keep_each_ring(self):
+        raw = os.path.join(self.tmp, "raw2")
+        d = os.path.join(raw, "2026-11-25", "testa-shaman")
+        os.makedirs(d)
+        with open(os.path.join(d, "equipment.json"), "w", encoding="utf-8") as fh:
+            json.dump({"equipped_items": [
+                {"slot": {"type": "FINGER_1", "name": "Ring 1"}, "item": {"id": 77},
+                 "stats": [{"type": {"type": "INTELLECT"}, "value": 5}]},
+                {"slot": {"type": "FINGER_2", "name": "Ring 2"}, "item": {"id": 77},
+                 "stats": [{"type": {"type": "SPIRIT"}, "value": 7}, {"type": {"type": "NEW_STAT"}, "value": 1}]}]}, fh)
+        notes = []
+        got = gu.api_observed(raw, "testa-shaman", "2026-11-25 09:46:17", notes)
+        self.assertEqual(got, {11: (77, [[5, 5]]), 12: (77, [[6, 7]])})
+        self.assertIn("NEW_STAT", notes[0])
+
+    def test_not_checked_is_not_no_upgrades(self):
+        row = self.row(self.build(inventory=False, ah=False))
+        self.assertIn("upgrades not checked", gu.lines({"characters": [row]})[0])
 
     def test_guildmates_never_read(self):
         chars = gu.db_characters(self.db_path)
@@ -169,32 +327,138 @@ class Suggest(unittest.TestCase):
     def test_wrong_house_refused(self):
         bad = os.path.join(self.tmp, "bad.json")
         with open(bad, "w", encoding="utf-8") as fh:
-            json.dump({"house": "us-110", "prices": {}}, fh)
+            json.dump(dict(prices_doc({}), house="us-110", house_id=110), fh)
+        with self.assertRaises(gu.GearError):
+            gu.load_ah(bad)
+        with open(bad, "w", encoding="utf-8") as fh:
+            json.dump(dict(prices_doc({}), house_key=2), fh)          # right name, wrong key: refused too
         with self.assertRaises(gu.GearError):
             gu.load_ah(bad)
 
 
-class Rugged(unittest.TestCase):
-    def test_counts_and_disagreement_text(self):
+class Hands(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        Suggest.setUpClass()
+
+    @classmethod
+    def tearDownClass(cls):
+        Suggest.tearDownClass()
+
+    W = {"45": 1.0, "3": 1.0}
+
+    def slots(self, main_inv):
+        return {16: {"item_id": 1, "name": "Staff", "stats": [[45, 20]], "inv": main_inv, "known": True}}
+
+    def test_no_off_hand_beside_a_two_hander(self):
+        shield = item(2, "Shield", 14, [[45, 5]], cls=4, sub=6)
+        s = self.slots(17)
+        self.assertEqual(gu.gain_for(shield, gu.slot_baseline(s, self.W), self.W, s), (None, None, ()))
+        s = self.slots(13)                                        # one-hander: the shield fits
+        self.assertEqual(gu.gain_for(shield, gu.slot_baseline(s, self.W), self.W, s)[:2], (5.0, 17))
+
+    def test_one_hander_replacing_a_two_hander_and_dual_wield(self):
+        sword = item(3, "Sword", 13, [[3, 30]], req=20, cls=2, sub=7)
+        s = self.slots(17)
+        self.assertEqual(gu.gain_for(sword, gu.slot_baseline(s, self.W), self.W, s)[:3], (10.0, 16, (16, 17)))
+        s = self.slots(13)
+        s[17] = {"item_id": 9, "name": "Dagger", "stats": [[3, 5]], "inv": 13, "known": True}
+        g = gu.gain_for(sword, gu.slot_baseline(s, self.W), self.W, s, "Hunter", 25, CFG)
+        self.assertEqual(g[:2], (25.0, 17))                       # off hand, with dual wield at 20+
+        g = gu.gain_for(sword, gu.slot_baseline(s, self.W), self.W, s, "Shaman", 49, CFG)
+        self.assertEqual(g[:2], (10.0, 16))                       # no dual wield: main hand only
+
+    def test_weapons_skipped_for_physical_specs_and_labeled_for_casters(self):
+        cfg = copy.deepcopy(CFG)
+        cfg["characters"]["testa-shaman"]["score_weapons"] = False
+        items = copy.deepcopy(ITEMS)
+        items[900] = item(900, "Big Mace", 13, [[45, 90]], req=45, cls=2, sub=4)
+        db = itemdb.ItemDB(items, {}, "test")
+        t = Suggest
+        ah_path = t.write_ah({"900": {"min_unit": 100}}, "ah7.json")
+        rows = lambda c: {r["slug"]: r for r in gu.build("2026-11-25", t.db_path, os.path.join(t.tmp, "raw"), None,
+                                                         ah_path, c, db, rewards=[], tracked=TRACKED)["characters"]}
+        self.assertEqual(rows(cfg)["testa-shaman"]["upgrades"], [])
+        up = rows(CFG)["testa-shaman"]["upgrades"]
+        self.assertTrue(up[0]["stats_only"])
+        self.assertIn("stats only (DPS not scored)", gu.lines({"characters": [rows(CFG)["testa-shaman"]]})[0])
+
+
+class Goals(unittest.TestCase):
+    def rows(self):
         doc = inv.build("2026-11-25", INV_FIX, os.path.join(INV_FIX, "tracked_characters.json"))
-        rows = {r["slug"]: r for r in doc["characters"]}
-        r = gu.rugged(rows["testa-shaman"], "2026-11-25")
+        return {r["slug"]: r for r in doc["characters"]}
+
+    def test_counts_scan_date_stale_and_disagreement(self):
+        r = gu.goal_line(self.rows()["testa-shaman"], "2026-11-25", 8170, "Rugged Leather", 600, "2026-11-25")
         self.assertEqual(r["total"], 560)
-        self.assertIn("Rugged Leather banked: 560 / 600 (bags 40, bank 500, mail 20; inventory 2026-11-25", r["text"])
-        self.assertIn("bank Mastercraft 500 vs EllesmereUI 20", r["text"])
-        self.assertIn("unknown / 600 (bank never scanned)", gu.rugged(rows["testo-druid"], "2026-11-25")["text"])
-        self.assertIn("unknown / 600 (no inventory scan", gu.rugged(None, None)["text"])
+        self.assertTrue(r["text"].startswith("Rugged Leather banked: 560 / 600 (bags 40, bank 500, mail 20; "
+                                             "bank scan 2026-11-21;"))
+        self.assertIn("bank Mastercraft 500 vs EllesmereUI 20 (newer: EllesmereUI)", r["text"])
+        self.assertFalse(r["bank_stale"])
+        late = gu.goal_line(self.rows()["testa-shaman"], "2026-11-25", 8170, "Rugged Leather", 600, "2026-12-05")
+        self.assertIn("bank scan >7 days old", late["text"])
+
+    def test_unknown_and_at_least(self):
+        rows = self.rows()
+        self.assertIn("unknown / 600 (bank never scanned)",
+                      gu.goal_line(rows["testo-druid"], "2026-11-25", 8170, "Rugged Leather", 600, "2026-11-25")["text"])
+        self.assertIn("unknown / 600 (no inventory scan",
+                      gu.goal_line(None, None, 8170, "Rugged Leather", 600, "2026-11-25")["text"])
+        a = json.loads(json.dumps(rows["testa-shaman"]))
+        a["places"]["mail"] = {"status": "unscanned", "source": None, "scanned_ct": None, "items": None}
+        t = gu.goal_line(a, "2026-11-25", 8170, "Rugged Leather", 600, "2026-11-25")["text"]
+        self.assertIn("banked: at least 540 / 600", t)
+        self.assertIn("mail never scanned", t)
+
+    def test_goal_from_tracked_items_config(self):
+        lines = gu.tracked_lines(self.rows()["testa-shaman"], "2026-11-25", "Testa Shaman", "2026-11-25", TRACKED)
+        self.assertEqual([g["item_id"] for g in lines], [8170])
+        self.assertEqual(gu.tracked_lines(None, None, "Testo Druid", "2026-11-25", TRACKED), [])
 
     def test_lines(self):
         doc = {"characters": [
-            {"slug": "arcanet-runestorm", "equipped_source": "blizzard-api", "upgrades": [
-                {"slot": "Neck", "name": "AH Neck", "gain": 14.45, "kind": "ah", "price": 50000, "where": "us-111 AH"}],
-             "rugged_leather": {"text": "Rugged Leather banked: unknown / 600 (no inventory scan on the box)"}},
-            {"slug": "arcanet-galefang", "equipped_source": None, "upgrades": []}]}
+            {"slug": "arcanet-runestorm", "equipped_source": "blizzard-api", "level": 49, "checked": ["us-111 AH"],
+             "upgrades": [{"slot": "Neck", "name": "AH Neck", "gain": 14.45, "kind": "ah", "price": 50000,
+                           "where": "us-111 AH"}],
+             "goals": [{"text": "Rugged Leather banked: unknown / 600 (no inventory scan on the box)"}]},
+            {"slug": "arcanet-soulmender", "equipped_source": "blizzard-api", "level": 10, "checked": ["us-111 AH"],
+             "upgrades": []},
+            {"slug": "arcanet-galefang", "equipped_source": None, "level": None, "upgrades": []}]}
         self.assertEqual(gu.lines(doc), [
-            "Runestorm: Neck: AH Neck (+14.45, AH 5g) · Rugged Leather banked: unknown / 600 (no inventory scan on the box)",
+            "Runestorm: Neck: AH Neck (+14.45 est., AH 5g) · Rugged Leather banked: unknown / 600 (no inventory scan on the box)",
+            "Soulmender: no upgrades found (checked us-111 AH)",
             "Galefang: gear unknown"])
         self.assertEqual((gu.money(238), gu.money(57400), gu.money(80000)), ("2s 38c", "5g 74s", "8g"))
+
+
+class Cli(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        Suggest.setUpClass()
+
+    @classmethod
+    def tearDownClass(cls):
+        Suggest.tearDownClass()
+
+    def test_ah_refresh_failure_does_not_block_the_report(self):
+        from unittest import mock
+        from waypoint import ah_prices
+        t = Suggest
+        out = os.path.join(t.tmp, "reports")
+        with mock.patch.object(gu, "fetch_ah", side_effect=ah_prices.PricesError("down")), \
+                mock.patch.object(gu, "load_config", return_value=CFG), \
+                mock.patch.object(gu.ItemDB, "load", return_value=t.db):
+            buf, err = io.StringIO(), io.StringIO()
+            from contextlib import redirect_stderr, redirect_stdout
+            with redirect_stdout(buf), redirect_stderr(err):
+                code = gu.main(["--date", "2026-11-25", "--db", t.db_path, "--inventory", t.inv_path, "--ah", t.ah,
+                                "--fetch-ah", "--out", out, "--lines", "--raw", os.path.join(t.tmp, "raw")])
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertIn("AH refresh failed", err.getvalue())
+        self.assertTrue(buf.getvalue().startswith("Shaman: "))
+        with open(os.path.join(out, "2026-11-25.json"), encoding="utf-8") as fh:
+            self.assertTrue(any("AH refresh failed" in n for n in json.load(fh)["notes"]))
 
 
 class Config(unittest.TestCase):

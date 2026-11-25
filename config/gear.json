@@ -3,6 +3,8 @@
   "schema_version": 1,
   "client_build": "1.60.1.71091",
   "client_build_note": "The warcraft-forever connector's build on 25 Nov 2026 (get_records source.build). When discover_data shows a new build, change it here and rerun python3 -m waypoint.itemdb --build-cache.",
+  "client_tables_download": {"approved": false, "source": "https://wago.tools/db2/<Table>/csv?build=<client_build>&useHotfixes=1",
+    "note": "New network source: needs Nathan's OK before it is set to true. Used only by python3 -m waypoint.itemdb --build-cache, once per client build (5 tables, 1 request each). The warcraft-forever connector names the same URLs as its own source. A cache already built on the box (25 Nov 2026, during development) keeps working without it."},
   "ah_house": "us-111",
   "ah_max_copper_per_level": 2000,
   "ah_candidates_per_slot": 8,
@@ -17,18 +19,19 @@
       "weights": {"45": 1.0, "41": 0.6, "42": 0.6, "5": 0.9, "6": 0.7, "7": 0.5, "43": 0.6, "32": 0.4}},
     "arcanet-rootweaver": {"class": "Druid", "spec": "Leveling (feral/balance mix; Resto off-heal at 60)",
       "weights": {"4": 0.7, "3": 0.7, "7": 0.5, "5": 0.4, "6": 0.3, "38": 0.3, "45": 0.5, "32": 0.5, "31": 0.5}},
-    "arcanet-galefang": {"class": "Hunter", "spec": "Survival",
+    "arcanet-galefang": {"class": "Hunter", "spec": "Survival", "score_weapons": false,
       "weights": {"3": 1.0, "39": 0.45, "38": 0.4, "32": 0.8, "31": 0.8, "7": 0.4, "5": 0.2, "4": 0.05}},
-    "arcanet-oathforge": {"class": "Paladin", "spec": "Retribution (leveling)",
+    "arcanet-oathforge": {"class": "Paladin", "spec": "Retribution (leveling)", "score_weapons": false,
       "weights": {"4": 1.0, "38": 0.45, "32": 0.8, "31": 0.8, "3": 0.4, "7": 0.5, "5": 0.2, "45": 0.2}}
   },
-  "proficiency_note": "Classic proficiency rules (mail/plate at level 40), assumed for Forever and unverified. Armor subclass: 1 cloth, 2 leather, 3 mail, 4 plate, 6 shield, 7 libram, 8 idol, 9 totem. Weapon subclass: 0 1H axe, 1 2H axe, 2 bow, 3 gun, 4 1H mace, 5 2H mace, 6 polearm, 7 1H sword, 8 2H sword, 10 staff, 13 fist, 15 dagger, 16 thrown, 18 crossbow, 19 wand.",
+  "score_weapons_note": "score_weapons false: weapons, ranged weapons and relic slots are never suggested for that character, because weapon damage/DPS is not scored and stats alone mislead for physical specs. Casters keep weapon suggestions, labeled stats-only in the daily line.",
+  "proficiency_note": "Forever client data, build 1.60.1.71091 (SkillRaceClassInfo: which class can learn each armor/weapon skill and the level it opens; read via wago.tools on 25 Nov 2026), plus Blizzard's Forever Shaman deep dive (Two-Handed Axes and Maces moved to baseline). VERIFIED there: Mail at 40 for Hunter and Shaman; Plate at 40 for Paladin; Hunter Dual Wield at 20; Polearms at 20 for Hunter, Paladin and Druid; Shaman two-handed axes and maces. ASSUMED (not in client data): the character has trained each skill at the level it opens; Shaman Dual Wield stays off (client lists it, but no Forever source says it is baseline). Armor subclass: 1 cloth, 2 leather, 3 mail, 4 plate, 6 shield, 7 libram, 8 idol, 9 totem. Weapon subclass: 0 1H axe, 1 2H axe, 2 bow, 3 gun, 4 1H mace, 5 2H mace, 6 polearm, 7 1H sword, 8 2H sword, 10 staff, 13 fist, 15 dagger, 16 thrown, 18 crossbow, 19 wand. weapons_at: subclass -> level it opens.",
   "proficiency": {
-    "Shaman":  {"armor": [1, 2, 6, 9], "armor_at_40": [3], "weapons": [0, 1, 4, 5, 10, 13, 15], "dual_wield": false},
-    "Priest":  {"armor": [1], "armor_at_40": [], "weapons": [4, 10, 15, 19], "dual_wield": false},
-    "Druid":   {"armor": [1, 2, 8], "armor_at_40": [], "weapons": [4, 5, 6, 10, 13, 15], "dual_wield": false},
-    "Hunter":  {"armor": [1, 2], "armor_at_40": [3], "weapons": [0, 1, 2, 3, 6, 7, 8, 10, 13, 15, 16, 18], "dual_wield": true},
-    "Paladin": {"armor": [1, 2, 3, 6, 7], "armor_at_40": [4], "weapons": [0, 1, 4, 5, 6, 7, 8], "dual_wield": false}
+    "Shaman":  {"armor": [1, 2, 6, 9], "armor_at_40": [3], "weapons": [0, 1, 4, 5, 10, 13, 15], "weapons_at": {}, "dual_wield_level": null},
+    "Priest":  {"armor": [1], "armor_at_40": [], "weapons": [4, 10, 15, 19], "weapons_at": {}, "dual_wield_level": null},
+    "Druid":   {"armor": [1, 2, 8], "armor_at_40": [], "weapons": [4, 5, 6, 10, 13, 15], "weapons_at": {"6": 20}, "dual_wield_level": null},
+    "Hunter":  {"armor": [1, 2], "armor_at_40": [3], "weapons": [0, 1, 2, 3, 6, 7, 8, 10, 13, 15, 16, 18], "weapons_at": {"6": 20}, "dual_wield_level": 20},
+    "Paladin": {"armor": [1, 2, 3, 6, 7], "armor_at_40": [4], "weapons": [0, 1, 4, 5, 6, 7, 8], "weapons_at": {"6": 20}, "dual_wield_level": null}
   },
   "class_mask": {"Warrior": 1, "Paladin": 2, "Hunter": 4, "Rogue": 8, "Priest": 16, "Shaman": 64, "Mage": 128, "Warlock": 256, "Druid": 1024}
 }
