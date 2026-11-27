@@ -1,0 +1,9 @@
+{
+  "format": "waypoint-tracked-characters",
+  "schema_version": 1,
+  "source": "Synthetic roster for Wayscribe journal tests (T-007).",
+  "characters": [
+    {"name": "Testa", "surname": "Shaman"},
+    {"name": "Testo", "surname": "Druid"}
+  ]
+}
