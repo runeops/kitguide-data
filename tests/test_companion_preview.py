@@ -399,15 +399,42 @@ class Logic(unittest.TestCase):
         cases = [
             (None, 'unknown'),
             ({'chain': None, 'steps_done': 0, 'total': None, 'last_step': None}, 'unknown'),
-            ({'chain': 'alliance', 'steps_done': 0, 'total': 16, 'last_step': None}, '0/16'),
+            # No quest id matched (onyxia_attunement.progress() with unverified ids): unknown, never 0/16.
+            ({'chain': 'alliance', 'steps_done': 0, 'total': 16, 'last_step': None}, 'unknown'),
+            ({'chain': 'alliance', 'steps_done': 3, 'total': 16, 'last_step': None}, 'unknown'),
             ({'chain': 'alliance', 'steps_done': 5, 'total': 16,
               'last_step': {'id': 1, 'name': 'x', 'unverified': True}}, 'unknown (unverified)'),
+            # unverified missing or not exactly false: unknown.
+            ({'chain': 'alliance', 'steps_done': 5, 'total': 16, 'last_step': {'id': 1, 'name': 'x'}}, 'unknown'),
+            ({'chain': 'alliance', 'steps_done': 5, 'total': 16,
+              'last_step': {'id': 1, 'name': 'x', 'unverified': None}}, 'unknown'),
+            ({'chain': 'alliance', 'steps_done': 5, 'total': 16,
+              'last_step': {'id': 1, 'name': 'x', 'unverified': 0}}, 'unknown'),
+            ({'chain': 'alliance', 'steps_done': 5, 'total': 16, 'last_step': 'x'}, 'unknown'),
+            # Verified last step: n/total.
+            ({'chain': 'alliance', 'steps_done': 5, 'total': 16,
+              'last_step': {'id': 1, 'name': 'x', 'unverified': False}}, '5/16'),
             ({'chain': 'horde', 'steps_done': 16, 'total': 16,
               'last_step': {'id': 1, 'name': 'x', 'unverified': False}}, '16/16 attuned'),
             ('garbage', 'unknown'),
         ]
         vals = run_harness([{'op': 'api', 'fn': 'attunementLabel', 'args': [c]} for c, _ in cases])
         self.assertEqual(vals, [want for _, want in cases])
+        for v in vals:
+            self.assertNotIn('0/16', v)
+
+    def test_unmatched_attunement_never_renders_zero_of_sixteen(self):
+        data = fixture('latest_rich.json')
+        unmatched = {'chain': 'alliance', 'steps_done': 0, 'total': 16, 'last_step': None}
+        data['latest_snapshots'][2]['attunement'] = unmatched   # testc-willow
+        data['guildmate_synergy'][1]['attunement'] = unmatched  # testh
+        m = one({'op': 'model', 'data': data, 'now': NOW})
+        self.assertEqual(m['characters'][2]['attunement_label'], 'unknown')
+        self.assertEqual(m['synergy'][1]['attunement_label'], 'unknown')
+        dom = one({'op': 'renderData', 'data': data, 'now': NOW})['dom']
+        self.assertNotIn('/16', dom['testids']['char-row'][2])
+        self.assertNotIn('0/16', dom['text'])
+        self.assertNotIn('0/16', dom['html'])  # not in the tooltip either
 
     def test_guildmate_synergy_only_v2_fields(self):
         m = one({'op': 'model', 'data': fixture('latest_rich.json'), 'now': NOW})
