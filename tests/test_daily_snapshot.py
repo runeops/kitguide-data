@@ -252,7 +252,8 @@ class Schema(unittest.TestCase):
         for mutate in (
             lambda d: d.__setitem__("schema_version", 1),
             lambda d: d.__setitem__("schema_version", 2),
-            lambda d: d.__setitem__("schema_version", 4),
+            lambda d: d.__setitem__("schema_version", 3),
+            lambda d: d.__setitem__("schema_version", 5),
             lambda d: d["characters"][0].__setitem__("level", 0),
             lambda d: d["characters"][0].__setitem__("invented", 1),
             lambda d: d.__setitem__("pc_status", "maybe"),

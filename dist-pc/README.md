@@ -1,10 +1,13 @@
-# Waypoint PC bundle (T-002, tracked items and roster T-003)
+# Waypoint PC bundle (T-002, tracked items and roster T-003, Wayscribe journals T-007)
 
-Read-only daily snapshot for Nathan's PC, schema_version 3. Stdlib only,
+Read-only daily snapshot for Nathan's PC, schema_version 4. Stdlib only,
 Python 3.12, no pip, no network. From `--input` it opens only
 `SavedVariables\Mastercraft.lua` and `SavedVariables\Polestar.lua` (exact
 names; it does call `os.listdir` on the SavedVariables folder once as a
-readability probe and ignores the listing). The roster and tracked-items
+readability probe and ignores the listing), plus (T-007) each tracked
+character's `<realm>\<Name>-<Surname>\SavedVariables\Wayscribe.lua`
+journal, read in place (it lists the realm folders to find them; the
+account-level `SavedVariables\Wayscribe.lua` is never opened). The roster and tracked-items
 configs are read from inside the zip; the only other file it opens is one you
 name with `--tracked-characters` / `--tracked-items`. It refuses any
 `--input`, `--tracked-characters` or `--tracked-items` path with a
@@ -14,8 +17,8 @@ The output names input files only (`SavedVariables/Mastercraft.lua`), never
 the folder path. It writes no files: run from the zip it compiles in memory,
 and `-B` stops `.pyc` files in any case.
 
-- File: `waypoint-pc.zip` (249770 bytes, stored, not compressed)
-- sha256: `3567eee5fdfab8dae3f821b096211baf9dbf15aeadb7e3bee31b55a7f9c4c4e1`
+- File: `waypoint-pc.zip` (291969 bytes, stored, not compressed)
+- sha256: `70c5c180b9fe9297e940665a7146e1aa192774015001751cd4302297049bb46d`
 - Install location: `$env:USERPROFILE\Waypoint\engine\waypoint-pc.zip` (copy the zip only; do not unzip)
 - Built by `python3 scripts/build_pc_bundle.py` (reproducible; `--check` verifies).
 
@@ -72,6 +75,20 @@ python3 -m waypoint.daily_snapshot --date <date> --pc-json /workspace/waypoint/c
 
 That writes `/workspace/waypoint/snapshots/<date>.json` with `ah_writs` and
 `day_diff` (against the newest earlier snapshot in `snapshots/`).
+
+## Wayscribe journals (T-007, in the daily snapshot)
+
+`characters[].wayscribe` holds each character's Wayscribe journal (Wayscribe
+0.1.1, `WayscribeCharDB.schema` 1): played time per session and per CT day
+(a session is split at CT midnight), skill-ups per day (Wayscribe's own
+counters: professions and weapon skills), deaths and Legacy completions, for
+the 7 CT days up to `--date`, plus totals through `--date`. A character
+without `Wayscribe.lua` gets `null` with a `missing.wayscribe` reason:
+unknown, not 0. Any other Wayscribe schema, or a journal this build does not
+recognise, exits 2 naming both schema versions and prints nothing.
+Wayscribe does not record Legacy point spends; the snapshot says so in
+`wayscribe_note` and never infers a spend from completions or journals.
+`players` (other players met) and the footsteps table are never read out.
 
 ## Inventory (`--inventory`)
 

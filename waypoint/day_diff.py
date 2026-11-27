@@ -12,7 +12,8 @@ exits 2 (a typo must not look like a first run). "first_run" only when the
 folder exists and holds no earlier ok snapshot.
 
 Per character (by slug): level, xp, gold (with the WAYPOINT.md ~20g swing
-flag), profession skill, Commerce Authority rep, and gear slots. A field that
+flag), profession skill, Commerce Authority rep, gear slots, tracked items, and
+(T-007) the Wayscribe journal totals: played seconds, sessions and skill-ups. A field that
 is null on either day is listed in not_compared instead of being diffed.
 """
 from __future__ import annotations
@@ -146,11 +147,21 @@ def _counted(t):
                for k in ("bags", "bank", "mail")) or bool(t["total"]["delta"])
 
 
+def _wayscribe(prev, cur):
+    """T-007: journal totals (through each snapshot's own date) from -> to, or None if unchanged."""
+    a, b = prev["totals"], cur["totals"]
+    keys = ("played_seconds", "sessions", "skill_ups")
+    if all(a[k] == b[k] for k in keys):
+        return None
+    return {k: {"from": a[k], "to": b[k], "delta": b[k] - a[k]} for k in keys}
+
+
 def diff_character(prev, cur):
     row = {"slug": cur["slug"], "display_name": cur.get("display_name"), "changed": False,
            "level": None, "xp": None, "gold": None, "professions": [], "commerce_authority": None,
-           "gear": [], "tracked_items": [], "tracked_items_one_day": [], "not_compared": []}
-    for field in ("level", "xp", "gold_copper", "professions", "commerce_authority", "gear", "tracked_items"):
+           "gear": [], "tracked_items": [], "tracked_items_one_day": [], "wayscribe": None, "not_compared": []}
+    for field in ("level", "xp", "gold_copper", "professions", "commerce_authority", "gear", "tracked_items",
+                  "wayscribe"):
         if prev.get(field) is None or cur.get(field) is None:
             row["not_compared"].append(field)
     nc = set(row["not_compared"])
@@ -173,8 +184,10 @@ def diff_character(prev, cur):
         row["gear"] = _gear(prev["gear"], cur["gear"])
     if "tracked_items" not in nc:
         row["tracked_items"], row["tracked_items_one_day"] = _tracked(prev["tracked_items"], cur["tracked_items"])
+    if "wayscribe" not in nc:
+        row["wayscribe"] = _wayscribe(prev["wayscribe"], cur["wayscribe"])
     row["changed"] = bool(row["level"] or row["xp"] or row["gold"] or row["professions"]
-                          or row["commerce_authority"] or row["gear"]
+                          or row["commerce_authority"] or row["gear"] or row["wayscribe"]
                           or any(_counted(t) for t in row["tracked_items"]))
     return row
 

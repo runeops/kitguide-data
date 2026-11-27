@@ -1,4 +1,4 @@
-"""T-004: the daily report's leather block, from the day's v3 snapshot and the us-111 prices file.
+"""T-004: the daily report's leather block, from the day's daily snapshot (v4 since T-007) and the us-111 prices file.
 
     python3 -m waypoint.leather_prices --snapshot snapshots/D.json [--prices cache/ah/us-111-latest.json]
                                        [--tracked-items PATH] [--json]
@@ -36,7 +36,7 @@ GUID_LABEL = "tracked character (by GUID)"
 
 
 class ReportError(ValueError):
-    """The snapshot is not a valid daily-snapshot v3 document."""
+    """The snapshot is not a valid daily-snapshot document of this build's schema_version."""
 
 
 def money(copper: int) -> str:

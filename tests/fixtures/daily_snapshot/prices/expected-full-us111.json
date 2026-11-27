@@ -3144,7 +3144,8 @@
       "lockouts": null,
       "missing": {
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
-        "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026."
+        "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0."
       },
       "name": "Arcanet",
       "played_seconds": 688707,
@@ -3208,6 +3209,7 @@
           "unknown": []
         }
       ],
+      "wayscribe": null,
       "writs": {
         "bags_scanned_ct": "2026-11-22 20:40 CT",
         "bank_scanned_ct": "2026-11-22 19:09 CT",
@@ -3255,7 +3257,8 @@
         "gear": "No Mastercraft gear scan saved for this character.",
         "guild": "Mastercraft saved no guild (not in one, or not read yet).",
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
-        "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026."
+        "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0."
       },
       "name": "Arcanet",
       "played_seconds": 6229,
@@ -3304,6 +3307,7 @@
           ]
         }
       ],
+      "wayscribe": null,
       "writs": {
         "bags_scanned_ct": "2026-11-22 23:41 CT",
         "bank_scanned_ct": null,
@@ -3333,6 +3337,7 @@
         "guild": "Mastercraft saved no guild (not in one, or not read yet).",
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0.",
         "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on)."
       },
       "name": "Arcanet",
@@ -3367,6 +3372,7 @@
           ]
         }
       ],
+      "wayscribe": null,
       "writs": null,
       "xp": 0,
       "xp_max": 400,
@@ -3401,6 +3407,7 @@
         "race": "Character not in Mastercraft or Polestar SavedVariables.",
         "rested_xp": "Character not in Mastercraft or Polestar SavedVariables.",
         "tracked_items": "Character not in Mastercraft or Polestar SavedVariables.",
+        "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0.",
         "writs": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp_max": "Character not in Mastercraft or Polestar SavedVariables.",
@@ -3415,6 +3422,7 @@
       "sources": [],
       "surname": "Galefang",
       "tracked_items": null,
+      "wayscribe": null,
       "writs": null,
       "xp": null,
       "xp_max": null,
@@ -3443,6 +3451,7 @@
         "professions": "No profession list saved by Mastercraft or Polestar.",
         "race": "Not saved by Mastercraft.",
         "rested_xp": "Not saved by Mastercraft.",
+        "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0.",
         "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on).",
         "xp": "Not saved by Mastercraft.",
         "xp_max": "Not saved by Mastercraft.",
@@ -3480,6 +3489,7 @@
           ]
         }
       ],
+      "wayscribe": null,
       "writs": null,
       "xp": null,
       "xp_max": null,
@@ -3499,7 +3509,7 @@
   "format": "waypoint-daily-snapshot",
   "pc_reason": null,
   "pc_status": "ok",
-  "schema_version": 3,
+  "schema_version": 4,
   "sections": {
     "ah_writs": "ok",
     "characters": "ok",
@@ -3546,5 +3556,6 @@
       "section": "characters",
       "text": "Arcanet Galefang is in the tracked-characters config but neither Mastercraft nor Polestar saved it (not logged in with the addons yet, or the name differs)."
     }
-  ]
+  ],
+  "wayscribe_note": "Wayscribe does not record Legacy point spends. Legacy completions are listed as Wayscribe saved them; no spend is inferred from completions or journals. Spends stay whatever Nathan reports."
 }

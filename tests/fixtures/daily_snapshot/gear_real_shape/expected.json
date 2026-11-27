@@ -82,6 +82,7 @@
         "race": "Character not in Mastercraft or Polestar SavedVariables.",
         "rested_xp": "Character not in Mastercraft or Polestar SavedVariables.",
         "tracked_items": "Character not in Mastercraft or Polestar SavedVariables.",
+        "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0.",
         "writs": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp_max": "Character not in Mastercraft or Polestar SavedVariables.",
@@ -96,6 +97,7 @@
       "sources": [],
       "surname": "Runestorm",
       "tracked_items": null,
+      "wayscribe": null,
       "writs": null,
       "xp": null,
       "xp_max": null,
@@ -137,6 +139,7 @@
         "guild": "Mastercraft saved no guild (not in one, or not read yet).",
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0.",
         "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on)."
       },
       "name": "Arcanet",
@@ -171,6 +174,7 @@
           ]
         }
       ],
+      "wayscribe": null,
       "writs": null,
       "xp": 393,
       "xp_max": 6500,
@@ -195,6 +199,7 @@
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
         "professions": "No profession list saved by Mastercraft or Polestar.",
+        "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0.",
         "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on)."
       },
       "name": "Arcanet",
@@ -229,6 +234,7 @@
           ]
         }
       ],
+      "wayscribe": null,
       "writs": null,
       "xp": 0,
       "xp_max": 400,
@@ -263,6 +269,7 @@
         "race": "Character not in Mastercraft or Polestar SavedVariables.",
         "rested_xp": "Character not in Mastercraft or Polestar SavedVariables.",
         "tracked_items": "Character not in Mastercraft or Polestar SavedVariables.",
+        "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0.",
         "writs": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp_max": "Character not in Mastercraft or Polestar SavedVariables.",
@@ -277,6 +284,7 @@
       "sources": [],
       "surname": "Galefang",
       "tracked_items": null,
+      "wayscribe": null,
       "writs": null,
       "xp": null,
       "xp_max": null,
@@ -311,6 +319,7 @@
         "race": "Character not in Mastercraft or Polestar SavedVariables.",
         "rested_xp": "Character not in Mastercraft or Polestar SavedVariables.",
         "tracked_items": "Character not in Mastercraft or Polestar SavedVariables.",
+        "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0.",
         "writs": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp_max": "Character not in Mastercraft or Polestar SavedVariables.",
@@ -325,6 +334,7 @@
       "sources": [],
       "surname": "Oathforge",
       "tracked_items": null,
+      "wayscribe": null,
       "writs": null,
       "xp": null,
       "xp_max": null,
@@ -344,7 +354,7 @@
   "format": "waypoint-daily-snapshot",
   "pc_reason": null,
   "pc_status": "ok",
-  "schema_version": 3,
+  "schema_version": 4,
   "sections": {
     "ah_writs": "unavailable",
     "characters": "ok",
@@ -399,5 +409,6 @@
       "section": "characters",
       "text": "Rugged Leather (8170) target 600 for Arcanet Runestorm: no character with that saved name/GUID in the saved data."
     }
-  ]
+  ],
+  "wayscribe_note": "Wayscribe does not record Legacy point spends. Legacy completions are listed as Wayscribe saved them; no spend is inferred from completions or journals. Spends stay whatever Nathan reports."
 }

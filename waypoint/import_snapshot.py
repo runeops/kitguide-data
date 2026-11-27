@@ -1,4 +1,4 @@
-"""T-005: import one day's PC snapshot (snapshots/<date>.json, daily-snapshot v3) into waypoint.db.
+"""T-005: import one day's PC snapshot (snapshots/<date>.json, daily-snapshot v4 since T-007) into waypoint.db.
 
     python3 -m waypoint.import_snapshot --date YYYY-MM-DD [--snapshots DIR] [--db PATH] [--tracked-characters PATH]
 
@@ -172,7 +172,7 @@ def run(doc: dict, sha: str, con, names, defaults=None) -> dict:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python3 -m waypoint.import_snapshot",
-                                 description="Append snapshots/<date>.json (v3) to waypoint.db and seed roster characters.")
+                                 description="Append snapshots/<date>.json (v4) to waypoint.db and seed roster characters.")
     ap.add_argument("--date", required=True, help="report date YYYY-MM-DD (America/Chicago)")
     ap.add_argument("--snapshots", default=DEFAULT_SNAPSHOTS, help="folder with <date>.json")
     ap.add_argument("--db", default=None, help="existing waypoint.db (default $WAYPOINT_DB or /workspace/waypoint/waypoint.db)")
