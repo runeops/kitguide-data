@@ -1095,7 +1095,9 @@
   }
 
   function characterRows(data, now, lockouts) {
-    var snaps = {}, trends = {}, profs = {}, weekly = {};
+    // Prototype-free maps keyed by integer ids only, so ids like "constructor"
+    // or "__proto__" can never resolve to an inherited property.
+    var snaps = Object.create(null), trends = Object.create(null), profs = Object.create(null), weekly = Object.create(null);
     objs(data.latest_snapshots).forEach(function (s) { if (isInt(s.character_id)) snaps[s.character_id] = s; });
     objs(data.trends).forEach(function (t) { if (isInt(t.character_id)) trends[t.character_id] = objs(t.points); });
     objs(data.professions).forEach(function (p) {
@@ -1104,7 +1106,7 @@
     latestWeekly(data.weekly_items && data.weekly_items.entries).rows.forEach(function (e) {
       if (isInt(e.character_id)) (weekly[e.character_id] = weekly[e.character_id] || []).push(e);
     });
-    var people = [], seen = {};
+    var people = [], seen = Object.create(null);
     objs(data.characters).forEach(function (c) {
       if (c.owner === 'guildmate' || !isInt(c.id) || seen[c.id]) return;
       seen[c.id] = true;
@@ -1183,8 +1185,8 @@
   }
 
   function weeklySection(data) {
-    var names = {};
-    objs(data.characters).forEach(function (c) { if (isInt(c.id)) names[c.id] = displayName(c); });
+    var names = new Map();
+    objs(data.characters).forEach(function (c) { if (isInt(c.id)) names.set(c.id, displayName(c)); });
     var wk = isObj(data.weekly_items) ? data.weekly_items : {};
     var latest = latestWeekly(wk.entries);
     return {
@@ -1192,7 +1194,7 @@
       entries: latest.rows.map(function (e) {
         var state = weeklyState(e.status);
         return {
-          character: names[e.character_id] || str(e.slug) || DASH,
+          character: (isInt(e.character_id) && names.get(e.character_id)) || str(e.slug) || DASH,
           reset_week: str(e.reset_week) || DASH,
           item: str(e.item) || DASH,
           status: weeklyStatusLabel(e.status, state),
