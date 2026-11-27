@@ -313,14 +313,33 @@ class Logic(unittest.TestCase):
         self.assertEqual(a['priorities'], b['priorities'])
         pr = a['priorities']
         self.assertEqual(len(pr), 3)
-        self.assertEqual([p['kind'] for p in pr], ['weekly', 'weekly', 'level'])
+        # Ticket order: stale, weekly open, profession at rank cap, near 60, profession near cap.
+        self.assertEqual([p['kind'] for p in pr], ['weekly', 'weekly', 'prof-cap'])
         self.assertEqual([p['slug'] for p in pr], ['testa-ember', 'testb-stone', 'testa-ember'])
         self.assertIn("Onyxia's Lair", pr[0]['title'])
         self.assertIn("Zul'Gurub", pr[1]['title'])
         self.assertNotIn('Molten Core', pr[1]['title'])  # "saved" is a closed lockout
-        self.assertEqual(a['priorities_total'], 5)  # + Leatherworking at cap, Skinning near cap
+        self.assertIn('Leatherworking 225/225', pr[2]['title'])
+        self.assertEqual(a['priorities_total'], 5)  # + near 60, Skinning near cap
         kinds = [p['kind'] for p in a['priorities_all']]
-        self.assertEqual(kinds, ['weekly', 'weekly', 'level', 'prof-cap', 'prof-near'])
+        self.assertEqual(kinds, ['weekly', 'weekly', 'prof-cap', 'level', 'prof-near'])
+
+    def test_priority_order_matches_ticket_and_readme(self):
+        # Without weeklies, the profession at cap still outranks the near-60 character.
+        data = fixture('latest_rich.json')
+        data['weekly_items']['entries'] = []
+        kinds = [p['kind'] for p in one({'op': 'model', 'data': data, 'now': NOW})['priorities']]
+        self.assertEqual(kinds, ['prof-cap', 'level', 'prof-near'])
+        ticket = read(os.path.join(ROOT, 'team', 'tickets', 'T-010-offline-latest-preview.md'))
+        readme = read(os.path.join(ROOT, 'companion', 'README.md'))
+        words = ('stale data', 'open weekly items', 'rank cap', 'close to 60', 'near its cap')
+        for doc, text in (('ticket', ticket), ('README', readme)):
+            with self.subTest(doc=doc):
+                m = re.search(r'Top 3 priorities\*\*[^\n]*', text)
+                self.assertIsNotNone(m)
+                pos = [m.group(0).find(w) for w in words]
+                self.assertNotIn(-1, pos, m.group(0))
+                self.assertEqual(pos, sorted(pos), m.group(0))
 
     def test_stale_data_is_priority_one(self):
         pr = one({'op': 'model', 'data': fixture('latest_rich.json'), 'now': '2026-11-29T00:00:00Z'})['priorities']
