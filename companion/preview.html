@@ -728,7 +728,9 @@
     var m = TS_RE.exec(v.trim());
     if (!m) return null;
     var y = +m[1], mo = +m[2], d = +m[3], h = +m[4], mi = +m[5], s = m[6] ? +m[6] : 0;
-    var ms = m[7] ? Math.round(Number('0.' + m[7]) * 1000) : 0;
+    // Truncate to whole ms (first three digits). Rounding .9995+ would carry
+    // into the next second, and at 23:59:59 into the next day.
+    var ms = m[7] ? +(m[7] + '00').slice(0, 3) : 0;
     if (mo < 1 || mo > 12 || h > 23 || mi > 59 || s > 59) return null;
     var t = Date.UTC(y, mo - 1, d, h, mi, s, ms);
     var check = new Date(t);
