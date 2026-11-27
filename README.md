@@ -96,7 +96,7 @@ For a live dry run that cannot write to the database, add `--no-db` (it opens `w
 
 ## Companion export
 
-`python3 scripts/export_companion.py` writes a deterministic JSON read model to `companion/latest.json` (gitignored). The schema is `companion/schema/v1.json`. The daily pull writes this file after it commits. See `companion/README.md`.
+`python3 scripts/export_companion.py` writes a deterministic JSON read model to `companion/latest.json` (gitignored). The schema is `companion/schema/v3.json`. The daily pull writes this file after it commits. See `companion/README.md`.
 
 Guildmates are stored with level, class, professions, last login, item level, and Onyxia attunement progress only. The pull fetches completed quests for them solely to score the Onyxia chain; the rest of the quest list is discarded and is not written to raw files or the database. Attunement quest ids live in `scripts/onyxia_attunement.py` and are currently unverified Forever ids (Classic ids, plus Forever community id 98325 for Blood and Thunder).
 

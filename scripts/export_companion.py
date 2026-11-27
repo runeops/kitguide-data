@@ -10,13 +10,14 @@ are ordered by stable ids, and the file contains no clock timestamps — only
 timestamps that already live in the data (taken_at, first_seen, and so on).
 
 Character data is written to companion/latest.json, which is gitignored.
-The versioned schema is companion/schema/v1.json.
+The versioned schema is companion/schema/v3.json (v3 = v2 plus
+weekly_items.lockouts, T-009).
 
 This is the data layer only. There is no UI.
 """
 import argparse, json, os, sqlite3, sys
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = os.path.dirname(HERE)
 DEFAULT_DB = os.path.join(BASE, 'waypoint.db')
@@ -225,7 +226,59 @@ def _weekly(con, char_index):
         watched = con.execute(
             "SELECT item_id, name, reason, added_at FROM watched_items ORDER BY item_id").fetchall()
     watched_out = [{'item_id': w['item_id'], 'name': w['name'], 'reason': w['reason'], 'added_at': w['added_at']} for w in watched]
-    return {'entries': entries, 'watched': watched_out}
+    return {'entries': entries, 'watched': watched_out, 'lockouts': _lockouts(rows, char_index)}
+
+
+LOCKOUT_ITEM = 'raid_lockouts'          # written by waypoint.lockouts (T-009)
+LOCKOUT_STATUSES = ('locked', 'unavailable', 'no_lockout')  # precedence order for the summary status
+
+
+def _lockouts(rows, char_index):
+    """Summarize the newest raid_lockouts observation for Nathan's characters.
+
+    status: no_writer (no raid_lockouts rows at all), else locked > unavailable >
+    no_lockout over the characters in the newest recorded_at. A row whose status
+    or detail the export does not recognize counts as unavailable, so a bad row
+    can never read as no_lockout."""
+    mine = [r for r in rows if r['item'] == LOCKOUT_ITEM
+            and char_index.get(r['character_id'], {}).get('owner') == 'Nathan']
+    if not mine:
+        return {'status': 'no_writer', 'writer': None, 'source': None,
+                'observed_at_ct': None, 'reset_week': None, 'characters': []}
+    newest = max(r['recorded_at'] or '' for r in mine)
+    latest = {}
+    for r in mine:
+        if (r['recorded_at'] or '') == newest:
+            prev = latest.get(r['character_id'])
+            if prev is None or r['id'] > prev['id']:
+                latest[r['character_id']] = r
+    chars, writer, source = [], None, None
+    for cid in sorted(latest):
+        r = latest[cid]
+        try:
+            detail = json.loads(r['detail'])
+        except (TypeError, ValueError):
+            detail = None
+        status, reason, lockouts = r['status'], None, []
+        if not isinstance(detail, dict):
+            status, reason = 'unavailable', 'bad_detail'
+        elif status not in LOCKOUT_STATUSES:
+            status, reason = 'unavailable', 'bad_status'
+        else:
+            reason = detail.get('reason')
+            lockouts = detail.get('lockouts') if isinstance(detail.get('lockouts'), list) else []
+            writer = writer or detail.get('writer')
+            source = source or detail.get('source')
+        info = char_index.get(cid, {})
+        chars.append({'character_id': cid,
+                      'slug': info.get('slug') or slug_of(info.get('name'), info.get('surname')),
+                      'status': status, 'reason': reason, 'reset_week': r['reset_week'],
+                      'observed_at_ct': r['recorded_at'], 'lockouts': lockouts})
+    seen = {c['status'] for c in chars}
+    summary = next(s for s in LOCKOUT_STATUSES if s in seen)
+    return {'status': summary, 'writer': writer or 'waypoint.lockouts', 'source': source,
+            'observed_at_ct': newest, 'reset_week': chars[0]['reset_week'] if len({c['reset_week'] for c in chars}) == 1 else None,
+            'characters': chars}
 
 
 def _synergy(chars, professions):
