@@ -568,6 +568,36 @@ class Logic(unittest.TestCase):
         self.assertTrue(v['valid'])
         self.assertEqual(len(v['dom']['testids']['char-row']), 3)
 
+    def test_prototype_named_ids_do_not_crash(self):
+        proto = ('constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf')
+        data = fixture('latest_rich.json')
+        for i, name in enumerate(proto):
+            data['weekly_items']['entries'].append(
+                {'id': 100 + i, 'character_id': name, 'slug': name, 'reset_week': '2026-11-24',
+                 'item': 'Test Item ' + name, 'status': 'open', 'detail': None, 'recorded_at': '2026-11-26 10:00:00'})
+            data['professions'].append({'character_id': name, 'name': 'Mining', 'skill': 1, 'max': 75})
+            data['trends'].append({'character_id': name, 'points': []})
+            data['latest_snapshots'].append({'character_id': name, 'name': name, 'taken_at': '2026-11-26 10:00:00'})
+            data['characters'].append({'id': name, 'name': name, 'owner': 'Nathan'})
+        v3 = fixture('latest_v3_locked.json')
+        for name in proto:
+            v3['weekly_items']['lockouts']['characters'].append(
+                {'character_id': name, 'slug': name, 'status': 'no_lockout', 'reason': None,
+                 'reset_week': None, 'observed_at_ct': None, 'lockouts': []})
+            v3['weekly_items']['entries'].append(
+                {'id': 200, 'character_id': name, 'slug': name, 'reset_week': '2026-11-24',
+                 'item': name, 'status': 'open', 'detail': None, 'recorded_at': None})
+        for label, doc in (('v2', data), ('v3', v3)):
+            with self.subTest(doc=label):
+                v = one({'op': 'renderText', 'text': json.dumps(doc), 'now': NOW})
+                self.assertTrue(v['valid'], v['errors'])
+                self.assertNotIn('error-banner', v['dom']['testids'])
+                weekly = ' '.join(v['dom']['testids']['weekly'])
+                for name in proto:
+                    self.assertIn(name, weekly)  # shown with its slug, never a prototype function
+                self.assertNotIn('function', v['dom']['text'])
+                self.assertNotIn('[native code]', v['dom']['text'])
+
     def test_rendered_rich_page(self):
         dom = one({'op': 'renderData', 'data': fixture('latest_rich.json'), 'now': NOW})['dom']
         ids = dom['testids']
