@@ -1205,8 +1205,10 @@
     };
   }
 
-  // Deterministic: fixed rank order, then character order from the file, then
-  // profession order. Only facts present in the file; nothing is guessed.
+  // Deterministic: fixed rank order (stale data, open weeklies, profession at
+  // rank cap, near 60, profession near cap; the T-010 ticket order), then
+  // character order from the file, then profession order. Only facts present
+  // in the file; nothing is guessed.
   function priorityList(st, rows) {
     var out = [];
     if (st.level === 'stale') {
@@ -1231,6 +1233,14 @@
                  }).join(', ') });
     });
     rows.forEach(function (r) {
+      r.professions.forEach(function (pr) {
+        if (pr.state === 'cap') {
+          out.push({ kind: 'prof-cap', badge: 'Train next rank', slug: r.slug, title: r.name + ': ' + pr.label,
+                     detail: 'At this rank’s cap; skill-ups stop until the next rank is trained.' });
+        }
+      });
+    });
+    rows.forEach(function (r) {
       if (r.level === null || r.level >= LEVEL_CAP) return;
       var p = r.pace;
       if (p.state === 'pace' && (r.level >= NEAR_60_LEVEL || p.eta_days <= NEAR_60_DAYS)) {
@@ -1241,14 +1251,6 @@
         out.push({ kind: 'level', badge: 'Near 60', slug: r.slug, title: r.name + ': level ' + r.level,
                    detail: 'Pace unknown (' + p.label + ').' });
       }
-    });
-    rows.forEach(function (r) {
-      r.professions.forEach(function (pr) {
-        if (pr.state === 'cap') {
-          out.push({ kind: 'prof-cap', badge: 'Train next rank', slug: r.slug, title: r.name + ': ' + pr.label,
-                     detail: 'At this rank’s cap; skill-ups stop until the next rank is trained.' });
-        }
-      });
     });
     rows.forEach(function (r) {
       r.professions.forEach(function (pr) {
