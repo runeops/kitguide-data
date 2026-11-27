@@ -24,6 +24,10 @@ never suggested beside a two-hander; a one-hander goes in the off hand only with
 A slot whose equipped item has unknown stats gets no suggestion (never compared against 0);
 with no gear scan at all there are no suggestions. Per slot, a swap that keeps every worn set
 bonus beats one that breaks one. Only gains >= min_gain are kept; top_n per character.
+A character with an optional dual_spec block ({"spec", "label", "weights"[, "score_weapons"]}:
+its 2nd talent spec) gets a second list from the same candidates scored with those weights,
+gains measured against the gear worn now (the scan has no per-spec gear sets); its daily line
+adds " · <label>: ..." after the main spec's upgrades. Characters without one are unchanged.
 Goal lines (config/tracked_items.json, e.g. Rugged Leather banked N / 600) come from the same
 inventory, with the bank scan date, a stale flag and any addon disagreement.
 
@@ -383,6 +387,39 @@ def ah_candidate_ids(db, cls, level, cfg, weights, score_weapons=True):
     return ids
 
 
+def rank_upgrades(cands, weights, slots, cls, level, cfg, db, worn_sets, score_weapons=True):
+    """The top_n upgrades for one set of weights: best per slot, set-keeping swaps first."""
+    base = slot_baseline(slots, weights)
+    best = {}
+    for item, how in cands:
+        if not score_weapons and weapon_like(item):
+            continue
+        opts = []
+        for g, slot, displaced in placements(item, base, weights, slots, cls, level, cfg):
+            if g < cfg["min_gain"]:
+                continue
+            br = set_loss(item, displaced, slots, db, worn_sets)
+            opts.append(((br is None, g), g, slot, br))
+        if not opts:
+            continue
+        _, g, slot, br = max(opts, key=lambda o: o[0])  # a placement that keeps every set bonus first
+        how = dict(how)
+        if br:
+            how["breaks_set"] = br
+        if weapon_like(item):
+            how["stats_only"] = True  # weapon damage/DPS not scored
+        key = "Main Hand" if item["inv"] == TWO_HAND else SLOT_NAMES[slot]
+        # Per slot: a swap that keeps every set bonus always beats one that breaks one.
+        rank = ("breaks_set" not in how, g, how["kind"] == "owned", -(how.get("price") or 0))
+        if key not in best or rank > best[key][0]:
+            cur = slots.get(slot) or {}
+            best[key] = (rank, {"slot": key, "item_id": item["id"], "name": item["name"], "gain": g,
+                                "stats": stat_text(item["stats"]), "stats_source": item["source"],
+                                "req_level": item["req"], "replaces": cur.get("name"), **how})
+    ups = sorted((v for _, v in best.values()), key=lambda u: ("breaks_set" in u, -u["gain"], u["slot"]))
+    return ups[:cfg["top_n"]]
+
+
 def suggest(slug, info, inv_row, db, cfg, ah_prices, rewards, raw_dir, report_date=None):
     ccfg = cfg["characters"].get(slug)
     cls = (info or {}).get("class") or (ccfg or {}).get("class")
@@ -411,7 +448,6 @@ def suggest(slug, info, inv_row, db, cfg, ah_prices, rewards, raw_dir, report_da
     never = {13, 14} | ({18} if cls in RELIC_FOR else set())  # trinkets, relics: never suggested anyway
     out["unknown_slots"] = sorted({SLOT_NAMES[s] for s, v in slots.items()
                                    if not v["known"] and s in SLOT_NAMES and s not in never})
-    base = slot_baseline(slots, weights)
     cands = []
     scanned = [p for p in ("bags", "bank", "mail")
                if ((inv_row or {}).get("places", {}).get(p) or {}).get("status") == "ok"]
@@ -442,34 +478,13 @@ def suggest(slug, info, inv_row, db, cfg, ah_prices, rewards, raw_dir, report_da
         rec = db.get(v["item_id"]) if v.get("item_id") else None
         if rec and rec.get("set"):
             worn_sets[rec["set"]] = worn_sets.get(rec["set"], 0) + 1
-    best = {}
-    for item, how in cands:
-        if not score_weapons and weapon_like(item):
-            continue
-        opts = []
-        for g, slot, displaced in placements(item, base, weights, slots, cls, level, cfg):
-            if g < cfg["min_gain"]:
-                continue
-            br = set_loss(item, displaced, slots, db, worn_sets)
-            opts.append(((br is None, g), g, slot, br))
-        if not opts:
-            continue
-        _, g, slot, br = max(opts, key=lambda o: o[0])  # a placement that keeps every set bonus first
-        how = dict(how)
-        if br:
-            how["breaks_set"] = br
-        if weapon_like(item):
-            how["stats_only"] = True  # weapon damage/DPS not scored
-        key = "Main Hand" if item["inv"] == TWO_HAND else SLOT_NAMES[slot]
-        # Per slot: a swap that keeps every set bonus always beats one that breaks one.
-        rank = ("breaks_set" not in how, g, how["kind"] == "owned", -(how.get("price") or 0))
-        if key not in best or rank > best[key][0]:
-            cur = slots.get(slot) or {}
-            best[key] = (rank, {"slot": key, "item_id": item["id"], "name": item["name"], "gain": g,
-                                "stats": stat_text(item["stats"]), "stats_source": item["source"],
-                                "req_level": item["req"], "replaces": cur.get("name"), **how})
-    ups = sorted((v for _, v in best.values()), key=lambda u: ("breaks_set" in u, -u["gain"], u["slot"]))
-    out["upgrades"] = ups[:cfg["top_n"]]
+    out["upgrades"] = rank_upgrades(cands, weights, slots, cls, level, cfg, db, worn_sets, score_weapons)
+    dual = ccfg.get("dual_spec")
+    if dual and dual.get("weights"):
+        # The 2nd talent spec: same candidates, its own weights, gains against the gear worn now.
+        out["dual_spec"] = {"spec": dual.get("spec"), "label": dual.get("label") or "2nd spec",
+                            "upgrades": rank_upgrades(cands, dual["weights"], slots, cls, level, cfg, db, worn_sets,
+                                                      dual.get("score_weapons", score_weapons))}
     if out["unknown_slots"]:
         out["notes"].append(f"No Forever stats for the item in {', '.join(out['unknown_slots'])}: "
                             "no suggestions for those slots.")
@@ -595,20 +610,22 @@ def _ct_day(as_of):
         return None
 
 
+def _upgrade_text(u):
+    how = {"owned": f"in your {u['where']}", "ah": f"AH {money(u.get('price'))}", "reward": u["where"]}[u["kind"]]
+    if u.get("stats_only"):
+        how += ", stats only (DPS not scored)"
+    if u.get("breaks_set"):
+        b = u["breaks_set"]
+        how += f", loses {b['name']} {b['lost_bonus_at']}-pc bonus"
+    return f"{u['slot']}: {u['name']} (+{u['gain']:g} est., {how})"
+
+
 def lines(doc):
     """One line per character. Gains are estimates (config/gear.json weights): marked 'est.'."""
     out = []
     for r in doc["characters"]:
         name = r["slug"].split("-", 1)[1].capitalize()
-        bits = []
-        for u in r["upgrades"]:
-            how = {"owned": f"in your {u['where']}", "ah": f"AH {money(u.get('price'))}", "reward": u["where"]}[u["kind"]]
-            if u.get("stats_only"):
-                how += ", stats only (DPS not scored)"
-            if u.get("breaks_set"):
-                b = u["breaks_set"]
-                how += f", loses {b['name']} {b['lost_bonus_at']}-pc bonus"
-            bits.append(f"{u['slot']}: {u['name']} (+{u['gain']:g} est., {how})")
+        bits = [_upgrade_text(u) for u in r["upgrades"]]
         if bits:
             text = "; ".join(bits)
         elif r.get("no_item_data"):
@@ -629,6 +646,10 @@ def lines(doc):
         ah_day = _ct_day(doc["ah_as_of"]) if doc.get("ah_as_of") else None
         if any(u["kind"] == "ah" for u in r["upgrades"]) and day and ah_day and ah_day < day:
             text += f" [AH prices from {ah_day}]"
+        dual = r.get("dual_spec")
+        if dual is not None:
+            dual_bits = [_upgrade_text(u) for u in dual["upgrades"]]
+            text += f" · {dual['label']}: " + ("; ".join(dual_bits) if dual_bits else "no upgrades found")
         line = f"{name}: {text}"
         for g in r.get("goals") or []:
             line += f" · {g['text']}"
@@ -649,8 +670,12 @@ def fetch_ah(report_date, db_path, cfg, db, path):
     for slug, c in cfg["characters"].items():
         info = chars.get(slug) or {}
         if info.get("level"):
-            ids |= ah_candidate_ids(db, info.get("class") or c["class"], info["level"], cfg, c["weights"],
-                                    c.get("score_weapons", True))
+            cls = info.get("class") or c["class"]
+            ids |= ah_candidate_ids(db, cls, info["level"], cfg, c["weights"], c.get("score_weapons", True))
+            dual = c.get("dual_spec")
+            if dual and dual.get("weights"):  # the 2nd spec's best AH candidates too
+                ids |= ah_candidate_ids(db, cls, info["level"], cfg, dual["weights"],
+                                        dual.get("score_weapons", c.get("score_weapons", True)))
     doc = ah_prices.fetch(sorted(ids)) if ids else None
     if doc is None:
         return None
