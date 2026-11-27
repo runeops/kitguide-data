@@ -221,6 +221,20 @@ class Logic(unittest.TestCase):
         self.assertEqual(vals[:5], [base, base, base, base + 250, base])  # run with TZ=UTC
         self.assertEqual(vals[5:], [None, None, None, None])
 
+    def test_fractional_seconds_are_truncated_not_rounded(self):
+        end = int(datetime.datetime(2026, 11, 26, 23, 59, 59, tzinfo=datetime.timezone.utc).timestamp() * 1000)
+        cases = [
+            ('2026-11-26T23:59:59.999999Z', end + 999),   # rounding would carry into 2026-11-27
+            ('2026-11-26T23:59:59.9995Z', end + 999),
+            ('2026-11-26 23:59:59.999999999', end + 999),  # naive, TZ=UTC
+            ('2026-11-26T23:59:59.5Z', end + 500),
+            ('2026-11-26T23:59:59.0006Z', end),
+            ('2026-12-31T23:59:59.9999+00:00', int(datetime.datetime(
+                2026, 12, 31, 23, 59, 59, tzinfo=datetime.timezone.utc).timestamp() * 1000) + 999),
+        ]
+        vals = run_harness([{'op': 'api', 'fn': 'parseTakenAt', 'args': [c]} for c, _ in cases])
+        self.assertEqual(vals, [want for _, want in cases])
+
     def test_naive_taken_at_is_local_time_explicit_zone_is_exact(self):
         # blizzard_pull.py writes CT wall-clock time without a zone.
         base = 1795716000000  # 2026-11-26T18:00:00Z == 12:00 CST
