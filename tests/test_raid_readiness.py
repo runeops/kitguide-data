@@ -65,6 +65,13 @@ def equipped(items, when="2026-11-26 21:00 CT"):
             "items": [{"slot_id": sid, "slot": slot, "item_id": iid} for sid, slot, iid in items]}
 
 
+def elapsed(a, b):
+    """Days between two CT minute stamps (naive local; the tests avoid DST)."""
+    from datetime import datetime
+    f = "%Y-%m-%d %H:%M"
+    return (datetime.strptime(b, f) - datetime.strptime(a, f)).total_seconds() / 86400
+
+
 def read(path, mode="r"):
     with open(path, mode, **({} if "b" in mode else {"encoding": "utf-8"})) as fh:
         return fh.read()
@@ -75,10 +82,11 @@ def make_db(path, rows):
     with open(os.path.join(ROOT, "db", "schema.sql"), encoding="utf-8") as fh:
         con.executescript(fh.read())
     ids = {}
-    for name, surname, owner in (("Testa", "Shaman", "Nathan"), ("Testo", "Druid", "Nathan"),
-                                 ("Testg", "Guildmate", "guildmate")):
-        cur = con.execute("INSERT INTO characters(name,surname,owner) VALUES(?,?,?)", (name, surname, owner))
-        ids[f"{name}-{surname}".lower()] = cur.lastrowid
+    for name, surname, owner, region in (("Testa", "Shaman", "Nathan", "us"), ("Testo", "Druid", "Nathan", "us"),
+                                         ("Testg", "Guildmate", "guildmate", "us"), ("Testa", "Shaman", "Nathan", "eu")):
+        cur = con.execute("INSERT INTO characters(name,surname,owner,region) VALUES(?,?,?,?)",
+                          (name, surname, owner, region))
+        ids[f"{name}-{surname}".lower() + ("" if region == "us" else f"@{region}")] = cur.lastrowid
     for slug, taken_at, source, level, summary in rows:
         con.execute("INSERT INTO snapshots(character_id,taken_at,source,level,is_summary) VALUES(?,?,?,?,?)",
                     (ids[slug], taken_at, source, level, summary))
@@ -229,7 +237,8 @@ class Pace(Base):
         self.assertEqual(obs["window_days"], 7)
         self.assertEqual((obs["from_date"], obs["from_level"], obs["to_date"], obs["to_level"]),
                          ("2026-11-22", 47, "2026-11-27", 51))
-        self.assertEqual(obs["levels_per_day"], 0.8)
+        self.assertEqual(obs["levels_per_day"], round(4 / elapsed("2026-11-22 20:00", "2026-11-27 00:11"), 2))
+        self.assertEqual(obs["levels_per_day"], 0.96)
         self.assertEqual(p["status"], "on_track")
         self.assertEqual(doc["planning_rate"], {"levels_per_day": 0.81, "as_of": "2026-11-23",
                                                 "source": "docs/roadmap.md"})
@@ -242,7 +251,7 @@ class Pace(Base):
         p = self.char(self.build(), "testa-shaman")["pace"]
         self.assertEqual(p["status"], "behind")
         self.assertEqual(p["required_levels_per_day"], 0.92)
-        self.assertEqual(p["observed"]["levels_per_day"], 0.4)
+        self.assertEqual(p["observed"]["levels_per_day"], 0.48)
 
     def test_single_observation_is_insufficient_history(self):
         write_history(self.hist, [
@@ -267,7 +276,7 @@ class Pace(Base):
         self.assertEqual(p["status"], "insufficient_history")
         p = self.char(self.build(window_days=30), "testa-shaman")["pace"]
         self.assertEqual(p["observed"]["window_days"], 30)
-        self.assertEqual(p["observed"]["levels_per_day"], round(19 / 17, 2))
+        self.assertEqual(p["observed"]["levels_per_day"], round(19 / elapsed("2026-11-10 20:00", "2026-11-27 00:11"), 2))
 
     def test_unplayed_character_is_dated_by_last_seen(self):
         same = {"level": 10, "last_seen_ct": "2026-11-23 20:39 CT"}
@@ -363,7 +372,7 @@ class PaceFromDb(Base):
         p = self.char(doc, "testa-shaman")["pace"]
         self.assertEqual((p["level"], p["level_source"]), (50, "daily-snapshot"))
         self.assertEqual((p["observed"]["from_date"], p["observed"]["from_level"]), ("2026-11-22", 47))
-        self.assertEqual(p["observed"]["levels_per_day"], 0.6)
+        self.assertEqual(p["observed"]["levels_per_day"], round(3 / elapsed("2026-11-22 20:45", "2026-11-27 00:11"), 2))
         self.assertNotIn("testg-guildmate", [c["slug"] for c in doc["characters"]])
         self.assertEqual((os.stat(db).st_mtime_ns, read(db, "rb")), before)
 
@@ -422,10 +431,38 @@ class Dbm(Base):
             self.assertEqual(p["source_file"], "addons-installed-2026-11-26.txt")
             self.assertEqual(p["age_days"], 1)
 
-    def test_space_separated_legacy_list(self):
-        pk = self.pkgs(self.build(addons_list=LIST_OLD))
-        self.assertEqual({k: p["status"] for k, p in pk.items()},
-                         {"deadly-boss-mods": "present", "dbm-dungeons": "present", "dbm-raids-vanilla": "present"})
+    def test_space_separated_legacy_list_exits_2(self):
+        """Sentinel M4: one folder name per line only; anything else is not a listing."""
+        with self.assertRaises(rr.RaidReadinessError):
+            self.build(addons_list=LIST_OLD)
+
+    def write_list(self, text, name="addons-installed-2026-11-27.txt", mode="w", encoding="utf-8"):
+        path = os.path.join(self.tmp.name, name)
+        with open(path, mode, **({} if "b" in mode else {"encoding": encoding})) as fh:
+            fh.write(text)
+        return path
+
+    def test_captured_powershell_error_exits_2(self):
+        path = self.write_list("Get-ChildItem : Access is denied.\r\n    + CategoryInfo : PermissionDenied\r\n")
+        with self.assertRaises(rr.RaidReadinessError):
+            self.build(addons_list=path)
+
+    def test_listing_without_a_known_installed_folder_exits_2(self):
+        path = self.write_list("Foo\nBar\nDBM-Core\n")
+        with self.assertRaises(rr.RaidReadinessError) as ctx:
+            self.build(addons_list=path)
+        self.assertIn("Polestar", str(ctx.exception))
+
+    def test_utf16_listing_and_truncated_utf16_exits_2(self):
+        good = "\r\n".join(["Polestar", "EllesmereUI", "DBM-Core"]).encode("utf-16")
+        pk = self.pkgs(self.build(addons_list=self.write_list(good, mode="wb")))
+        self.assertEqual(pk["deadly-boss-mods"]["status"], "present")
+        with self.assertRaises(rr.RaidReadinessError):
+            self.build(addons_list=self.write_list(good[:-1], name="addons-installed-2026-11-26.txt", mode="wb"))
+
+    def test_folder_names_match_exactly(self):
+        pk = self.pkgs(self.build(addons_list=self.write_list("Polestar\ndbm-core\n")))
+        self.assertEqual(pk["deadly-boss-mods"]["status"], "absent")
 
     def test_collection_presence_counts_absence_stays_unknown(self):
         pk = self.pkgs(self.build(collection=COLLECTION))
@@ -445,7 +482,7 @@ class Dbm(Base):
                          ("present", "pc_addons_folder_list"))
 
     def test_coverage_is_never_claimed(self):
-        doc = self.build(addons_list=LIST_OLD)
+        doc = self.build(addons_list=LIST_NEW)
         self.assertEqual(doc["dbm"]["raid_module_coverage"], "unknown")
         self.assertIn("not raid-module coverage", doc["dbm"]["coverage_note"])
         text = "\n".join(rr.lines(doc))
@@ -454,7 +491,7 @@ class Dbm(Base):
     def test_list_without_date_needs_explicit_date(self):
         path = os.path.join(self.tmp.name, "addons.txt")
         with open(path, "w", encoding="utf-8") as fh:
-            fh.write("DBM-Core\n")
+            fh.write("DBM-Core\nPolestar\n")
         with self.assertRaises(rr.RaidReadinessError):
             self.build(addons_list=path)
         pk = self.pkgs(self.build(addons_list=path, addons_list_date="2026-11-27"))
@@ -473,6 +510,15 @@ class Dbm(Base):
         path = os.path.join(self.tmp.name, "addonwell-collection-2026-11-27-0900.json")
         with open(path, "w", encoding="utf-8") as fh:
             json.dump({"format": "something-else", "schema_version": 1, "addons": []}, fh)
+        with self.assertRaises(rr.RaidReadinessError):
+            self.build(collection=path)
+
+    def test_collection_for_another_game_exits_2(self):
+        doc = json.loads(read(COLLECTION))
+        doc["game"] = "wow-retail"
+        path = os.path.join(self.tmp.name, "addonwell-collection-2026-11-27-0900.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
         with self.assertRaises(rr.RaidReadinessError):
             self.build(collection=path)
 
@@ -543,6 +589,214 @@ class Cli(Base):
         write_history(self.hist, [
             snapshot("2026-11-27", {"testa-shaman": {"level": 49, "last_seen_ct": "2026-11-27 00:11 CT"}})])
         self.assertEqual(rr.dumps(self.build(addons_list=LIST_NEW)), rr.dumps(self.build(addons_list=LIST_NEW)))
+
+
+# --------------------------------------------------------------------------- Sentinel 2026-11-27 fixes
+
+class PaceReview(Base):
+    def test_stale_newest_reading_is_insufficient_history(self):
+        """M1: readings from early November must not give a verdict on Nov 27."""
+        write_history(self.hist, [
+            snapshot("2026-11-01", {"testa-shaman": {"level": 30, "last_seen_ct": "2026-11-01 20:00 CT"}}),
+            snapshot("2026-11-05", {"testa-shaman": {"level": 40, "last_seen_ct": "2026-11-05 20:00 CT"}})])
+        p = self.char(self.build(window_days=30), "testa-shaman")["pace"]
+        self.assertEqual(p["status"], "insufficient_history")
+        self.assertIn("stale", p["reason"])
+        self.assertEqual(p["level"], 40)
+
+    def test_window_is_anchored_on_the_report_date(self):
+        write_history(self.hist, [
+            snapshot("2026-11-18", {"testa-shaman": {"level": 40, "last_seen_ct": "2026-11-18 20:00 CT"}}),
+            snapshot("2026-11-26", {"testa-shaman": {"level": 48, "last_seen_ct": "2026-11-26 20:00 CT"}})])
+        p = self.char(self.build(), "testa-shaman")["pace"]  # 11-18 is more than 7 days before 11-27
+        self.assertEqual(p["status"], "insufficient_history")
+
+    def test_less_than_24_hours_across_midnight_is_insufficient(self):
+        """M2: 23:59 -> 00:01 is two minutes, not one day."""
+        write_history(self.hist, [
+            snapshot("2026-11-26", {"testa-shaman": {"level": 48, "last_seen_ct": "2026-11-26 23:59 CT"}}),
+            snapshot("2026-11-27", {"testa-shaman": {"level": 49, "last_seen_ct": "2026-11-27 00:01 CT"}})])
+        p = self.char(self.build(), "testa-shaman")["pace"]
+        self.assertEqual(p["status"], "insufficient_history")
+        self.assertIsNone(p["observed"]["levels_per_day"])
+
+    def test_snapshot_and_its_import_row_count_once(self):
+        """M2: import_snapshot's pc-snapshot row (dated at the file mtime) duplicates the snapshot."""
+        db = make_db(os.path.join(self.tmp.name, "w.db"), [
+            ("testa-shaman", "2026-11-25 10:05:00", "pc-snapshot", 48, 0),
+            ("testa-shaman", "2026-11-27 00:15:00", "pc-snapshot", 49, 0)])
+        write_history(self.hist, [
+            snapshot("2026-11-25", {"testa-shaman": {"level": 48, "last_seen_ct": "2026-11-25 10:00 CT"}}),
+            snapshot("2026-11-27", {"testa-shaman": {"level": 49, "last_seen_ct": "2026-11-27 00:11 CT"}})])
+        p = self.char(self.build(db_path=db), "testa-shaman")["pace"]
+        self.assertEqual(p["observed"]["observations"], 2)
+        self.assertEqual(p["level_source"], "daily-snapshot")
+
+    def test_import_row_alone_still_counts(self):
+        db = make_db(os.path.join(self.tmp.name, "w.db"), [
+            ("testa-shaman", "2026-11-25 10:05:00", "pc-snapshot", 48, 0)])
+        write_history(self.hist, [
+            snapshot("2026-11-27", {"testa-shaman": {"level": 49, "last_seen_ct": "2026-11-27 00:11 CT"}})])
+        p = self.char(self.build(db_path=db), "testa-shaman")["pace"]
+        self.assertEqual((p["observed"]["from_level"], p["observed"]["observations"]), (48, 2))
+
+    def test_lagging_reading_on_the_first_day_does_not_inflate_the_rate(self):
+        """Low 14: armory 44 and a snapshot 47 on the same first day -> from_level 47."""
+        db = make_db(os.path.join(self.tmp.name, "w.db"), [
+            ("testa-shaman", "2026-11-22 08:00:00", "armory", 44, 0)])
+        write_history(self.hist, [
+            snapshot("2026-11-22", {"testa-shaman": {"level": 47, "last_seen_ct": "2026-11-22 20:00 CT"}}),
+            snapshot("2026-11-27", {"testa-shaman": {"level": 49, "last_seen_ct": "2026-11-27 00:11 CT"}})])
+        obs = self.char(self.build(db_path=db), "testa-shaman")["pace"]["observed"]
+        self.assertEqual(obs["from_level"], 47)
+
+    def test_db_region_is_us_only(self):
+        """Low 7: an EU namesake at 60 is not the US character."""
+        db = make_db(os.path.join(self.tmp.name, "w.db"), [
+            ("testa-shaman@eu", "2026-11-26 09:00:00", "blizzard-api", 60, 0),
+            ("testa-shaman", "2026-11-26 09:00:00", "blizzard-api", 49, 0)])
+        p = self.char(self.build(db_path=db), "testa-shaman")["pace"]
+        self.assertEqual((p["level"], p["status"]), (49, "insufficient_history"))
+
+    def test_snapshot_without_pc_status_exits_2(self):
+        """Low 6."""
+        doc = snapshot("2026-11-27", {"testa-shaman": {"level": 49, "last_seen_ct": "2026-11-27 00:11 CT"}})
+        del doc["pc_status"]
+        write_history(self.hist, [doc])
+        with self.assertRaises(rr.RaidReadinessError):
+            self.build()
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads any folder")
+    def test_unreadable_history_folder_exits_2(self):
+        os.chmod(self.hist, 0)
+        self.addCleanup(os.chmod, self.hist, 0o755)
+        with self.assertRaises(rr.RaidReadinessError):
+            self.build()
+
+    def test_slug_without_surname(self):
+        """Low 18: same rule as daily_snapshot.slug_of."""
+        self.assertEqual(rr.slug_of("Testa", ""), "testa")
+        self.assertEqual(rr.slug_of("Testa", "Shaman"), "testa-shaman")
+
+
+class DrakefireReview(Base):
+    def inv(self, row, day="2026-11-26"):
+        path = os.path.join(self.tmp.name, f"inventory-{day}.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(inventory_doc(day, [row]), fh)
+        inv_mod.load_doc(path)
+        return path
+
+    def disagree(self, place, mc, eui, newer):
+        return {"place": place, "item_id": 16309, "mastercraft": mc, "ellesmere": eui,
+                "mastercraft_scanned_ct": "2026-11-25 20:00 CT", "ellesmere_scanned_ct": "2026-11-26 21:00 CT",
+                "newer": newer}
+
+    def scanned(self, **kw):
+        row = inv_char("testa-shaman", bags=ok_place([]), bank=ok_place([], "2026-11-25 20:00 CT"),
+                       equipped=equipped([]))
+        row.update(kw)
+        return row
+
+    def test_newer_scan_with_the_amulet_is_present(self):
+        """M3: Mastercraft (older) bank says 0, the newer EllesmereUIBags_Alts bank has it."""
+        row = self.scanned(disagreements=[self.disagree("bank", 0, 1, "EllesmereUIBags_Alts")])
+        d = self.char(self.build(inventory_path=self.inv(row)), "testa-shaman")["drakefire_amulet"]
+        self.assertEqual((d["status"], d["where"]), ("present", ["bank"]))
+
+    def test_older_scan_with_the_amulet_is_unknown_not_absent(self):
+        row = self.scanned(disagreements=[self.disagree("bank", 0, 1, "Mastercraft")])
+        d = self.char(self.build(inventory_path=self.inv(row)), "testa-shaman")["drakefire_amulet"]
+        self.assertEqual(d["status"], "unknown")
+        self.assertIn("disagree", d["reason"])
+
+    def test_equipped_slot_disagreement_is_not_absent(self):
+        row = self.scanned(disagreements=[{
+            "place": "equipped", "item_id": 16309, "slot_id": 2, "mastercraft_item_id": None,
+            "ellesmere_item_id": 16309, "mastercraft_scanned_ct": "2026-11-25 20:00 CT",
+            "ellesmere_scanned_ct": "2026-11-26 21:00 CT"}])
+        d = self.char(self.build(inventory_path=self.inv(row)), "testa-shaman")["drakefire_amulet"]
+        self.assertNotEqual(d["status"], "absent")
+
+    def test_truncated_disagreements_are_unknown_not_absent(self):
+        row = self.scanned(disagreements_truncated=3)
+        d = self.char(self.build(inventory_path=self.inv(row)), "testa-shaman")["drakefire_amulet"]
+        self.assertEqual(d["status"], "unknown")
+        self.assertIn("truncated", d["reason"])
+
+    def test_unrelated_disagreement_keeps_absent(self):
+        other = dict(self.disagree("bags", 2, 3, "EllesmereUIBags_Alts"), item_id=8170)
+        row = self.scanned(disagreements=[other])
+        d = self.char(self.build(inventory_path=self.inv(row)), "testa-shaman")["drakefire_amulet"]
+        self.assertEqual(d["status"], "absent")
+
+    def test_printed_line_has_reason_and_scan_times(self):
+        """Low 9."""
+        row = self.scanned()
+        text = "\n".join(rr.lines(self.build(inventory_path=self.inv(row))))
+        self.assertIn("bags 2026-11-26 21:00 CT", text)
+        self.assertIn("bank 2026-11-25 20:00 CT", text)
+        self.assertIn("No inventory scan", text)  # Testo Druid: reason printed
+
+    def test_newer_skipped_inventory_file_is_noted(self):
+        """Low 17: a newer but unusable file is not silently passed over."""
+        inv_dir = os.path.join(self.tmp.name, "inventory")
+        os.makedirs(inv_dir)
+        with open(os.path.join(inv_dir, "2026-11-25.json"), "w", encoding="utf-8") as fh:
+            json.dump(inventory_doc("2026-11-25", [self.scanned()]), fh)
+        with open(os.path.join(inv_dir, "2026-11-26.json"), "w", encoding="utf-8") as fh:
+            fh.write("{broken")
+        doc = self.build(inventory_dir=inv_dir)
+        self.assertEqual(self.char(doc, "testa-shaman")["drakefire_amulet"]["inventory_date"], "2026-11-25")
+        self.assertIn("inventory_newer_skipped", [w["code"] for w in doc["warnings"]])
+
+
+class SchemaAndAttunementReview(Base):
+    def test_schema_ties_where_to_status(self):
+        """Low 11: present needs a where list; absent/unknown have none."""
+        doc = self.build()
+        d = doc["characters"][0]["drakefire_amulet"]
+        d.update(status="present", where=None)
+        self.assertNotEqual(errors_for(doc, load_schema(rr.SCHEMA)), [])
+        d.update(status="absent", where=["bags"])
+        self.assertNotEqual(errors_for(doc, load_schema(rr.SCHEMA)), [])
+
+    def test_attunement_reason_comes_from_onyxia_module(self):
+        """Low 13: one source of truth; a fully verified chain must trip this test."""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("onyxia_attunement",
+                                                      os.path.join(ROOT, "scripts", "onyxia_attunement.py"))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        self.assertEqual(rr.ATTUNEMENT_REASON, m.UNKNOWN_REASON)
+        self.assertTrue(all(not all(st["verified"] for st in steps) for steps in m.CHAINS.values()),
+                        "a chain is now verified: raid_readiness must report real attunement progress")
+
+
+class CliReview(Cli):
+    def test_out_equal_to_history_exits_2(self):
+        """Low 16: --out must not overwrite daily snapshots."""
+        code, _, err = self.run_main("--date", "2026-11-27", "--history", self.hist, "--no-db", "--no-inventory",
+                                     "--tracked-characters", self.roster(), "--out", self.hist)
+        self.assertEqual(code, 2)
+        self.assertIn("--out", err)
+
+    def test_env_vars_pick_db_and_inventory_dir(self):
+        """Low 15: WAYPOINT_DB and WAYPOINT_INVENTORY_DIR, like waypoint.inventory."""
+        db = make_db(os.path.join(self.tmp.name, "env.db"), [
+            ("testa-shaman", "2026-11-26 09:00:00", "blizzard-api", 49, 0)])
+        inv_dir = os.path.join(self.tmp.name, "inv")
+        os.makedirs(inv_dir)
+        with open(os.path.join(inv_dir, "2026-11-26.json"), "w", encoding="utf-8") as fh:
+            json.dump(inventory_doc("2026-11-26", []), fh)
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"WAYPOINT_DB": db, "WAYPOINT_INVENTORY_DIR": inv_dir}):
+            code, out, _ = self.run_main("--date", "2026-11-27", "--history", self.hist, "--stdout",
+                                         "--tracked-characters", self.roster())
+        self.assertEqual(code, 0)
+        doc = json.loads(out)
+        self.assertEqual(doc["inputs"]["db"]["file"], "env.db")
+        self.assertEqual(doc["inputs"]["inventory_file"], "2026-11-26.json")
 
 
 if __name__ == "__main__":

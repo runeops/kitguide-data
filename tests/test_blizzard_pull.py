@@ -209,8 +209,11 @@ class BlizzardPull(unittest.TestCase):
             con.commit(); con.close()
             m.BASE, m.DB = t.d, t.db
             with mock.patch.object(m, '_token'), mock.patch.object(m, 'get', side_effect=g), \
-                 mock.patch.object(__import__('sys'), 'argv', ['b', '--date=2026-01-10']), mock.patch('builtins.print'):
+                 mock.patch.object(__import__('sys'), 'argv', ['b', '--date=2026-01-10']), mock.patch('builtins.print') as pr:
                 m.main()
+            printed = ' '.join(str(a) for c in pr.call_args_list for a in c.args)
+            self.assertIn('attune unknown', printed)  # T-008 (Sentinel M5): never "attune 2/16" or "0/16"
+            self.assertNotIn('/16', printed)
             paths = [x for x in called if 'testg-guildmate' in x]
             self.assertEqual(paths, [
                 '/profile/wow/character/testg-guildmate',

@@ -89,5 +89,19 @@ class OnyxiaAttunement(unittest.TestCase):
                          {'chain': 'alliance', 'steps_done': 0, 'total': 16, 'last_step': None})
 
 
+    def test_display_does_not_trust_a_status_on_an_unverified_chain(self):
+        """Sentinel Low 12."""
+        m = load()
+        out = m.display({'status': 'not_started', 'chain': 'alliance', 'steps_done': 0, 'total': 16})
+        self.assertEqual(out['status'], 'unknown')
+        self.assertNotIn('steps_done', out)
+
+    def test_label_never_prints_a_count_while_unverified(self):
+        """Sentinel M5: blizzard_pull prints this label."""
+        m = load()
+        self.assertEqual(m.label(None), 'attune ?')
+        self.assertEqual(m.label(m.progress(set(), 'Alliance')), 'attune unknown')
+        self.assertEqual(m.label(m.progress({4182, 4183}, 'Alliance')), 'attune unknown')
+
 if __name__ == '__main__':
     unittest.main()
