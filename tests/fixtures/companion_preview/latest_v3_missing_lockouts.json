@@ -1,0 +1,87 @@
+{
+  "characters": [
+    {
+      "class": "Shaman",
+      "faction": "Alliance",
+      "first_seen": "2026-11-01 09:00:00",
+      "id": 1,
+      "name": "Testa",
+      "nickname": null,
+      "owner": "Nathan",
+      "race": "Dwarf",
+      "region": "us",
+      "slug": "testa-ember",
+      "surname": "Ember"
+    },
+    {
+      "class": "Warrior",
+      "faction": "Alliance",
+      "first_seen": "2026-11-02 09:00:00",
+      "id": 2,
+      "name": "Testb",
+      "nickname": null,
+      "owner": "Nathan",
+      "race": "Human",
+      "region": "us",
+      "slug": "testb-stone",
+      "surname": "Stone"
+    }
+  ],
+  "guildmate_synergy": [],
+  "latest_snapshots": [
+    {
+      "attunement": null,
+      "character_id": 1,
+      "class": "Shaman",
+      "gold_copper": 1234567,
+      "ilvl": 52,
+      "last_login_ct": null,
+      "legacy_count": null,
+      "legacy_ids": null,
+      "level": 57,
+      "name": "Testa",
+      "owner": "Nathan",
+      "professions": null,
+      "slug": "testa-ember",
+      "source": "blizzard-api",
+      "surname": "Ember",
+      "taken_at": "2026-11-26 18:00:00"
+    },
+    {
+      "attunement": null,
+      "character_id": 2,
+      "class": "Warrior",
+      "gold_copper": 98765400,
+      "ilvl": 61,
+      "last_login_ct": null,
+      "legacy_count": null,
+      "legacy_ids": null,
+      "level": 60,
+      "name": "Testb",
+      "owner": "Nathan",
+      "professions": null,
+      "slug": "testb-stone",
+      "source": "blizzard-api",
+      "surname": "Stone",
+      "taken_at": "2026-11-26 18:00:00"
+    }
+  ],
+  "professions": [],
+  "schema_version": 3,
+  "trends": [],
+  "weekly_items": {
+    "entries": [
+      {
+        "character_id": 1,
+        "detail": null,
+        "id": 1,
+        "item": "Onyxia's Lair",
+        "recorded_at": "2026-11-26 12:00:00",
+        "reset_week": "2026-11-24",
+        "slug": "testa-ember",
+        "status": "pending"
+      }
+    ],
+    "watched": []
+  }
+}
