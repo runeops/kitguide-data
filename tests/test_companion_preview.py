@@ -258,6 +258,19 @@ class Logic(unittest.TestCase):
                             tz='Asia/Tokyo')
         self.assertEqual(tokyo, [base, base, base])
 
+    def test_naive_taken_at_dst_edges_are_documented(self):
+        # Naive times cannot say which side of a DST change they are on. Documented
+        # in companion/README.md: up to 1h off on the change nights.
+        utc = lambda *a: int(datetime.datetime(*a, tzinfo=datetime.timezone.utc).timestamp() * 1000)
+        vals = run_harness([{'op': 'api', 'fn': 'parseTakenAt', 'args': [c]} for c in
+                            ('2026-03-08 02:30:00', '2026-11-01 01:30:00')], tz='America/Chicago')
+        self.assertEqual(vals, [utc(2026, 3, 8, 8, 30),    # nonexistent 02:30 -> 03:30 CDT
+                                utc(2026, 11, 1, 6, 30)])  # ambiguous 01:30 -> first (CDT) occurrence
+        readme = read(os.path.join(ROOT, 'companion', 'README.md'))
+        self.assertIn('daylight saving', readme)
+        self.assertIn('up to 1 hour', readme)
+        self.assertIn('daylight saving', html_text())
+
     def test_staleness_naive_local_vs_explicit_zone(self):
         def snap_only(taken_at):
             data = fixture('latest_sparse.json')

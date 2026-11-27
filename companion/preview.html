@@ -723,6 +723,10 @@
   // no zone) is local time on this PC: scripts/blizzard_pull.py writes CT
   // wall-clock time without a zone, and Nathan's PC runs on CT. A timestamp
   // with Z or an explicit +/-HH:MM offset keeps its exact zone.
+  // Known limit: a naive time has no offset, so on the daylight saving change
+  // nights it can be off by up to 1h. A nonexistent spring-forward time
+  // (02:30) moves forward to 03:30; an ambiguous fall-back time (01:30) takes
+  // its first (daylight) occurrence. This is the JS Date rule.
   function parseTakenAt(v) {
     if (typeof v !== 'string') return null;
     var m = TS_RE.exec(v.trim());
