@@ -1,0 +1,115 @@
+{
+  "format": "waypoint-source-health-pc",
+  "schema_version": 1,
+  "addonwell": {
+    "status": "ok",
+    "files": [
+      {
+        "job": "job-0001",
+        "created": "2026-11-23T15:04:33.703438+00:00",
+        "unreadable": false,
+        "entries": [
+          {
+            "id": null,
+            "name": "Auctionator",
+            "from_version": "351",
+            "to_version": "352"
+          },
+          {
+            "id": null,
+            "name": "Mastercraft",
+            "from_version": "v2.0.9-hotfix",
+            "to_version": "v2.1.1"
+          },
+          {
+            "id": null,
+            "name": "ForeverLevelingBiS",
+            "from_version": "v1.4.5-forever",
+            "to_version": "v1.4.7-forever"
+          }
+        ]
+      },
+      {
+        "job": "job-0002",
+        "created": "2026-11-26T19:54:12.305825+00:00",
+        "unreadable": false,
+        "entries": [
+          {
+            "id": "0000000000000000000000000000000a",
+            "name": "Auctionator",
+            "from_version": "352",
+            "to_version": "354"
+          },
+          {
+            "id": "0000000000000000000000000000000b",
+            "name": "CraftmansHelper",
+            "from_version": "1.11.1",
+            "to_version": "1.14.0"
+          },
+          {
+            "id": "0000000000000000000000000000000c",
+            "name": "EllesmereUI",
+            "from_version": "v9.9.2",
+            "to_version": "v9.9.5"
+          },
+          {
+            "id": "0000000000000000000000000000000d",
+            "name": "ForeverLevelingBiS",
+            "from_version": "v1.4.7-forever",
+            "to_version": "v1.6.2-forever"
+          },
+          {
+            "id": "0000000000000000000000000000000e",
+            "name": "Mastercraft",
+            "from_version": "v2.1.1",
+            "to_version": "v2.1.3"
+          },
+          {
+            "id": "0000000000000000000000000000000f",
+            "name": "Node Sight",
+            "from_version": "v3.2.1",
+            "to_version": "v4.0.5"
+          },
+          {
+            "id": "00000000000000000000000000000010",
+            "name": "Polestar Guides",
+            "from_version": "v0.4.2.2",
+            "to_version": "v0.4.3.1"
+          },
+          {
+            "id": "00000000000000000000000000000011",
+            "name": "Questie",
+            "from_version": "bundle/v12.12.0+v1.1.4",
+            "to_version": "bundle/v12.15.0+v1.1.6"
+          }
+        ]
+      }
+    ]
+  },
+  "wayscribe": {
+    "status": "ok",
+    "saves": [
+      {
+        "character": "Other-Alt",
+        "clientBuild": "71037",
+        "interface": 16001,
+        "addonVersion": "0.1.1",
+        "unreadable": false
+      },
+      {
+        "character": "Testa-Shaman",
+        "clientBuild": "71139",
+        "interface": 16001,
+        "addonVersion": "0.1.1",
+        "unreadable": false
+      },
+      {
+        "character": "Testo-Druid",
+        "clientBuild": "71037",
+        "interface": 16001,
+        "addonVersion": "0.1.1",
+        "unreadable": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,1 @@
+{"schemaVersion":1,"defaultChannel":"live","aliases":{"beta":"live"},"channels":{"live":{"build":"1.60.1.71139","product":"wowf","locales":["enUS"],"datasets":{"items":"gamedata-test","catalog":"1.60.1.71139-test"}}},"limits":{"batch":50,"search":100,"defaultSearch":25},"unavailable":{"quests":"No maintained quest corpus."}}

@@ -1,0 +1,183 @@
+{
+  "auctionator": {
+    "history_days": 21,
+    "items": 2,
+    "last_seen_ct": "2026-11-25 00:00 CT",
+    "prices": {
+      "4304": {
+        "item_id": 4304,
+        "last_min": 100,
+        "last_seen_ct": "2026-11-25 00:00 CT"
+      },
+      "8170": {
+        "item_id": 8170,
+        "last_min": 12345,
+        "last_seen_ct": "2026-11-25 00:00 CT"
+      }
+    },
+    "realm": "PvE Alliance",
+    "status": "ok"
+  },
+  "characters": [
+    {
+      "craftmans": {
+        "diplomat": 40,
+        "standing": {
+          "max": 6000,
+          "name": "Friendly",
+          "next": "Honored",
+          "value": 75
+        },
+        "status": "ok",
+        "writs": 2
+      },
+      "flb": {
+        "mismatch": false,
+        "off_specs": [],
+        "planned_main": null,
+        "planned_off_specs": [],
+        "spec": "restoration",
+        "status": "ok",
+        "wish": [
+          {
+            "item_id": 8170,
+            "suffix": null
+          },
+          {
+            "item_id": 4304,
+            "suffix": "of the Bear"
+          }
+        ]
+      },
+      "missing": {},
+      "name": "Testa",
+      "polestar": {
+        "last_guide": "forever/alliance/professions/leatherworking",
+        "recent_guides": [
+          "forever/alliance/professions/leatherworking",
+          "forever/alliance/leveling"
+        ],
+        "started": 3,
+        "status": "ok"
+      },
+      "questie": {
+        "complete": 3,
+        "journey": 2,
+        "status": "ok"
+      },
+      "slug": "testa-shaman",
+      "surname": "Shaman",
+      "wayscribe": {
+        "legacy_done": 2,
+        "mounts": 1,
+        "status": "ok"
+      }
+    },
+    {
+      "craftmans": {
+        "diplomat": null,
+        "standing": null,
+        "status": "ok",
+        "writs": 0
+      },
+      "flb": {
+        "mismatch": false,
+        "off_specs": [],
+        "planned_main": null,
+        "planned_off_specs": [],
+        "spec": null,
+        "status": "missing",
+        "wish": []
+      },
+      "missing": {
+        "flb": "No ForeverLevelingBiS row for this character."
+      },
+      "name": "Testo",
+      "polestar": {
+        "last_guide": "forever/alliance/leveling",
+        "recent_guides": [
+          "forever/alliance/leveling"
+        ],
+        "started": 1,
+        "status": "ok"
+      },
+      "questie": {
+        "complete": 1,
+        "journey": 0,
+        "status": "ok"
+      },
+      "slug": "testo-druid",
+      "surname": "Druid",
+      "wayscribe": {
+        "legacy_done": 1,
+        "mounts": 0,
+        "status": "ok"
+      }
+    }
+  ],
+  "date": "2026-11-27",
+  "format": "waypoint-addon-integrations",
+  "pc_reason": null,
+  "pc_status": "ok",
+  "schema_version": 1,
+  "sources": [
+    {
+      "addon": "ForeverLevelingBiS",
+      "bytes": 404,
+      "file": "SavedVariables/ForeverLevelingBiS.lua",
+      "modified_ct": "2026-11-23 03:09 CT",
+      "sha256": "a4ebe2b7624077ec8730b5fd367f4990f9a5e417840c66604ca661060fa85f77"
+    },
+    {
+      "addon": "Auctionator",
+      "bytes": 667,
+      "file": "SavedVariables/Auctionator.lua",
+      "modified_ct": "2026-11-23 03:09 CT",
+      "sha256": "89b598846f0e4c6430d8b849be6977ba528e7ef5b72b104ff615a7fca225602a"
+    },
+    {
+      "addon": "Questie",
+      "bytes": 437,
+      "file": "SavedVariables/Questie.lua",
+      "modified_ct": "2026-11-23 03:09 CT",
+      "sha256": "2aeeffe1d1a8ffaf26202a8da9a4caaeffdbc53b7c672d1d22b15ee207837713"
+    },
+    {
+      "addon": "CraftmansHelper",
+      "bytes": 451,
+      "file": "SavedVariables/CraftmansHelper.lua",
+      "modified_ct": "2026-11-23 03:09 CT",
+      "sha256": "c85d43973d2172a4ef4d7cf8f94e4454d33b20a43e7765486807ff393bc90a72"
+    },
+    {
+      "addon": "Wayscribe",
+      "bytes": 323,
+      "file": "SavedVariables/Wayscribe.lua (per-character)",
+      "modified_ct": "2026-11-23 03:09 CT",
+      "sha256": "21b7b28e3a698e6cf16edbd7a9aef0b5e53f89850d5c2ee2d8529e0f285a553a"
+    },
+    {
+      "addon": "Polestar",
+      "bytes": 377,
+      "file": "SavedVariables/Polestar.lua (per-character)",
+      "modified_ct": "2026-11-23 03:09 CT",
+      "sha256": "e4767fd091f5f1152737fd051766412f8314546ea61faaf3f54287b5457067f4"
+    },
+    {
+      "addon": "Wayscribe",
+      "bytes": 132,
+      "file": "SavedVariables/Wayscribe.lua (per-character)",
+      "modified_ct": "2026-11-23 03:09 CT",
+      "sha256": "8d681473607f12860528615828b8e6c555f8917548048df84c9010553718e19c"
+    },
+    {
+      "addon": "Polestar",
+      "bytes": 139,
+      "file": "SavedVariables/Polestar.lua (per-character)",
+      "modified_ct": "2026-11-23 03:09 CT",
+      "sha256": "7290220e8377ab2034116e194a7cef38472e03209647404b5841b514b2fa18ab"
+    }
+  ],
+  "timezone": "America/Chicago",
+  "warnings": []
+}

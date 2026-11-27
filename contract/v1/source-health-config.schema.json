@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "waypoint/contract/v1/source-health-config.schema.json",
+  "title": "waypoint-source-health-config v1",
+  "description": "T-011 box config (config/source_health.json): repo files that pin a client build, and the addon version each SavedVariables parser was last verified against.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "schema_version",
+    "catalog_manifest_url",
+    "pinned_builds",
+    "parsers"
+  ],
+  "properties": {
+    "format": {
+      "const": "waypoint-source-health-config"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "note": {
+      "type": "string"
+    },
+    "catalog_manifest_url": {
+      "const": "https://warcraftforever.com/api/data/v1/manifest"
+    },
+    "pinned_builds": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "file",
+          "field",
+          "fix"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "pattern": "^(?!/)(?!.*\\.\\.)[A-Za-z0-9_./-]+\\.json$"
+          },
+          "field": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_]+$"
+          },
+          "fix": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        }
+      }
+    },
+    "parsers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "addon",
+          "names",
+          "used_by",
+          "version_source",
+          "verified_version",
+          "verified_on",
+          "basis"
+        ],
+        "properties": {
+          "addon": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]+$"
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          "used_by": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "version_source": {
+            "enum": [
+              "addonwell",
+              "wayscribe_meta"
+            ]
+          },
+          "verified_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "verified_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "basis": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        }
+      }
+    }
+  }
+}

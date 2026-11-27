@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "waypoint/contract/v1/source-health-pc.schema.json",
+  "title": "waypoint-source-health-pc v1",
+  "description": "T-011 PC digest printed by scripts/pc/source-health-collect.ps1 (read-only). Addonwell changes\\<job>.json: created + id/name/from_version/to_version per entry only (no notes, urls or *.brief.json). Wayscribe: meta.clientBuild / interface / addonVersion per character folder. No paths, no account folder, no GUIDs.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "schema_version",
+    "addonwell",
+    "wayscribe"
+  ],
+  "properties": {
+    "format": {
+      "const": "waypoint-source-health-pc"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "addonwell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "files"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "missing"
+          ]
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "job",
+              "created",
+              "unreadable",
+              "entries"
+            ],
+            "properties": {
+              "job": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,80}$"
+              },
+              "created": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 40
+              },
+              "unreadable": {
+                "type": "boolean"
+              },
+              "entries": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "name",
+                    "from_version",
+                    "to_version"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "from_version": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "to_version": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "wayscribe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "saves"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "missing"
+          ]
+        },
+        "saves": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "character",
+              "clientBuild",
+              "interface",
+              "addonVersion",
+              "unreadable"
+            ],
+            "properties": {
+              "character": {
+                "type": "string",
+                "pattern": "^[^\\\\/.\\s-]+-[^\\\\/.\\s-]+$",
+                "maxLength": 80
+              },
+              "clientBuild": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^\\d{1,9}$"
+              },
+              "interface": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 999999
+              },
+              "addonVersion": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 40
+              },
+              "unreadable": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
