@@ -1024,15 +1024,24 @@ FILE_SCENARIOS = """<script>
   var out = {};
   var app = document.getElementById('app');
   var input = document.getElementById('file-input');
-  var Real = window.FileReader, done = 0;
+  // Event-driven waits (no polling timers), so waiting on real file I/O does
+  // not burn Chrome's virtual-time budget.
+  var Real = window.FileReader, done = 0, waiters = [];
+  function settle() {
+    // Take the due waiters out before calling them; a callback may add more.
+    var due = waiters.filter(function (w) { return done >= w.k; });
+    waiters = waiters.filter(function (w) { return done < w.k; });
+    due.forEach(function (w) { w.cb(); });
+  }
   window.FileReader = function () {
     var r = new Real();
-    r.addEventListener('loadend', function () { setTimeout(function () { done += 1; }, 0); });
+    // loadend fires after the page's own load handler has rendered.
+    r.addEventListener('loadend', function () { done += 1; settle(); });
     return r;
   };
   function n(id) { return app.querySelectorAll('[data-testid="' + id + '"]').length; }
   function has(s) { return app.textContent.indexOf(s) !== -1; }
-  function waitReads(k, cb) { (function poll() { if (done >= k) { cb(); return; } setTimeout(poll, 10); })(); }
+  function waitReads(k, cb) { waiters.push({ k: k, cb: cb }); settle(); }
   function file(text, name) { return new File([text], name, { type: 'application/json' }); }
   function pick(f) {
     var dt = new DataTransfer();
