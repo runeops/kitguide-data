@@ -16,7 +16,7 @@ Branch: `ledger/t-011-source-health-tripwire` off `origin/main` (`e9fe2e7`), wor
 3. **Headline `no_data` / unreadable SavedVariables.** From the daily snapshot (`--snapshot`, v3, or v4 once T-007 lands), the addon report (`--addons-json`) and recent snapshots (`--history`): `pc_status` `no_data`/`offline` is an error with its reason and the run of bad days ("4 days in a row since …"); unavailable sections, `*_unreadable` addon warnings, a non-ok Auctionator status and an addon missing for every tracked character are warnings; per-character gaps and earlier bad days in the 7-day window are info.
 4. **PC collection** without changing the zip: `scripts/pc/source-health-collect.ps1`, a read-only PowerShell 5.1/7 script that prints one `waypoint-source-health-pc` v1 document (Addonwell change entries + Wayscribe meta per character folder; no paths, no account folder). Ledger dry-ran it on the PC 2026-11-27 (PowerShell 5.1, read-only).
 
-Output: `waypoint-source-health` v1 (`contract/v1/source-health.schema.json`), `status` `ok`/`warn`/`error` (worst headline level; info never raises it), `headline[]` sorted error → warn → info, plus `parsers`, `builds`, `savedvariables`, `inputs` (file names + sha256 only). `--print-lines` for the report, JSON otherwise; `--out DIR` writes `<date>.json` (unchanged content is not rewritten). No wall clock.
+Output: `waypoint-source-health` v1 (`contract/v1/source-health.schema.json`), `status` `ok`/`warn`/`error` (worst headline level; info never raises it), `headline[]` sorted error → warn → info, plus `parsers`, `builds`, `savedvariables`, `inputs` (file names + sha256 only). `--print-lines` for the report, JSON otherwise; `--out DIR` writes `source-health-<date>.json` (unchanged content is not rewritten; refused when it would overwrite an input or is the `--history` folder). No wall clock.
 
 ## Out of scope
 Degrading the v4 daily snapshot's exit 2 on an unknown Wayscribe schema (Fable #2 "related fix"; separate ticket after T-007 merges). Bundling the collector into the PC zip (would conflict with T-007's bundle change; possible follow-up). Editing `config/gear.json` or rebuilding the item cache (Nathan/Waypoint decision; this ticket only flags it). Any Addonwell change.
@@ -24,11 +24,17 @@ Degrading the v4 daily snapshot's exit 2 on an unknown Wayscribe schema (Fable #
 ## Acceptance criteria
 - Test first; synthetic fixtures only; temp dirs; no network in tests.
 - Fail closed (exit 2, nothing on stdout) on malformed changes files, digest, manifest, snapshot, addon report, history file, pinned file or config, on a symlinked or oversized changes file, and on any path argument with a credential/config name (`auth.json`, `Config.wtf`, `config-cache.wtf`, `.codex`, `cap_sid`, `.sandbox-secrets`, token/secret/credential).
-- Missing sources are `unknown` (info), never failures and never zeros.
+- Missing sources are `unknown`, never failures and never zeros: a missing `--pc-json` / `--catalog-manifest` is info; a missing `--snapshot` / `--addons-json` / `--history` (or today's file in it) is a warning; no SavedVariables evidence at all is a warning, so the status is never `ok` without it.
 - Full suite passes in `/workspace/venvs/waypoint-test`, system python3 and the Python 3.12 PC subset; `build_pc_bundle.py --check` OK with the zip unchanged.
 
 ## Data and safety rules
 Read-only on Nathan's PC, and only `changes\*.json` (never `*.brief.json`) in Addonwell's app-data folder and `Wayscribe.lua` in tracked character folders. Never open credential/config files. No secrets, GUIDs, account folder names or PC paths in code, fixtures, docs or output. Public manifest only; no Blizzard credentials. `waypoint.db` untouched. No gameplay automation.
+
+## Review fixes (Sentinel, `research/reviews/2026-11-27-T-011.md`)
+- Collector reads tracked characters only (`--print-collector` fills `$Characters` from the roster); an untracked save in the digest is exit 2. `Set-StrictMode`, single flat `meta` block, symlinked/oversized changes files surface as unreadable, changes dir as a symlink fails.
+- Missing named inputs are unknown (see acceptance criteria); UTF-16 BOM digests are read; `--out` cannot overwrite inputs; any unexpected exception (deep JSON, truncated download, bad encoding) is exit 2 with nothing on stdout.
+- No-data streak follows the run past the 7-day window (up to 366 days); a missing day ends it as "at least N"; today missing from `--history` counts as missing. Earlier bad days are listed outside the current run.
+- Wayscribe version = the newest-build tracked save's `addonVersion` (stale saves on older versions no longer warn). Other addon-report warnings show as info.
 
 ## Review
 Sentinel cross-model review (Fable + Astra). Waypoint then sends Nathan a card: merge / changes / drop. Only Nathan merges. No force-push or history rewrite. Ledger leaves pushing to Waypoint.

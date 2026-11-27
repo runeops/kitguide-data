@@ -244,7 +244,7 @@ class AddonUpdateWatch(Base):
     def test_wayscribe_version_drift_from_meta(self):
         doc = load(PC)
         for s in doc["wayscribe"]["saves"]:
-            if s["character"] == "Testo-Druid":
+            if s["character"] == "Testa-Shaman":  # the newest save (highest clientBuild) decides
                 s["addonVersion"] = "0.2.0"
         out = self.ok("--pc-json", self.path("pc.json", doc))
         ws = self.parser(out, "Wayscribe")
@@ -271,7 +271,7 @@ class AddonUpdateWatch(Base):
         args = ("--pc-json", self.path("pc.json", doc), "--config", self.path("source_health.json", cfg))
         out = self.ok(*args)
         self.assertEqual(self.parser(out, "Wayscribe")["status"], "verified")
-        self.assertNotIn("parser_unverified_after_update", self.codes(out))
+        self.assertFalse([h for h in out["headline"] if h["source"] == "Wayscribe"])
         stale = next(h for h in out["headline"] if h["code"] == "wayscribe_save_stale")
         self.assertIn("0.1.1", stale["text"])
         # The newest save moving past the verified version still warns.

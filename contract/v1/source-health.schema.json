@@ -227,8 +227,7 @@
           "required": [
             "status",
             "build",
-            "characters",
-            "ignored_saves"
+            "characters"
           ],
           "properties": {
             "status": {
@@ -244,10 +243,6 @@
                 "null"
               ],
               "pattern": "^\\d{1,9}$"
-            },
-            "ignored_saves": {
-              "type": "integer",
-              "minimum": 0
             },
             "characters": {
               "type": "array",
@@ -394,7 +389,8 @@
                 "window_days",
                 "bad_days",
                 "missing_days",
-                "streak"
+                "streak",
+                "streak_at_least"
               ],
               "properties": {
                 "window_days": {
@@ -434,6 +430,9 @@
                 "streak": {
                   "type": "integer",
                   "minimum": 0
+                },
+                "streak_at_least": {
+                  "type": "boolean"
                 }
               }
             }
@@ -461,7 +460,9 @@
               "snapshot",
               "addons_json",
               "config",
-              "tracked_characters"
+              "tracked_characters",
+              "history_snapshot",
+              "pinned_build"
             ]
           },
           "file": {

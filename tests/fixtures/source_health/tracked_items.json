@@ -1,0 +1,7 @@
+{
+  "format": "waypoint-tracked-items",
+  "schema_version": 1,
+  "items": [
+    {"item_id": 8170, "name": "Rugged Leather", "targets": [{"character": "Testa Shaman", "goal": 10, "note": "Synthetic goal."}]}
+  ]
+}

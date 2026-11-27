@@ -83,11 +83,11 @@
     "sha256": "15b98f8270ca36e386de6351b2bd856cbe8a3451226f26b233c157013795f515"
   },
   "tracked_items_config": {
-    "file": "tracked_items.json (default)",
+    "file": "tracked_items.json",
     "item_ids": [
       8170
     ],
-    "sha256": "49838f3e410393b1edc22848d39a0e7c68317a396e7e81e7185689b90899e0b2"
+    "sha256": "1f80c695e444fcde709c7742e08f384dd90056c4d6e53ee0b10ac1f0bbeca725"
   },
   "warnings": []
 }
