@@ -1,0 +1,45 @@
+{
+  "characters": [
+    {
+      "class": null,
+      "faction": null,
+      "first_seen": null,
+      "id": 7,
+      "name": "Testn",
+      "nickname": null,
+      "owner": "Nathan",
+      "race": null,
+      "region": "us",
+      "slug": "testn",
+      "surname": null
+    }
+  ],
+  "guildmate_synergy": [],
+  "latest_snapshots": [
+    {
+      "attunement": null,
+      "character_id": 7,
+      "class": null,
+      "gold_copper": null,
+      "ilvl": null,
+      "last_login_ct": null,
+      "legacy_count": null,
+      "legacy_ids": null,
+      "level": null,
+      "name": "Testn",
+      "owner": "Nathan",
+      "professions": null,
+      "slug": "testn",
+      "source": "armory",
+      "surname": null,
+      "taken_at": "2026-11-26 21:00:00"
+    }
+  ],
+  "professions": [],
+  "schema_version": 2,
+  "trends": [],
+  "weekly_items": {
+    "entries": [],
+    "watched": []
+  }
+}

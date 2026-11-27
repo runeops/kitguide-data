@@ -1,0 +1,525 @@
+{
+  "characters": [
+    {
+      "class": "Shaman",
+      "faction": "Alliance",
+      "first_seen": "2026-11-01 09:00:00",
+      "id": 1,
+      "name": "Testa",
+      "nickname": null,
+      "owner": "Nathan",
+      "race": "Dwarf",
+      "region": "us",
+      "slug": "testa-ember",
+      "surname": "Ember"
+    },
+    {
+      "class": "Warrior",
+      "faction": "Alliance",
+      "first_seen": "2026-11-02 09:00:00",
+      "id": 2,
+      "name": "Testb",
+      "nickname": "Tank",
+      "owner": "Nathan",
+      "race": "Human",
+      "region": "us",
+      "slug": "testb-stone",
+      "surname": "Stone"
+    },
+    {
+      "class": "Druid",
+      "faction": "Alliance",
+      "first_seen": "2026-11-25 09:00:00",
+      "id": 3,
+      "name": "Testc",
+      "nickname": null,
+      "owner": "Nathan",
+      "race": "Night Elf",
+      "region": "us",
+      "slug": "testc-willow",
+      "surname": "Willow"
+    },
+    {
+      "class": "Warrior",
+      "id": 4,
+      "name": "Testg",
+      "owner": "guildmate",
+      "region": "us",
+      "slug": "testg-guildmate",
+      "surname": "Guildmate"
+    },
+    {
+      "class": "Mage",
+      "id": 5,
+      "name": "Testh",
+      "owner": "guildmate",
+      "region": "us",
+      "slug": "testh-guildmate",
+      "surname": "Guildmate"
+    }
+  ],
+  "guildmate_synergy": [
+    {
+      "attunement": {
+        "chain": "alliance",
+        "last_step": {
+          "id": 6501,
+          "name": "The Dragon's Eye",
+          "unverified": false
+        },
+        "steps_done": 16,
+        "total": 16
+      },
+      "character_id": 4,
+      "class": "Warrior",
+      "ilvl": 50,
+      "last_login_ct": "2026-11-26 08:10 CT",
+      "level": 58,
+      "name": "Testg",
+      "professions": [
+        {
+          "kind": "primaries",
+          "max": 300,
+          "name": "Leatherworking",
+          "skill": 280
+        },
+        {
+          "kind": "primaries",
+          "max": 300,
+          "name": "Skinning",
+          "skill": 300
+        }
+      ],
+      "same_class_as_nathan": true,
+      "shared_professions": [
+        {
+          "guildmate_skill": 280,
+          "nathan_slugs": [
+            "testa-ember"
+          ],
+          "profession": "Leatherworking"
+        },
+        {
+          "guildmate_skill": 300,
+          "nathan_slugs": [
+            "testa-ember"
+          ],
+          "profession": "Skinning"
+        }
+      ],
+      "slug": "testg-guildmate",
+      "surname": "Guildmate"
+    },
+    {
+      "attunement": null,
+      "character_id": 5,
+      "class": "Mage",
+      "ilvl": null,
+      "last_login_ct": null,
+      "level": 41,
+      "name": "Testh",
+      "professions": [],
+      "same_class_as_nathan": false,
+      "shared_professions": [],
+      "slug": "testh-guildmate",
+      "surname": "Guildmate"
+    }
+  ],
+  "latest_snapshots": [
+    {
+      "attunement": {
+        "chain": "alliance",
+        "last_step": {
+          "id": 4183,
+          "name": "The True Masters",
+          "unverified": true
+        },
+        "steps_done": 5,
+        "total": 16
+      },
+      "character_id": 1,
+      "class": "Shaman",
+      "gold_copper": 1234567,
+      "ilvl": 52,
+      "last_login_ct": "2026-11-26 11:40 CT",
+      "legacy_count": 3,
+      "legacy_ids": [
+        61001,
+        61002,
+        61005
+      ],
+      "level": 57,
+      "name": "Testa",
+      "owner": "Nathan",
+      "professions": [
+        {
+          "kind": "primaries",
+          "max": 225,
+          "name": "Leatherworking",
+          "recipes": 40,
+          "skill": 225
+        },
+        {
+          "kind": "primaries",
+          "max": 300,
+          "name": "Skinning",
+          "recipes": 0,
+          "skill": 294
+        },
+        {
+          "kind": "secondaries",
+          "max": 225,
+          "name": "Cooking",
+          "recipes": 12,
+          "skill": 150
+        }
+      ],
+      "slug": "testa-ember",
+      "source": "blizzard-api",
+      "surname": "Ember",
+      "taken_at": "2026-11-26 18:00:00"
+    },
+    {
+      "attunement": {
+        "chain": "alliance",
+        "last_step": {
+          "id": 4224,
+          "name": "The True Masters",
+          "unverified": false
+        },
+        "steps_done": 9,
+        "total": 16
+      },
+      "character_id": 2,
+      "class": "Warrior",
+      "gold_copper": 98765400,
+      "ilvl": 61,
+      "last_login_ct": "2026-11-25 21:05 CT",
+      "legacy_count": 1,
+      "legacy_ids": [
+        61001
+      ],
+      "level": 60,
+      "name": "Testb",
+      "owner": "Nathan",
+      "professions": [
+        {
+          "kind": "primaries",
+          "max": 300,
+          "name": "Blacksmithing",
+          "recipes": 88,
+          "skill": 300
+        },
+        {
+          "kind": "primaries",
+          "max": 300,
+          "name": "Mining",
+          "recipes": 3,
+          "skill": 300
+        }
+      ],
+      "slug": "testb-stone",
+      "source": "blizzard-api",
+      "surname": "Stone",
+      "taken_at": "2026-11-26 18:00:00"
+    },
+    {
+      "attunement": null,
+      "character_id": 3,
+      "class": "Druid",
+      "gold_copper": null,
+      "ilvl": null,
+      "last_login_ct": null,
+      "legacy_count": null,
+      "legacy_ids": null,
+      "level": 23,
+      "name": "Testc",
+      "owner": "Nathan",
+      "professions": null,
+      "slug": "testc-willow",
+      "source": "armory",
+      "surname": "Willow",
+      "taken_at": "2026-11-26T20:15:00Z"
+    },
+    {
+      "attunement": {
+        "chain": "alliance",
+        "last_step": {
+          "id": 6501,
+          "name": "The Dragon's Eye",
+          "unverified": false
+        },
+        "steps_done": 16,
+        "total": 16
+      },
+      "character_id": 4,
+      "class": "Warrior",
+      "ilvl": 50,
+      "last_login_ct": "2026-11-26 08:10 CT",
+      "level": 58,
+      "name": "Testg",
+      "owner": "guildmate",
+      "professions": [
+        {
+          "kind": "primaries",
+          "max": 300,
+          "name": "Leatherworking",
+          "recipes": 60,
+          "skill": 280
+        },
+        {
+          "kind": "primaries",
+          "max": 300,
+          "name": "Skinning",
+          "recipes": 0,
+          "skill": 300
+        }
+      ],
+      "slug": "testg-guildmate",
+      "source": "blizzard-api",
+      "surname": "Guildmate",
+      "taken_at": "2026-11-26 18:00:00"
+    },
+    {
+      "attunement": null,
+      "character_id": 5,
+      "class": "Mage",
+      "ilvl": null,
+      "last_login_ct": null,
+      "level": 41,
+      "name": "Testh",
+      "owner": "guildmate",
+      "professions": null,
+      "slug": "testh-guildmate",
+      "source": "blizzard-api",
+      "surname": "Guildmate",
+      "taken_at": "2026-11-26 18:00:00"
+    }
+  ],
+  "professions": [
+    {
+      "character_id": 1,
+      "kind": "primaries",
+      "max": 225,
+      "name": "Leatherworking",
+      "owner": "Nathan",
+      "recipes": 40,
+      "skill": 225,
+      "slug": "testa-ember"
+    },
+    {
+      "character_id": 1,
+      "kind": "primaries",
+      "max": 300,
+      "name": "Skinning",
+      "owner": "Nathan",
+      "recipes": 0,
+      "skill": 294,
+      "slug": "testa-ember"
+    },
+    {
+      "character_id": 1,
+      "kind": "secondaries",
+      "max": 225,
+      "name": "Cooking",
+      "owner": "Nathan",
+      "recipes": 12,
+      "skill": 150,
+      "slug": "testa-ember"
+    },
+    {
+      "character_id": 2,
+      "kind": "primaries",
+      "max": 300,
+      "name": "Blacksmithing",
+      "owner": "Nathan",
+      "recipes": 88,
+      "skill": 300,
+      "slug": "testb-stone"
+    },
+    {
+      "character_id": 2,
+      "kind": "primaries",
+      "max": 300,
+      "name": "Mining",
+      "owner": "Nathan",
+      "recipes": 3,
+      "skill": 300,
+      "slug": "testb-stone"
+    },
+    {
+      "character_id": 4,
+      "kind": "primaries",
+      "max": 300,
+      "name": "Leatherworking",
+      "owner": "guildmate",
+      "recipes": 60,
+      "skill": 280,
+      "slug": "testg-guildmate"
+    },
+    {
+      "character_id": 4,
+      "kind": "primaries",
+      "max": 300,
+      "name": "Skinning",
+      "owner": "guildmate",
+      "recipes": 0,
+      "skill": 300,
+      "slug": "testg-guildmate"
+    }
+  ],
+  "schema_version": 2,
+  "trends": [
+    {
+      "character_id": 1,
+      "owner": "Nathan",
+      "points": [
+        {
+          "gold_copper": 800000,
+          "ilvl": 45,
+          "level": 52,
+          "snapshot_id": 1,
+          "source": "armory",
+          "taken_at": "2026-11-20 00:00:00"
+        },
+        {
+          "gold_copper": 1000000,
+          "ilvl": 49,
+          "level": 55,
+          "snapshot_id": 4,
+          "source": "blizzard-api",
+          "taken_at": "2026-11-23 12:00:00"
+        },
+        {
+          "gold_copper": 1234567,
+          "ilvl": 52,
+          "level": 57,
+          "snapshot_id": 9,
+          "source": "blizzard-api",
+          "taken_at": "2026-11-26 18:00:00"
+        }
+      ],
+      "slug": "testa-ember"
+    },
+    {
+      "character_id": 2,
+      "owner": "Nathan",
+      "points": [
+        {
+          "gold_copper": 90000000,
+          "ilvl": 58,
+          "level": 60,
+          "snapshot_id": 2,
+          "source": "blizzard-api",
+          "taken_at": "2026-11-22 18:00:00"
+        },
+        {
+          "gold_copper": 98765400,
+          "ilvl": 61,
+          "level": 60,
+          "snapshot_id": 10,
+          "source": "blizzard-api",
+          "taken_at": "2026-11-26 18:00:00"
+        }
+      ],
+      "slug": "testb-stone"
+    },
+    {
+      "character_id": 3,
+      "owner": "Nathan",
+      "points": [
+        {
+          "gold_copper": null,
+          "ilvl": null,
+          "level": 23,
+          "snapshot_id": 12,
+          "source": "armory",
+          "taken_at": "2026-11-26T20:15:00Z"
+        }
+      ],
+      "slug": "testc-willow"
+    },
+    {
+      "character_id": 4,
+      "owner": "guildmate",
+      "points": [
+        {
+          "ilvl": 50,
+          "level": 58,
+          "snapshot_id": 11,
+          "source": "blizzard-api",
+          "taken_at": "2026-11-26 18:00:00"
+        }
+      ],
+      "slug": "testg-guildmate"
+    }
+  ],
+  "weekly_items": {
+    "entries": [
+      {
+        "character_id": 1,
+        "detail": null,
+        "id": 1,
+        "item": "Pix Xizzix",
+        "recorded_at": "2026-11-19 12:00:00",
+        "reset_week": "2026-11-17",
+        "slug": "testa-ember",
+        "status": "done"
+      },
+      {
+        "character_id": 1,
+        "detail": "needs attunement",
+        "id": 4,
+        "item": "Onyxia's Lair",
+        "recorded_at": "2026-11-26 12:00:00",
+        "reset_week": "2026-11-24",
+        "slug": "testa-ember",
+        "status": "pending"
+      },
+      {
+        "character_id": 1,
+        "detail": " ",
+        "id": 3,
+        "item": "Pix Xizzix",
+        "recorded_at": "2026-11-25 12:00:00",
+        "reset_week": "2026-11-24",
+        "slug": "testa-ember",
+        "status": "done"
+      },
+      {
+        "character_id": 2,
+        "detail": "7/10 bosses",
+        "id": 2,
+        "item": "Molten Core",
+        "recorded_at": "2026-11-25 22:00:00",
+        "reset_week": "2026-11-24",
+        "slug": "testb-stone",
+        "status": "saved"
+      },
+      {
+        "character_id": 2,
+        "detail": null,
+        "id": 5,
+        "item": "Zul'Gurub",
+        "recorded_at": "2026-11-26 09:00:00",
+        "reset_week": "2026-11-24",
+        "slug": "testb-stone",
+        "status": "open"
+      }
+    ],
+    "watched": [
+      {
+        "added_at": "2026-11-22 08:00:00",
+        "item_id": 123,
+        "name": "Test Item",
+        "reason": "watch"
+      },
+      {
+        "added_at": "2026-11-24 10:30:00",
+        "item_id": 4567,
+        "name": "Test Pattern: Fake Cloak",
+        "reason": "leatherworking upgrade"
+      }
+    ]
+  }
+}
