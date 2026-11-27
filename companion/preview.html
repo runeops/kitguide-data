@@ -950,7 +950,8 @@
   function professionView(p) {
     var name = str(p.name) || 'Unknown profession';
     var state = 'unknown';
-    if (isNum(p.skill) && isNum(p.max)) {
+    // max 0 (or less) is not a real rank cap: state stays unknown.
+    if (isNum(p.skill) && isNum(p.max) && p.max > 0) {
       if (p.skill >= p.max) state = p.max < SKILL_CAP ? 'cap' : 'max';
       else state = p.max - p.skill <= NEAR_CAP_POINTS ? 'near' : 'ok';
     }
