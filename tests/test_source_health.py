@@ -6,7 +6,8 @@ ignored), the PC digest printed by scripts/pc/source-health-collect.ps1, a trimm
 Warcraft Forever manifest, and v3 daily snapshots / v1 addon reports generated from
 other synthetic fixtures (regen.sh). Temp dirs only; no network, no waypoint.db.
 """
-import copy, hashlib, io, json, os, re, shutil, sys, tempfile, unittest
+import copy, hashlib, io, json, os, re, shutil, sys, tempfile, unittest, urllib.request
+from datetime import date as _d, timedelta
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
@@ -245,13 +246,56 @@ class AddonUpdateWatch(Base):
         for s in doc["wayscribe"]["saves"]:
             if s["character"] == "Testo-Druid":
                 s["addonVersion"] = "0.2.0"
-            if s["character"] == "Other-Alt":  # not tracked: ignored
-                s["addonVersion"] = "9.9.9"
         out = self.ok("--pc-json", self.path("pc.json", doc))
         ws = self.parser(out, "Wayscribe")
         self.assertEqual((ws["status"], ws["from_version"], ws["to_version"], ws["version_source"]),
                          ("unverified_after_update", "0.1.1", "0.2.0", "wayscribe_meta"))
-        self.assertNotIn("9.9.9", json.dumps(out))
+
+    def test_untracked_save_in_digest_fails_closed(self):
+        doc = load(PC)
+        doc["wayscribe"]["saves"].append({"character": "Other-Alt", "clientBuild": "71037", "interface": 16001,
+                                          "addonVersion": "0.1.1", "unreadable": False})
+        err = self.refused("--pc-json", self.path("pc.json", doc))
+        self.assertIn("untracked", err)
+        self.assertNotIn("Other-Alt", err)
+
+    def test_stale_older_wayscribe_version_is_not_a_warning(self):
+        # m4: re-verified at 0.2.0; a character not logged in since still has 0.1.1 (older build).
+        cfg = load(os.path.join(ROOT, "config", "source_health.json"))
+        for p in cfg["parsers"]:
+            if p["addon"] == "Wayscribe":
+                p["verified_version"] = "0.2.0"
+        doc = load(PC)
+        for s in doc["wayscribe"]["saves"]:
+            s["addonVersion"] = "0.2.0" if s["character"] == "Testa-Shaman" else "0.1.1"
+        args = ("--pc-json", self.path("pc.json", doc), "--config", self.path("source_health.json", cfg))
+        out = self.ok(*args)
+        self.assertEqual(self.parser(out, "Wayscribe")["status"], "verified")
+        self.assertNotIn("parser_unverified_after_update", self.codes(out))
+        stale = next(h for h in out["headline"] if h["code"] == "wayscribe_save_stale")
+        self.assertIn("0.1.1", stale["text"])
+        # The newest save moving past the verified version still warns.
+        for s in doc["wayscribe"]["saves"]:
+            if s["character"] == "Testa-Shaman":
+                s["addonVersion"] = "0.2.1"
+        out = self.ok("--pc-json", self.path("pc.json", doc), "--config", self.path("source_health.json", cfg))
+        ws = self.parser(out, "Wayscribe")
+        self.assertEqual((ws["status"], ws["to_version"]), ("unverified_after_update", "0.2.1"))
+
+    def test_summer_created_converts_to_cdt(self):
+        d = os.path.join(self.tmp, "summer")
+        os.makedirs(d)
+        dump(os.path.join(d, "j.json"), {"created": "2026-07-04T17:00:00+00:00", "entries": [
+            {"name": "Mastercraft", "from_version": "v2.1.3", "to_version": "v2.2.0"}]})
+        self.assertEqual(self.parser(self.ok("--changes-dir", d), "Mastercraft")["changed_ct"], "2026-07-04 12:00 CT")
+
+    def test_no_changes_parsers_get_one_info_line(self):
+        d = os.path.join(self.tmp, "empty")
+        os.makedirs(d)
+        doc = self.ok("--changes-dir", d)
+        line = next(h for h in doc["headline"] if h["code"] == "parser_no_changes")
+        self.assertEqual(line["level"], "info")
+        self.assertIn("Mastercraft", line["text"])
 
 
 class ClientBuildTripwire(Base):
@@ -278,7 +322,8 @@ class ClientBuildTripwire(Base):
         self.pin("1.60.1.71139", "1.60.1.71139")
         doc = self.ok("--catalog-manifest", MANIFEST, "--pc-json", PC)
         cl = doc["builds"]["client"]
-        self.assertEqual((cl["status"], cl["build"], cl["ignored_saves"]), ("match", "71139", 1))
+        self.assertEqual((cl["status"], cl["build"]), ("match", "71139"))
+        self.assertNotIn("ignored_saves", cl)
         chars = {c["character"]: c for c in cl["characters"]}
         self.assertEqual(set(chars), {"testa-shaman", "testo-druid"})
         self.assertEqual(chars["testa-shaman"]["status"], "current")
@@ -311,7 +356,8 @@ class ClientBuildTripwire(Base):
 
     def test_unreadable_wayscribe_meta_warns(self):
         doc = load(PC)
-        doc["wayscribe"]["saves"][1].update(unreadable=True, clientBuild=None, interface=None, addonVersion=None)
+        next(x for x in doc["wayscribe"]["saves"] if x["character"] == "Testa-Shaman").update(
+            unreadable=True, clientBuild=None, interface=None, addonVersion=None)
         out = self.ok("--catalog-manifest", MANIFEST, "--pc-json", self.path("pc.json", doc))
         chars = {c["character"]: c for c in out["builds"]["client"]["characters"]}
         self.assertEqual(chars["testa-shaman"]["status"], "unreadable")
@@ -352,9 +398,9 @@ class ClientBuildTripwire(Base):
     def test_redirect_off_host_is_refused(self):
         h = sh.SameHostRedirects()
         req = mock.Mock(full_url="https://warcraftforever.com/api/data/v1/manifest")
-        with self.assertRaises(Exception):
+        with self.assertRaises(sh.SourceHealthError):
             h.redirect_request(req, None, 302, "Found", {}, "https://evil.example/manifest")
-        with self.assertRaises(Exception):
+        with self.assertRaises(sh.SourceHealthError):
             h.redirect_request(req, None, 302, "Found", {}, "http://warcraftforever.com/api/data/v1/manifest")
 
 
@@ -484,7 +530,8 @@ class CliAndSafety(Base):
         for leak in (self.tmp, FIX, ROOT, "Other-Alt", "notes", "example.invalid", "0000000000000000000000000000000b"):
             self.assertNotIn(leak, text)
         self.assertEqual({i["kind"] for i in doc["inputs"]},
-                         {"pc_json", "catalog_manifest", "snapshot", "addons_json", "config", "tracked_characters"})
+                         {"pc_json", "catalog_manifest", "snapshot", "addons_json", "config", "tracked_characters",
+                          "history_snapshot", "pinned_build"})
         for i in doc["inputs"]:
             self.assertNotIn("/", i["file"])
         # Headline order: error, warn, info.
@@ -500,7 +547,8 @@ class CliAndSafety(Base):
                 p["verified_version"] = "1.14.0"
             if p["addon"] == "Auctionator":
                 p["verified_version"] = "354"
-        doc = self.ok("--pc-json", PC, "--catalog-manifest", MANIFEST, "--config", self.path("source_health.json", cfg))
+        doc = self.ok("--pc-json", PC, "--catalog-manifest", MANIFEST, "--addons-json", ADDONS,
+                      "--config", self.path("source_health.json", cfg))
         self.assertEqual(doc["status"], "ok", doc["headline"])
 
     def test_print_lines(self):
@@ -516,7 +564,7 @@ class CliAndSafety(Base):
         out_dir = os.path.join(self.tmp, "out")
         code, out, err = self.run_cli("--changes-dir", CHANGES, "--out", out_dir)
         self.assertEqual(code, 0, err)
-        path = os.path.join(out_dir, "2026-11-27.json")
+        path = os.path.join(out_dir, "source-health-2026-11-27.json")
         validate_or_raise(load(path), SCHEMA)
         os.utime(path, (1, 1))
         self.run_cli("--changes-dir", CHANGES, "--out", out_dir)
@@ -548,6 +596,233 @@ class CliAndSafety(Base):
         validate_or_raise(load(os.path.join(ROOT, "config", "source_health.json")), "v1/source-health-config.schema.json")
 
 
+class ReviewFixes(Base):
+    """Sentinel's T-011 review (research/reviews/2026-11-27-T-011.md): M2-M6 and m1-m11."""
+
+    def nodata(self, day):
+        doc = load(os.path.join(SNAPS, "2026-11-26.json"))
+        doc["date"] = day
+        return doc
+
+    def okday(self, day):
+        doc = load(os.path.join(SNAPS, "2026-11-27.json"))
+        doc["date"] = day
+        return doc
+
+    def hist(self, docs):
+        d = os.path.join(self.tmp, "hist")
+        os.makedirs(d, exist_ok=True)
+        for doc in docs:
+            dump(os.path.join(d, f"{doc['date']}.json"), doc)
+        return d
+
+    # M2: a named input that does not exist is unknown, not exit 2.
+    def test_missing_named_inputs_are_unknown(self):
+        gone = os.path.join(self.tmp, "gone")
+        cases = {"--pc-json": ("pc_json_missing", "info"), "--catalog-manifest": ("catalog_manifest_missing", "info"),
+                 "--snapshot": ("snapshot_missing", "warn"), "--addons-json": ("addons_missing", "warn"),
+                 "--history": ("history_missing", "warn")}
+        for flag, (code, level) in cases.items():
+            with self.subTest(flag):
+                doc = self.ok(flag, os.path.join(gone, "2026-11-27.json"))
+                self.assertIn(code, self.codes(doc, level))
+                self.assertNotIn(gone, json.dumps(doc))
+
+    def test_offline_pc_day_still_emits_block(self):
+        snap = self.nodata("2026-11-27")
+        snap.update(pc_status="offline", pc_reason="Input folder not found (--input).")
+        doc = self.ok("--pc-json", os.path.join(self.tmp, "no-digest.json"), "--catalog-build", "1.60.1.71139", "--snapshot", self.path("2026-11-27.json", snap))
+        self.assertEqual(doc["status"], "error")
+        self.assertIn("pc_offline", self.codes(doc, "error"))
+        self.assertEqual(doc["builds"]["client"]["status"], "unknown")
+
+    def test_existing_but_bad_inputs_still_fail_closed(self):
+        link = os.path.join(self.tmp, "2026-11-27.json")
+        os.symlink(os.path.join(SNAPS, "2026-11-27.json"), link)
+        self.refused("--snapshot", link)
+        self.refused("--snapshot", os.path.join(self.tmp, "auth.json"))
+
+    # M3: UTF-16 (PowerShell 5.1 `>`) and UTF-8 BOM digests are read; BOM-less UTF-16 is refused.
+    def test_pc_json_encodings(self):
+        with open(PC, encoding="utf-8") as fh:
+            text = fh.read()
+        want = self.parser(self.ok("--pc-json", PC), "CraftmansHelper")
+        for name, data in (("u16le.json", b"\xff\xfe" + text.encode("utf-16-le")),
+                           ("u16be.json", b"\xfe\xff" + text.encode("utf-16-be")),
+                           ("u8bom.json", b"\xef\xbb\xbf" + text.encode("utf-8"))):
+            with self.subTest(name):
+                p = os.path.join(self.tmp, name)
+                with open(p, "wb") as fh:
+                    fh.write(data)
+                self.assertEqual(self.parser(self.ok("--pc-json", p), "CraftmansHelper"), want)
+        p = os.path.join(self.tmp, "nobom.json")
+        with open(p, "wb") as fh:
+            fh.write(text.encode("utf-16-le"))
+        self.refused("--pc-json", p)
+
+    # M5: never OK without SavedVariables evidence.
+    def test_no_savedvariables_evidence_is_not_ok(self):
+        self.pin("1.60.1.71139", "1.60.1.71139")
+        doc = self.ok("--pc-json", PC, "--catalog-manifest", MANIFEST)
+        self.assertNotEqual(doc["status"], "ok")
+        self.assertIn("no_savedvariables_evidence", self.codes(doc, "warn"))
+        self.assertIn("snapshot_not_given", self.codes(doc, "info"))
+        self.assertIn("addons_not_given", self.codes(doc, "info"))
+        self.assertNotEqual(self.ok()["status"], "ok")
+
+    def test_history_without_today_counts_today_missing(self):
+        d = self.hist([self.okday("2026-11-26")])
+        doc = self.ok("--history", d)
+        h = doc["savedvariables"]["history"]
+        self.assertIn("2026-11-27", h["missing_days"])
+        self.assertIn("snapshot_today_missing", self.codes(doc, "warn"))
+        self.assertNotEqual(doc["status"], "ok")
+
+    def test_history_today_doc_gets_full_snapshot_lines(self):
+        d = self.hist([self.nodata("2026-11-26"), self.nodata("2026-11-27")])
+        doc = self.ok("--history", d)
+        first = doc["headline"][0]
+        self.assertEqual(first["code"], "pc_no_data")
+        self.assertIn("Mastercraft.lua", first["text"])  # status and reason kept
+        self.assertIn("2 days in a row", first["text"])
+
+    # M6: --out never overwrites an input.
+    def test_out_never_overwrites_an_input(self):
+        out_dir = os.path.join(self.tmp, "out")
+        os.makedirs(out_dir)
+        victim = os.path.join(out_dir, "source-health-2026-11-27.json")
+        dump(victim, load(os.path.join(SNAPS, "2026-11-27.json")))
+        before = open(victim, "rb").read()
+        self.refused("--snapshot", victim, "--out", out_dir)
+        self.assertEqual(open(victim, "rb").read(), before)
+        d = self.hist([self.okday("2026-11-27")])
+        self.refused("--history", d, "--out", d)
+        self.assertEqual(load(os.path.join(d, "2026-11-27.json"))["format"], "waypoint-daily-snapshot")
+
+    def test_out_in_snapshot_folder_keeps_the_snapshot(self):
+        d = self.hist([self.okday("2026-11-27")])
+        snap = os.path.join(d, "2026-11-27.json")
+        code, _, err = self.run_cli("--snapshot", snap, "--out", os.path.join(self.tmp, "hist2"))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(load(snap)["format"], "waypoint-daily-snapshot")
+        self.assertEqual(sorted(f for f in os.listdir(self.tmp) if f.startswith(".source-health")), [])
+
+    # m1: odd failures exit 2, no traceback.
+    def test_deeply_nested_json_exits_2(self):
+        p = os.path.join(self.tmp, "deep.json")
+        with open(p, "w") as fh:
+            fh.write("[" * 100000 + "]" * 100000)
+        self.refused("--pc-json", p)
+
+    def test_incomplete_read_is_a_fetch_failure(self):
+        import http.client
+
+        class Opener:
+            def open(self, req, timeout=None):
+                raise http.client.IncompleteRead(b"{")
+        with mock.patch.object(sh.urllib.request, "build_opener", lambda *a: Opener()):
+            with self.assertRaises(sh.SourceHealthError):
+                sh.http_get("https://warcraftforever.com/api/data/v1/manifest", 100)
+
+    def test_non_utf8_existing_out_file_is_replaced(self):
+        out_dir = os.path.join(self.tmp, "out")
+        os.makedirs(out_dir)
+        with open(os.path.join(out_dir, "source-health-2026-11-27.json"), "wb") as fh:
+            fh.write(b"\xff\xfe\xb9")
+        code, _, err = self.run_cli("--out", out_dir)
+        self.assertEqual(code, 0, err)
+        validate_or_raise(load(os.path.join(out_dir, "source-health-2026-11-27.json")), SCHEMA)
+
+    def test_unexpected_error_exits_2_without_traceback(self):
+        with mock.patch.object(sh, "build", side_effect=RuntimeError("boom")):
+            code, out, err = self.run_cli()
+        self.assertEqual((code, out), (2, ""))
+        self.assertNotIn("Traceback", err)
+
+    # m2 / m3: streak beyond the window, gaps, earlier bad days.
+    def test_streak_is_not_capped_at_the_window(self):
+        days = [(_d(2026, 11, 27) - timedelta(days=i)).isoformat() for i in range(10)]
+        d = self.hist([self.nodata(x) for x in days])
+        doc = self.ok("--history", d)
+        self.assertEqual(doc["savedvariables"]["history"]["streak"], 10)
+        self.assertIn("10 days in a row since 2026-11-18", doc["headline"][0]["text"])
+
+    def test_gap_day_makes_streak_open_ended(self):
+        d = self.hist([self.nodata("2026-11-23"), self.nodata("2026-11-25"), self.nodata("2026-11-26"),
+                       self.nodata("2026-11-27")])
+        doc = self.ok("--history", d)
+        h = doc["savedvariables"]["history"]
+        self.assertEqual((h["streak"], h["streak_at_least"]), (3, True))
+        self.assertIn("at least 3 days in a row", doc["headline"][0]["text"])
+
+    def test_earlier_bad_days_listed_when_today_is_bad(self):
+        d = self.hist([self.nodata("2026-11-22"), self.okday("2026-11-23"), self.okday("2026-11-24"),
+                       self.okday("2026-11-25"), self.okday("2026-11-26"), self.nodata("2026-11-27")])
+        doc = self.ok("--history", d)
+        line = next(h for h in doc["headline"] if h["code"] == "recent_no_data_days")
+        self.assertIn("2026-11-22", line["text"])
+        self.assertNotIn("2026-11-27 no_data", line["text"])
+
+    # m8: pinned files go through the same path guard.
+    def test_pinned_file_with_credential_name_is_refused(self):
+        cfg = load(os.path.join(ROOT, "config", "source_health.json"))
+        cfg["pinned_builds"][0]["file"] = "config/auth.json"
+        dump(os.path.join(self.repo, "config", "auth.json"), {"client_build": "1.60.1.71091"})
+        self.refused("--config", self.path("source_health.json", cfg), "--catalog-manifest", MANIFEST)
+
+    # m9: other addon-report warnings become info, not dropped.
+    def test_other_addon_warnings_are_info(self):
+        doc = load(ADDONS)
+        doc["warnings"].append({"code": "flb_entry_skipped", "text": "ForeverLevelingBiS: one wish entry skipped."})
+        out = self.ok("--addons-json", self.path("addons.json", doc))
+        self.assertIn("flb_entry_skipped", self.codes(out, "info"))
+
+    # m10: every file that shapes the result is in inputs[].
+    def test_inputs_list_history_and_pinned_files(self):
+        doc = self.ok("--history", SNAPS, "--catalog-manifest", MANIFEST)
+        files = {(i["kind"], i["file"]) for i in doc["inputs"]}
+        self.assertIn(("history_snapshot", "2026-11-26.json"), files)
+        self.assertIn(("pinned_build", "gear.json"), files)
+
+    # Nit: schema_version must be an int, not true.
+    def test_schema_version_true_is_refused(self):
+        doc = load(PC)
+        doc["schema_version"] = True
+        self.refused("--pc-json", self.path("pc.json", doc))
+
+    def test_redirect_refusal_message_is_kept(self):
+        def fake_open(self_, req, timeout=None):
+            raise sh.SourceHealthError("catalog fetch: redirect off https://warcraftforever.com refused")
+        with mock.patch.object(urllib.request.OpenerDirector, "open", fake_open):
+            with self.assertRaises(sh.SourceHealthError) as cm:
+                sh.http_get("https://warcraftforever.com/api/data/v1/manifest", 100)
+        self.assertIn("redirect", str(cm.exception))
+
+    # --print-collector fills tracked names; the account folder stays a placeholder.
+    def test_print_collector_uses_tracked_names_only(self):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = sh.main(["--print-collector", "--tracked-characters", ROSTER])
+        self.assertEqual(code, 0, err.getvalue())
+        text = out.getvalue()
+        self.assertIn("$Characters = @('Testa-Shaman', 'Testo-Druid')", text)
+        self.assertIn("$WowAccount = '<WOW>\\_forever_\\WTF\\Account\\<ACCOUNT>'", text)
+        self.assertNotIn("<Name>-<Surname>", text)
+
+    # m11: identifier scan over every T-011 file (the docs test scans only *.md, docs/, contract/).
+    def test_t011_files_carry_no_pc_identifiers(self):
+        from test_no_pc_identifiers_docs import findings
+        files = [os.path.join(ROOT, p) for p in (
+            "waypoint/source_health.py", "tests/test_source_health.py", "scripts/pc/source-health-collect.ps1",
+            "config/source_health.json", "team/tickets/T-011-source-health-tripwire.md",
+            "docs/proposals/2026-11-27-source-health-routine.md")]
+        files += [os.path.join(d, f) for d, _, fs in os.walk(FIX) for f in fs]
+        for f in files:
+            with open(f, "rb") as fh:
+                self.assertEqual(findings(fh.read().decode("utf-8", "replace")), [], os.path.relpath(f, ROOT))
+        self.assertGreater(len(files), 10)
+
+
 class PcCollectorScript(unittest.TestCase):
     """scripts/pc/source-health-collect.ps1 cannot run on the box (no PowerShell);
     these checks pin its read-only shape. Ledger dry-ran it read-only on the PC."""
@@ -557,33 +832,52 @@ class PcCollectorScript(unittest.TestCase):
         with open(PS1, encoding="utf-8") as fh:
             cls.text = fh.read()
         cls.code = "\n".join(l for l in cls.text.splitlines()
-                             if not l.lstrip().startswith("#") and not l.startswith("$WowAccount = '<WOW>"))
+                             if not l.lstrip().startswith("#") and not l.startswith(("$WowAccount = '<WOW>", "$Characters = @('<")))
 
-    def test_placeholder_account_only(self):
+    def test_placeholders_only(self):
         self.assertIn("$WowAccount = '<WOW>\\_forever_\\WTF\\Account\\<ACCOUNT>'", self.text)
+        self.assertIn("$Characters = @('<Name>-<Surname>')", self.text)
+        self.assertIn("set $WowAccount and $Characters first", self.code)  # refuses to run with placeholders
         from test_no_pc_identifiers_docs import findings
         self.assertEqual(findings(self.text), [])
-        with open(os.path.join(ROOT, "config", "source_health.json"), encoding="utf-8") as fh:
-            self.assertEqual(findings(fh.read()), [])
+
+    def test_strict_mode_and_wrapped_errors(self):
+        self.assertIn("Set-StrictMode -Off", self.code)
+        self.assertIn("Fail 'read error (details withheld: they can name PC paths)'", self.code)
+        self.assertIn("foreach ($k in @('name', 'from_version', 'to_version')) { if (-not (Has $e $k)) { throw 'missing key' } }",
+                      self.code)
 
     def test_writes_nothing(self):
         for verb in ("Remove-Item", "Set-Content", "Out-File", "Copy-Item", "Move-Item", "New-Item", "Add-Content",
                      "Rename-Item", "WriteAllText", "WriteAllBytes", "Start-Process", "Invoke-WebRequest", ">"):
-            self.assertNotIn(verb, self.code.replace("-gt", "").replace("2>", ""), verb)
+            self.assertNotIn(verb, re.sub(r"\[<>\]|-gt|2>|\\x7F\]", "", self.code), verb)
 
-    def test_reads_only_changes_and_wayscribe(self):
+    def test_reads_only_changes_and_tracked_wayscribe(self):
         self.assertIn("'io.addonwell.desktop\\changes'", self.code)
         self.assertIn("-notlike '*.brief.json'", self.code)
-        self.assertIn("'SavedVariables\\Wayscribe.lua'", self.code)
-        self.assertEqual(re.findall(r"ReadAllText\(", self.code).__len__(), 2)
-        for word in ("Config.wtf", "auth.json"):
-            self.assertNotIn(f"Join-Path $WowAccount '{word}'", self.code)
+        self.assertIn("'Wayscribe.lua'", self.code)
+        self.assertIn("foreach ($name in $Characters)", self.code)
+        self.assertIn("$charDir = Join-Path $realm.FullName $name", self.code)
+        # Character folders are never listed: only the account's realm folders are.
+        self.assertEqual(len(re.findall(r"Get-ChildItem", self.code)), 2)
+        self.assertNotIn("Get-ChildItem -LiteralPath $realm", self.code)
+        self.assertEqual(len(re.findall(r"ReadAllText\(", self.code)), 2)
         for bad in ("config.wtf", "config-cache.wtf", "auth.json", "cap_sid", ".sandbox-secrets", ".codex"):
             self.assertIn(f"'{bad}'", self.code)
 
-    def test_output_fields_match_schema(self):
+    def test_symlinked_changes_file_is_reported_unreadable(self):
+        # M4: no Where-Object filter on reparse points; the record is marked unreadable so the box exits 2.
+        self.assertNotIn("-not ($_.Attributes -band $Reparse)", self.code)
+        self.assertIn("if (($f.Attributes -band $Reparse) -or $f.Length -gt $MaxBytes) { throw 'skip' }", self.code)
+
+    def test_meta_regex_is_strict(self):
+        self.assertIn("[regex]::Matches($text, '\\[\"meta\"\\]\\s*=').Count -ne 1", self.code)
+        self.assertIn("if ($null -eq $rec.clientBuild -or $null -eq $rec.addonVersion) { throw 'missing field' }", self.code)
+
+    def test_output_is_ascii_json(self):
         self.assertIn("format = 'waypoint-source-health-pc'; schema_version = 1", self.code)
-        self.assertIn("id = $e.id; name = $e.name; from_version = $e.from_version; to_version = $e.to_version", self.code)
+        self.assertIn("[regex]::Replace($json, '[^\\x00-\\x7F]'", self.code)
+        self.assertIn("id = $id; name = $e.name; from_version = $e.from_version; to_version = $e.to_version", self.code)
         self.assertNotIn("$e.notes", self.code)
         self.assertNotIn("$e.url", self.code)
 

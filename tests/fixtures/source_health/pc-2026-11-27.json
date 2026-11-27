@@ -90,13 +90,6 @@
     "status": "ok",
     "saves": [
       {
-        "character": "Other-Alt",
-        "clientBuild": "71037",
-        "interface": 16001,
-        "addonVersion": "0.1.1",
-        "unreadable": false
-      },
-      {
         "character": "Testa-Shaman",
         "clientBuild": "71139",
         "interface": 16001,
