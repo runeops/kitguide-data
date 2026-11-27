@@ -1,0 +1,7 @@
+{
+ "_links": {
+  "self": {
+   "href": "https://us.api.blizzard.com/profile/wow/character/testc-gamma/encounters/dungeons?namespace=profile-forever-us"
+  }
+ }
+}

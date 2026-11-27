@@ -1,0 +1,50 @@
+{
+ "_links": {
+  "self": {
+   "href": "https://us.api.blizzard.com/profile/wow/character/testa-alpha/encounters/raids?namespace=profile-forever-us"
+  }
+ },
+ "character": {
+  "name": "Testa",
+  "id": 1001,
+  "surname": "Alpha",
+  "slug": "testa-alpha"
+ },
+ "expansions": [
+  {
+   "expansion": {
+    "name": "Test Expansion",
+    "id": 68
+   },
+   "instances": [
+    {
+     "instance": {
+      "name": "Test Raid One",
+      "id": 7001
+     },
+     "modes": [
+      {
+       "difficulty": {
+        "type": "NORMAL",
+        "name": "Normal"
+       },
+       "progress": {
+        "completed_count": 0,
+        "total_count": 2,
+        "encounters": [
+         {
+          "encounter": {
+           "name": "First Test Boss",
+           "id": 9015
+          },
+          "completed_count": 0
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
