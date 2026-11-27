@@ -17,7 +17,8 @@ Per tracked character:
                      absent only when bags and bank were scanned and equipped gear is
                      known, else unknown. From the newest waypoint-inventory file.
   pace               dated level, days left to 2026-12-09 (CT), required levels/day,
-                     observed N-day average, status on_track / behind /
+                     observed N-day average (window ends on the report date; >= 24 h elapsed;
+                     a reading older than the day before is stale), status on_track / behind /
                      insufficient_history / at_cap / past_deadline / no_level.
 Level history: daily snapshots in --history (schema_version 3 or 4; dated by each
 character's last_seen_ct) and waypoint.db level rows (opened read-only with
@@ -26,8 +27,9 @@ savedvariables / pc-snapshot / blizzard-api / armory, dated by taken_at).
 
 dbm: Deadly Boss Mods, DBM Dungeons and DBM Forever & Vanilla, each present /
 absent / unknown with an observation date and a named source: a read-only AddOns
-folder listing saved on the box (--addons-list; one name per line or space
-separated) or an Addonwell collection export (--collection; presence only, since
+folder listing saved on the box (--addons-list; exactly one folder name per
+line, and Polestar, EllesmereUI or Questie must be listed) or an Addonwell
+collection export (--collection; presence only, since
 it lists only Addonwell-managed addons). The newest definite answer wins.
 Raid-module coverage is always ``unknown``: presence is not coverage.
 
@@ -71,9 +73,31 @@ DB_LEVEL_SOURCES = ("savedvariables", "pc-snapshot", "blizzard-api", "armory")
 # Warcraft Forever data, build 1.60.1.71139: neck, unique, bind on pickup, req. 50.
 DRAKEFIRE_AMULET = 16309
 DRAKEFIRE_URL = "https://warcraftforever.com/items/16309/drakefire-amulet"
-ATTUNEMENT_REASON = ("Forever Onyxia attunement quest ids are not verified from a cited source "
-                     "(Classic ids plus one community id), so 0 matched steps is not 'not started'. "
-                     "Practical check: Drakefire Amulet (item 16309).")
+_ATTUNEMENT_REASON_FALLBACK = (
+    'Forever attunement quest ids are not verified from a cited source (Classic ids plus one co'
+    'mmunity id), so a count of matched steps, including 0, is not progress. Practical check: D'
+    'rakefire Amulet (item 16309) in bags/bank.')
+
+STALE_DAYS = 1  # newest reading older than the day before the report date -> insufficient_history
+MIN_SPAN_MINUTES = 24 * 60  # the >= 1 day rule is elapsed time, not calendar dates
+IMPORT_DEDUPE_MINUTES = 48 * 60  # a pc-snapshot DB row this close to a snapshot reading at that level is its import
+# One of these must be in an AddOns listing before any DBM package can be "absent"
+# (Nathan's core addons, WAYPOINT.md / addons.md), so a captured error is never a listing.
+ANCHOR_FOLDERS = ("Polestar", "EllesmereUI", "Questie")
+
+
+def _attunement_reason():
+    """The reason text from scripts/onyxia_attunement.py (one source of truth), else a copy."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts",
+                        "onyxia_attunement.py")
+    if os.path.isfile(path):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("onyxia_attunement", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.UNKNOWN_REASON
+    return _ATTUNEMENT_REASON_FALLBACK
+
 
 # Folder names from each package's .pkgmeta / .toc (github.com/DeadlyBossMods, 2026-11-27).
 DBM_PACKAGES = (
@@ -90,6 +114,7 @@ COVERAGE_NOTE = ("Presence is not raid-module coverage. On Dec 8-9 open DBM and 
 SOURCE_LABEL = {"pc_addons_folder_list": "PC AddOns folder list", "addonwell_collection": "Addonwell collection"}
 
 MAX_INPUT_BYTES = 4 * 1024 * 1024
+ATTUNEMENT_REASON = _attunement_reason()
 DATE_FILE = re.compile(r"^(\d{4}-\d{2}-\d{2})\.json$")
 DATE_IN_NAME = re.compile(r"(\d{4}-\d{2}-\d{2})")
 CT_MINUTE = re.compile(r"^(\d{4}-\d{2}-\d{2}) ([01]\d|2[0-3]):[0-5]\d CT$")
@@ -116,7 +141,8 @@ def _is_int(v):
 
 
 def slug_of(name, surname):
-    return f"{name}-{surname}".lower().replace(" ", "-")
+    """Same rule as daily_snapshot / export_companion slug_of."""
+    return f"{name}-{surname}".lower().replace(" ", "-") if surname else (name or "").lower()
 
 
 def _read_capped(path, what):
@@ -142,7 +168,11 @@ def history_observations(history_dir, report_date, warnings):
     if not os.path.isdir(history_dir):
         raise RaidReadinessError("--history folder not found (a typo must not look like 'no history')")
     obs, read, skipped = [], [], []
-    for name in sorted(os.listdir(history_dir)):
+    try:
+        names = sorted(os.listdir(history_dir))
+    except OSError as exc:
+        raise RaidReadinessError(f"--history folder unreadable ({exc.strerror})") from None
+    for name in names:
         m = DATE_FILE.match(name)
         if not m:
             continue
@@ -161,6 +191,8 @@ def history_observations(history_dir, report_date, warnings):
         if doc.get("schema_version") not in HISTORY_VERSIONS:
             skipped.append(f"{name} (v{doc.get('schema_version')!r})")
             continue
+        if doc.get("pc_status") not in ("ok", "offline", "no_data"):
+            raise RaidReadinessError(f"snapshot {name}: pc_status {doc.get('pc_status')!r} is not ok/offline/no_data")
         if doc.get("pc_status") != "ok":
             continue
         chars = doc.get("characters")
@@ -204,7 +236,7 @@ def db_observations(db_path, report_date, warnings, explicit):
             rows = con.execute(
                 "SELECT c.name, c.surname, s.taken_at, s.source, s.level FROM snapshots s "
                 "JOIN characters c ON c.id = s.character_id "
-                f"WHERE c.owner = 'Nathan' AND s.level IS NOT NULL AND COALESCE(s.is_summary, 0) = 0 "
+                f"WHERE c.owner = 'Nathan' AND COALESCE(c.region, 'us') = 'us' AND s.level IS NOT NULL AND COALESCE(s.is_summary, 0) = 0 "
                 f"AND s.source IN ({marks}) ORDER BY s.taken_at, s.id", DB_LEVEL_SOURCES).fetchall()
         finally:
             con.close()
@@ -230,8 +262,34 @@ def db_observations(db_path, report_date, warnings, explicit):
     return obs, {"file": os.path.basename(db_path), "rows_used": len(obs), "sources": list(DB_LEVEL_SOURCES)}
 
 
+def _minutes(ct):
+    """'YYYY-MM-DD HH:MM' (CT wall clock) -> minutes since 1970-01-01 (naive; a DST hour is ignored)."""
+    d = _date.fromisoformat(ct[:10])
+    return (d - _date(1970, 1, 1)).days * 1440 + int(ct[11:13]) * 60 + int(ct[14:16])
+
+
+def dedupe_imports(observations):
+    """Drop waypoint.db pc-snapshot rows that are a daily snapshot's own import
+    (import_snapshot dates them at the SavedVariables mtime, so they sit near the
+    snapshot reading with the same level). A lone import row is kept."""
+    snaps = [o for o in observations if o["source"] == "daily-snapshot"]
+    out = []
+    for o in observations:
+        if o["source"] == "waypoint.db:pc-snapshot" and any(
+                s["slug"] == o["slug"] and s["level"] == o["level"]
+                and abs(_minutes(s["ct"]) - _minutes(o["ct"])) <= IMPORT_DEDUPE_MINUTES for s in snaps):
+            continue
+        out.append(o)
+    return out
+
+
 def pace(observations, report_date, window_days):
-    days_left = max(0, (_date.fromisoformat(RAID_UNLOCK) - _date.fromisoformat(report_date)).days)
+    """Window: [report date - window_days, report date]. Rate: from the earliest reading in
+    the window (its day's highest level, so a lagging same-day reading cannot inflate it) to
+    the newest reading at the top level, over elapsed time; < 24 h elapsed, or a newest
+    reading older than the day before the report date (stale), is insufficient_history."""
+    rd = _date.fromisoformat(report_date)
+    days_left = max(0, (_date.fromisoformat(RAID_UNLOCK) - rd).days)
     out = {"status": "no_level", "level": None, "level_observed_ct": None, "level_source": None,
            "levels_needed": None, "days_left": days_left, "required_levels_per_day": None,
            "observed": None, "reason": "No dated level in the daily snapshots or waypoint.db."}
@@ -241,16 +299,23 @@ def pace(observations, report_date, window_days):
     latest = max((o for o in observations if o["level"] == level), key=lambda o: (o["ct"], o["source"]))
     out.update(level=level, level_observed_ct=latest["ct"] + " CT", level_source=latest["source"],
                levels_needed=MAX_LEVEL - level, reason=None)
-    to_day = _date.fromisoformat(latest["date"])
-    in_window = [o for o in observations
-                 if 0 <= (to_day - _date.fromisoformat(o["date"])).days <= window_days]
-    first = min(o["date"] for o in in_window)
-    from_level = min(o["level"] for o in in_window if o["date"] == first)
-    span = (to_day - _date.fromisoformat(first)).days
-    rate = (level - from_level) / span if span >= 1 else None
-    out["observed"] = {"window_days": window_days, "from_date": first, "from_level": from_level,
-                       "to_date": latest["date"], "to_level": level, "observations": len(in_window),
-                       "levels_per_day": None if rate is None else round(rate, 2)}
+    start = (rd.toordinal() - window_days)
+    in_window = [o for o in observations if _date.fromisoformat(o["date"]).toordinal() >= start]
+    stale = (rd - _date.fromisoformat(latest["date"])).days > STALE_DAYS
+    rate = None
+    if in_window and not stale:
+        first = min(in_window, key=lambda o: o["ct"])
+        from_level = max(o["level"] for o in in_window if o["date"] == first["date"] and o["ct"] <= latest["ct"])
+        span = _minutes(latest["ct"]) - _minutes(first["ct"])
+        if span >= MIN_SPAN_MINUTES:
+            rate = (level - from_level) * 1440 / span
+        out["observed"] = {"window_days": window_days, "from_date": first["date"], "from_level": from_level,
+                           "to_date": latest["date"], "to_level": level, "observations": len(in_window),
+                           "levels_per_day": None if rate is None else round(rate, 2)}
+    else:
+        out["observed"] = {"window_days": window_days, "from_date": latest["date"], "from_level": level,
+                           "to_date": latest["date"], "to_level": level, "observations": len(in_window) or 1,
+                           "levels_per_day": None}
     if level >= MAX_LEVEL:
         out["status"] = "at_cap"
         return out
@@ -262,8 +327,9 @@ def pace(observations, report_date, window_days):
     out["required_levels_per_day"] = round(required, 2)
     if rate is None:
         out["status"] = "insufficient_history"
-        out["reason"] = (f"insufficient history: need two dated levels at least 1 day apart "
-                         f"within {window_days} days of the latest one")
+        out["reason"] = (f"insufficient history: newest dated level is from {latest['date']} (stale)" if stale else
+                         f"insufficient history: need two dated levels at least 24 h apart within "
+                         f"{window_days} days of {report_date}")
     else:
         out["status"] = "on_track" if rate >= required else "behind"
     return out
@@ -271,8 +337,9 @@ def pace(observations, report_date, window_days):
 
 # --------------------------------------------------------------------------- Drakefire Amulet
 
-def load_inventory(inventory_path, inventory_dir, report_date):
-    """-> (doc or None, file name or None). Explicit file: must load and be dated <= the report."""
+def load_inventory(inventory_path, inventory_dir, report_date, warnings=None):
+    """-> (doc or None, file name or None). Explicit file: must load and be dated <= the report.
+    Folder: newest usable file; newer dated files it passed over are noted in warnings."""
     from . import inventory as inv_mod
     path = inventory_path
     if path:
@@ -280,6 +347,16 @@ def load_inventory(inventory_path, inventory_dir, report_date):
     elif inventory_dir:
         check_input_path(inventory_dir, "--inventory-dir")
         path = inv_mod.latest(inventory_dir, report_date)
+        chosen = os.path.basename(path)[:10] if path else ""
+        try:
+            passed = sorted(n for n in os.listdir(inventory_dir)
+                            if DATE_FILE.match(n) and chosen < n[:10] <= report_date)
+        except OSError:
+            passed = []
+        if passed and warnings is not None:
+            warnings.append({"code": "inventory_newer_skipped", "text": (
+                f"Newer inventory file(s) not usable (offline, no_data or invalid), so an older scan is used: "
+                + ", ".join(passed[:5]))[:300]})
     if not path:
         return None, None
     try:
@@ -292,6 +369,9 @@ def load_inventory(inventory_path, inventory_dir, report_date):
 
 
 def drakefire(row, inv_doc):
+    """present / absent / unknown. Absent needs bags + bank scanned, equipped gear known, no
+    16309 count disagreement between the two addons and no truncated disagreement list
+    (inventory keeps Mastercraft's count even when the other scan is newer)."""
     out = {"item_id": DRAKEFIRE_AMULET, "status": "unknown", "where": None,
            "inventory_date": inv_doc["date"] if inv_doc else None, "scanned_ct": None, "reason": None}
     if inv_doc is None:
@@ -308,12 +388,32 @@ def drakefire(row, inv_doc):
              and any(i["item_id"] == DRAKEFIRE_AMULET and i["count"] > 0 for i in places[p]["items"])]
     if eq and any(i["item_id"] == DRAKEFIRE_AMULET for i in eq["items"]):
         where.append("equipped")
+    doubt = []
+    for d in row.get("disagreements") or []:
+        if d.get("place") == "equipped":
+            if DRAKEFIRE_AMULET in (d.get("mastercraft_item_id"), d.get("ellesmere_item_id")):
+                doubt.append("equipped")
+            continue
+        if d.get("item_id") != DRAKEFIRE_AMULET:
+            continue
+        newer = {"Mastercraft": d.get("mastercraft"), "EllesmereUIBags_Alts": d.get("ellesmere")}.get(d.get("newer"))
+        if newer and d["place"] not in where:
+            where.append(d["place"])  # the newer scan has it
+        elif not newer:
+            doubt.append(d["place"])
     if where:
-        out.update(status="present", where=where)
+        order = ("bags", "bank", "mail", "auctions", "equipped")
+        out.update(status="present", where=sorted(set(where), key=order.index))
         return out
     missing = [p for p in ("bags", "bank") if places[p]["status"] != "ok"] + ([] if eq else ["equipped gear"])
     if missing:
         out["reason"] = "Not found, but not scanned: " + ", ".join(missing) + "."
+    elif doubt:
+        out["reason"] = ("Not found, but the two addon scans disagree about it in: "
+                         + ", ".join(sorted(set(doubt))) + ".")
+    elif row.get("disagreements_truncated"):
+        out["reason"] = (f"Not found, but {row['disagreements_truncated']} scan disagreement(s) were truncated "
+                         "from the inventory file.")
     else:
         out["status"] = "absent"
     return out
@@ -340,15 +440,29 @@ def read_addons_list(path, explicit_date, report_date):
     observed = _observed_date(path, explicit_date, report_date, "--addons-list")
     raw = _read_capped(path, "--addons-list")
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
-        text = raw.decode("utf-16")  # PowerShell 5 `>` writes UTF-16
+        try:
+            text = raw.decode("utf-16")  # PowerShell 5 `>` writes UTF-16
+        except UnicodeDecodeError:
+            raise RaidReadinessError(f"--addons-list {os.path.basename(path)}: truncated UTF-16 text") from None
     else:
         try:
             text = raw.decode("utf-8-sig")
         except UnicodeDecodeError:
             raise RaidReadinessError(f"--addons-list {os.path.basename(path)}: not UTF-8 or UTF-16 text") from None
-    folders = {t for t in text.split() if FOLDER_TOKEN.match(t)}
+    folders = set()
+    for n, line in enumerate(text.splitlines(), 1):
+        name = line.strip()
+        if not name:
+            continue
+        if not FOLDER_TOKEN.match(name):
+            raise RaidReadinessError(f"--addons-list {os.path.basename(path)} line {n}: not one folder name "
+                                     "(save `Get-ChildItem -Directory -Name` output, one name per line)")
+        folders.add(name)
     if not folders:
         raise RaidReadinessError(f"--addons-list {os.path.basename(path)}: no folder names")
+    if not folders & set(ANCHOR_FOLDERS):
+        raise RaidReadinessError(f"--addons-list {os.path.basename(path)}: none of {', '.join(ANCHOR_FOLDERS)} "
+                                 "is listed, so this is not a full Forever AddOns listing")
     return {"source": "pc_addons_folder_list", "date": observed, "file": os.path.basename(path),
             "sha256": hashlib.sha256(raw).hexdigest(), "folders": folders}
 
@@ -362,8 +476,9 @@ def read_collection(path, explicit_date, report_date):
     except ValueError as exc:
         raise RaidReadinessError(f"--collection {os.path.basename(path)}: not JSON ({exc})") from None
     if (not isinstance(doc, dict) or doc.get("format") != "addonwell-collection"
-            or doc.get("schema_version") != 1 or not isinstance(doc.get("addons"), list)):
-        raise RaidReadinessError(f"--collection {os.path.basename(path)}: not an addonwell-collection v1 export")
+            or doc.get("schema_version") != 1 or doc.get("game") != "wow-forever"
+            or not isinstance(doc.get("addons"), list)):
+        raise RaidReadinessError(f"--collection {os.path.basename(path)}: not an addonwell-collection v1 export for wow-forever")
     slugs = set()
     for i, a in enumerate(doc["addons"]):
         if not isinstance(a, dict) or not isinstance(a.get("url", ""), str):
@@ -426,8 +541,8 @@ def build(report_date, *, characters=None, tracked_characters_path=None, history
     db_info = None
     if db_path:
         db_obs, db_info = db_observations(db_path, report_date, warnings, db_explicit)
-        obs += db_obs
-    inv_doc, inv_file = load_inventory(inventory_path, inventory_dir, report_date)
+        obs = dedupe_imports(obs + db_obs)
+    inv_doc, inv_file = load_inventory(inventory_path, inventory_dir, report_date, warnings)
     inv_rows = {r["slug"]: r for r in (inv_doc or {}).get("characters", [])}
     folder_list = read_addons_list(addons_list, addons_list_date, report_date) if addons_list else None
     coll = read_collection(collection, collection_date, report_date) if collection else None
@@ -505,12 +620,14 @@ def lines(doc):
     parts = []
     for c in doc["characters"]:
         d = c["drakefire_amulet"]
+        scans = ", ".join(f"{k} {v}" for k, v in (d["scanned_ct"] or {}).items() if v)
+        scans = f"; scanned {scans}" if scans else ""
         if d["status"] == "present":
-            parts.append(f"{c['display_name']} present ({', '.join(d['where'])})")
+            parts.append(f"{c['display_name']} present ({', '.join(d['where'])}{scans})")
         elif d["status"] == "absent":
-            parts.append(f"{c['display_name']} absent (bags+bank scanned)")
+            parts.append(f"{c['display_name']} absent ({scans[2:]})")
         else:
-            parts.append(f"{c['display_name']} unknown")
+            parts.append(f"{c['display_name']} unknown ({d['reason'].rstrip('.')}{scans})")
     inv = doc["characters"][0]["drakefire_amulet"]["inventory_date"] if doc["characters"] else None
     out.append(f"Drakefire Amulet ({DRAKEFIRE_AMULET}, Onyxia key; inventory {inv or 'none'}): " + "; ".join(parts) + ".")
     out.append("DBM (presence only; raid-module coverage unknown until DBM is opened on Dec 8-9):")
@@ -557,11 +674,11 @@ def main(argv=None):
     ap.add_argument("--history", default=os.environ.get("WAYPOINT_SNAPSHOT_DIR", DEFAULT_HISTORY),
                     help="daily snapshots folder (must exist)")
     db = ap.add_mutually_exclusive_group()
-    db.add_argument("--db", default=None, help=f"waypoint.db, opened read-only (default: {DEFAULT_DB} if present)")
+    db.add_argument("--db", default=os.environ.get("WAYPOINT_DB"), help=f"waypoint.db, opened read-only (default: {DEFAULT_DB} if present)")
     db.add_argument("--no-db", action="store_true")
     inv = ap.add_mutually_exclusive_group()
     inv.add_argument("--inventory-json", default=None, help="one waypoint-inventory file")
-    inv.add_argument("--inventory-dir", default=None,
+    inv.add_argument("--inventory-dir", default=os.environ.get("WAYPOINT_INVENTORY_DIR"),
                      help=f"newest ok inventory file on or before --date (default: {DEFAULT_INVENTORY_DIR})")
     inv.add_argument("--no-inventory", action="store_true")
     ap.add_argument("--addons-list", default=None, help="AddOns folder names saved from a read-only PC listing")
@@ -576,6 +693,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
     try:
         check_input_path(args.out, "--out")
+        if os.path.realpath(args.out) == os.path.realpath(args.history):
+            raise RaidReadinessError("--out is the --history folder; it would overwrite daily snapshots")
         doc = build(
             args.date, tracked_characters_path=args.tracked_characters, history_dir=args.history,
             db_path=None if args.no_db else (args.db or DEFAULT_DB), db_explicit=bool(args.db),

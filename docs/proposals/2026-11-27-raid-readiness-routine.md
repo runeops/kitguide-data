@@ -11,6 +11,8 @@ Raid readiness (after daily_snapshot, import_snapshot and inventory):
   copied or written on the PC):
   Get-ChildItem -LiteralPath "<WOW>\_forever_\Interface\AddOns" -Directory -Name
   Save that output on the box as cache/pc/addons-installed-<date>.txt.
+  It must be exactly that output: one folder name per line (any other line, e.g. a
+  captured error, exits 2), and Polestar, EllesmereUI or Questie must be in it.
 - Always:
   cd /workspace/waypoint && python3 -m waypoint.raid_readiness --date <date> --print-lines \
       [--addons-list cache/pc/addons-installed-<date>.txt] \

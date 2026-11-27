@@ -36,3 +36,12 @@ Sentinel cross-model review (Fable + Astra) of the PR. Waypoint then sends Natha
 
 ## Build status (2026-11-27, Ledger)
 Built on `ledger/t-008-raid-readiness-pace`, not pushed. New `waypoint/raid_readiness.py` + `contract/v1/raid-readiness.schema.json` (box only); `scripts/onyxia_attunement.display()` used by `scripts/export_companion.py`; routine proposal in `docs/proposals/2026-11-27-raid-readiness-routine.md`. PC zip unchanged. Live read-only check 2026-11-27 ~1:30 PM CT: no `DBM*` folder in `<WOW>\_forever_\Interface\AddOns`, so all three packages are absent today.
+
+## Review fixes (Sentinel 2026-11-27, `research/reviews/2026-11-27-T-008.md`)
+Forward commits on top of `336016e` (tests first, then fixes), not pushed.
+- M1/M2 pace: the window ends on the report date; a newest reading older than the day before the report date is `insufficient_history` (stale); the >= 1 day rule is >= 24 h elapsed (CT minutes), and the rate uses elapsed time; a `waypoint.db` `pc-snapshot` row within 48 h of a snapshot reading at the same level (its own import) is dropped; the first window day uses its highest level (Low 14).
+- M3 Drakefire: a 16309 count disagreement where the newer scan has it is `present`; where only the older scan has it, an equipped-slot disagreement, or `disagreements_truncated > 0` is `unknown`, never `absent`.
+- M4 AddOns listing: exactly one folder name per line (else exit 2) and at least one of Polestar / EllesmereUI / Questie; the space-separated legacy list is refused.
+- M5 `scripts/blizzard_pull.py` prints `onyxia_attunement.label()` (`attune unknown`), never a raw count.
+- Lows fixed: truncated UTF-16 and unreadable `--history` exit 2; a snapshot with no/odd `pc_status` exits 2; DB rows US only; collection must be `game: wow-forever`; printed Drakefire line has the reason and scan times; schema ties `where`/`reason` to `status`; `display()` re-checks a `status` on an unverified chain; the attunement reason comes from `onyxia_attunement.UNKNOWN_REASON` (a test trips when a chain becomes verified); `WAYPOINT_DB` / `WAYPOINT_INVENTORY_DIR` honored; `--out` equal to `--history` exits 2; a newer unusable inventory file is a warning; `slug_of` no-surname branch.
+- Low 10 (doc only): `latest_snapshots[].attunement` now has the display shape (`status`, `reason`, `unverified_match`) under companion schema v2 (untyped there); when T-009's `companion/schema/v3.json` lands, type that shape there.

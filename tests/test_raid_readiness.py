@@ -736,7 +736,7 @@ class DrakefireReview(Base):
         text = "\n".join(rr.lines(self.build(inventory_path=self.inv(row))))
         self.assertIn("bags 2026-11-26 21:00 CT", text)
         self.assertIn("bank 2026-11-25 20:00 CT", text)
-        self.assertIn("No inventory scan", text)  # Testo Druid: reason printed
+        self.assertIn("Testo Druid unknown (Character not in the 2026-11-26 inventory scan)", text)  # reason printed
 
     def test_newer_skipped_inventory_file_is_noted(self):
         """Low 17: a newer but unusable file is not silently passed over."""

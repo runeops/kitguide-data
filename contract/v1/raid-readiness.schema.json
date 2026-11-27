@@ -246,96 +246,238 @@
             }
           },
           "drakefire_amulet": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "item_id",
-              "status",
-              "where",
-              "inventory_date",
-              "scanned_ct",
-              "reason"
-            ],
-            "properties": {
-              "item_id": {
-                "const": 16309
-              },
-              "status": {
-                "enum": [
-                  "present",
-                  "absent",
-                  "unknown"
+            "description": "present: where lists the places. absent: only when bags and bank were scanned, equipped gear is known and the two addon scans do not disagree about item 16309 (no reason). unknown: always with a reason.",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "item_id",
+                  "status",
+                  "where",
+                  "inventory_date",
+                  "scanned_ct",
+                  "reason"
                 ],
-                "description": "absent only when bags and bank were scanned and equipped gear is known; any gap is unknown."
-              },
-              "where": {
-                "type": [
-                  "array",
-                  "null"
-                ],
-                "items": {
-                  "enum": [
-                    "bags",
-                    "bank",
-                    "mail",
-                    "equipped"
-                  ]
-                }
-              },
-              "inventory_date": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-              },
-              "scanned_ct": {
-                "oneOf": [
-                  {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": [
-                      "bags",
-                      "bank",
-                      "equipped"
-                    ],
-                    "properties": {
-                      "bags": {
-                        "type": [
-                          "string",
-                          "null"
-                        ],
-                        "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} CT$"
-                      },
-                      "bank": {
-                        "type": [
-                          "string",
-                          "null"
-                        ],
-                        "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} CT$"
-                      },
-                      "equipped": {
-                        "type": [
-                          "string",
-                          "null"
-                        ],
-                        "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} CT$"
-                      }
+                "properties": {
+                  "item_id": {
+                    "const": 16309
+                  },
+                  "status": {
+                    "const": "present"
+                  },
+                  "where": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "bags",
+                        "bank",
+                        "mail",
+                        "equipped"
+                      ]
                     }
                   },
-                  {
+                  "inventory_date": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "scanned_ct": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "bags",
+                          "bank",
+                          "equipped"
+                        ],
+                        "properties": {
+                          "bags": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} CT$"
+                          },
+                          "bank": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} CT$"
+                          },
+                          "equipped": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} CT$"
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 300
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "item_id",
+                  "status",
+                  "where",
+                  "inventory_date",
+                  "scanned_ct",
+                  "reason"
+                ],
+                "properties": {
+                  "item_id": {
+                    "const": 16309
+                  },
+                  "status": {
+                    "const": "absent"
+                  },
+                  "where": {
+                    "type": "null"
+                  },
+                  "inventory_date": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "scanned_ct": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "bags",
+                          "bank",
+                          "equipped"
+                        ],
+                        "properties": {
+                          "bags": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} CT$"
+                          },
+                          "bank": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} CT$"
+                          },
+                          "equipped": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} CT$"
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reason": {
                     "type": "null"
                   }
-                ]
+                }
               },
-              "reason": {
-                "type": [
-                  "string",
-                  "null"
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "item_id",
+                  "status",
+                  "where",
+                  "inventory_date",
+                  "scanned_ct",
+                  "reason"
                 ],
-                "maxLength": 300
+                "properties": {
+                  "item_id": {
+                    "const": 16309
+                  },
+                  "status": {
+                    "const": "unknown"
+                  },
+                  "where": {
+                    "type": "null"
+                  },
+                  "inventory_date": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "scanned_ct": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "bags",
+                          "bank",
+                          "equipped"
+                        ],
+                        "properties": {
+                          "bags": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} CT$"
+                          },
+                          "bank": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} CT$"
+                          },
+                          "equipped": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} CT$"
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                }
               }
-            }
+            ]
           }
         }
       }

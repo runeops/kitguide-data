@@ -196,9 +196,13 @@ def display(att):
         return None
     if not isinstance(att, dict):
         return {'status': 'unknown', 'reason': UNKNOWN_REASON, 'chain': None, 'unverified_match': None}
-    if 'status' in att:
-        return att
     chain = att.get('chain')
+    if 'status' in att:
+        # Already a display object. Trust it only if it is unknown or its chain is verified.
+        if att.get('status') == 'unknown' or _chain_verified(chain):
+            return att
+        att = {'chain': chain, 'steps_done': att.get('steps_done'), 'total': att.get('total'),
+               'last_step': att.get('last_step')}
     if chain is None or not _chain_verified(chain):
         return {
             'status': 'unknown',
@@ -214,3 +218,14 @@ def display(att):
     status = 'complete' if total and done >= total else ('in_progress' if done else 'not_started')
     return {'status': status, 'reason': None, 'chain': chain, 'steps_done': done, 'total': total,
             'last_step': att.get('last_step')}
+
+
+def label(att):
+    """Short console form for scripts/blizzard_pull.py: 'attune ?' (not fetched),
+    'attune unknown' (unverified ids), or 'attune in_progress 3/16' once verified."""
+    out = display(att)
+    if out is None:
+        return 'attune ?'
+    if out['status'] == 'unknown':
+        return 'attune unknown'
+    return f"attune {out['status']} {out['steps_done']}/{out['total']}"
