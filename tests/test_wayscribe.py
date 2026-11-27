@@ -409,3 +409,166 @@ class PcBundle(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReviewFixes(unittest.TestCase):
+    """Sentinel review 2026-11-27 (PR #19) items 1-5."""
+
+    def setUp(self):
+        from waypoint import lua_sv, wayscribe
+        self.ws, self.lua = wayscribe, lua_sv
+        self.path = os.path.join(FIX, "happy", "91", "Testa-Shaman", "SavedVariables", "Wayscribe.lua")
+        self.base = lua_sv.parse_file(self.path)
+
+    def parse(self, mutate, date="2026-11-24"):
+        doc = _deepcopy(self.base)
+        mutate(doc["WayscribeCharDB"])
+        return self.ws.parse_journal(doc, date, "Testa Shaman")
+
+    # 1. fail closed on wrong-typed tables (never silent zeros)
+    def test_wrong_typed_tables_raise(self):
+        m = lambda db: db["months"][202611]  # noqa: E731
+        d = lambda db: db["months"][202611]["days"][20261123]  # noqa: E731
+        cases = {
+            "sessions = false": lambda db: m(db).__setitem__("sessions", False),
+            "sessions = 0": lambda db: m(db).__setitem__("sessions", 0),
+            "sessions = string": lambda db: m(db).__setitem__("sessions", "x"),
+            "days = false": lambda db: m(db).__setitem__("days", False),
+            "days = 5": lambda db: m(db).__setitem__("days", 5),
+            "counters = false": lambda db: d(db).__setitem__("counters", False),
+            "counters.skill = false": lambda db: d(db)["counters"].__setitem__("skill", False),
+            "counters.weaponSkill = string": lambda db: d(db)["counters"].__setitem__("weaponSkill", "3"),
+            "records = false": lambda db: d(db).__setitem__("records", False),
+            "state = false": lambda db: db.__setitem__("state", False),
+            "state.professions = false": lambda db: db["state"].__setitem__("professions", False),
+            "renamed sessions and days": lambda db: db["months"].__setitem__(
+                202611, {"sess": m(db)["sessions"], "dayz": m(db)["days"]}),
+            "month with neither": lambda db: db["months"].__setitem__(202612, {"rollup": {}}),
+        }
+        for what, mutate in cases.items():
+            with self.assertRaises(sv_characters.DataError, msg=what):
+                self.parse(mutate)
+
+    def test_legal_absent_keys_still_parse(self):
+        def mutate(db):
+            db["months"][202611]["days"][20261124].pop("records")
+            db["months"][202611]["days"][20261120].pop("counters")
+            db["months"][202610].pop("days")  # sessions only
+            db["months"][202612] = {"days": {}}  # days only
+            db.pop("state")
+        ws = self.parse(mutate)
+        self.assertEqual(ws["totals"]["played_seconds"], 15300)
+        self.assertEqual(ws["totals"]["skill_ups"], 11)  # Oct 30's skill-up went with its days table
+
+    def test_wrong_typed_table_exits_2(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            inp = copy_input("happy", tmp)
+            p = os.path.join(inp, "91", "Testa-Shaman", "SavedVariables", "Wayscribe.lua")
+            with open(p, encoding="utf-8") as fh:
+                text = fh.read()
+            needle = '\t\t[202611] = {\n\t\t\t["sessions"] = {'
+            self.assertIn(needle, text)
+            text = text.replace(needle, '\t\t[202611] = {\n\t\t\t["sessionsOld"] = {', 1)
+            text = text.replace('\t\t[202611] = {\n', '\t\t[202611] = {\n\t\t\t["sessions"] = false,\n', 1)
+            with open(p, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            out_dir = os.path.join(tmp, "out"); os.makedirs(out_dir)
+            code, out, err = run("--date", "2026-11-24", "--input", inp, "--tracked-characters", ROSTER, "--out", out_dir)
+            self.assertEqual(code, 2, err)
+            self.assertIn("sessions", err)
+            self.assertEqual(os.listdir(out_dir), [])
+        finally:
+            shutil.rmtree(tmp)
+
+    # 2. epoch bounds
+    def test_out_of_range_epochs_raise(self):
+        s = lambda db: db["months"][202611]["sessions"][0]  # noqa: E731
+        for what, mutate in {
+            "ms start": lambda db: s(db).__setitem__("s", 1795460400000),
+            "ms end": lambda db: s(db).__setitem__("e", 1795464000000),
+            "open ms start": lambda db: db["months"][202611]["sessions"][3].__setitem__("s", 1795532400000),
+            "huge": lambda db: s(db).__setitem__("e", 10 ** 30),
+            "zero": lambda db: s(db).__setitem__("s", 0),
+        }.items():
+            with self.assertRaises(sv_characters.DataError, msg=what):
+                self.parse(mutate)
+
+    def test_ms_epoch_exits_2_not_traceback(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            inp = copy_input("happy", tmp)
+            p = os.path.join(inp, "91", "Testa-Shaman", "SavedVariables", "Wayscribe.lua")
+            with open(p, encoding="utf-8") as fh:
+                text = fh.read()
+            text = text.replace('["e"] = 1795464000,', '["e"] = 1795464000000,', 1)
+            with open(p, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            code, out, err = run("--date", "2026-11-24", "--input", inp, "--tracked-characters", ROSTER, "--stdout")
+            self.assertEqual((code, out), (2, ""))
+            self.assertNotIn("Traceback", err)
+            self.assertIn("epoch", err)
+        finally:
+            shutil.rmtree(tmp)
+
+    # 3. one capped read: the hash is of exactly the bytes parsed
+    def test_single_capped_read(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            inp = copy_input("happy", tmp)
+            calls = []
+            real = self.lua.read_capped
+
+            def spy(path):
+                calls.append(os.path.basename(path))
+                return real(path)
+            with mock.patch.object(self.ws, "read_capped", spy), \
+                    mock.patch.object(self.ws, "parse_file", side_effect=AssertionError("second read"), create=True):
+                out = self.ws.read_for_characters(inp, (("Testa", "Shaman"), ("Testo", "Druid")), "2026-11-24")
+            self.assertEqual(calls, ["Wayscribe.lua"])
+            with open(os.path.join(inp, "91", "Testa-Shaman", "SavedVariables", "Wayscribe.lua"), "rb") as fh:
+                raw = fh.read()
+            import hashlib
+            self.assertEqual(out["Testa Shaman"]["source"]["sha256"], hashlib.sha256(raw).hexdigest())
+            self.assertEqual(out["Testa Shaman"]["source"]["bytes"], len(raw))
+            with mock.patch.object(self.lua, "MAX_FILE_BYTES", 100):
+                with self.assertRaises(self.lua.SavedVariablesError) as ctx:
+                    self.ws.read_for_characters(inp, (("Testa", "Shaman"),), "2026-11-24")
+            self.assertIn("cap", str(ctx.exception))
+        finally:
+            shutil.rmtree(tmp)
+
+    # 4. session rows clipped at the report date, like the totals
+    def test_session_rows_clipped_to_report_date(self):
+        ws = self.parse(lambda db: None, date="2026-11-23")
+        d23 = {d["date"]: d for d in ws["days"]}["2026-11-23"]
+        self.assertEqual(d23["sessions"][-1], {"start_ct": "2026-11-23 23:30 CT", "end_ct": "2026-11-24 00:00 CT",
+                                               "seconds": 1800, "seconds_this_day": 1800})
+        self.assertEqual(sum(s["seconds"] for d in ws["days"] for s in d["sessions"]
+                             if s["seconds"] == s["seconds_this_day"]) + 1800, ws["totals"]["played_seconds"])
+        out = json.dumps(ws)
+        self.assertNotIn("2026-11-24 00:45", out)
+        self.assertNotIn("2026-11-25", out)
+
+    # 5. roster names cannot steer the path
+    def test_roster_names_with_separators_rejected(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            inp = copy_input("happy", tmp)
+            for name, surname in (("../../x", "Shaman"), ("Testa", "a/b"), ("a\\b", "Shaman"), ("..", "Shaman"),
+                                  ("Te..sta", "Shaman")):
+                with self.assertRaises(sv_characters.DataError, msg=(name, surname)):
+                    self.ws.find_journals(inp, ((name, surname),))
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_roster_schema_rejects_separators(self):
+        schema = schema_check.load_schema("v1/tracked-characters.schema.json")
+        ok = {"format": "waypoint-tracked-characters", "schema_version": 1,
+              "characters": [{"name": "Testa", "surname": "Shaman"}]}
+        self.assertEqual(schema_check.errors_for(ok, schema), [])
+        for name, surname in (("../../x", "Shaman"), ("Testa", "a/b"), ("a\\b", "Shaman"), ("..", "Shaman")):
+            bad = json.loads(json.dumps(ok)); bad["characters"][0].update(name=name, surname=surname)
+            self.assertNotEqual(schema_check.errors_for(bad, schema), [], (name, surname))
+        with open(os.path.join(ROOT, "config", "tracked_characters.json"), encoding="utf-8") as fh:
+            self.assertEqual(schema_check.errors_for(json.load(fh), schema), [])  # the real roster still passes

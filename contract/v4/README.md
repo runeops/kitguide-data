@@ -10,7 +10,8 @@
     `legacy_point_spends` (always null), `totals` (through the report date:
     sessions, played_seconds, open_sessions, skill_ups, first_session_ct) and
     `days` (CT days report_date-6 .. report_date with activity: played_seconds,
-    sessions with start/end and seconds_this_day, open_sessions, skill_ups per
+    sessions with start/end and seconds_this_day (end and seconds clipped at
+    the end of the report date, like totals), open_sessions, skill_ups per
     skill line with kind profession/weapon, skill_ups_total, deaths,
     legacy_completions).
   - top-level `wayscribe_note` (const, every snapshot):
@@ -60,6 +61,10 @@ time since Wayscribe was installed (Nov 23).
 
 ## Deploy (after Nathan merges; T-003 pattern)
 
+0. Before merging: back up `waypoint.db`, then import every v3 day not yet in
+   it (`python3 -m waypoint.import_snapshot`, T-005). After the merge
+   `import_snapshot` reads v4 only (`import_snapshot.py:76-78`) and refuses a
+   v3 file, so a v3 day archived unimported never reaches the database.
 1. On the box, before any run dated after the merge, move every v3
    `snapshots/<date>.json` into `snapshots/v3-archive/` (subfolders do not
    match `<date>.json`). Until then every v4 run exits 2 on the v3 baseline

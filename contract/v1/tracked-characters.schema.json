@@ -17,8 +17,8 @@
         "additionalProperties": false,
         "required": ["name", "surname"],
         "properties": {
-          "name": {"type": "string", "pattern": "^[^ ]{2,24}$"},
-          "surname": {"type": "string", "pattern": "^[^ ]{2,30}$"},
+          "name": {"type": "string", "pattern": "^(?!.*\\.\\.)[^ /\\\\]{2,24}$", "description": "No space, slash, backslash or '..' (it becomes the <Name>-<Surname> folder name; T-007 review)."},
+          "surname": {"type": "string", "pattern": "^(?!.*\\.\\.)[^ /\\\\]{2,30}$"},
           "note": {"type": "string", "maxLength": 300},
           "class": {"type": "string", "minLength": 1, "maxLength": 40, "description": "Optional (T-005): used only when the box seeds a missing characters row; a snapshot or API value wins. Spelled as the Blizzard API / SavedVariables spell it, e.g. Shaman."},
           "race": {"type": "string", "minLength": 1, "maxLength": 40, "description": "Optional (T-005), same rule; e.g. Dwarf, Night Elf, Skyborne (High Order Skyborne is stored as Skyborne, like the existing Veilwind row)."},

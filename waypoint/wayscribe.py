@@ -27,7 +27,7 @@ import hashlib
 import os
 from datetime import date as _date, datetime, timedelta, timezone
 
-from .lua_sv import parse_file
+from .lua_sv import parse_bytes, read_capped
 from .sv_characters import SKILL_LINES, DataError, ct_datetime, ct_time
 
 KNOWN_SCHEMA = 1
@@ -71,6 +71,25 @@ def _map(value, where):
     raise WayscribeError(f"{where}: expected a table, got {type(value).__name__}")
 
 
+def _opt_map(table, key, where):
+    """A key schema 1 may leave out -> {}; present -> must be a real table (false, 0, a string... raise)."""
+    if key not in table:
+        return {}
+    return _map(table[key], f"{where}.{key}")
+
+
+# Epoch seconds: anything outside 1970-01-01 .. 2099-12-31 (e.g. milliseconds) is not schema 1.
+EPOCH_MIN, EPOCH_MAX = 1, 4102444799
+
+
+def _epoch(value, where):
+    value = _int(value, where)
+    if not EPOCH_MIN <= value <= EPOCH_MAX:
+        raise WayscribeError(f"{where}: {value} is not an epoch-seconds time (allowed {EPOCH_MIN}..{EPOCH_MAX}; "
+                             f"milliseconds?)")
+    return value
+
+
 def _int(value, where, minimum=None):
     if not isinstance(value, int) or isinstance(value, bool):
         raise WayscribeError(f"{where}: expected an integer, got {type(value).__name__}")
@@ -95,7 +114,7 @@ def _names(state):
     """skill line -> name from state.professions / state.weaponSkills (else Polestar's SKILL_LINES)."""
     out = {}
     for key in ("professions", "weaponSkills"):
-        for sid, entry in _map(state.get(key) or {}, f"state.{key}").items():
+        for sid, entry in _opt_map(state, key, "state").items():
             if isinstance(sid, int) and isinstance(entry, dict) and isinstance(entry.get("name"), str):
                 out[sid] = entry["name"]
     return out
@@ -135,7 +154,7 @@ def _parse(db, version, report_date):
     report = _date.fromisoformat(report_date)
     end_epoch = _ct_midnight(report + timedelta(days=1))  # sessions are clipped here
     first_day = report - timedelta(days=WINDOW_DAYS - 1)
-    names = _names(_map(db.get("state") or {}, "state"))
+    names = _names(_opt_map(db, "state", "WayscribeCharDB"))
     sessions, open_starts = [], []
     days = {}  # date -> {"skill": {(kind, id): n}, "deaths": n, "legacy": [...]}
     for month, mdata in sorted(_map(db["months"], "months").items(), key=lambda kv: str(kv[0])):
@@ -144,30 +163,32 @@ def _parse(db, version, report_date):
                 or not 1 <= month % 100 <= 12:
             raise WayscribeError(f"{where}: month key is not YYYYMM")
         mdata = _map(mdata, where)
-        for i, s in _map(mdata.get("sessions") or {}, f"{where}.sessions").items():
+        if "sessions" not in mdata and "days" not in mdata:
+            raise WayscribeError(f"{where}: neither sessions nor days (keys renamed? schema 1 saves both)")
+        for i, s in _opt_map(mdata, "sessions", where).items():
             sw = f"{where}.sessions[{i}]"
             if not isinstance(s, dict):
                 raise WayscribeError(f"{sw}: expected a table, got {type(s).__name__}")
-            start = _int(s.get("s"), f"{sw}.s", 1)
+            start = _epoch(s.get("s"), f"{sw}.s")
             if s.get("e") is None:
                 open_starts.append(start)
                 continue
-            end = _int(s.get("e"), f"{sw}.e", 1)
+            end = _epoch(s.get("e"), f"{sw}.e")
             if end < start:
                 raise WayscribeError(f"{sw}: ends before it starts")
             sessions.append((start, end))
-        for key, ddata in _map(mdata.get("days") or {}, f"{where}.days").items():
+        for key, ddata in _opt_map(mdata, "days", where).items():
             dw = f"{where}.days[{key}]"
             day = _day_key(key, month, dw)
             ddata = _map(ddata, dw)
-            counters = _map(ddata.get("counters") or {}, f"{dw}.counters")
+            counters = _opt_map(ddata, "counters", dw)
             skill = {}
             for ckey, kind in (("skill", "profession"), ("weaponSkill", "weapon")):
-                for sid, n in _map(counters.get(ckey) or {}, f"{dw}.counters.{ckey}").items():
+                for sid, n in _opt_map(counters, ckey, f"{dw}.counters").items():
                     _int(sid, f"{dw}.counters.{ckey} key", 1)
                     skill[(kind, sid)] = _int(n, f"{dw}.counters.{ckey}[{sid}]", 0)
             deaths, legacy = 0, []
-            for j, rec in _map(ddata.get("records") or {}, f"{dw}.records").items():
+            for j, rec in _opt_map(ddata, "records", dw).items():
                 rw = f"{dw}.records[{j}]"
                 if not isinstance(rec, dict) or not isinstance(rec.get("type"), str):
                     raise WayscribeError(f"{rw}: expected a record table with a type")
@@ -194,8 +215,8 @@ def _parse(db, version, report_date):
             d = _ct_date(cur)
             nxt = min(_ct_midnight(d + timedelta(days=1)), e_clip)
             played[d] = played.get(d, 0) + (nxt - cur)
-            per_day_sessions.setdefault(d, []).append({
-                "start_ct": ct_time(s), "end_ct": ct_time(e), "seconds": e - s, "seconds_this_day": nxt - cur})
+            per_day_sessions.setdefault(d, []).append({  # clipped like the totals: nothing past the report date
+                "start_ct": ct_time(s), "end_ct": ct_time(e_clip), "seconds": e_clip - s, "seconds_this_day": nxt - cur})
             if nxt == cur:
                 break
             cur = nxt
@@ -243,6 +264,11 @@ def find_journals(input_dir, characters):
     """-> {"Name Surname": path or None}. Only <realm>/<Name>-<Surname>/SavedVariables/Wayscribe.lua
     for the given characters; symlinks are never followed. Two realms with one folder: the newest file wins
     (ties: the first realm folder by name)."""
+    for n, sn in characters:
+        for part in (n, sn):
+            if not isinstance(part, str) or not part or "/" in part or "\\" in part or ".." in part:
+                raise WayscribeError(f"roster name {part!r}: '/', '\\' and '..' are not allowed in a character "
+                                     f"name (it becomes a folder name)")
     wanted = {f"{n}-{sn}": f"{n} {sn}" for n, sn in characters}
     found = {}
     try:
@@ -272,13 +298,12 @@ def read_for_characters(input_dir, characters, report_date):
         if path is None:
             out[full] = None
             continue
+        raw = read_capped(path)  # one read, size-capped: the hash is of exactly the bytes parsed
         try:
-            with open(path, "rb") as fh:
-                raw = fh.read()
             mtime = int(os.path.getmtime(path))
         except OSError as exc:  # never the path: it holds the account folder name
             raise WayscribeError(f"Wayscribe.lua for {full}: unreadable ({exc.strerror})") from None
-        block = parse_journal(parse_file(path), report_date, full)
+        block = parse_journal(parse_bytes(raw, FILE), report_date, full)
         block["source"] = {"file": f"SavedVariables/{FILE}", "sha256": hashlib.sha256(raw).hexdigest(),
                            "bytes": len(raw), "modified_ct": ct_time(mtime)}
         out[full] = block

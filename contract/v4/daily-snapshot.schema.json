@@ -1732,7 +1732,8 @@
                       "minimum": 0
                     }
                   }
-                }
+                },
+                "description": "Sessions overlapping this day. end_ct and seconds are clipped at the end of the report date (CT), like totals; seconds_this_day is the part on this day."
               },
               "open_sessions": {
                 "type": "integer",
