@@ -970,10 +970,45 @@ class SchemaV3(unittest.TestCase):
             self.assertNotIn(tag, v['dom']['tags'])
 
 
-# Hosts Chrome itself contacts in the background (update checks, variations,
-# account probes). They fail under the DNS map; none are page requests.
-CHROME_SERVICE_HOSTS = ('google.com', 'googleapis.com', 'gstatic.com', 'gvt1.com',
-                        'googleusercontent.com', 'withgoogle.com', 'chrome.com')
+LOCAL_SCHEMES = ('file', 'data', 'about', 'blob', 'chrome', 'chrome-extension', 'chrome-untrusted', 'devtools')
+# Chrome's own background requests (update checks, time, account probes) have
+# no requesting document: URL_REQUEST_START_JOB logs initiator "not an origin".
+# Anything a document asked for has a real (or opaque "null") initiator and a
+# network isolation key naming its site, "file://" for this page.
+BROWSER_INITIATOR = 'not an origin'
+
+
+def netlog_page_requests(path):
+    """Parse a Chrome --log-net-log file (strict JSON) and return the
+    non-local URL requests that a page initiated, or that cannot be shown
+    to be browser-initiated. No host allowlist: who asked, not where to."""
+    with open(path, encoding='utf-8') as f:
+        log = json.load(f)
+    names = {v: k for k, v in log['constants']['logEventTypes'].items()}
+    sources = {v: k for k, v in log['constants']['logSourceType'].items()}
+    phases = {v: k for k, v in log['constants']['logEventPhase'].items()}
+    by_source = {}
+    for ev in log['events']:
+        src = ev.get('source') or {}
+        if sources.get(src.get('type')) != 'URL_REQUEST':
+            continue
+        by_source.setdefault(src.get('id'), []).append(ev)
+    flagged = []
+    for evs in by_source.values():
+        urls = {(ev.get('params') or {}).get('url') for ev in evs} - {None}
+        remote = sorted(u for u in urls if urlsplit(u).scheme.lower() not in LOCAL_SCHEMES)
+        if not remote:
+            continue
+        # The BEGIN phase carries the request params; the END phase only net_error.
+        starts = [ev.get('params') or {} for ev in evs if names.get(ev.get('type')) == 'URL_REQUEST_START_JOB'
+                  and phases.get(ev.get('phase')) == 'PHASE_BEGIN']
+        browser = starts and all(
+            p.get('initiator') == BROWSER_INITIATOR and 'file:' not in str(p.get('network_isolation_key', ''))
+            for p in starts)
+        if not browser:
+            flagged.extend(remote)
+    return sorted(set(flagged))
+
 
 CAPTURE = """<script>
 window.__wpErrors = [];
@@ -1110,18 +1145,24 @@ class HeadlessChromeOffline(unittest.TestCase):
     def assert_offline(self, stderr, netlog):
         console = [l for l in stderr.splitlines() if ':CONSOLE' in l]
         self.assertEqual(console, [], 'console output / CSP violations')
-        with open(netlog, encoding='utf-8', errors='replace') as f:
-            urls = set(re.findall(r'"url":"([^"]+)"', f.read()))
-        page = []
-        for u in urls:
-            parts = urlsplit(u)
-            if parts.scheme in ('file', 'data', 'about', 'chrome', 'chrome-extension', 'blob'):
-                continue
-            host = (parts.hostname or '').lower()
-            if any(host == h or host.endswith('.' + h) for h in CHROME_SERVICE_HOSTS):
-                continue
-            page.append(u)
-        self.assertEqual(page, [], 'non-file requests from the page')
+        self.assertEqual(netlog_page_requests(netlog), [], 'non-file requests from the page')
+
+    def test_netlog_check_catches_page_requests(self):
+        # Canary without the CSP: the page asks for an image and a fetch. DNS is
+        # mapped to nowhere (and .invalid never resolves), so nothing leaves the box.
+        canary = os.path.join(self.tmp, 'canary.html')
+        with open(canary, 'w', encoding='utf-8') as f:
+            f.write('<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>'
+                    '<img src="http://wp-canary-img.invalid/x.png">'
+                    '<script>fetch("https://wp-canary-fetch.invalid/y.json").catch(function () {});</script>'
+                    '</body></html>')
+        netlog = os.path.join(self.tmp, 'canary-net.json')
+        self.chrome(canary, netlog)
+        flagged = netlog_page_requests(netlog)
+        self.assertIn('http://wp-canary-img.invalid/x.png', flagged)
+        self.assertIn('https://wp-canary-fetch.invalid/y.json', flagged)
+        # Chrome's own background traffic in the same log is not flagged.
+        self.assertFalse([u for u in flagged if 'canary' not in u], flagged)
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix='wp-preview-')
