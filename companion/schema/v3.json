@@ -78,7 +78,7 @@
         "lockouts": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Raid lockout source summary from the newest raid_lockouts observation of Nathan's characters (waypoint.lockouts). no_writer: no observation was ever written. unavailable: the source could not say for at least one character (on Forever today, encounters/raids answers without `expansions`). no_lockout: every character's source answered and showed no kill since the reset. locked: at least one character has a kill since the reset. Never read unavailable or no_writer as zero lockouts.",
+          "description": "Raid lockout source summary from each of Nathan's characters' newest raid_lockouts row (waypoint.lockouts); a character missing from the newest observation is unavailable/stale, and a row that is not a well-formed waypoint.lockouts record is unavailable/bad_detail or bad_status. no_writer: no observation was ever written. unavailable: the source could not say for at least one character (on Forever today, encounters/raids answers without `expansions`). no_lockout: every character's source answered and showed no kill since the reset. locked: at least one character has a kill since the reset. Never read unavailable or no_writer as zero lockouts.",
           "required": [
             "status",
             "writer",
@@ -97,9 +97,9 @@
               ]
             },
             "writer": {
-              "type": [
-                "string",
-                "null"
+              "enum": [
+                "waypoint.lockouts",
+                null
               ]
             },
             "source": {
@@ -169,7 +169,40 @@
                   "lockouts": {
                     "type": "array",
                     "items": {
-                      "type": "object"
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "instance",
+                        "mode",
+                        "encounters"
+                      ],
+                      "properties": {
+                        "instance": {
+                          "type": "string"
+                        },
+                        "mode": {
+                          "type": "string"
+                        },
+                        "encounters": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "name",
+                              "last_kill_ct"
+                            ],
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "last_kill_ct": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      }
                     }
                   }
                 }

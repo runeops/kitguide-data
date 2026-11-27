@@ -334,8 +334,8 @@ class AppendDb(unittest.TestCase):
         db = TempDb(self, characters=False)
         con = sqlite3.connect(db.path)
         con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testa','Alpha','eu','guildmate')")
-        con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testa','Alpha','eu','Nathan')")
-        con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testa','Alpha','us','guildmate2')")
+        con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testa','ALPHA','eu','Nathan')")
+        con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('TESTA','Alpha','us','guildmate')")
         con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testa','Alpha','us','Nathan')")  # id 4
         con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testc','Gamma','us','Nathan')")  # id 5
         con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testc','GAMMA','us','Nathan')")  # id 6

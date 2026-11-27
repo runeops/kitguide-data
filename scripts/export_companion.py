@@ -15,7 +15,7 @@ weekly_items.lockouts, T-009).
 
 This is the data layer only. There is no UI.
 """
-import argparse, json, os, sqlite3, sys
+import argparse, json, os, re, sqlite3, sys
 
 SCHEMA_VERSION = 3
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -230,28 +230,70 @@ def _weekly(con, char_index):
 
 
 LOCKOUT_ITEM = 'raid_lockouts'          # written by waypoint.lockouts (T-009)
+LOCKOUT_WRITER = 'waypoint.lockouts'
 LOCKOUT_STATUSES = ('locked', 'unavailable', 'no_lockout')  # precedence order for the summary status
+LOCKOUT_REASONS = {
+    'locked': frozenset({'kill_since_reset'}),
+    'no_lockout': frozenset({'no_kills_recorded', 'no_kill_since_reset'}),
+    'unavailable': frozenset({'not_fetched', 'file_missing', 'character_not_found', 'unparseable',
+                              'links_only', 'malformed', 'reset_schedule_unknown'}),
+}
+_HTTP_REASON = re.compile(r'http_\d{1,3}')
+
+
+def _lockout_list_ok(items):
+    if not isinstance(items, list):
+        return False
+    for it in items:
+        if not (isinstance(it, dict) and set(it) == {'instance', 'mode', 'encounters'}
+                and isinstance(it['instance'], str) and isinstance(it['mode'], str)
+                and isinstance(it['encounters'], list) and it['encounters']):
+            return False
+        for enc in it['encounters']:
+            if not (isinstance(enc, dict) and set(enc) == {'name', 'last_kill_ct'}
+                    and isinstance(enc['name'], str) and isinstance(enc['last_kill_ct'], str)):
+                return False
+    return True
+
+
+def _lockout_detail(status, detail):
+    """-> (reason, lockouts, source) for a well-formed waypoint.lockouts detail, else None."""
+    if not isinstance(detail, dict) or detail.get('writer') != LOCKOUT_WRITER:
+        return None
+    reason, items, source = detail.get('reason'), detail.get('lockouts'), detail.get('source')
+    if not isinstance(source, str) or not isinstance(reason, str) or not _lockout_list_ok(items):
+        return None
+    if not (reason in LOCKOUT_REASONS[status] or (status == 'unavailable' and _HTTP_REASON.fullmatch(reason))):
+        return None
+    if status == 'locked' and not items:
+        return None
+    if status == 'no_lockout' and items:
+        return None
+    if status == 'unavailable' and items and reason != 'reset_schedule_unknown':
+        return None
+    return reason, items, source
 
 
 def _lockouts(rows, char_index):
-    """Summarize the newest raid_lockouts observation for Nathan's characters.
+    """Summarize raid_lockouts rows for Nathan's characters.
 
-    status: no_writer (no raid_lockouts rows at all), else locked > unavailable >
-    no_lockout over the characters in the newest recorded_at. A row whose status
-    or detail the export does not recognize counts as unavailable, so a bad row
-    can never read as no_lockout."""
+    Each character's newest row counts (recorded_at, then id). A character whose
+    newest row is older than the newest observation (a partial pull left it out)
+    is unavailable/stale, so it cannot be hidden. A row whose status or detail is
+    not a well-formed waypoint.lockouts record is unavailable (bad_status /
+    bad_detail). status: no_writer (no raid_lockouts rows), else locked >
+    unavailable > no_lockout. writer/source come only from well-formed rows."""
     mine = [r for r in rows if r['item'] == LOCKOUT_ITEM
             and char_index.get(r['character_id'], {}).get('owner') == 'Nathan']
     if not mine:
         return {'status': 'no_writer', 'writer': None, 'source': None,
                 'observed_at_ct': None, 'reset_week': None, 'characters': []}
-    newest = max(r['recorded_at'] or '' for r in mine)
     latest = {}
     for r in mine:
-        if (r['recorded_at'] or '') == newest:
-            prev = latest.get(r['character_id'])
-            if prev is None or r['id'] > prev['id']:
-                latest[r['character_id']] = r
+        prev = latest.get(r['character_id'])
+        if prev is None or ((r['recorded_at'] or ''), r['id']) > ((prev['recorded_at'] or ''), prev['id']):
+            latest[r['character_id']] = r
+    newest = max(r['recorded_at'] or '' for r in latest.values())
     chars, writer, source = [], None, None
     for cid in sorted(latest):
         r = latest[cid]
@@ -259,26 +301,29 @@ def _lockouts(rows, char_index):
             detail = json.loads(r['detail'])
         except (TypeError, ValueError):
             detail = None
-        status, reason, lockouts = r['status'], None, []
+        status, reason, items = r['status'], None, []
+        checked = _lockout_detail(status, detail) if status in LOCKOUT_STATUSES else None
         if not isinstance(detail, dict):
             status, reason = 'unavailable', 'bad_detail'
         elif status not in LOCKOUT_STATUSES:
             status, reason = 'unavailable', 'bad_status'
+        elif checked is None:
+            status, reason = 'unavailable', 'bad_detail'
         else:
-            reason = detail.get('reason')
-            lockouts = detail.get('lockouts') if isinstance(detail.get('lockouts'), list) else []
-            writer = writer or detail.get('writer')
-            source = source or detail.get('source')
+            reason, items, src = checked
+            writer, source = LOCKOUT_WRITER, source or src
+            if (r['recorded_at'] or '') < newest:
+                status, reason, items = 'unavailable', 'stale', []
         info = char_index.get(cid, {})
         chars.append({'character_id': cid,
                       'slug': info.get('slug') or slug_of(info.get('name'), info.get('surname')),
                       'status': status, 'reason': reason, 'reset_week': r['reset_week'],
-                      'observed_at_ct': r['recorded_at'], 'lockouts': lockouts})
+                      'observed_at_ct': r['recorded_at'], 'lockouts': items})
     seen = {c['status'] for c in chars}
     summary = next(s for s in LOCKOUT_STATUSES if s in seen)
-    return {'status': summary, 'writer': writer or 'waypoint.lockouts', 'source': source,
-            'observed_at_ct': newest, 'reset_week': chars[0]['reset_week'] if len({c['reset_week'] for c in chars}) == 1 else None,
-            'characters': chars}
+    weeks = {c['reset_week'] for c in chars}
+    return {'status': summary, 'writer': writer, 'source': source, 'observed_at_ct': newest,
+            'reset_week': weeks.pop() if len(weeks) == 1 else None, 'characters': chars}
 
 
 def _synergy(chars, professions):
