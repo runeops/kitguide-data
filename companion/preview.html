@@ -1574,17 +1574,29 @@
     return node ? node.textContent : '';
   }
 
+  // Every load (file pick, drop, sample) takes a new token. A FileReader that
+  // finishes after a newer load started is dropped, so a slow or stale read
+  // can never replace what the user asked for last.
+  var loadSeq = 0;
+  function nextLoad() { loadSeq += 1; return loadSeq; }
+  function isCurrent(token) { return token === loadSeq; }
+
   function readFile(file) {
     if (!file) return;
+    var token = nextLoad();
     if (file.size > MAX_FILE_BYTES) {
       showErrors(['File is ' + Math.round(file.size / 1048576) + ' MB; a companion latest.json is far smaller. Not opened.']);
       return;
     }
     var reader = new root.FileReader();
     reader.addEventListener('load', function () {
+      if (!isCurrent(token)) return;
       showText(String(reader.result), Date.now(), { fileName: file.name + ' (' + Math.max(1, Math.round(file.size / 1024)) + ' KB)' });
     });
-    reader.addEventListener('error', function () { showErrors(['Could not read the file: ' + str(reader.error && reader.error.message)]); });
+    reader.addEventListener('error', function () {
+      if (!isCurrent(token)) return;
+      showErrors(['Could not read the file: ' + str(reader.error && reader.error.message)]);
+    });
     reader.readAsText(file);
   }
 
@@ -1597,6 +1609,7 @@
       input.value = '';
     });
     doc.getElementById('load-sample').addEventListener('click', function () {
+      nextLoad();
       showText(sampleText(), Date.now(), { sample: true, fileName: 'built-in sample' });
     });
     // The whole page is a drop target; never let the browser navigate to a dropped file.
