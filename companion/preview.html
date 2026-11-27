@@ -112,6 +112,7 @@
   .pill-near { border-color: var(--warning-border); background: var(--warning-bg); }
   .pill-done { border-color: var(--success-border); background: var(--success-bg); }
   .pill-open { border-color: var(--warning-border); background: var(--warning-bg); }
+  .pill-unknown { color: var(--muted); font-style: italic; }
   .none { color: var(--muted); font-style: italic; }
   details.card > summary { cursor: pointer; font-family: Georgia, serif; color: var(--gold); font-size: 17px; }
   details.card[open] > summary { margin-bottom: 10px; }
@@ -684,6 +685,12 @@
   var KNOWN_KEYS = ['schema_version', 'weekly_items'].concat(ARRAY_KEYS);
   // weekly_status.status is free text. These mean "nothing left to do this week".
   var DONE_STATUSES = ['done', 'complete', 'completed', 'cleared', 'saved', 'killed', 'finished', 'skip', 'skipped', 'n/a'];
+  // Only these mean "still to do". Anything else (unknown, empty, unrecognized) is
+  // unknown: never "Weekly open", never a priority.
+  var OPEN_STATUSES = ['open', 'pending', 'todo', 'to do', 'incomplete', 'not_started', 'not started', 'due', 'available'];
+  // weekly_status rows written by waypoint.lockouts (T-009). They feed the lockouts
+  // summary, not the generic weekly list.
+  var LOCKOUT_ITEM = 'raid_lockouts';
 
   // ---------- small pure helpers ----------
   function isObj(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
@@ -759,7 +766,37 @@
 
   function formatDays(days) { return days < 1 ? '<1d' : Math.round(days) + 'd'; }
 
-  function isDone(status) { return DONE_STATUSES.indexOf(str(status).trim().toLowerCase()) !== -1; }
+  function weeklyState(status) {
+    var s = str(status).trim().toLowerCase();
+    if (DONE_STATUSES.indexOf(s) !== -1) return 'done';
+    if (OPEN_STATUSES.indexOf(s) !== -1) return 'open';
+    return 'unknown';
+  }
+
+  function weeklyStatusLabel(status, state) {
+    var raw = str(status).trim();
+    if (state !== 'unknown') return raw;
+    return !raw || raw.toLowerCase() === 'unknown' ? 'unknown' : 'unknown (' + raw + ')';
+  }
+
+  function numId(v) { return isNum(v) ? v : -Infinity; }
+
+  // weekly_status is append-only: keep only the newest row per
+  // (character_id, reset_week, item), newest = later recorded_at, then larger
+  // numeric id (the exporter's order). raid_lockouts rows are dropped here.
+  function latestWeekly(entries) {
+    var latest = new Map(), order = [];
+    objs(entries).forEach(function (e) {
+      if (str(e.item).trim() === LOCKOUT_ITEM) return;
+      var key = JSON.stringify([str(e.character_id), str(e.reset_week), str(e.item)]);
+      var prev = latest.get(key);
+      if (prev === undefined) { order.push(key); latest.set(key, e); return; }
+      var ra = str(e.recorded_at), rb = str(prev.recorded_at);
+      if (ra > rb || (ra === rb && numId(e.id) >= numId(prev.id))) latest.set(key, e);
+    });
+    return { rows: order.map(function (k) { return latest.get(k); }),
+             superseded: objs(entries).filter(function (e) { return str(e.item).trim() !== LOCKOUT_ITEM; }).length - order.length };
+  }
 
   function attunementLabel(a) {
     if (!isObj(a)) return 'unknown';
@@ -881,10 +918,11 @@
     if (!entries.length) return { label: 'None recorded', reset_week: null, items: [], older_count: 0 };
     var week = entries.reduce(function (w, e) { var r = str(e.reset_week); return r > w ? r : w; }, '');
     var items = entries.filter(function (e) { return str(e.reset_week) === week; }).map(function (e) {
-      return { id: e.id, item: str(e.item) || DASH, status: str(e.status) || 'no status', detail: str(e.detail).trim(),
-               state: isDone(e.status) ? 'done' : 'open' };
+      var state = weeklyState(e.status);
+      return { id: e.id, item: str(e.item) || DASH, status: weeklyStatusLabel(e.status, state), detail: str(e.detail).trim(),
+               state: state };
     });
-    items.sort(function (a, b) { return a.item < b.item ? -1 : (a.item > b.item ? 1 : (str(a.id) < str(b.id) ? -1 : 1)); });
+    items.sort(function (a, b) { return a.item < b.item ? -1 : (a.item > b.item ? 1 : numId(a.id) - numId(b.id)); });
     return {
       label: items.map(function (i) { return i.item + ': ' + i.status; }).join(' · '),
       reset_week: week || null,
@@ -919,7 +957,7 @@
     objs(data.professions).forEach(function (p) {
       if (isInt(p.character_id)) (profs[p.character_id] = profs[p.character_id] || []).push(p);
     });
-    objs(data.weekly_items && data.weekly_items.entries).forEach(function (e) {
+    latestWeekly(data.weekly_items && data.weekly_items.entries).rows.forEach(function (e) {
       if (isInt(e.character_id)) (weekly[e.character_id] = weekly[e.character_id] || []).push(e);
     });
     var people = [], seen = {};
@@ -1001,14 +1039,17 @@
     var names = {};
     objs(data.characters).forEach(function (c) { if (isInt(c.id)) names[c.id] = displayName(c); });
     var wk = isObj(data.weekly_items) ? data.weekly_items : {};
+    var latest = latestWeekly(wk.entries);
     return {
-      entries: objs(wk.entries).map(function (e) {
+      superseded_count: latest.superseded,
+      entries: latest.rows.map(function (e) {
+        var state = weeklyState(e.status);
         return {
           character: names[e.character_id] || str(e.slug) || DASH,
           reset_week: str(e.reset_week) || DASH,
           item: str(e.item) || DASH,
-          status: str(e.status) || DASH,
-          state: isDone(e.status) ? 'done' : 'open',
+          status: weeklyStatusLabel(e.status, state),
+          state: state,
           detail: str(e.detail).trim() || DASH,
           recorded_at: str(e.recorded_at) || DASH,
         };
@@ -1253,6 +1294,10 @@
                     el(doc, 'td', null, e.detail), el(doc, 'td', { 'class': 'num' }, e.recorded_at)];
           }))
         : noneSpan(doc, 'No weekly_status rows in this export (not the same as zero lockouts).'),
+      w.superseded_count ? el(doc, 'p', { 'class': 'small muted' }, w.superseded_count +
+        ' older row(s) hidden: a later row for the same character, week, and item replaces them.') : null,
+      el(doc, 'p', { 'class': 'small muted' }, 'Only an explicit open status (open, pending, todo, …) counts as open. ' +
+        'Unknown, empty, or unrecognized statuses show as unknown and are never a priority.'),
       el(doc, 'div', { 'class': 'sub' }, 'Watched items'),
       w.watched.length
         ? table(doc, ['Item id', 'Name', 'Reason', 'Added'], w.watched.map(function (x) {
