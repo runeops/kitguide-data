@@ -8,6 +8,7 @@ Three layers:
      nowhere, checking page errors, CSP violations, console errors, and the net log.
 Fixtures are synthetic (tests/fixtures/companion_preview/).
 """
+import datetime
 import html as htmllib
 import json
 import os
@@ -75,9 +76,13 @@ def validate_v2(data):
     assert isinstance(wk['entries'], list) and isinstance(wk['watched'], list)
 
 
-def run_harness(ops):
+def run_harness(ops, tz='UTC'):
+    """Run ops in Node with a pinned TZ. Naive taken_at values are local time,
+    so the zone is fixed per call: UTC by default, America/Chicago (Nathan's PC)
+    where a test is about local time."""
+    env = dict(os.environ, TZ=tz)
     proc = subprocess.run([NODE, HARNESS, PREVIEW], input=json.dumps(ops), capture_output=True,
-                          text=True, timeout=60)
+                          text=True, timeout=60, env=env)
     if proc.returncode != 0:
         raise AssertionError(f'harness failed: {proc.stderr[-2000:]}')
     results = json.loads(proc.stdout)
@@ -87,8 +92,8 @@ def run_harness(ops):
     return [r['value'] for r in results]
 
 
-def one(op):
-    return run_harness([op])[0]
+def one(op, tz='UTC'):
+    return run_harness([op], tz)[0]
 
 
 class Fixtures(unittest.TestCase):
@@ -207,8 +212,55 @@ class Logic(unittest.TestCase):
             {'op': 'api', 'fn': 'parseTakenAt', 'args': [1764180000]},
         ])
         base = 1795716000000  # 2026-11-26T18:00:00Z
-        self.assertEqual(vals[:5], [base, base, base, base + 250, base])
+        self.assertEqual(vals[:5], [base, base, base, base + 250, base])  # run with TZ=UTC
         self.assertEqual(vals[5:], [None, None, None, None])
+
+    def test_naive_taken_at_is_local_time_explicit_zone_is_exact(self):
+        # blizzard_pull.py writes CT wall-clock time without a zone.
+        base = 1795716000000  # 2026-11-26T18:00:00Z == 12:00 CST
+        july = int(datetime.datetime(2026, 7, 1, 17, 0, tzinfo=datetime.timezone.utc).timestamp() * 1000)
+        cases = [
+            ('2026-11-26 12:00:00', base),         # naive, CST (UTC-6)
+            ('2026-11-26T12:00:00', base),         # naive with T
+            ('2026-11-26 12:00', base),            # naive, no seconds
+            ('2026-07-01 12:00:00', july),         # naive, CDT (UTC-5)
+            ('2026-11-26T18:00:00Z', base),        # explicit Z kept
+            ('2026-11-26T12:00:00-06:00', base),   # explicit offset kept
+            ('2026-11-26T18:00:00+00:00', base),
+            ('2026-11-26T19:00:00+0100', base),
+        ]
+        vals = run_harness([{'op': 'api', 'fn': 'parseTakenAt', 'args': [c]} for c, _ in cases],
+                           tz='America/Chicago')
+        self.assertEqual(vals, [want for _, want in cases])
+        # Another zone: naive follows the PC clock, explicit zones do not move.
+        tokyo = run_harness([{'op': 'api', 'fn': 'parseTakenAt', 'args': [c]} for c in
+                             ('2026-11-27 03:00:00', '2026-11-26T18:00:00Z', '2026-11-26T12:00:00-06:00')],
+                            tz='Asia/Tokyo')
+        self.assertEqual(tokyo, [base, base, base])
+
+    def test_staleness_naive_local_vs_explicit_zone(self):
+        def snap_only(taken_at):
+            data = fixture('latest_sparse.json')
+            data['latest_snapshots'] = [{'character_id': 1, 'taken_at': taken_at}]
+            return data
+        now = '2026-11-27T00:05:00Z'  # 18:05 CST on 2026-11-26
+        cases = [
+            ('2026-11-26 18:00:00', ('fresh', '5m')),        # a just-written CT export is fresh, not 6h old
+            ('2026-11-26T18:00:00', ('fresh', '5m')),
+            ('2026-11-26T18:00:00-06:00', ('fresh', '5m')),
+            ('2026-11-26T18:00:00Z', ('aging', '6h 5m')),    # explicit UTC stays UTC
+        ]
+        ct = run_harness([{'op': 'model', 'data': snap_only(t), 'now': now} for t, _ in cases],
+                         tz='America/Chicago')
+        for (taken, want), m in zip(cases, ct):
+            with self.subTest(taken_at=taken):
+                self.assertEqual((m['staleness']['level'], m['staleness']['age_label']), want)
+        # Rich fixture mixes naive CT (18:00 CST = 00:00Z next day) and explicit Z (20:15Z).
+        rich = one({'op': 'model', 'data': fixture('latest_rich.json'), 'now': '2026-11-27T02:15:00Z'},
+                   tz='America/Chicago')['staleness']
+        self.assertEqual(rich['newest_raw'], '2026-11-26 18:00:00')
+        self.assertEqual(rich['newest_utc'], '2026-11-27 00:00 UTC')
+        self.assertEqual((rich['level'], rich['age_label']), ('fresh', '2h 15m'))
 
     def test_format_gold(self):
         cases = [(1234567, '123g 45s 67c'), (98765400, '9,876g 54s 0c'), (640, '6s 40c'), (5, '5c'),

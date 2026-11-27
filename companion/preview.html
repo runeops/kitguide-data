@@ -706,8 +706,10 @@
 
   var TS_RE = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|[+-]\d{2}:?\d{2})?$/i;
 
-  // taken_at -> epoch ms, or null. "YYYY-MM-DD HH:MM[:SS]" without a zone is
-  // UTC (how the exporter stores it); ISO-8601 with Z or an offset is honored.
+  // taken_at -> epoch ms, or null. A naive "YYYY-MM-DD HH:MM[:SS]" (space or T,
+  // no zone) is local time on this PC: scripts/blizzard_pull.py writes CT
+  // wall-clock time without a zone, and Nathan's PC runs on CT. A timestamp
+  // with Z or an explicit +/-HH:MM offset keeps its exact zone.
   function parseTakenAt(v) {
     if (typeof v !== 'string') return null;
     var m = TS_RE.exec(v.trim());
@@ -719,7 +721,8 @@
     var check = new Date(t);
     if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d) return null;
     var zone = m[8];
-    if (zone && zone.toUpperCase() !== 'Z') {
+    if (!zone) return new Date(y, mo - 1, d, h, mi, s, ms).getTime();
+    if (zone.toUpperCase() !== 'Z') {
       var sign = zone[0] === '-' ? -1 : 1;
       var digits = zone.slice(1).replace(':', '');
       var oh = +digits.slice(0, 2), om = +digits.slice(2, 4);
