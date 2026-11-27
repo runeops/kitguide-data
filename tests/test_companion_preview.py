@@ -788,7 +788,10 @@ def minimal_doc(version):
 class V3Fixtures(unittest.TestCase):
     @unittest.skipUnless(os.path.exists(SCHEMA_V3), 'companion/schema/v3.json not on this branch (T-009)')
     def test_v3_fixtures_validate_against_v3_schema(self):
-        import jsonschema
+        try:
+            import jsonschema
+        except ImportError:
+            self.skipTest('jsonschema not installed')
         schema = json.loads(read(SCHEMA_V3))
         for name in V3_FIXTURES:
             with self.subTest(name=name):
