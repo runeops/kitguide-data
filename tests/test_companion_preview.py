@@ -10,6 +10,7 @@ Fixtures are synthetic (tests/fixtures/companion_preview/).
 """
 import datetime
 import html as htmllib
+import importlib.util
 import json
 import os
 import re
@@ -23,6 +24,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 PREVIEW = os.path.join(ROOT, 'companion', 'preview.html')
 SCHEMA = os.path.join(ROOT, 'companion', 'schema', 'v2.json')
+SCHEMA_V3 = os.path.join(ROOT, 'companion', 'schema', 'v3.json')  # owned by T-009; may not exist yet
+EXPORTER = os.path.join(ROOT, 'scripts', 'export_companion.py')
+V3_FIXTURES = ('latest_v3_no_writer.json', 'latest_v3_unavailable.json', 'latest_v3_no_lockout.json',
+               'latest_v3_locked.json')
 FIX = os.path.join(HERE, 'fixtures', 'companion_preview')
 HARNESS = os.path.join(HERE, 'companion_preview_harness.js')
 NODE = shutil.which('node')
@@ -130,7 +135,8 @@ class Fixtures(unittest.TestCase):
     def test_fixtures_are_synthetic(self):
         blob = ''.join(read(os.path.join(FIX, n)) for n in sorted(os.listdir(FIX)))
         self.assertEqual(set(re.findall(r'Player-(\d+)-', blob)) - {'0000'}, set())
-        names = {c['name'] for n in ('latest_rich.json', 'latest_nulls.json') for c in fixture(n)['characters']}
+        names = {c['name'] for n in ('latest_rich.json', 'latest_nulls.json') + V3_FIXTURES
+                 for c in fixture(n)['characters']}
         self.assertTrue(all(n.startswith('Test') for n in names), names)
         self.assertNotRegex(blob, r'https?://')
         self.assertNotRegex(blob, r'(?i)battle\.?net|bnet|account_id|WTF[\\/]+Account')
@@ -669,6 +675,210 @@ class WeeklyStatus(unittest.TestCase):
         self.assertNotIn('raid_lockouts', [e['item'] for e in m['weekly']['entries']])
         dom = one({'op': 'renderData', 'data': data, 'now': NOW})['dom']
         self.assertNotIn('raid_lockouts', dom['text'])
+
+
+def load_exporter():
+    spec = importlib.util.spec_from_file_location('export_companion_for_preview', EXPORTER)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+NO_WRITER = {'status': 'no_writer', 'writer': None, 'source': None, 'observed_at_ct': None,
+             'reset_week': None, 'characters': []}
+
+
+def minimal_doc(version):
+    data = fixture('latest_sparse.json')
+    data['schema_version'] = version
+    if version >= 3:
+        data['weekly_items']['lockouts'] = dict(NO_WRITER)
+    return data
+
+
+class V3Fixtures(unittest.TestCase):
+    @unittest.skipUnless(os.path.exists(SCHEMA_V3), 'companion/schema/v3.json not on this branch (T-009)')
+    def test_v3_fixtures_validate_against_v3_schema(self):
+        import jsonschema
+        schema = json.loads(read(SCHEMA_V3))
+        for name in V3_FIXTURES:
+            with self.subTest(name=name):
+                jsonschema.validate(fixture(name), schema)
+
+    def test_v3_fixtures_cover_every_lockout_status(self):
+        self.assertEqual({fixture(n)['weekly_items']['lockouts']['status'] for n in V3_FIXTURES},
+                         {'no_writer', 'unavailable', 'no_lockout', 'locked'})
+        for n in V3_FIXTURES:
+            self.assertEqual(fixture(n)['schema_version'], 3)
+        self.assertNotIn('lockouts', fixture('latest_v3_missing_lockouts.json')['weekly_items'])
+
+
+@unittest.skipUnless(NODE, 'node not installed')
+class SchemaV3(unittest.TestCase):
+    """v3 = v2 plus weekly_items.lockouts (T-009). Lockouts are informational:
+    unavailable / no_writer never mean zero lockouts, and nothing is "Weekly open"."""
+
+    def model(self, name):
+        return one({'op': 'model', 'data': fixture(name), 'now': NOW})
+
+    def render(self, name):
+        v = one({'op': 'renderText', 'text': read(os.path.join(FIX, name)), 'now': NOW})
+        self.assertTrue(v['valid'], v['errors'])
+        return v['dom']
+
+    def test_exporter_schema_version_is_accepted(self):
+        version = load_exporter().SCHEMA_VERSION
+        self.assertIn(version, one({'op': 'api', 'fn': 'supportedSchemaVersions', 'args': []}))
+        v = one({'op': 'renderText', 'text': json.dumps(minimal_doc(version)), 'now': NOW})
+        self.assertTrue(v['valid'], v['errors'])
+        self.assertNotIn('error-banner', v['dom']['testids'])
+
+    def test_supports_exactly_v2_and_v3(self):
+        self.assertEqual(one({'op': 'api', 'fn': 'supportedSchemaVersions', 'args': []}), [2, 3])
+        for version in (2, 3):
+            with self.subTest(version=version):
+                v = one({'op': 'renderText', 'text': json.dumps(minimal_doc(version)), 'now': NOW})
+                self.assertTrue(v['valid'], v['errors'])
+        for bad in (1, 4, 99, '3', 3.5, None, True):
+            with self.subTest(version=bad):
+                data = minimal_doc(3)
+                data['schema_version'] = bad
+                v = one({'op': 'renderText', 'text': json.dumps(data), 'now': NOW})
+                self.assertFalse(v['valid'])
+                self.assertTrue(any('Unsupported schema_version' in e for e in v['errors']), v['errors'])
+
+    def test_v3_fixtures_render(self):
+        for name in V3_FIXTURES:
+            with self.subTest(name=name):
+                dom = self.render(name)
+                self.assertNotIn('error-banner', dom['testids'])
+                self.assertEqual(len(dom['testids']['char-row']), 2)
+                self.assertIn('lockouts', dom['testids'])
+                self.assertIn('schema v3', dom['text'])
+
+    def test_lockouts_never_open_never_a_priority(self):
+        for name in V3_FIXTURES:
+            with self.subTest(name=name):
+                m = self.model(name)
+                pr = m['priorities_all']
+                # Only the one explicit "pending" weekly row (Onyxia's Lair) is a weekly priority.
+                self.assertEqual([(p['kind'], p['slug']) for p in pr if p['kind'] == 'weekly'],
+                                 [('weekly', 'testa-ember')])
+                self.assertNotIn('raid_lockouts', json.dumps(pr))
+                self.assertNotIn('Molten Core', json.dumps(pr))
+                for r in m['characters']:
+                    self.assertNotIn('raid_lockouts', [i['item'] for i in r['weeklies']['items']])
+                dom = self.render(name)
+                self.assertNotIn('raid_lockouts', dom['text'])
+                section = ' '.join(dom['testids']['lockouts'])
+                self.assertNotIn('Weekly open', section)
+                self.assertNotRegex(section, r'\b0 lockouts?\b')
+                self.assertNotIn('pill-open', ''.join(dom['testids']['lockouts']))
+
+    def test_no_writer(self):
+        lk = self.model('latest_v3_no_writer.json')['lockouts']
+        self.assertEqual((lk['status'], lk['label']), ('no_writer', 'No lockout writer'))
+        self.assertEqual(lk['characters'], [])
+        rows = self.model('latest_v3_no_writer.json')['characters']
+        self.assertEqual([r['lockout_label'] for r in rows], ['No lockout writer'] * 2)
+        section = ' '.join(self.render('latest_v3_no_writer.json')['testids']['lockouts'])
+        self.assertIn('No lockout writer', section)
+        self.assertNotIn('No lockouts', section)
+
+    def test_unavailable(self):
+        m = self.model('latest_v3_unavailable.json')
+        lk = m['lockouts']
+        self.assertEqual((lk['status'], lk['label']), ('unavailable', 'Lockouts unavailable'))
+        by = {c['slug']: c for c in lk['characters']}
+        self.assertEqual(by['testa-ember']['label'], 'Lockouts unavailable (links_only)')
+        self.assertEqual(by['testb-stone']['label'], 'No lockouts')
+        rows = {r['slug']: r for r in m['characters']}
+        self.assertEqual(rows['testa-ember']['lockout_label'], 'Lockouts unavailable (links_only)')
+        self.assertEqual(rows['testb-stone']['lockout_label'], 'No lockouts')
+        dom = self.render('latest_v3_unavailable.json')
+        self.assertIn('Lockouts unavailable (links_only)', dom['testids']['char-row'][0])
+        self.assertIn('Lockouts unavailable', ' '.join(dom['testids']['lockouts']))
+
+    def test_no_lockout(self):
+        m = self.model('latest_v3_no_lockout.json')
+        self.assertEqual((m['lockouts']['status'], m['lockouts']['label']), ('no_lockout', 'No lockouts'))
+        self.assertEqual([r['lockout_label'] for r in m['characters']], ['No lockouts', 'No lockouts'])
+
+    def test_locked(self):
+        m = self.model('latest_v3_locked.json')
+        lk = m['lockouts']
+        self.assertEqual(lk['status'], 'locked')
+        self.assertEqual(lk['label'], 'Locked: Molten Core')
+        by = {c['slug']: c for c in lk['characters']}
+        self.assertEqual(by['testa-ember']['label'], 'No lockouts')
+        self.assertEqual(by['testb-stone']['label'], 'Locked: Molten Core (40 player)')
+        self.assertEqual(by['testb-stone']['instances'],
+                         [{'instance': 'Molten Core', 'mode': '40 player',
+                           'encounters': ['Lucifron (2026-11-25 21:10)', 'Magmadar (2026-11-25 21:35)']}])
+        rows = {r['slug']: r for r in m['characters']}
+        self.assertEqual(rows['testb-stone']['lockout_label'], 'Locked: Molten Core (40 player)')
+        section = ' '.join(self.render('latest_v3_locked.json')['testids']['lockouts'])
+        for want in ('Locked: Molten Core', 'Lucifron (2026-11-25 21:10)', 'Magmadar (2026-11-25 21:35)',
+                     'blizzard-api encounters/raids', '2026-11-26 09:30:00'):
+            self.assertIn(want, section)
+
+    def test_character_not_in_observation_is_unknown(self):
+        data = fixture('latest_v3_locked.json')
+        data['weekly_items']['lockouts']['characters'] = data['weekly_items']['lockouts']['characters'][1:]
+        rows = {r['slug']: r for r in one({'op': 'model', 'data': data, 'now': NOW})['characters']}
+        self.assertEqual(rows['testa-ember']['lockout_label'], 'Lockouts unknown')
+
+    def test_v2_has_no_lockouts_view(self):
+        m = one({'op': 'model', 'data': fixture('latest_rich.json'), 'now': NOW})
+        self.assertIsNone(m['lockouts'])
+        self.assertEqual({r['lockout_label'] for r in m['characters']}, {None})
+        dom = one({'op': 'renderData', 'data': fixture('latest_rich.json'), 'now': NOW})['dom']
+        self.assertNotIn('lockouts', dom['testids'])
+
+    def test_malformed_v3_is_rejected(self):
+        base = fixture('latest_v3_locked.json')
+
+        def variant(fn):
+            d = json.loads(json.dumps(base))
+            fn(d['weekly_items']['lockouts'] if 'lockouts' in d['weekly_items'] else None, d)
+            return json.dumps(d)
+
+        def setk(k, v):
+            return lambda lk, d: lk.__setitem__(k, v)
+
+        def setc(k, v):
+            return lambda lk, d: lk['characters'][1].__setitem__(k, v)
+
+        cases = {
+            'missing': (read(os.path.join(FIX, 'latest_v3_missing_lockouts.json')), 'weekly_items.lockouts'),
+            'not-object': (variant(lambda lk, d: d['weekly_items'].__setitem__('lockouts', [])), 'weekly_items.lockouts'),
+            'null': (variant(lambda lk, d: d['weekly_items'].__setitem__('lockouts', None)), 'weekly_items.lockouts'),
+            'bad-status': (variant(setk('status', 'open')), 'weekly_items.lockouts.status'),
+            'no-status': (variant(lambda lk, d: lk.pop('status')), 'weekly_items.lockouts.status'),
+            'no-characters': (variant(lambda lk, d: lk.pop('characters')), 'weekly_items.lockouts.characters'),
+            'characters-object': (variant(setk('characters', {})), 'weekly_items.lockouts.characters'),
+            'character-not-object': (variant(setk('characters', ['x'])), 'weekly_items.lockouts.characters'),
+            'character-bad-status': (variant(setc('status', 'no_writer')), 'weekly_items.lockouts.characters'),
+            'character-lockouts-not-array': (variant(setc('lockouts', 'Molten Core')), 'weekly_items.lockouts.characters'),
+        }
+        vals = run_harness([{'op': 'renderText', 'text': t, 'now': NOW} for t, _ in cases.values()])
+        for (name, (_, want)), v in zip(cases.items(), vals):
+            with self.subTest(case=name):
+                self.assertFalse(v['valid'])
+                self.assertTrue(any(want in e for e in v['errors']), v['errors'])
+                self.assertNotIn('char-row', v['dom']['testids'])
+
+    def test_lockout_strings_render_as_text(self):
+        data = fixture('latest_v3_locked.json')
+        c = data['weekly_items']['lockouts']['characters'][1]
+        c['lockouts'][0]['instance'] = XSS
+        c['lockouts'][0]['encounters'][0]['name'] = '<script>alert(1)</script>'
+        data['weekly_items']['lockouts']['source'] = XSS
+        v = one({'op': 'renderText', 'text': json.dumps(data), 'now': NOW})
+        self.assertTrue(v['valid'], v['errors'])
+        self.assertIn(XSS, v['dom']['text'])
+        for tag in ('img', 'script'):
+            self.assertNotIn(tag, v['dom']['tags'])
 
 
 # Hosts Chrome itself contacts in the background (update checks, variations,
