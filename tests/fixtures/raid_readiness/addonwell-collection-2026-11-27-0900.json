@@ -1,0 +1,11 @@
+{
+  "addons": [
+    {"channel": "stable", "name": "Auctionator", "release_url": "https://www.curseforge.com/wow/addons/auctionator/files/1", "shared_version": "1", "url": "https://www.curseforge.com/wow/addons/auctionator"},
+    {"channel": "stable", "name": "Deadly Boss Mods (DBM)", "release_url": "https://www.curseforge.com/wow/addons/deadly-boss-mods/files/2", "shared_version": "1", "url": "https://www.curseforge.com/wow/addons/deadly-boss-mods"},
+    {"channel": "stable", "name": "DBM - Forever and Vanilla", "release_url": "https://www.curseforge.com/wow/addons/dbm-vanilla/files/3", "shared_version": "1", "url": "https://www.curseforge.com/wow/addons/dbm-vanilla"}
+  ],
+  "format": "addonwell-collection",
+  "game": "wow-forever",
+  "name": "Synthetic test collection",
+  "schema_version": 1
+}

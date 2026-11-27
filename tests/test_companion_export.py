@@ -104,7 +104,10 @@ class CompanionExport(unittest.TestCase):
             self.assertEqual(latest_n['gold_copper'], 640)
             self.assertEqual(latest_n['legacy_ids'], [61001, 61002])
             self.assertEqual(latest_n['legacy_count'], 2)
-            self.assertEqual(latest_n['attunement']['steps_done'], 2)
+            # T-008: unverified Forever quest ids -> unknown, never "2 of 16" / "0 of 16"
+            self.assertEqual(latest_n['attunement']['status'], 'unknown')
+            self.assertNotIn('steps_done', latest_n['attunement'])
+            self.assertEqual(latest_n['attunement']['unverified_match']['steps_matched'], 2)
             # no gear leaked
             blob = json.dumps(data)
             self.assertNotIn('quests_completed', blob)
@@ -122,6 +125,24 @@ class CompanionExport(unittest.TestCase):
             self.assertEqual(len(syn), 1)
             self.assertEqual(syn[0]['shared_professions'][0]['profession'], 'Leatherworking')
             self.assertEqual(syn[0]['level'], 47)
+            con.close()
+
+    def test_stored_zero_of_sixteen_exports_as_unknown(self):
+        """T-008: an old waypoint.db row holding the false zero 0/16 is shown as unknown."""
+        m = load()
+        with Tmp() as t:
+            con = sqlite3.connect(t.db); con.row_factory = sqlite3.Row
+            con.execute("""INSERT INTO snapshots(character_id,taken_at,source,level,extra_json)
+                           VALUES(2,'2026-11-24 03:00:00','blizzard-api',48,
+                                  '{"attunement":{"chain":"alliance","steps_done":0,"total":16,"last_step":null}}')""")
+            con.commit()
+            _, data = m.export_from_db(con, os.path.join(t.d, 'latest.json'))
+            mate = next(s for s in data['latest_snapshots'] if s['owner'] == 'guildmate')
+            self.assertEqual(mate['attunement']['status'], 'unknown')
+            self.assertNotIn('steps_done', mate['attunement'])
+            self.assertEqual(data['guildmate_synergy'][0]['attunement']['status'], 'unknown')
+            blob = json.dumps(data)
+            self.assertNotIn('"steps_done"', blob)
             con.close()
 
     def test_schema_file_lists_required_keys(self):
