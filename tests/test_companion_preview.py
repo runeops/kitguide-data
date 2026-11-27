@@ -531,6 +531,119 @@ class Logic(unittest.TestCase):
         self.assertEqual(len(v['dom']['testids']['char-row']), 3)
 
 
+def rich_with_week(statuses):
+    """Rich fixture with the newest-week (2026-11-24) weekly statuses replaced, by id."""
+    data = fixture('latest_rich.json')
+    for e in data['weekly_items']['entries']:
+        if e['id'] in statuses:
+            e['status'] = statuses[e['id']]
+    return data
+
+
+def weekly_entry(eid, cid, item, status, recorded_at, week='2026-11-24', detail=None):
+    slug = {1: 'testa-ember', 2: 'testb-stone', 3: 'testc-willow'}[cid]
+    return {'id': eid, 'character_id': cid, 'slug': slug, 'reset_week': week, 'item': item,
+            'status': status, 'detail': detail, 'recorded_at': recorded_at}
+
+
+@unittest.skipUnless(NODE, 'node not installed')
+class WeeklyStatus(unittest.TestCase):
+    """weekly_status.status is free text and weekly_status is append-only (M1).
+    Only an explicit open status is a Top-3 priority; anything else is unknown."""
+
+    def rows(self, data):
+        m = one({'op': 'model', 'data': data, 'now': NOW})
+        return m, {r['slug']: r for r in m['characters']}
+
+    def test_unknown_null_empty_and_unrecognized_are_unknown_not_open(self):
+        # ids 4 (Onyxia's Lair, testa) and 5 (Zul'Gurub, testb) are the open rows in the rich file.
+        for status in ('unknown', None, '', '  ', 'mystery', 'locked', 'unavailable', 'no_lockout'):
+            with self.subTest(status=status):
+                m, rows = self.rows(rich_with_week({4: status, 5: status}))
+                self.assertNotIn('weekly', [p['kind'] for p in m['priorities_all']])
+                items = rows['testa-ember']['weeklies']['items'] + rows['testb-stone']['weeklies']['items']
+                states = {i['item']: i['state'] for i in items}
+                self.assertEqual(states["Onyxia's Lair"], 'unknown')
+                self.assertEqual(states["Zul'Gurub"], 'unknown')
+                self.assertEqual(states['Molten Core'], 'done')
+                self.assertIn('unknown', [i['status'] for i in items if i['item'] == "Zul'Gurub"][0])
+                wk = {e['item']: e['state'] for e in m['weekly']['entries'] if e['reset_week'] == '2026-11-24'}
+                self.assertEqual(wk["Zul'Gurub"], 'unknown')
+        dom = one({'op': 'renderData', 'data': rich_with_week({4: 'unknown', 5: None}), 'now': NOW})['dom']
+        self.assertNotIn('Weekly open', dom['text'])
+        self.assertIn('pill-unknown', dom['html'])
+        self.assertNotIn('pill-open', dom['html'])
+
+    def test_live_shape_all_unknown_rows_give_no_priorities(self):
+        # The live weekly_status table today: every row is status 'unknown'.
+        data = fixture('latest_rich.json')
+        for e in data['weekly_items']['entries']:
+            e['status'] = 'unknown'
+        m, _ = self.rows(data)
+        self.assertEqual([p['kind'] for p in m['priorities_all'] if p['kind'] == 'weekly'], [])
+
+    def test_explicit_open_allow_list(self):
+        for status in ('open', 'pending', 'todo', 'incomplete', 'not_started', 'due', 'available', ' Open '):
+            with self.subTest(status=status):
+                m, rows = self.rows(rich_with_week({4: status, 5: 'done'}))
+                weekly = [p for p in m['priorities_all'] if p['kind'] == 'weekly']
+                self.assertEqual([p['slug'] for p in weekly], ['testa-ember'])
+                self.assertIn("Onyxia's Lair", weekly[0]['title'])
+
+    def test_later_done_row_supersedes_earlier_open_row(self):
+        data = fixture('latest_rich.json')
+        data['weekly_items']['entries'].append(weekly_entry(6, 2, "Zul'Gurub", 'done', '2026-11-26 21:00:00'))
+        m, rows = self.rows(data)
+        self.assertEqual([p['slug'] for p in m['priorities_all'] if p['kind'] == 'weekly'], ['testa-ember'])
+        b = rows['testb-stone']['weeklies']
+        self.assertEqual(b['label'], "Molten Core: saved · Zul'Gurub: done")
+        self.assertEqual(len(b['items']), 2)
+        zg = [e for e in m['weekly']['entries'] if e['item'] == "Zul'Gurub"]
+        self.assertEqual([(e['status'], e['state']) for e in zg], [('done', 'done')])
+        self.assertEqual(m['weekly']['superseded_count'], 1)
+
+    def test_later_open_row_supersedes_earlier_done_row(self):
+        data = fixture('latest_rich.json')
+        data['weekly_items']['entries'].append(weekly_entry(6, 1, 'Pix Xizzix', 'open', '2026-11-26 21:00:00'))
+        m, rows = self.rows(data)
+        self.assertEqual(rows['testa-ember']['weeklies']['label'], "Onyxia's Lair: pending · Pix Xizzix: open")
+        weekly = [p for p in m['priorities_all'] if p['kind'] == 'weekly']
+        self.assertIn('Pix Xizzix', weekly[0]['title'])
+
+    def test_tie_break_is_numeric_id_after_recorded_at(self):
+        data = fixture('latest_rich.json')
+        # Same recorded_at; id 10 is newer than id 9 (a string sort would pick "9").
+        data['weekly_items']['entries'] += [
+            weekly_entry(10, 2, "Zul'Gurub", 'done', '2026-11-26 21:00:00'),
+            weekly_entry(9, 2, "Zul'Gurub", 'open', '2026-11-26 21:00:00'),
+        ]
+        m, rows = self.rows(data)
+        self.assertEqual([p['slug'] for p in m['priorities_all'] if p['kind'] == 'weekly'], ['testa-ember'])
+        self.assertIn("Zul'Gurub: done", rows['testb-stone']['weeklies']['label'])
+        # recorded_at wins over id: an older recorded_at with a bigger id does not supersede.
+        data = fixture('latest_rich.json')
+        data['weekly_items']['entries'].append(weekly_entry(99, 2, "Zul'Gurub", 'done', '2026-11-25 00:00:00'))
+        m, rows = self.rows(data)
+        self.assertIn("Zul'Gurub: open", rows['testb-stone']['weeklies']['label'])
+
+    def test_raid_lockouts_rows_are_not_generic_weeklies(self):
+        data = fixture('latest_rich.json')
+        data['weekly_items']['entries'] += [
+            weekly_entry(20, 1, 'raid_lockouts', 'unavailable', '2026-11-26 21:00:00', detail='{"writer": "waypoint.lockouts"}'),
+            weekly_entry(21, 2, 'raid_lockouts', 'locked', '2026-11-26 21:00:00'),
+            weekly_entry(22, 3, 'raid_lockouts', 'no_lockout', '2026-11-26 21:00:00'),
+        ]
+        m, rows = self.rows(data)
+        self.assertEqual([p['slug'] for p in m['priorities_all'] if p['kind'] == 'weekly'],
+                         ['testa-ember', 'testb-stone'])
+        for r in rows.values():
+            self.assertNotIn('raid_lockouts', [i['item'] for i in r['weeklies']['items']])
+        self.assertEqual(rows['testc-willow']['weeklies']['label'], 'None recorded')
+        self.assertNotIn('raid_lockouts', [e['item'] for e in m['weekly']['entries']])
+        dom = one({'op': 'renderData', 'data': data, 'now': NOW})['dom']
+        self.assertNotIn('raid_lockouts', dom['text'])
+
+
 # Hosts Chrome itself contacts in the background (update checks, variations,
 # account probes). They fail under the DNS map; none are page requests.
 CHROME_SERVICE_HOSTS = ('google.com', 'googleapis.com', 'gstatic.com', 'gvt1.com',
