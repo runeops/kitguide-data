@@ -324,6 +324,19 @@ class Logic(unittest.TestCase):
         kinds = [p['kind'] for p in a['priorities_all']]
         self.assertEqual(kinds, ['weekly', 'weekly', 'prof-cap', 'level', 'prof-near'])
 
+    def test_zero_max_profession_is_not_at_cap(self):
+        data = fixture('latest_nulls.json')
+        data['latest_snapshots'][0]['professions'] = [
+            {'kind': 'primaries', 'name': 'Herbalism', 'skill': 0, 'max': 0},
+            {'kind': 'primaries', 'name': 'Mining', 'skill': 5, 'max': 0},
+        ]
+        m = one({'op': 'model', 'data': data, 'now': NOW})
+        self.assertEqual([p['state'] for p in m['characters'][0]['professions']], ['unknown', 'unknown'])
+        self.assertNotIn('prof-cap', [p['kind'] for p in m['priorities_all']])
+        self.assertNotIn('prof-near', [p['kind'] for p in m['priorities_all']])
+        dom = one({'op': 'renderData', 'data': data, 'now': NOW})['dom']
+        self.assertNotIn('Train next rank', dom['text'])
+
     def test_priority_order_matches_ticket_and_readme(self):
         # Without weeklies, the profession at cap still outranks the near-60 character.
         data = fixture('latest_rich.json')
