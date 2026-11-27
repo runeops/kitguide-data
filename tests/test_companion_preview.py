@@ -1016,6 +1016,73 @@ SCENARIOS = """<script>
 </script>"""
 
 
+# Real file picker ("change") and drop paths, plus the stale-read race (m5).
+# FileReader is wrapped only to count finished reads, so the script knows
+# when the page's own load handler has run.
+FILE_SCENARIOS = """<script>
+(function () {
+  var out = {};
+  var app = document.getElementById('app');
+  var input = document.getElementById('file-input');
+  var Real = window.FileReader, done = 0;
+  window.FileReader = function () {
+    var r = new Real();
+    r.addEventListener('loadend', function () { setTimeout(function () { done += 1; }, 0); });
+    return r;
+  };
+  function n(id) { return app.querySelectorAll('[data-testid="' + id + '"]').length; }
+  function has(s) { return app.textContent.indexOf(s) !== -1; }
+  function waitReads(k, cb) { (function poll() { if (done >= k) { cb(); return; } setTimeout(poll, 10); })(); }
+  function file(text, name) { return new File([text], name, { type: 'application/json' }); }
+  function pick(f) {
+    var dt = new DataTransfer();
+    dt.items.add(f);
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  // Written after every step, so a stalled step still shows how far it got.
+  function report(step) {
+    out.step = step;
+    out.errors = window.__wpErrors.slice();
+    out.resources = performance.getEntriesByType('resource').map(function (r) { return r.name; });
+    var pre = document.getElementById('t-results') || document.body.appendChild(document.createElement('pre'));
+    pre.id = 't-results';
+    pre.textContent = JSON.stringify(out);
+  }
+  function finish() { report('done'); }
+  window.addEventListener('error', function () { report('error'); });
+  var sample = document.getElementById('sample-data').textContent;
+  report('start');
+  pick(file(sample, 'picked.json'));
+  report('picked');
+  waitReads(1, function () {
+    out.change = { rows: n('char-row'), err: n('error-banner'), sample: n('sample-banner'),
+                   name: has('File: picked.json'), inputCleared: input.value === '' };
+    var dt = new DataTransfer();
+    dt.items.add(file(__V3__, 'dropped.json'));
+    document.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    waitReads(2, function () {
+      out.drop = { rows: n('char-row'), err: n('error-banner'), lockouts: n('lockouts'),
+                   name: has('File: dropped.json'), locked: has('Locked: Molten Core') };
+      // Race: a file read starts, then "Load sample" is clicked before it finishes.
+      pick(file('{"schema_version": 1}', 'stale.json'));
+      document.getElementById('load-sample').click();
+      waitReads(3, function () {
+        out.raceSample = { sample: n('sample-banner'), err: n('error-banner'), stale: has('stale.json') };
+        // Race: two picks in a row; only the newer one may render.
+        pick(file('{"schema_version": 99}', 'older.json'));
+        pick(file(sample, 'newer.json'));
+        waitReads(5, function () {
+          out.raceFiles = { err: n('error-banner'), newer: has('File: newer.json'), rows: n('char-row') };
+          finish();
+        });
+      });
+    });
+  });
+})();
+</script>"""
+
+
 @unittest.skipUnless(CHROME, 'google-chrome not installed')
 class HeadlessChromeOffline(unittest.TestCase):
     """file:// render with DNS mapped to nowhere. Chrome's own headless mode
@@ -1080,6 +1147,29 @@ class HeadlessChromeOffline(unittest.TestCase):
         self.assertEqual(out['xssImgs'], 0)
         self.assertTrue(out['xssText'])
         self.assertFalse(out['xssFired'])
+        self.assertEqual(out['resources'], [])
+        self.assertEqual(out['errors'], [])
+        self.assert_offline(err, netlog)
+
+    def test_file_picker_drop_and_stale_read_race(self):
+        page = html_text()
+        v3 = json.dumps(read(os.path.join(FIX, 'latest_v3_locked.json')))
+        page = (page.replace('</head>', CAPTURE + '\n</head>', 1)
+                .replace('</body>', FILE_SCENARIOS.replace('__V3__', v3) + '\n</body>', 1))
+        path = os.path.join(self.tmp, 'preview-files-under-test.html')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(page)
+        netlog = os.path.join(self.tmp, 'net.json')
+        dom, err = self.chrome(path, netlog)
+        m = re.search(r'<pre id="t-results">([\s\S]*?)</pre>', dom)
+        self.assertIsNotNone(m, dom[-2000:])
+        out = json.loads(htmllib.unescape(m.group(1)))
+        self.assertEqual((out['step'], out['errors']), ('done', []), out)
+        self.assertEqual(out['change'], {'rows': 3, 'err': 0, 'sample': 0, 'name': True, 'inputCleared': True})
+        self.assertEqual(out['drop'], {'rows': 2, 'err': 0, 'lockouts': 1, 'name': True, 'locked': True})
+        # The stale read finished after "Load sample" and must not replace it.
+        self.assertEqual(out['raceSample'], {'sample': 1, 'err': 0, 'stale': False})
+        self.assertEqual(out['raceFiles'], {'err': 0, 'newer': True, 'rows': 3})
         self.assertEqual(out['resources'], [])
         self.assertEqual(out['errors'], [])
         self.assert_offline(err, netlog)
