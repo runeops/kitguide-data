@@ -36,7 +36,7 @@ CHROME = shutil.which('google-chrome') or shutil.which('chromium') or shutil.whi
 # Newest taken_at in latest_rich.json is 2026-11-26T20:15:00Z.
 NOW = '2026-11-26T22:30:00Z'
 CSP = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
-       "img-src 'none'; connect-src 'none'; font-src 'none';")
+       "img-src 'none'; connect-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none';")
 XSS = '<img src=x onerror=alert(1)>'
 DASH = '—'
 
