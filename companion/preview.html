@@ -798,9 +798,14 @@
              superseded: objs(entries).filter(function (e) { return str(e.item).trim() !== LOCKOUT_ITEM; }).length - order.length };
   }
 
+  // n/total prints only when the last matched step has a verified quest id.
+  // No match (last_step null) against unverified ids is not zero progress.
+  function attunementVerified(a) { return isObj(a) && isObj(a.last_step) && a.last_step.unverified === false; }
+
   function attunementLabel(a) {
     if (!isObj(a)) return 'unknown';
     if (isObj(a.last_step) && a.last_step.unverified === true) return 'unknown (unverified)';
+    if (!attunementVerified(a)) return 'unknown';
     if (!a.chain || !isInt(a.total) || !isInt(a.steps_done) || a.total <= 0) return 'unknown';
     if (a.steps_done >= a.total) return a.steps_done + '/' + a.total + ' attuned';
     return a.steps_done + '/' + a.total;
@@ -808,11 +813,14 @@
 
   function attunementTitle(a) {
     if (!isObj(a)) return 'No Onyxia attunement data in this export.';
-    var raw = (isInt(a.steps_done) ? a.steps_done : '?') + '/' + (isInt(a.total) ? a.total : '?');
     if (isObj(a.last_step) && a.last_step.unverified === true) {
-      return 'Export reports ' + raw + ', but the last step ("' + str(a.last_step.name) + '", quest ' +
-        str(a.last_step.id) + ') has an unverified quest id, so progress is unknown.';
+      return 'The last matched step ("' + str(a.last_step.name) + '", quest ' + str(a.last_step.id) +
+        ') has an unverified quest id, so progress is unknown.';
     }
+    if (!attunementVerified(a)) {
+      return 'No verified attunement step matched in this export, so progress is unknown (not zero).';
+    }
+    var raw = (isInt(a.steps_done) ? a.steps_done : '?') + '/' + (isInt(a.total) ? a.total : '?');
     return 'Onyxia attunement (' + (str(a.chain) || 'unknown chain') + '): ' + raw +
       (isObj(a.last_step) ? '; last step "' + str(a.last_step.name) + '"' : '');
   }
