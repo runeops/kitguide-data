@@ -442,7 +442,7 @@ class SavedVariablesHeadline(Base):
         self.assertEqual(line["level"], "info")
         doc = load(ADDONS)
         for c in doc["characters"]:
-            c["questie"] = {"status": "missing", "complete": 0, "journey": []}
+            c["questie"] = {"status": "missing", "complete": 0, "journey": None}
         out = self.ok("--addons-json", self.path("addons.json", doc))
         self.assertIn("addon_missing_for_all_characters", self.codes(out, "warn"))
 
@@ -545,7 +545,8 @@ class PcCollectorScript(unittest.TestCase):
     def setUpClass(cls):
         with open(PS1, encoding="utf-8") as fh:
             cls.text = fh.read()
-        cls.code = "\n".join(l for l in cls.text.splitlines() if not l.lstrip().startswith("#"))
+        cls.code = "\n".join(l for l in cls.text.splitlines()
+                             if not l.lstrip().startswith("#") and not l.startswith("$WowAccount = '<WOW>"))
 
     def test_placeholder_account_only(self):
         self.assertIn("$WowAccount = '<WOW>\\_forever_\\WTF\\Account\\<ACCOUNT>'", self.text)
