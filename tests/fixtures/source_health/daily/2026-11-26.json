@@ -1,0 +1,93 @@
+{
+  "ah_writs": {
+    "ah_status": "unavailable",
+    "as_of_ct": null,
+    "assumptions": [
+      {
+        "disputed": true,
+        "id": "one_of_each_order_per_day",
+        "text": "Each named order is taken at most once per daily reset; the one-writ-per-customer limit is disputed and not applied."
+      },
+      {
+        "disputed": false,
+        "id": "wowhead_coin_pouch_average",
+        "text": "Coin pouch value is the Wowhead average shipped in Craftman's Helper: 34s 90c / 75s 7c / 1g 51s 79c by tier."
+      },
+      {
+        "disputed": true,
+        "id": "artisan_pouch_average_disputed",
+        "text": "The Artisan pouch average (1g 51s 79c) is disputed; conquestcapped reports about 75s."
+      },
+      {
+        "disputed": false,
+        "id": "rep_per_tier_from_research",
+        "text": "Rep per tier 75/125/200 comes from research/writs-waylaid-crafting.md (Wowhead, conquestcapped), not the writ data file."
+      },
+      {
+        "disputed": false,
+        "id": "min_unit_times_count",
+        "text": "Item cost is the lowest unit buyout x count; a writ needing many items may cost more."
+      },
+      {
+        "disputed": false,
+        "id": "no_diplomat_bonus",
+        "text": "No Diplomat reputation bonus (Runestorm has none)."
+      }
+    ],
+    "house": "us-111",
+    "pouch_avg_copper": {
+      "ARTISAN": 15179,
+      "EXPERT": 7507,
+      "JOURNEYMAN": 3490
+    },
+    "prices_sha256": null,
+    "ranked": [],
+    "reason": "No --prices file given.",
+    "rep_by_tier": {
+      "ARTISAN": 200,
+      "EXPERT": 125,
+      "JOURNEYMAN": 75
+    },
+    "source": null,
+    "to_next_standing": [],
+    "unpriced": []
+  },
+  "characters": [],
+  "date": "2026-11-26",
+  "day_diff": {
+    "added": [],
+    "characters": [],
+    "previous_date": null,
+    "previous_sha256": null,
+    "removed": [],
+    "skipped_previous": [],
+    "status": "first_run"
+  },
+  "format": "waypoint-daily-snapshot",
+  "pc_reason": "No Mastercraft.lua or Polestar.lua under SavedVariables/.",
+  "pc_status": "no_data",
+  "schema_version": 3,
+  "sections": {
+    "ah_writs": "unavailable",
+    "characters": "no_data",
+    "day_diff": "first_run"
+  },
+  "sources": [],
+  "timezone": "America/Chicago",
+  "tracked_characters_config": {
+    "characters": [
+      "Testa Shaman",
+      "Testo Druid"
+    ],
+    "file": "tracked_characters.json",
+    "sha256": "15b98f8270ca36e386de6351b2bd856cbe8a3451226f26b233c157013795f515"
+  },
+  "tracked_items_config": {
+    "file": "tracked_items.json (default)",
+    "item_ids": [
+      8170
+    ],
+    "sha256": "49838f3e410393b1edc22848d39a0e7c68317a396e7e81e7185689b90899e0b2"
+  },
+  "warnings": []
+}

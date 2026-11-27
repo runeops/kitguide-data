@@ -22,7 +22,7 @@ FIX = os.path.join(HERE, "fixtures", "source_health")
 CHANGES = os.path.join(FIX, "changes")
 PC = os.path.join(FIX, "pc-2026-11-27.json")
 MANIFEST = os.path.join(FIX, "manifest.json")
-SNAPS = os.path.join(FIX, "snapshots")
+SNAPS = os.path.join(FIX, "daily")  # not "snapshots/": .gitignore drops that name
 ADDONS = os.path.join(FIX, "addons-2026-11-27.json")
 ROSTER = os.path.join(FIX, "tracked_characters.json")
 PS1 = os.path.join(ROOT, "scripts", "pc", "source-health-collect.ps1")
@@ -532,6 +532,17 @@ class CliAndSafety(Base):
 
     def test_bad_date(self):
         self.refused(date="2026-13-01")
+
+    def test_fixtures_are_tracked_by_git(self):
+        import subprocess
+        try:
+            out = subprocess.run(["git", "ls-files", "tests/fixtures/source_health"], cwd=ROOT,
+                                 capture_output=True, text=True, check=True).stdout.split()
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest("not a git checkout")
+        on_disk = sorted(os.path.relpath(os.path.join(d, f), ROOT).replace(os.sep, "/")
+                         for d, _, fs in os.walk(FIX) for f in fs)
+        self.assertEqual(sorted(out), on_disk)  # a .gitignore'd fixture would pass here and fail after merge
 
     def test_repo_config_is_valid(self):
         validate_or_raise(load(os.path.join(ROOT, "config", "source_health.json")), "v1/source-health-config.schema.json")
