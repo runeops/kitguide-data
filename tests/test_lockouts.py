@@ -39,6 +39,11 @@ def run(argv):
 
 
 RESET = "2026-12-15 10:00"  # a test reset start, CT; not a claim about Forever's real reset
+OBS = "2026-12-18 09:30:00"  # a test observation inside that reset week
+
+
+def obs(text=OBS):
+    return lockouts.parse_observed(text)
 
 
 class Classify(unittest.TestCase):
@@ -54,7 +59,7 @@ class Classify(unittest.TestCase):
         self.assertEqual(r["status"], "unavailable")
 
     def test_404_not_fetched_and_http_errors(self):
-        self.assertEqual(lockouts.classify(404, None)["reason"], "character_not_found")
+        self.assertEqual(lockouts.classify(404, None)["reason"], "http_404")  # sub-document 404; profile 404 is probe_raw's
         self.assertEqual(lockouts.classify(None, None)["reason"], "not_fetched")
         r = lockouts.classify(500, {"code": 500})
         self.assertEqual((r["status"], r["reason"], r["http_status"]), ("unavailable", "http_500", 500))
@@ -70,7 +75,7 @@ class Classify(unittest.TestCase):
         self.assertEqual((r["status"], r["reason"], r["kills_total"]), ("no_lockout", "no_kills_recorded", 0))
 
     def test_kills_since_reset_are_locked(self):
-        r = lockouts.classify(200, fixture("raids_with_kills.json"), lockouts.parse_reset_start(RESET))
+        r = lockouts.classify(200, fixture("raids_with_kills.json"), lockouts.parse_reset_start(RESET), obs())
         self.assertEqual((r["status"], r["reason"], r["kills_total"]), ("locked", "kill_since_reset", 3))
         self.assertEqual(r["lockouts"], [{
             "instance": "Test Raid One", "mode": "Normal",
@@ -79,7 +84,8 @@ class Classify(unittest.TestCase):
         }])
 
     def test_kills_before_reset_are_no_lockout(self):
-        r = lockouts.classify(200, fixture("raids_with_kills.json"), lockouts.parse_reset_start("2026-12-22 10:00"))
+        r = lockouts.classify(200, fixture("raids_with_kills.json"), lockouts.parse_reset_start("2026-12-22 10:00"),
+                              obs("2026-12-23 09:30:00"))
         self.assertEqual((r["status"], r["reason"]), ("no_lockout", "no_kill_since_reset"))
         self.assertEqual(r["lockouts"], [])
 
@@ -114,13 +120,52 @@ class Classify(unittest.TestCase):
             body = copy.deepcopy(base)
             mutate(body)
             for reset in (None, lockouts.parse_reset_start(RESET)):
-                r = lockouts.classify(200, body, reset)
+                r = lockouts.classify(200, body, reset, obs())
                 self.assertEqual((r["status"], r["reason"]), ("unavailable", "malformed"), what)
+
+    def test_kill_after_the_observation_is_malformed(self):
+        body = fixture("raids_with_kills.json")
+        for reset in (None, lockouts.parse_reset_start(RESET)):
+            r = lockouts.classify(200, body, reset, obs("2026-12-17 21:30:00"))  # second boss "killed" at 22:00
+            self.assertEqual((r["status"], r["reason"]), ("unavailable", "malformed"))
+
+    def test_empty_or_partial_structure_is_malformed_not_no_lockout(self):
+        base = fixture("raids_zero_kills.json")
+
+        def inst0(d):
+            return d["expansions"][0]["instances"][0]
+        cases = {
+            "expansions empty": lambda d: d.__setitem__("expansions", []),
+            "expansion empty object": lambda d: d.__setitem__("expansions", [{}]),
+            "instances missing": lambda d: d["expansions"][0].pop("instances"),
+            "instances empty": lambda d: d["expansions"][0].__setitem__("instances", []),
+            "modes missing": lambda d: inst0(d).pop("modes"),
+            "modes empty": lambda d: inst0(d).__setitem__("modes", []),
+            "encounters empty": lambda d: inst0(d)["modes"][0]["progress"].__setitem__("encounters", []),
+        }
+        for what, mutate in cases.items():
+            body = copy.deepcopy(base)
+            mutate(body)
+            for reset in (None, lockouts.parse_reset_start(RESET)):
+                r = lockouts.classify(200, body, reset, obs())
+                self.assertEqual((r["status"], r["reason"]), ("unavailable", "malformed"), what)
+
+    def test_dst_gap_and_repeated_hour_are_refused(self):
+        for bad in ("2026-03-08 02:30", "2026-11-01 01:30"):
+            with self.assertRaises(lockouts.LockoutInputError, msg=bad):
+                lockouts.parse_reset_start(bad)
+        self.assertEqual(lockouts.parse_reset_start("2026-11-01 03:00").utcoffset().total_seconds(), -6 * 3600)
+
+    def test_parse_observed(self):
+        self.assertEqual(obs().strftime("%Y-%m-%d %H:%M:%S %Z"), "2026-12-18 09:30:00 CST")
+        for bad in ("9999-99-99 99:99:99", "2026-11-27 09:29:30\n", "2026-11-27 09:29", "", None):
+            with self.assertRaises(lockouts.LockoutInputError, msg=repr(bad)):
+                lockouts.parse_observed(bad)
 
     def test_parse_reset_start(self):
         dt = lockouts.parse_reset_start(RESET)
         self.assertEqual(dt.strftime("%Y-%m-%d %H:%M %Z"), "2026-12-15 10:00 CST")
-        for bad in ("2026-12-15", "2026-12-15T10:00", "tuesday", "2026-13-01 10:00", ""):
+        for bad in ("2026-12-15", "2026-12-15T10:00", "tuesday", "2026-13-01 10:00", "", "2026-12-15 10:00\n"):
             with self.assertRaises(lockouts.LockoutInputError, msg=bad):
                 lockouts.parse_reset_start(bad)
 
@@ -156,11 +201,27 @@ class ProbeRaw(unittest.TestCase):
     def test_reset_week_and_locked_from_raw(self):
         raw = self.tmp_raw()
         shutil.copy(os.path.join(FIX, "raids_with_kills.json"), os.path.join(raw, "testa-alpha", "encounters_raids.json"))
+        self.edit_summary(raw, lambda s: s.__setitem__("pulled_at_ct", OBS))
         p = lockouts.probe_raw(raw, lockouts.parse_reset_start(RESET))
         self.assertEqual(p["reset_week"], "2026-12-15")
         by = {c["slug"]: c for c in p["characters"]}
         self.assertEqual(by["testa-alpha"]["status"], "locked")
         self.assertEqual(by["testc-gamma"]["status"], "unavailable")
+
+    def test_reset_start_must_contain_the_pull(self):
+        # fixture pull: 2026-11-27 09:29:30 CT
+        for bad in (RESET, "2026-11-27 09:30", "2026-11-20 09:29", "2026-01-01 10:00"):
+            with self.assertRaises(lockouts.LockoutInputError, msg=bad):
+                lockouts.probe_raw(RAW, lockouts.parse_reset_start(bad))
+        for ok in ("2026-11-27 09:29", "2026-11-20 09:30", "2026-11-24 10:00"):
+            self.assertEqual(lockouts.probe_raw(RAW, lockouts.parse_reset_start(ok))["reset_week"], ok[:10])
+
+    def test_sub_document_404_is_not_character_not_found(self):
+        raw = self.tmp_raw()
+        self.edit_summary(raw, lambda s: s["characters"]["testc-gamma"]["statuses"].__setitem__("encounters/raids", 404))
+        by = {c["slug"]: c for c in lockouts.probe_raw(raw)["characters"]}
+        self.assertEqual(by["testc-gamma"]["reason"], "http_404")
+        self.assertEqual(by["testb-beta"]["reason"], "character_not_found")
 
     def test_status_200_but_file_missing(self):
         raw = self.tmp_raw()
@@ -189,7 +250,7 @@ class ProbeRaw(unittest.TestCase):
         self.assertEqual(by["testc-gamma"]["reason"], "http_503")
 
     def test_bad_inputs_raise(self):
-        for slug in ("../evil", "a/b", "..", "Testa-Alpha", "", "a--b"):
+        for slug in ("../evil", "a/b", "..", "Testa-Alpha", "", "a--b", "testa-alpha\n"):
             raw = self.tmp_raw()
             self.edit_summary(raw, lambda s: s["characters"].__setitem__(slug, {"owner": "Nathan", "statuses": {}}))
             with self.assertRaises(lockouts.LockoutInputError, msg=slug):
@@ -197,6 +258,8 @@ class ProbeRaw(unittest.TestCase):
         bad_summaries = [
             lambda s: s.pop("pulled_at_ct"),
             lambda s: s.__setitem__("pulled_at_ct", "2026-11-27T09:29"),
+            lambda s: s.__setitem__("pulled_at_ct", "9999-99-99 99:99:99"),
+            lambda s: s.__setitem__("pulled_at_ct", "2026-11-27 09:29:30\n"),
             lambda s: s.__setitem__("characters", []),
             lambda s: s["characters"].__setitem__("testa-alpha", "x"),
         ]
@@ -215,7 +278,7 @@ class ProbeRaw(unittest.TestCase):
 
 
 class TempDb:
-    def __init__(self, test, schema=True):
+    def __init__(self, test, schema=True, characters=True):
         self.d = tempfile.mkdtemp()
         test.addCleanup(shutil.rmtree, self.d)
         self.path = os.path.join(self.d, "waypoint.db")
@@ -223,8 +286,9 @@ class TempDb:
         if schema:
             with open(os.path.join(ROOT, "db", "schema.sql")) as f:
                 con.executescript(f.read())
-            con.execute("INSERT INTO characters(name,surname,owner) VALUES('Testa','Alpha','Nathan')")
-            con.execute("INSERT INTO characters(name,surname,owner) VALUES('Testc','Gamma','Nathan')")
+            if characters:
+                con.execute("INSERT INTO characters(name,surname,owner) VALUES('Testa','Alpha','Nathan')")
+                con.execute("INSERT INTO characters(name,surname,owner) VALUES('Testc','Gamma','Nathan')")
         else:
             con.execute("CREATE TABLE characters(id INTEGER PRIMARY KEY, name TEXT, surname TEXT, region TEXT, owner TEXT)")
         con.commit()
@@ -257,6 +321,29 @@ class AppendDb(unittest.TestCase):
         self.assertEqual(detail["observed_at_ct"], "2026-11-27 09:29:30")
         self.assertEqual(lockouts.append_db(probe, db.path), (0, 2, ["testb-beta"]))
         self.assertEqual(len(db.rows()), 2)
+
+    def test_rerun_with_reset_start_appends_and_is_then_idempotent(self):
+        db = TempDb(self)
+        self.assertEqual(lockouts.append_db(lockouts.probe_raw(RAW), db.path)[:2], (2, 0))
+        p2 = lockouts.probe_raw(RAW, lockouts.parse_reset_start("2026-11-24 10:00"))
+        self.assertEqual(lockouts.append_db(p2, db.path)[:2], (2, 0))
+        self.assertEqual(lockouts.append_db(p2, db.path)[:2], (0, 2))
+        self.assertEqual([r[1] for r in db.rows()], ["unknown", "unknown", "2026-11-24", "2026-11-24"])
+
+    def test_lookup_is_nathan_us_only_and_refuses_ambiguous(self):
+        db = TempDb(self, characters=False)
+        con = sqlite3.connect(db.path)
+        con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testa','Alpha','eu','guildmate')")
+        con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testa','Alpha','eu','Nathan')")
+        con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testa','Alpha','us','guildmate2')")
+        con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testa','Alpha','us','Nathan')")  # id 4
+        con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testc','Gamma','us','Nathan')")  # id 5
+        con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testc','GAMMA','us','Nathan')")  # id 6
+        con.commit()
+        con.close()
+        added, skipped, missing = lockouts.append_db(lockouts.probe_raw(RAW), db.path)
+        self.assertEqual((added, skipped, missing), (1, 0, ["testb-beta", "testc-gamma"]))
+        self.assertEqual([r[0] for r in db.rows()], [4])
 
     def test_missing_db_is_not_created(self):
         d = tempfile.mkdtemp()
@@ -298,11 +385,28 @@ class Cli(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(d, "x.db")))
         self.assertEqual(run(["--raw", os.path.join(d, "none")])[0], 2)
         self.assertEqual(run(["--raw", RAW, "--reset-start", "tuesday"])[0], 2)
+        self.assertEqual(run(["--raw", RAW, "--reset-start", RESET])[0], 2)  # pull is not in that week
 
     def test_refuses_credential_paths(self):
         code, _, err = run(["--raw", os.path.join(FIX, "auth.json")])
         self.assertEqual(code, 2)
         self.assertIn("refusing", err)
+
+    def test_refuses_credential_db_paths_before_opening(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        os.makedirs(os.path.join(d, ".codex"))
+        for name in ("auth.json", os.path.join(".codex", "waypoint.db"), "config-cache.wtf"):
+            path = os.path.join(d, name)
+            with open(path, "wb") as f:
+                f.write(b"secret-ish bytes, not sqlite")
+            before = os.stat(path)
+            code, out, err = run(["--raw", RAW, "--db", path])
+            self.assertEqual(code, 2, name)
+            self.assertIn("refusing --db", err)
+            self.assertEqual(out, "")  # refused before the probe prints anything
+            after = os.stat(path)
+            self.assertEqual((before.st_size, before.st_mtime_ns), (after.st_size, after.st_mtime_ns))
 
 
 def load_export():
@@ -358,27 +462,27 @@ class CompanionLockouts(unittest.TestCase):
                          [("testa-alpha", "unavailable", "links_only"), ("testc-gamma", "unavailable", "links_only")])
 
     def test_all_no_lockout(self):
-        self.add(1, "no_lockout", "2026-12-16 09:30:00")
-        self.add(2, "no_lockout", "2026-12-16 09:30:00")
+        self.add(1, "no_lockout", "2026-12-16 09:30:00", reason="no_kills_recorded")
+        self.add(2, "no_lockout", "2026-12-16 09:30:00", reason="no_kill_since_reset")
         self.assertEqual(self.export()["lockouts"]["status"], "no_lockout")
 
     def test_unavailable_beats_no_lockout(self):
-        self.add(1, "no_lockout", "2026-12-16 09:30:00")
-        self.add(2, "unavailable", "2026-12-16 09:30:00")
+        self.add(1, "no_lockout", "2026-12-16 09:30:00", reason="no_kills_recorded")
+        self.add(2, "unavailable", "2026-12-16 09:30:00", reason="links_only")
         self.assertEqual(self.export()["lockouts"]["status"], "unavailable")
 
     def test_locked(self):
         lk = [{"instance": "Test Raid One", "mode": "Normal",
                "encounters": [{"name": "First Test Boss", "last_kill_ct": "2026-12-17 21:00"}]}]
-        self.add(1, "locked", "2026-12-18 09:30:00", lockouts_=lk)
-        self.add(2, "no_lockout", "2026-12-18 09:30:00")
+        self.add(1, "locked", "2026-12-18 09:30:00", reason="kill_since_reset", lockouts_=lk)
+        self.add(2, "no_lockout", "2026-12-18 09:30:00", reason="no_kills_recorded")
         w = self.export()["lockouts"]
         self.assertEqual(w["status"], "locked")
         self.assertEqual(w["characters"][0]["lockouts"], lk)
 
     def test_only_latest_observation_counts(self):
-        self.add(1, "locked", "2026-12-17 09:30:00")
-        self.add(1, "no_lockout", "2026-12-24 09:30:00")
+        self.add(1, "unavailable", "2026-12-17 09:30:00", reason="links_only")
+        self.add(1, "no_lockout", "2026-12-24 09:30:00", reason="no_kills_recorded")
         w = self.export()["lockouts"]
         self.assertEqual(w["status"], "no_lockout")
         self.assertEqual(w["observed_at_ct"], "2026-12-24 09:30:00")
@@ -395,6 +499,101 @@ class CompanionLockouts(unittest.TestCase):
         w = self.export()["lockouts"]
         self.assertEqual(w["status"], "unavailable")
         self.assertEqual(w["characters"][0]["reason"], "bad_status")
+
+    def test_shallow_or_inconsistent_detail_is_bad_detail(self):
+        good = {"writer": "waypoint.lockouts", "source": "blizzard-api encounters/raids",
+                "observed_at_ct": "2026-12-16 09:30:00", "reason": "no_kills_recorded", "http_status": 200,
+                "kills_total": 0, "lockouts": []}
+        lk = {"instance": "Test Raid One", "mode": "Normal",
+              "encounters": [{"name": "First Test Boss", "last_kill_ct": "2026-12-15 21:00"}]}
+        cases = [
+            ("no_lockout", {}),
+            ("no_lockout", {**good, "writer": "someone-else"}),
+            ("no_lockout", {k: v for k, v in good.items() if k != "writer"}),
+            ("no_lockout", {**good, "reason": 2}),
+            ("no_lockout", {**good, "reason": None}),
+            ("no_lockout", {**good, "lockouts": [1]}),
+            ("no_lockout", {**good, "lockouts": "x"}),
+            ("no_lockout", {**good, "reason": "kill_since_reset"}),
+            ("no_lockout", {**good, "lockouts": [lk]}),
+            ("locked", {**good, "reason": "kill_since_reset"}),  # locked with no lockouts
+            ("locked", {**good, "reason": "kill_since_reset", "lockouts": [{"instance": "X"}]}),
+            ("locked", {**good, "reason": "kill_since_reset", "lockouts": [{**lk, "encounters": [{"name": 3}]}]}),
+            ("locked", {**good, "reason": "no_kills_recorded", "lockouts": [lk]}),
+            ("unavailable", {**good, "reason": "no_kills_recorded"}),
+            ("no_lockout", {**good, "source": 5}),
+        ]
+        for status, detail in cases:
+            with self.subTest(status=status, detail=detail):
+                self.setUp()
+                self.add(1, status, "2026-12-16 09:30:00", detail=json.dumps(detail))
+                w = self.export()["lockouts"]
+                self.assertEqual(w["status"], "unavailable")
+                self.assertEqual(w["characters"][0]["reason"], "bad_detail")
+                self.assertEqual(w["characters"][0]["lockouts"], [])
+                self.assertIsNone(w["writer"])
+                self.assertIsNone(w["source"])
+                self.assert_valid_v3()
+        self.setUp()
+        self.add(1, "locked", "2026-12-16 09:30:00", detail=json.dumps({**good, "reason": "kill_since_reset", "lockouts": [lk]}))
+        self.assertEqual(self.export()["lockouts"]["status"], "locked")
+
+    def test_character_missing_from_newest_pull_is_stale_not_hidden(self):
+        lk = [{"instance": "Test Raid One", "mode": "Normal",
+               "encounters": [{"name": "First Test Boss", "last_kill_ct": "2026-12-15 21:00"}]}]
+        self.add(1, "locked", "2026-12-16 09:30:00", reason="kill_since_reset", lockouts_=lk)
+        self.add(2, "no_lockout", "2026-12-16 09:30:00", reason="no_kills_recorded")
+        self.add(2, "no_lockout", "2026-12-17 09:30:00", reason="no_kills_recorded")  # partial pull: only char 2
+        w = self.export()["lockouts"]
+        self.assertEqual(w["status"], "unavailable")
+        self.assertEqual(w["observed_at_ct"], "2026-12-17 09:30:00")
+        by = {c["character_id"]: c for c in w["characters"]}
+        self.assertEqual((by[1]["status"], by[1]["reason"], by[1]["observed_at_ct"]), ("unavailable", "stale", "2026-12-16 09:30:00"))
+        self.assertEqual(by[2]["status"], "no_lockout")
+        self.assert_valid_v3()
+
+    def test_every_summary_shape_validates_against_v3_without_jsonschema(self):
+        from waypoint import schema_check
+        lk = [{"instance": "Test Raid One", "mode": "Normal",
+               "encounters": [{"name": "First Test Boss", "last_kill_ct": "2026-12-15 21:00"}]}]
+        shapes = {
+            "no_writer": [],
+            "unavailable": [(1, "unavailable", "links_only", None)],
+            "no_lockout": [(1, "no_lockout", "no_kills_recorded", None), (2, "no_lockout", "no_kill_since_reset", None)],
+            "locked": [(1, "locked", "kill_since_reset", lk), (2, "no_lockout", "no_kills_recorded", None)],
+        }
+        with open(os.path.join(ROOT, "companion", "schema", "v3.json")) as f:
+            schema = json.load(f)
+        for want, rows in shapes.items():
+            with self.subTest(want=want):
+                self.setUp()
+                for cid, status, reason, lks in rows:
+                    self.add(cid, status, "2026-12-16 09:30:00", reason=reason, lockouts_=lks)
+                con = sqlite3.connect(self.db.path)
+                con.row_factory = sqlite3.Row
+                data = self.m.build(con)
+                con.close()
+                self.assertEqual(data["weekly_items"]["lockouts"]["status"], want)
+                schema_check._check(schema, schema, data, "$", errs := [])  # stdlib validator, no jsonschema
+                self.assertEqual(errs, [])
+                self.assertEqual(schema_check.errors_for(data, schema), [])
+                bad = copy.deepcopy(data)
+                bad["weekly_items"]["lockouts"]["status"] = "zero"
+                errs2 = []
+                schema_check._check(schema, schema, bad, "$", errs2)
+                self.assertTrue(errs2)
+
+    def assert_valid_v3(self):
+        from waypoint import schema_check
+        con = sqlite3.connect(self.db.path)
+        con.row_factory = sqlite3.Row
+        data = self.m.build(con)
+        con.close()
+        with open(os.path.join(ROOT, "companion", "schema", "v3.json")) as f:
+            schema = json.load(f)
+        errs = []
+        schema_check._check(schema, schema, data, "$", errs)
+        self.assertEqual(errs, [])
 
     def test_guildmate_rows_ignored(self):
         self.add(3, "locked", "2026-12-16 09:30:00")
