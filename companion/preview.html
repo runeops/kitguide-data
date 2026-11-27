@@ -9,7 +9,7 @@
 <!--
   Waypoint companion preview (T-010). One self-contained file, no network.
   Open it by double-clicking, then pick or drop a companion latest.json
-  (schema v2, from scripts/export_companion.py). The page only reads the file
+  (schema v2 or v3, from scripts/export_companion.py). The page only reads the file
   you choose, in memory. It never saves, uploads, or installs anything.
 -->
 <style>
@@ -113,6 +113,8 @@
   .pill-done { border-color: var(--success-border); background: var(--success-bg); }
   .pill-open { border-color: var(--warning-border); background: var(--warning-bg); }
   .pill-unknown { color: var(--muted); font-style: italic; }
+  .pill-locked { border-color: var(--accent-border); color: var(--gold-bright); }
+  .pill-clear { border-color: var(--success-border); }
   .none { color: var(--muted); font-style: italic; }
   details.card > summary { cursor: pointer; font-family: Georgia, serif; color: var(--gold); font-size: 17px; }
   details.card[open] > summary { margin-bottom: 10px; }
@@ -131,7 +133,7 @@
 </header>
 <div class="dropzone" id="dropzone">Drop a <strong>latest.json</strong> anywhere on this page. It is read in memory only; nothing is uploaded or saved.</div>
 <main id="app" aria-live="polite">
-  <div class="card"><p class="calm">Open a latest.json export (schema v2) to preview it, or load the synthetic sample to see the layout first.</p></div>
+  <div class="card"><p class="calm">Open a latest.json export (schema v2 or v3) to preview it, or load the synthetic sample to see the layout first.</p></div>
 </main>
 <footer>Read-only offline preview. No network: the page's security policy blocks every connection, font, and image. It never writes files, installs anything, or touches the WoW folder.</footer>
 
@@ -683,6 +685,10 @@
   var MAX_PRIORITIES = 3;
   var ARRAY_KEYS = ['characters', 'latest_snapshots', 'trends', 'professions', 'guildmate_synergy'];
   var KNOWN_KEYS = ['schema_version', 'weekly_items'].concat(ARRAY_KEYS);
+  // v2, and v3 = v2 plus weekly_items.lockouts (T-009). Anything else fails closed.
+  var SUPPORTED_SCHEMA_VERSIONS = [2, 3];
+  var LOCKOUT_STATUSES = ['no_writer', 'unavailable', 'no_lockout', 'locked'];
+  var LOCKOUT_CHAR_STATUSES = ['unavailable', 'no_lockout', 'locked'];
   // weekly_status.status is free text. These mean "nothing left to do this week".
   var DONE_STATUSES = ['done', 'complete', 'completed', 'cleared', 'saved', 'killed', 'finished', 'skip', 'skipped', 'n/a'];
   // Only these mean "still to do". Anything else (unknown, empty, unrecognized) is
@@ -828,8 +834,37 @@
   // ---------- validation ----------
   function typeName(v) {
     if (v === null) return 'null';
+    if (v === undefined) return 'nothing';
     if (Array.isArray(v)) return 'an array';
     return 'a ' + typeof v;
+  }
+
+  // v3 only. A missing or malformed lockouts summary fails closed: guessing
+  // here could turn "unknown" into "no lockouts".
+  function validateLockouts(wk, errors) {
+    if (!Object.prototype.hasOwnProperty.call(wk, 'lockouts')) {
+      errors.push('Missing required key: weekly_items.lockouts (schema v3).');
+      return;
+    }
+    var lk = wk.lockouts;
+    if (!isObj(lk)) {
+      errors.push('Key "weekly_items.lockouts" must be an object (got ' + typeName(lk) + ').');
+      return;
+    }
+    if (LOCKOUT_STATUSES.indexOf(lk.status) === -1) {
+      errors.push('Key "weekly_items.lockouts.status" must be one of ' + LOCKOUT_STATUSES.join(', ') +
+        ' (got ' + JSON.stringify(lk.status === undefined ? null : lk.status) + ').');
+    }
+    if (!Array.isArray(lk.characters)) {
+      errors.push('Key "weekly_items.lockouts.characters" must be an array (got ' + typeName(lk.characters) + ').');
+      return;
+    }
+    lk.characters.forEach(function (c, i) {
+      var why = !isObj(c) ? 'not an object'
+        : (LOCKOUT_CHAR_STATUSES.indexOf(c.status) === -1 ? 'status must be one of ' + LOCKOUT_CHAR_STATUSES.join(', ')
+          : (!Array.isArray(c.lockouts) ? 'lockouts must be an array' : null));
+      if (why) errors.push('Key "weekly_items.lockouts.characters" row ' + i + ' is malformed: ' + why + '.');
+    });
   }
 
   function validate(data) {
@@ -838,9 +873,9 @@
       return { ok: false, errors: ['The top level must be a JSON object (got ' + typeName(data) + ').'], warnings: warnings };
     }
     if (!Object.prototype.hasOwnProperty.call(data, 'schema_version')) {
-      errors.push('Missing schema_version. This previewer reads companion schema v2 (scripts/export_companion.py).');
-    } else if (data.schema_version !== 2) {
-      errors.push('Unsupported schema_version: ' + JSON.stringify(data.schema_version) + '. This previewer reads schema v2 only.');
+      errors.push('Missing schema_version. This previewer reads companion schema v2 or v3 (scripts/export_companion.py).');
+    } else if (SUPPORTED_SCHEMA_VERSIONS.indexOf(data.schema_version) === -1) {
+      errors.push('Unsupported schema_version: ' + JSON.stringify(data.schema_version) + '. This previewer reads schema v2 and v3 only.');
     }
     if (errors.length) return { ok: false, errors: errors, warnings: warnings };
     ARRAY_KEYS.forEach(function (k) {
@@ -855,6 +890,7 @@
       ['entries', 'watched'].forEach(function (k) {
         if (!Array.isArray(data.weekly_items[k])) errors.push('Key "weekly_items.' + k + '" must be an array.');
       });
+      if (data.schema_version === 3) validateLockouts(data.weekly_items, errors);
     }
     var unknown = Object.keys(data).filter(function (k) { return KNOWN_KEYS.indexOf(k) === -1; }).sort();
     if (unknown.length) warnings.push('Unknown top-level key(s) ignored: ' + unknown.join(', ') + '.');
@@ -958,7 +994,100 @@
     };
   }
 
-  function characterRows(data, now) {
+  // ---------- raid lockouts (schema v3, T-009) ----------
+  // Informational only: never "open", never a priority. unavailable and
+  // no_writer mean the source could not say; they never mean zero lockouts.
+  var LOCKOUT_SUMMARY_LABELS = { no_writer: 'No lockout writer', unavailable: 'Lockouts unavailable',
+                                 no_lockout: 'No lockouts', locked: 'Locked' };
+  var LOCKOUT_SUMMARY_NOTES = {
+    no_writer: 'waypoint.lockouts has never written an observation. Not the same as zero lockouts.',
+    unavailable: 'The source could not say for at least one character. Not the same as zero lockouts.',
+    no_lockout: 'The source answered for every character and showed no kill since the reset.',
+    locked: 'At least one character has a boss kill since the reset.',
+  };
+
+  function lockoutInstances(c) {
+    return objs(c.lockouts).map(function (l) {
+      return {
+        instance: str(l.instance) || DASH,
+        mode: str(l.mode) || null,
+        encounters: objs(l.encounters).map(function (e) {
+          var t = str(e.last_kill_ct);
+          return (str(e.name) || DASH) + (t ? ' (' + t + ')' : '');
+        }),
+      };
+    });
+  }
+
+  function instanceLabel(i) { return i.instance + (i.mode ? ' (' + i.mode + ')' : ''); }
+
+  function charLockoutLabel(status, reason, instances) {
+    if (status === 'locked') return instances.length ? 'Locked: ' + instances.map(instanceLabel).join(', ') : 'Locked';
+    if (status === 'no_lockout') return 'No lockouts';
+    return 'Lockouts unavailable' + (reason ? ' (' + reason + ')' : '');
+  }
+
+  function lockoutState(status) {
+    if (status === 'locked') return 'locked';
+    if (status === 'no_lockout') return 'clear';
+    return 'unknown';
+  }
+
+  function lockoutsView(data) {
+    var wk = isObj(data.weekly_items) ? data.weekly_items : {};
+    if (data.schema_version !== 3 || !isObj(wk.lockouts)) return null;
+    var lk = wk.lockouts;
+    var names = new Map();
+    objs(data.characters).forEach(function (c) { if (isInt(c.id)) names.set(c.id, displayName(c)); });
+    var chars = objs(lk.characters).map(function (c) {
+      var status = LOCKOUT_CHAR_STATUSES.indexOf(c.status) !== -1 ? c.status : 'unavailable';
+      var reason = str(c.reason).trim() || null;
+      var instances = lockoutInstances(c);
+      return {
+        character_id: isInt(c.character_id) ? c.character_id : null,
+        slug: str(c.slug) || null,
+        name: (isInt(c.character_id) && names.get(c.character_id)) || str(c.slug) || DASH,
+        status: status,
+        state: lockoutState(status),
+        reason: reason,
+        label: charLockoutLabel(status, reason, instances),
+        instances: instances,
+        reset_week: str(c.reset_week) || null,
+        observed_at: str(c.observed_at_ct) || null,
+      };
+    });
+    var status = LOCKOUT_STATUSES.indexOf(lk.status) !== -1 ? lk.status : 'unavailable';
+    var label = LOCKOUT_SUMMARY_LABELS[status];
+    if (status === 'locked') {
+      var seen = [];
+      chars.forEach(function (c) {
+        if (c.status !== 'locked') return;
+        c.instances.forEach(function (i) { if (seen.indexOf(i.instance) === -1) seen.push(i.instance); });
+      });
+      if (seen.length) label += ': ' + seen.join(', ');
+    }
+    return {
+      status: status,
+      state: lockoutState(status),
+      label: label,
+      note: LOCKOUT_SUMMARY_NOTES[status],
+      writer: str(lk.writer) || null,
+      source: str(lk.source) || null,
+      observed_at: str(lk.observed_at_ct) || null,
+      reset_week: str(lk.reset_week) || null,
+      characters: chars,
+    };
+  }
+
+  function characterLockout(lk, id) {
+    if (!lk) return { label: null, state: null };
+    for (var i = 0; i < lk.characters.length; i++) {
+      if (lk.characters[i].character_id === id) return { label: lk.characters[i].label, state: lk.characters[i].state };
+    }
+    return { label: lk.status === 'no_writer' ? 'No lockout writer' : 'Lockouts unknown', state: 'unknown' };
+  }
+
+  function characterRows(data, now, lockouts) {
     var snaps = {}, trends = {}, profs = {}, weekly = {};
     objs(data.latest_snapshots).forEach(function (s) { if (isInt(s.character_id)) snaps[s.character_id] = s; });
     objs(data.trends).forEach(function (t) { if (isInt(t.character_id)) trends[t.character_id] = objs(t.points); });
@@ -992,6 +1121,7 @@
           : (isNum(now) && now - takenMs >= -FUTURE_SLACK_MS ? 'taken ' + formatAge(Math.max(0, now - takenMs)) + ' ago' : 'taken_at ahead of this clock'));
       var att = snap ? snap.attunement : null;
       var pace = paceView(level, trends[p.id] || []);
+      var lockout = characterLockout(lockouts, p.id);
       return {
         character_id: p.id,
         slug: str(c.slug) || null,
@@ -1005,6 +1135,8 @@
         professions: professions,
         professions_label: profSource === null ? DASH : (professions.length ? professions.map(function (x) { return x.label; }).join(', ') : 'None'),
         weeklies: weekliesView(weekly[p.id] || []),
+        lockout_label: lockout.label,
+        lockout_state: lockout.state,
         pace: pace,
         pace_label: pace.label,
         attunement_label: attunementLabel(att),
@@ -1132,11 +1264,13 @@
   function buildModel(data, now) {
     data = isObj(data) ? data : {};
     var st = staleness(data, now);
-    var rows = characterRows(data, now);
+    var lockouts = lockoutsView(data);
+    var rows = characterRows(data, now, lockouts);
     var all = priorityList(st, rows);
     return {
       schema_version: data.schema_version,
       staleness: st,
+      lockouts: lockouts,
       priorities: all.slice(0, MAX_PRIORITIES),
       priorities_all: all,
       priorities_total: all.length,
@@ -1192,7 +1326,7 @@
       el(doc, 'strong', null, 'Could not open this file. '),
       'Nothing was rendered from it.',
       el(doc, 'ul', null, errors.map(function (e) { return el(doc, 'li', null, e); })),
-      el(doc, 'div', { 'class': 'small' }, 'Expected: a companion latest.json with schema_version 2, written by scripts/export_companion.py.'),
+      el(doc, 'div', { 'class': 'small' }, 'Expected: a companion latest.json with schema_version 2 or 3, written by scripts/export_companion.py.'),
     ]));
   }
 
@@ -1276,7 +1410,9 @@
         el(doc, 'td', { 'class': 'num' }, r.ilvl_label),
         el(doc, 'td', { 'class': 'num' }, r.gold_label),
         el(doc, 'td', null, [weeklies,
-          r.weeklies.older_count ? el(doc, 'div', { 'class': 'small muted' }, '+' + r.weeklies.older_count + ' from older weeks') : null]),
+          r.weeklies.older_count ? el(doc, 'div', { 'class': 'small muted' }, '+' + r.weeklies.older_count + ' from older weeks') : null,
+          r.lockout_label ? el(doc, 'div', null, el(doc, 'span', { 'class': 'pill pill-' + (r.lockout_state === 'locked' ? 'locked' : (r.lockout_state === 'clear' ? 'clear' : 'unknown')),
+            title: 'Raid lockouts (waypoint.lockouts). Informational; unavailable never means zero.' }, r.lockout_label)) : null]),
         el(doc, 'td', null, profs),
         el(doc, 'td', null, r.pace_label),
         el(doc, 'td', { title: r.attunement_title }, r.attunement_label),
@@ -1288,6 +1424,34 @@
           rows, { 'data-testid': 'char-row' })
       : el(doc, 'p', { 'class': 'calm' }, 'No characters for Nathan in this file.');
     return el(doc, 'section', { 'class': 'card', 'data-testid': 'characters' }, [el(doc, 'h2', null, 'Nathan’s characters'), body]);
+  }
+
+  function renderLockouts(doc, model) {
+    var lk = model.lockouts;
+    if (!lk) return null;
+    var meta = [
+      lk.source ? 'Source: ' + lk.source : null,
+      lk.writer ? 'writer ' + lk.writer : null,
+      lk.observed_at ? 'observed ' + lk.observed_at + ' CT' : null,
+      lk.reset_week ? 'reset week ' + lk.reset_week : null,
+    ].filter(Boolean).join(' · ');
+    return el(doc, 'details', { 'class': 'card', 'data-testid': 'lockouts', open: true }, [
+      el(doc, 'summary', null, 'Raid lockouts: ' + lk.label),
+      el(doc, 'p', { 'class': 'small muted' }, lk.note),
+      meta ? el(doc, 'p', { 'class': 'small muted' }, meta) : null,
+      lk.characters.length
+        ? table(doc, ['Character', 'Status', 'Instances and kills', 'Observed'], lk.characters.map(function (c) {
+            return [
+              el(doc, 'td', null, el(doc, 'div', { 'class': 'name' }, c.name)),
+              el(doc, 'td', null, el(doc, 'span', { 'class': 'pill pill-' + (c.state === 'locked' ? 'locked' : (c.state === 'clear' ? 'clear' : 'unknown')) }, c.label)),
+              el(doc, 'td', null, c.instances.length ? c.instances.map(function (i) {
+                return el(doc, 'div', null, [el(doc, 'strong', null, instanceLabel(i)), i.encounters.length ? ': ' + i.encounters.join(', ') : '']);
+              }) : noneSpan(doc, DASH)),
+              el(doc, 'td', { 'class': 'num' }, c.observed_at || DASH),
+            ];
+          }))
+        : null,
+    ]);
   }
 
   function renderWeekly(doc, model) {
@@ -1320,7 +1484,7 @@
     var s = model.synergy;
     return el(doc, 'details', { 'class': 'card', 'data-testid': 'synergy' }, [
       el(doc, 'summary', null, 'Guildmate synergy (' + s.length + ')'),
-      el(doc, 'p', { 'class': 'small muted' }, 'Only the fields the v2 export carries for guildmates: class, level, item level, last login, Onyxia attunement, and professions. No gear, gold, achievements, Legacy, or quests.'),
+      el(doc, 'p', { 'class': 'small muted' }, 'Only the fields the v2/v3 export carries for guildmates: class, level, item level, last login, Onyxia attunement, and professions. No gear, gold, achievements, Legacy, or quests.'),
       s.length
         ? table(doc, ['Guildmate', 'Class', 'Lvl', 'ilvl', 'Last login', 'Onyxia', 'Professions', 'Shared with Nathan'], s.map(function (g) {
             return [
@@ -1350,6 +1514,7 @@
       renderHeader(doc, model, opts),
       renderPriorities(doc, model),
       renderCharacters(doc, model),
+      renderLockouts(doc, model),
       renderWeekly(doc, model),
       renderSynergy(doc, model),
     ]);
@@ -1441,6 +1606,7 @@
   }
 
   root.WaypointPreview = {
+    supportedSchemaVersions: function () { return SUPPORTED_SCHEMA_VERSIONS.slice(); },
     parseTakenAt: parseTakenAt,
     formatAge: formatAge,
     formatGold: formatGold,
