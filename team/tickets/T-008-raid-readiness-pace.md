@@ -33,3 +33,6 @@ Read-only on Nathan's PC, and only inside the WoW `_forever_` folder, Forever-Ad
 
 ## Review
 Sentinel cross-model review (Fable + Astra) of the PR. Waypoint then sends Nathan a card: merge / changes / drop. Only Nathan merges. No force-push or history rewrite. Ledger leaves pushing the branch to Waypoint.
+
+## Build status (2026-11-27, Ledger)
+Built on `ledger/t-008-raid-readiness-pace`, not pushed. New `waypoint/raid_readiness.py` + `contract/v1/raid-readiness.schema.json` (box only); `scripts/onyxia_attunement.display()` used by `scripts/export_companion.py`; routine proposal in `docs/proposals/2026-11-27-raid-readiness-routine.md`. PC zip unchanged. Live read-only check 2026-11-27 ~1:30 PM CT: no `DBM*` folder in `<WOW>\_forever_\Interface\AddOns`, so all three packages are absent today.

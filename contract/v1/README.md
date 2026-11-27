@@ -100,6 +100,7 @@ python3 scripts/addonwell_export.py --generated-at 2026-11-23T15:40:00Z
 | `waypoint-ah-prices` | `ah-prices.schema.json` | 1 | Cached us-111 auction prices (`python3 -m waypoint.ah_prices`). |
 | `waypoint-inventory` | `inventory.schema.json` | 1 | Full bags/bank/mail/auctions counts and equipped gear for the roster characters (`python3 -m waypoint.inventory`; PC zip `--inventory`). |
 | `waypoint-addon-integrations` | `addon-integrations.schema.json` | 1 | Read-only addon integration report: FLB spec/off-specs/wish-list ids, Auctionator PvE Alliance prices, Questie, Wayscribe Legacy, Craftman's Helper writs, Polestar guides (`python3 -m waypoint.addon_integrations`; PC zip `--addons`). |
+| `waypoint-raid-readiness` | `raid-readiness.schema.json` | 1 | T-008, box only: pace to 60 by the Dec 9 raid unlock, Onyxia attunement (`unknown` while Forever quest ids are unverified), Drakefire Amulet (16309) in bags/bank, and DBM presence with a dated, named source; raid-module coverage is always `unknown` (`python3 -m waypoint.raid_readiness`). |
 
 **Version rule:** once a schema is merged to main, any change to it (a new
 required field, a narrowed type, a renamed key, even a new optional field)

@@ -23,7 +23,7 @@ The same database always produces the same JSON: object keys are sorted, arrays 
 | Key | Contents |
 | --- | --- |
 | `characters` | Tracked characters. Guildmates are limited to name, ids, region, owner, and class. |
-| `latest_snapshots` | Newest non-`journey-summary` snapshot per character. Includes `attunement` (`chain`, `steps_done`, `total`, `last_step`) for Nathan and guildmates. |
+| `latest_snapshots` | Newest non-`journey-summary` snapshot per character. Includes `attunement` for Nathan and guildmates: `status` `unknown` with a `reason` and the raw `unverified_match` count while any Forever quest id in the chain is unverified (T-008; never a "0 of 16"), or `not_started` / `in_progress` / `complete` with `steps_done` / `total` once every id is verified. Stored rows keep the raw count. |
 | `trends` | Level / ilvl / gold history (guildmates: level and ilvl only). |
 | `weekly_items` | `weekly_status` entries plus `watched_items`. |
 | `professions` | Flattened profession rows from the latest snapshot that has them. |

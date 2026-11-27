@@ -1,0 +1,587 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "waypoint/contract/v1/raid-readiness.schema.json",
+  "title": "waypoint-raid-readiness v1",
+  "description": "T-008 raid readiness for the daily report (python3 -m waypoint.raid_readiness, box only): pace to 60 by the Dec 9 raid unlock, Onyxia attunement (unknown), Drakefire Amulet in bags/bank, and thin DBM presence. No GUIDs, no paths (file names only), Nathan's tracked characters only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "schema_version",
+    "date",
+    "timezone",
+    "raid_unlock",
+    "planning_rate",
+    "drakefire_amulet_source",
+    "characters",
+    "dbm",
+    "inputs",
+    "warnings"
+  ],
+  "properties": {
+    "format": {
+      "const": "waypoint-raid-readiness"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "timezone": {
+      "const": "America/Chicago"
+    },
+    "raid_unlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "date",
+        "days_left",
+        "source"
+      ],
+      "properties": {
+        "date": {
+          "const": "2026-12-09"
+        },
+        "days_left": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "source": {
+          "type": "string"
+        }
+      }
+    },
+    "planning_rate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "levels_per_day",
+        "as_of",
+        "source"
+      ],
+      "properties": {
+        "levels_per_day": {
+          "type": "number",
+          "minimum": 0
+        },
+        "as_of": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "source": {
+          "type": "string"
+        }
+      }
+    },
+    "drakefire_amulet_source": {
+      "type": "string"
+    },
+    "characters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "slug",
+          "display_name",
+          "pace",
+          "onyxia_attunement",
+          "drakefire_amulet"
+        ],
+        "properties": {
+          "slug": {
+            "type": "string",
+            "pattern": "^[^A-Z\\s/\\\\]+-[^A-Z\\s/\\\\]+$"
+          },
+          "display_name": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "pace": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "level",
+              "level_observed_ct",
+              "level_source",
+              "levels_needed",
+              "days_left",
+              "required_levels_per_day",
+              "observed",
+              "reason"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "on_track",
+                  "behind",
+                  "insufficient_history",
+                  "at_cap",
+                  "past_deadline",
+                  "no_level"
+                ],
+                "description": "on_track/behind compare observed vs required levels/day; insufficient_history = fewer than two dated levels at least 1 day apart inside the window; no_level = no dated level at all."
+              },
+              "level": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 60
+              },
+              "level_observed_ct": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} CT$"
+              },
+              "level_source": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^(daily-snapshot|waypoint\\.db:[a-z-]+)$"
+              },
+              "levels_needed": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 59
+              },
+              "days_left": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "required_levels_per_day": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "observed": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": false,
+                "required": [
+                  "window_days",
+                  "from_date",
+                  "from_level",
+                  "to_date",
+                  "to_level",
+                  "observations",
+                  "levels_per_day"
+                ],
+                "properties": {
+                  "window_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 60
+                  },
+                  "from_date": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "from_level": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 60
+                  },
+                  "to_date": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "to_level": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 60
+                  },
+                  "observations": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "levels_per_day": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                }
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 300
+              }
+            }
+          },
+          "onyxia_attunement": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "reason"
+            ],
+            "properties": {
+              "status": {
+                "const": "unknown",
+                "description": "Stays unknown until Forever attunement quest ids are cited from a Forever source (then a new schema_version)."
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "drakefire_amulet": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "item_id",
+              "status",
+              "where",
+              "inventory_date",
+              "scanned_ct",
+              "reason"
+            ],
+            "properties": {
+              "item_id": {
+                "const": 16309
+              },
+              "status": {
+                "enum": [
+                  "present",
+                  "absent",
+                  "unknown"
+                ],
+                "description": "absent only when bags and bank were scanned and equipped gear is known; any gap is unknown."
+              },
+              "where": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "enum": [
+                    "bags",
+                    "bank",
+                    "mail",
+                    "equipped"
+                  ]
+                }
+              },
+              "inventory_date": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "scanned_ct": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "bags",
+                      "bank",
+                      "equipped"
+                    ],
+                    "properties": {
+                      "bags": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} CT$"
+                      },
+                      "bank": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} CT$"
+                      },
+                      "equipped": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} CT$"
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 300
+              }
+            }
+          }
+        }
+      }
+    },
+    "dbm": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "raid_module_coverage",
+        "coverage_note",
+        "packages"
+      ],
+      "properties": {
+        "raid_module_coverage": {
+          "const": "unknown",
+          "description": "Presence is never coverage."
+        },
+        "coverage_note": {
+          "type": "string"
+        },
+        "packages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "name",
+              "folders",
+              "curseforge",
+              "curseforge_project_id",
+              "status",
+              "observed_date",
+              "age_days",
+              "source",
+              "source_file",
+              "folders_found",
+              "detail"
+            ],
+            "properties": {
+              "key": {
+                "enum": [
+                  "deadly-boss-mods",
+                  "dbm-dungeons",
+                  "dbm-raids-vanilla"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "folders": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^DBM-[A-Za-z-]+$"
+                }
+              },
+              "curseforge": {
+                "type": "string",
+                "pattern": "^https://www\\.curseforge\\.com/wow/addons/[a-z0-9-]+$"
+              },
+              "curseforge_project_id": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "status": {
+                "enum": [
+                  "present",
+                  "absent",
+                  "unknown"
+                ]
+              },
+              "observed_date": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "age_days": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "source": {
+                "enum": [
+                  "pc_addons_folder_list",
+                  "addonwell_collection",
+                  null
+                ]
+              },
+              "source_file": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 200
+              },
+              "folders_found": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "detail": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 300
+              }
+            }
+          }
+        }
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "history_files",
+        "db",
+        "inventory_file",
+        "addons_list",
+        "collection"
+      ],
+      "properties": {
+        "history_files": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}\\.json$"
+          }
+        },
+        "db": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "file",
+            "rows_used",
+            "sources"
+          ],
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "rows_used": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "inventory_file": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 200
+        },
+        "addons_list": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "file",
+            "date",
+            "sha256"
+          ],
+          "properties": {
+            "file": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "date": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        },
+        "collection": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "file",
+            "date",
+            "sha256"
+          ],
+          "properties": {
+            "file": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "date": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "text"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 300
+          }
+        }
+      }
+    }
+  }
+}

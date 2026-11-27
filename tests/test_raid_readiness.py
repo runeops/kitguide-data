@@ -65,6 +65,11 @@ def equipped(items, when="2026-11-26 21:00 CT"):
             "items": [{"slot_id": sid, "slot": slot, "item_id": iid} for sid, slot, iid in items]}
 
 
+def read(path, mode="r"):
+    with open(path, mode, **({} if "b" in mode else {"encoding": "utf-8"})) as fh:
+        return fh.read()
+
+
 def make_db(path, rows):
     con = sqlite3.connect(path)
     with open(os.path.join(ROOT, "db", "schema.sql"), encoding="utf-8") as fh:
@@ -351,7 +356,7 @@ class PaceFromDb(Base):
             ("testa-shaman", "2026-11-28 09:00:00", "blizzard-api", 52, 0),      # after the report date
             ("testg-guildmate", "2026-11-26 09:00:00", "blizzard-api", 60, 0),
         ])
-        before = os.stat(db).st_mtime_ns, open(db, "rb").read()
+        before = os.stat(db).st_mtime_ns, read(db, "rb")
         write_history(self.hist, [
             snapshot("2026-11-27", {"testa-shaman": {"level": 50, "last_seen_ct": "2026-11-27 00:11 CT"}})])
         doc = self.build(db_path=db)
@@ -360,7 +365,7 @@ class PaceFromDb(Base):
         self.assertEqual((p["observed"]["from_date"], p["observed"]["from_level"]), ("2026-11-22", 47))
         self.assertEqual(p["observed"]["levels_per_day"], 0.6)
         self.assertNotIn("testg-guildmate", [c["slug"] for c in doc["characters"]])
-        self.assertEqual((os.stat(db).st_mtime_ns, open(db, "rb").read()), before)
+        self.assertEqual((os.stat(db).st_mtime_ns, read(db, "rb")), before)
 
     def test_db_only_level(self):
         db = make_db(os.path.join(self.tmp.name, "w.db"), [
@@ -505,11 +510,11 @@ class Cli(Base):
         code, out, _ = self.run_main(*args)
         self.assertEqual(code, 0, out)
         path = os.path.join(out_dir, "2026-11-27.json")
-        first = open(path, encoding="utf-8").read()
+        first = read(path)
         code, out, _ = self.run_main(*args)
         self.assertEqual(code, 0)
         self.assertIn("unchanged", out)
-        self.assertEqual(open(path, encoding="utf-8").read(), first)
+        self.assertEqual(read(path), first)
         code, out, _ = self.run_main(*args, "--stdout", "--print-lines")
         self.assertEqual(code, 0)
         self.assertIn("Pace to 60", out)
