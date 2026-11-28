@@ -1,0 +1,1652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'none'; connect-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none';">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Waypoint companion preview (latest.json, offline)</title>
+<!--
+  Waypoint companion preview (T-010). One self-contained file, no network.
+  Open it by double-clicking, then pick or drop a companion latest.json
+  (schema v2 or v3, from scripts/export_companion.py). The page only reads the file
+  you choose, in memory. It never saves, uploads, or installs anything.
+-->
+<style>
+  :root {
+    --bg: #101c23;
+    --surface: #1b2d36;
+    --surface-alt: #172830;
+    --surface-raised: #21333c;
+    --border: #3d515b;
+    --text: #e1e8eb;
+    --muted: #a7bec8;
+    --gold: #d6bd85;
+    --gold-bright: #f1d59b;
+    --accent-border: #806e4d;
+    --accent-border-alt: #867354;
+    --primary-text: #19232a;
+    --error-bg: #492d29;
+    --error-border: #a26a59;
+    --error-text: #f2d7c7;
+    --success-bg: #203d37;
+    --success-border: #538071;
+    --warning-bg: #36382b;
+    --warning-border: #8a784e;
+    --radius: 8px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+    padding: 20px clamp(12px, 3vw, 32px) 40px;
+    min-height: 100vh;
+  }
+  h1, h2 { font-family: Georgia, serif; font-weight: normal; color: var(--gold); margin: 0; }
+  h1 { font-size: 24px; }
+  h2 { font-size: 18px; margin-bottom: 10px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  header.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .btn {
+    font: inherit; cursor: pointer; border-radius: var(--radius); padding: 7px 14px;
+    border: 1px solid var(--border); background: var(--surface-raised); color: var(--text);
+  }
+  .btn:hover, .btn:focus-visible { border-color: var(--accent-border-alt); color: var(--gold-bright); outline: none; }
+  .btn-primary {
+    background: linear-gradient(120deg, #e5d3a6, #c7a76c); color: var(--primary-text);
+    border-color: var(--accent-border); font-weight: 600;
+  }
+  .btn-primary:hover, .btn-primary:focus-visible { color: var(--primary-text); filter: brightness(1.06); }
+  .file-input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+  .dropzone {
+    border: 1px dashed var(--border); border-radius: var(--radius); background: var(--surface-alt);
+    padding: 10px 14px; color: var(--muted); margin-bottom: 16px; text-align: center;
+  }
+  .dropzone.drag { border-color: var(--gold); color: var(--gold-bright); background: var(--surface); }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 14px 16px; margin-bottom: 14px;
+  }
+  .card.priorities { border-color: var(--accent-border); }
+  .notice { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 14px; }
+  .notice ul { margin: 6px 0 0; padding-left: 20px; }
+  .notice-error { background: var(--error-bg); border-color: var(--error-border); color: var(--error-text); }
+  .notice-success { background: var(--success-bg); border-color: var(--success-border); }
+  .notice-warning { background: var(--warning-bg); border-color: var(--warning-border); }
+  .status-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+  .data-age { font-size: 18px; font-family: Georgia, serif; color: var(--gold-bright); }
+  .badge {
+    display: inline-block; border: 1px solid var(--border); border-radius: 999px; padding: 0 9px;
+    font-size: 12px; line-height: 20px; white-space: nowrap; background: var(--surface-alt);
+  }
+  .freshness-fresh, .badge-done { background: var(--success-bg); border-color: var(--success-border); }
+  .freshness-aging, .badge-near, .badge-warn { background: var(--warning-bg); border-color: var(--warning-border); }
+  .freshness-stale, .freshness-future, .badge-alert { background: var(--error-bg); border-color: var(--error-border); color: var(--error-text); }
+  .freshness-unknown { color: var(--muted); }
+  .badge-gold { border-color: var(--accent-border); color: var(--gold-bright); }
+  ol.priority-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  ol.priority-list li {
+    display: grid; grid-template-columns: 26px auto 1fr; gap: 4px 10px; align-items: baseline;
+    background: var(--surface-alt); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px;
+  }
+  .p-num { font-family: Georgia, serif; color: var(--gold); font-size: 18px; }
+  .p-title { font-weight: 600; }
+  .p-detail { grid-column: 3; color: var(--muted); font-size: 13px; }
+  .calm { color: var(--muted); margin: 0; }
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; white-space: nowrap; }
+  tbody tr:nth-child(even) td { background: var(--surface-alt); }
+  td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .name { font-weight: 600; color: var(--text); }
+  .pill {
+    display: inline-block; margin: 0 4px 3px 0; padding: 0 7px; border-radius: 5px; font-size: 12px; line-height: 19px;
+    border: 1px solid var(--border); background: var(--surface-raised); white-space: nowrap;
+  }
+  .pill-cap { border-color: var(--accent-border); color: var(--gold-bright); }
+  .pill-near { border-color: var(--warning-border); background: var(--warning-bg); }
+  .pill-done { border-color: var(--success-border); background: var(--success-bg); }
+  .pill-open { border-color: var(--warning-border); background: var(--warning-bg); }
+  .pill-unknown { color: var(--muted); font-style: italic; }
+  .pill-locked { border-color: var(--accent-border); color: var(--gold-bright); }
+  .pill-clear { border-color: var(--success-border); }
+  .none { color: var(--muted); font-style: italic; }
+  details.card > summary { cursor: pointer; font-family: Georgia, serif; color: var(--gold); font-size: 17px; }
+  details.card[open] > summary { margin-bottom: 10px; }
+  .sub { margin: 12px 0 6px; font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  footer { margin-top: 20px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Waypoint companion preview</h1>
+  <div class="controls">
+    <label class="btn btn-primary" for="file-input">Open latest.json</label>
+    <input type="file" accept=".json,application/json" id="file-input" class="file-input">
+    <button type="button" class="btn" id="load-sample">Load sample (synthetic)</button>
+  </div>
+</header>
+<div class="dropzone" id="dropzone">Drop a <strong>latest.json</strong> anywhere on this page. It is read in memory only; nothing is uploaded or saved.</div>
+<main id="app" aria-live="polite">
+  <div class="card"><p class="calm">Open a latest.json export (schema v2 or v3) to preview it, or load the synthetic sample to see the layout first.</p></div>
+</main>
+<footer>Read-only offline preview. No network: the page's security policy blocks every connection, font, and image. It never writes files, installs anything, or touches the WoW folder.</footer>
+
+<script type="application/json" id="sample-data">
+{
+  "characters": [
+    {
+      "class": "Shaman",
+      "faction": "Alliance",
+      "first_seen": "2026-11-01 09:00:00",
+      "id": 1,
+      "name": "Testa",
+      "nickname": null,
+      "owner": "Nathan",
+      "race": "Dwarf",
+      "region": "us",
+      "slug": "testa-ember",
+      "surname": "Ember"
+    },
+    {
+      "class": "Warrior",
+      "faction": "Alliance",
+      "first_seen": "2026-11-02 09:00:00",
+      "id": 2,
+      "name": "Testb",
+      "nickname": "Tank",
+      "owner": "Nathan",
+      "race": "Human",
+      "region": "us",
+      "slug": "testb-stone",
+      "surname": "Stone"
+    },
+    {
+      "class": "Druid",
+      "faction": "Alliance",
+      "first_seen": "2026-11-25 09:00:00",
+      "id": 3,
+      "name": "Testc",
+      "nickname": null,
+      "owner": "Nathan",
+      "race": "Night Elf",
+      "region": "us",
+      "slug": "testc-willow",
+      "surname": "Willow"
+    },
+    {
+      "class": "Warrior",
+      "id": 4,
+      "name": "Testg",
+      "owner": "guildmate",
+      "region": "us",
+      "slug": "testg-guildmate",
+      "surname": "Guildmate"
+    },
+    {
+      "class": "Mage",
+      "id": 5,
+      "name": "Testh",
+      "owner": "guildmate",
+      "region": "us",
+      "slug": "testh-guildmate",
+      "surname": "Guildmate"
+    }
+  ],
+  "guildmate_synergy": [
+    {
+      "attunement": {
+        "chain": "alliance",
+        "last_step": {
+          "id": 6501,
+          "name": "The Dragon's Eye",
+          "unverified": false
+        },
+        "steps_done": 16,
+        "total": 16
+      },
+      "character_id": 4,
+      "class": "Warrior",
+      "ilvl": 50,
+      "last_login_ct": "2026-11-26 08:10 CT",
+      "level": 58,
+      "name": "Testg",
+      "professions": [
+        {
+          "kind": "primaries",
+          "max": 300,
+          "name": "Leatherworking",
+          "skill": 280
+        },
+        {
+          "kind": "primaries",
+          "max": 300,
+          "name": "Skinning",
+          "skill": 300
+        }
+      ],
+      "same_class_as_nathan": true,
+      "shared_professions": [
+        {
+          "guildmate_skill": 280,
+          "nathan_slugs": [
+            "testa-ember"
+          ],
+          "profession": "Leatherworking"
+        },
+        {
+          "guildmate_skill": 300,
+          "nathan_slugs": [
+            "testa-ember"
+          ],
+          "profession": "Skinning"
+        }
+      ],
+      "slug": "testg-guildmate",
+      "surname": "Guildmate"
+    },
+    {
+      "attunement": null,
+      "character_id": 5,
+      "class": "Mage",
+      "ilvl": null,
+      "last_login_ct": null,
+      "level": 41,
+      "name": "Testh",
+      "professions": [],
+      "same_class_as_nathan": false,
+      "shared_professions": [],
+      "slug": "testh-guildmate",
+      "surname": "Guildmate"
+    }
+  ],
+  "latest_snapshots": [
+    {
+      "attunement": {
+        "chain": "alliance",
+        "last_step": {
+          "id": 4183,
+          "name": "The True Masters",
+          "unverified": true
+        },
+        "steps_done": 5,
+        "total": 16
+      },
+      "character_id": 1,
+      "class": "Shaman",
+      "gold_copper": 1234567,
+      "ilvl": 52,
+      "last_login_ct": "2026-11-26 11:40 CT",
+      "legacy_count": 3,
+      "legacy_ids": [
+        61001,
+        61002,
+        61005
+      ],
+      "level": 57,
+      "name": "Testa",
+      "owner": "Nathan",
+      "professions": [
+        {
+          "kind": "primaries",
+          "max": 225,
+          "name": "Leatherworking",
+          "recipes": 40,
+          "skill": 225
+        },
+        {
+          "kind": "primaries",
+          "max": 300,
+          "name": "Skinning",
+          "recipes": 0,
+          "skill": 294
+        },
+        {
+          "kind": "secondaries",
+          "max": 225,
+          "name": "Cooking",
+          "recipes": 12,
+          "skill": 150
+        }
+      ],
+      "slug": "testa-ember",
+      "source": "blizzard-api",
+      "surname": "Ember",
+      "taken_at": "2026-11-26 18:00:00"
+    },
+    {
+      "attunement": {
+        "chain": "alliance",
+        "last_step": {
+          "id": 4224,
+          "name": "The True Masters",
+          "unverified": false
+        },
+        "steps_done": 9,
+        "total": 16
+      },
+      "character_id": 2,
+      "class": "Warrior",
+      "gold_copper": 98765400,
+      "ilvl": 61,
+      "last_login_ct": "2026-11-25 21:05 CT",
+      "legacy_count": 1,
+      "legacy_ids": [
+        61001
+      ],
+      "level": 60,
+      "name": "Testb",
+      "owner": "Nathan",
+      "professions": [
+        {
+          "kind": "primaries",
+          "max": 300,
+          "name": "Blacksmithing",
+          "recipes": 88,
+          "skill": 300
+        },
+        {
+          "kind": "primaries",
+          "max": 300,
+          "name": "Mining",
+          "recipes": 3,
+          "skill": 300
+        }
+      ],
+      "slug": "testb-stone",
+      "source": "blizzard-api",
+      "surname": "Stone",
+      "taken_at": "2026-11-26 18:00:00"
+    },
+    {
+      "attunement": null,
+      "character_id": 3,
+      "class": "Druid",
+      "gold_copper": null,
+      "ilvl": null,
+      "last_login_ct": null,
+      "legacy_count": null,
+      "legacy_ids": null,
+      "level": 23,
+      "name": "Testc",
+      "owner": "Nathan",
+      "professions": null,
+      "slug": "testc-willow",
+      "source": "armory",
+      "surname": "Willow",
+      "taken_at": "2026-11-26T20:15:00Z"
+    },
+    {
+      "attunement": {
+        "chain": "alliance",
+        "last_step": {
+          "id": 6501,
+          "name": "The Dragon's Eye",
+          "unverified": false
+        },
+        "steps_done": 16,
+        "total": 16
+      },
+      "character_id": 4,
+      "class": "Warrior",
+      "ilvl": 50,
+      "last_login_ct": "2026-11-26 08:10 CT",
+      "level": 58,
+      "name": "Testg",
+      "owner": "guildmate",
+      "professions": [
+        {
+          "kind": "primaries",
+          "max": 300,
+          "name": "Leatherworking",
+          "recipes": 60,
+          "skill": 280
+        },
+        {
+          "kind": "primaries",
+          "max": 300,
+          "name": "Skinning",
+          "recipes": 0,
+          "skill": 300
+        }
+      ],
+      "slug": "testg-guildmate",
+      "source": "blizzard-api",
+      "surname": "Guildmate",
+      "taken_at": "2026-11-26 18:00:00"
+    },
+    {
+      "attunement": null,
+      "character_id": 5,
+      "class": "Mage",
+      "ilvl": null,
+      "last_login_ct": null,
+      "level": 41,
+      "name": "Testh",
+      "owner": "guildmate",
+      "professions": null,
+      "slug": "testh-guildmate",
+      "source": "blizzard-api",
+      "surname": "Guildmate",
+      "taken_at": "2026-11-26 18:00:00"
+    }
+  ],
+  "professions": [
+    {
+      "character_id": 1,
+      "kind": "primaries",
+      "max": 225,
+      "name": "Leatherworking",
+      "owner": "Nathan",
+      "recipes": 40,
+      "skill": 225,
+      "slug": "testa-ember"
+    },
+    {
+      "character_id": 1,
+      "kind": "primaries",
+      "max": 300,
+      "name": "Skinning",
+      "owner": "Nathan",
+      "recipes": 0,
+      "skill": 294,
+      "slug": "testa-ember"
+    },
+    {
+      "character_id": 1,
+      "kind": "secondaries",
+      "max": 225,
+      "name": "Cooking",
+      "owner": "Nathan",
+      "recipes": 12,
+      "skill": 150,
+      "slug": "testa-ember"
+    },
+    {
+      "character_id": 2,
+      "kind": "primaries",
+      "max": 300,
+      "name": "Blacksmithing",
+      "owner": "Nathan",
+      "recipes": 88,
+      "skill": 300,
+      "slug": "testb-stone"
+    },
+    {
+      "character_id": 2,
+      "kind": "primaries",
+      "max": 300,
+      "name": "Mining",
+      "owner": "Nathan",
+      "recipes": 3,
+      "skill": 300,
+      "slug": "testb-stone"
+    },
+    {
+      "character_id": 4,
+      "kind": "primaries",
+      "max": 300,
+      "name": "Leatherworking",
+      "owner": "guildmate",
+      "recipes": 60,
+      "skill": 280,
+      "slug": "testg-guildmate"
+    },
+    {
+      "character_id": 4,
+      "kind": "primaries",
+      "max": 300,
+      "name": "Skinning",
+      "owner": "guildmate",
+      "recipes": 0,
+      "skill": 300,
+      "slug": "testg-guildmate"
+    }
+  ],
+  "schema_version": 2,
+  "trends": [
+    {
+      "character_id": 1,
+      "owner": "Nathan",
+      "points": [
+        {
+          "gold_copper": 800000,
+          "ilvl": 45,
+          "level": 52,
+          "snapshot_id": 1,
+          "source": "armory",
+          "taken_at": "2026-11-20 00:00:00"
+        },
+        {
+          "gold_copper": 1000000,
+          "ilvl": 49,
+          "level": 55,
+          "snapshot_id": 4,
+          "source": "blizzard-api",
+          "taken_at": "2026-11-23 12:00:00"
+        },
+        {
+          "gold_copper": 1234567,
+          "ilvl": 52,
+          "level": 57,
+          "snapshot_id": 9,
+          "source": "blizzard-api",
+          "taken_at": "2026-11-26 18:00:00"
+        }
+      ],
+      "slug": "testa-ember"
+    },
+    {
+      "character_id": 2,
+      "owner": "Nathan",
+      "points": [
+        {
+          "gold_copper": 90000000,
+          "ilvl": 58,
+          "level": 60,
+          "snapshot_id": 2,
+          "source": "blizzard-api",
+          "taken_at": "2026-11-22 18:00:00"
+        },
+        {
+          "gold_copper": 98765400,
+          "ilvl": 61,
+          "level": 60,
+          "snapshot_id": 10,
+          "source": "blizzard-api",
+          "taken_at": "2026-11-26 18:00:00"
+        }
+      ],
+      "slug": "testb-stone"
+    },
+    {
+      "character_id": 3,
+      "owner": "Nathan",
+      "points": [
+        {
+          "gold_copper": null,
+          "ilvl": null,
+          "level": 23,
+          "snapshot_id": 12,
+          "source": "armory",
+          "taken_at": "2026-11-26T20:15:00Z"
+        }
+      ],
+      "slug": "testc-willow"
+    },
+    {
+      "character_id": 4,
+      "owner": "guildmate",
+      "points": [
+        {
+          "ilvl": 50,
+          "level": 58,
+          "snapshot_id": 11,
+          "source": "blizzard-api",
+          "taken_at": "2026-11-26 18:00:00"
+        }
+      ],
+      "slug": "testg-guildmate"
+    }
+  ],
+  "weekly_items": {
+    "entries": [
+      {
+        "character_id": 1,
+        "detail": null,
+        "id": 1,
+        "item": "Pix Xizzix",
+        "recorded_at": "2026-11-19 12:00:00",
+        "reset_week": "2026-11-17",
+        "slug": "testa-ember",
+        "status": "done"
+      },
+      {
+        "character_id": 1,
+        "detail": "needs attunement",
+        "id": 4,
+        "item": "Onyxia's Lair",
+        "recorded_at": "2026-11-26 12:00:00",
+        "reset_week": "2026-11-24",
+        "slug": "testa-ember",
+        "status": "pending"
+      },
+      {
+        "character_id": 1,
+        "detail": " ",
+        "id": 3,
+        "item": "Pix Xizzix",
+        "recorded_at": "2026-11-25 12:00:00",
+        "reset_week": "2026-11-24",
+        "slug": "testa-ember",
+        "status": "done"
+      },
+      {
+        "character_id": 2,
+        "detail": "7/10 bosses",
+        "id": 2,
+        "item": "Molten Core",
+        "recorded_at": "2026-11-25 22:00:00",
+        "reset_week": "2026-11-24",
+        "slug": "testb-stone",
+        "status": "saved"
+      },
+      {
+        "character_id": 2,
+        "detail": null,
+        "id": 5,
+        "item": "Zul'Gurub",
+        "recorded_at": "2026-11-26 09:00:00",
+        "reset_week": "2026-11-24",
+        "slug": "testb-stone",
+        "status": "open"
+      }
+    ],
+    "watched": [
+      {
+        "added_at": "2026-11-22 08:00:00",
+        "item_id": 123,
+        "name": "Test Item",
+        "reason": "watch"
+      },
+      {
+        "added_at": "2026-11-24 10:30:00",
+        "item_id": 4567,
+        "name": "Test Pattern: Fake Cloak",
+        "reason": "leatherworking upgrade"
+      }
+    ]
+  }
+}
+</script>
+
+<script id="waypoint-preview-js">
+(function (root) {
+  'use strict';
+
+  var DASH = '—';
+  var LEVEL_CAP = 60;
+  var SKILL_CAP = 300;
+  var NEAR_CAP_POINTS = 10;
+  var NEAR_60_LEVEL = 55;
+  var NEAR_60_DAYS = 7;
+  var MINUTE = 60000;
+  var HOUR = 60 * MINUTE;
+  var DAY = 24 * HOUR;
+  var FRESH_MS = 6 * HOUR;
+  var STALE_MS = 24 * HOUR;
+  var FUTURE_SLACK_MS = 5 * MINUTE;
+  var MAX_FILE_BYTES = 25 * 1024 * 1024;
+  var MAX_PRIORITIES = 3;
+  var ARRAY_KEYS = ['characters', 'latest_snapshots', 'trends', 'professions', 'guildmate_synergy'];
+  var KNOWN_KEYS = ['schema_version', 'weekly_items'].concat(ARRAY_KEYS);
+  // v2, and v3 = v2 plus weekly_items.lockouts (T-009). Anything else fails closed.
+  var SUPPORTED_SCHEMA_VERSIONS = [2, 3];
+  var LOCKOUT_STATUSES = ['no_writer', 'unavailable', 'no_lockout', 'locked'];
+  var LOCKOUT_CHAR_STATUSES = ['unavailable', 'no_lockout', 'locked'];
+  // weekly_status.status is free text. These mean "nothing left to do this week".
+  var DONE_STATUSES = ['done', 'complete', 'completed', 'cleared', 'saved', 'killed', 'finished', 'skip', 'skipped', 'n/a'];
+  // Only these mean "still to do". Anything else (unknown, empty, unrecognized) is
+  // unknown: never "Weekly open", never a priority.
+  var OPEN_STATUSES = ['open', 'pending', 'todo', 'to do', 'incomplete', 'not_started', 'not started', 'due', 'available'];
+  // weekly_status rows written by waypoint.lockouts (T-009). They feed the lockouts
+  // summary, not the generic weekly list.
+  var LOCKOUT_ITEM = 'raid_lockouts';
+
+  // ---------- small pure helpers ----------
+  function isObj(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
+  function objs(v) { return Array.isArray(v) ? v.filter(isObj) : []; }
+  function isInt(v) { return typeof v === 'number' && Number.isInteger(v); }
+  function isNum(v) { return typeof v === 'number' && isFinite(v); }
+  function str(v) { return typeof v === 'string' ? v : (v === null || v === undefined ? '' : String(v)); }
+  function numLabel(v) {
+    if (!isNum(v)) return DASH;
+    return Number.isInteger(v) ? String(v) : v.toFixed(1);
+  }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function commas(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function displayName(o) {
+    var n = str(o && o.name).trim();
+    var s = str(o && o.surname).trim();
+    if (n && s) return n + ' ' + s;
+    return n || s || str(o && o.slug) || DASH;
+  }
+
+  var TS_RE = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|[+-]\d{2}:?\d{2})?$/i;
+
+  // taken_at -> epoch ms, or null. A naive "YYYY-MM-DD HH:MM[:SS]" (space or T,
+  // no zone) is local time on this PC: scripts/blizzard_pull.py writes CT
+  // wall-clock time without a zone, and Nathan's PC runs on CT. A timestamp
+  // with Z or an explicit +/-HH:MM offset keeps its exact zone.
+  // Known limit: a naive time has no offset, so on the daylight saving change
+  // nights it can be off by up to 1h. A nonexistent spring-forward time
+  // (02:30) moves forward to 03:30; an ambiguous fall-back time (01:30) takes
+  // its first (daylight) occurrence. This is the JS Date rule.
+  function parseTakenAt(v) {
+    if (typeof v !== 'string') return null;
+    var m = TS_RE.exec(v.trim());
+    if (!m) return null;
+    var y = +m[1], mo = +m[2], d = +m[3], h = +m[4], mi = +m[5], s = m[6] ? +m[6] : 0;
+    // Truncate to whole ms (first three digits). Rounding .9995+ would carry
+    // into the next second, and at 23:59:59 into the next day.
+    var ms = m[7] ? +(m[7] + '00').slice(0, 3) : 0;
+    if (mo < 1 || mo > 12 || h > 23 || mi > 59 || s > 59) return null;
+    var t = Date.UTC(y, mo - 1, d, h, mi, s, ms);
+    var check = new Date(t);
+    if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d) return null;
+    var zone = m[8];
+    if (!zone) return new Date(y, mo - 1, d, h, mi, s, ms).getTime();
+    if (zone.toUpperCase() !== 'Z') {
+      var sign = zone[0] === '-' ? -1 : 1;
+      var digits = zone.slice(1).replace(':', '');
+      var oh = +digits.slice(0, 2), om = +digits.slice(2, 4);
+      if (oh > 23 || om > 59) return null;
+      t -= sign * (oh * 60 + om) * MINUTE;
+    }
+    return t;
+  }
+
+  function formatAge(ms) {
+    if (!isNum(ms) || ms < 0) return 'unknown';
+    if (ms < MINUTE) return '<1m';
+    var mins = Math.floor(ms / MINUTE);
+    if (mins < 60) return mins + 'm';
+    var hours = Math.floor(mins / 60);
+    if (hours < 24) return hours + 'h ' + (mins % 60) + 'm';
+    return Math.floor(hours / 24) + 'd ' + (hours % 24) + 'h';
+  }
+
+  function formatGold(copper) {
+    if (!isInt(copper)) return DASH;
+    var neg = copper < 0;
+    var c = Math.abs(copper);
+    var g = Math.floor(c / 10000), s = Math.floor((c % 10000) / 100), cc = c % 100;
+    var out = g > 0 ? commas(g) + 'g ' + s + 's ' + cc + 'c' : (s > 0 ? s + 's ' + cc + 'c' : cc + 'c');
+    return (neg ? '-' : '') + out;
+  }
+
+  function formatUtc(ms) {
+    var d = new Date(ms);
+    return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate()) + ' ' +
+      pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes()) + ' UTC';
+  }
+
+  function formatDays(days) { return days < 1 ? '<1d' : Math.round(days) + 'd'; }
+
+  function weeklyState(status) {
+    var s = str(status).trim().toLowerCase();
+    if (DONE_STATUSES.indexOf(s) !== -1) return 'done';
+    if (OPEN_STATUSES.indexOf(s) !== -1) return 'open';
+    return 'unknown';
+  }
+
+  function weeklyStatusLabel(status, state) {
+    var raw = str(status).trim();
+    if (state !== 'unknown') return raw;
+    return !raw || raw.toLowerCase() === 'unknown' ? 'unknown' : 'unknown (' + raw + ')';
+  }
+
+  function numId(v) { return isNum(v) ? v : -Infinity; }
+
+  // weekly_status is append-only: keep only the newest row per
+  // (character_id, reset_week, item), newest = later recorded_at, then larger
+  // numeric id (the exporter's order). raid_lockouts rows are dropped here.
+  function latestWeekly(entries) {
+    var latest = new Map(), order = [];
+    objs(entries).forEach(function (e) {
+      if (str(e.item).trim() === LOCKOUT_ITEM) return;
+      var key = JSON.stringify([str(e.character_id), str(e.reset_week), str(e.item)]);
+      var prev = latest.get(key);
+      if (prev === undefined) { order.push(key); latest.set(key, e); return; }
+      var ra = str(e.recorded_at), rb = str(prev.recorded_at);
+      if (ra > rb || (ra === rb && numId(e.id) >= numId(prev.id))) latest.set(key, e);
+    });
+    return { rows: order.map(function (k) { return latest.get(k); }),
+             superseded: objs(entries).filter(function (e) { return str(e.item).trim() !== LOCKOUT_ITEM; }).length - order.length };
+  }
+
+  // n/total prints only when the last matched step has a verified quest id.
+  // No match (last_step null) against unverified ids is not zero progress.
+  function attunementVerified(a) { return isObj(a) && isObj(a.last_step) && a.last_step.unverified === false; }
+
+  function attunementLabel(a) {
+    if (!isObj(a)) return 'unknown';
+    if (isObj(a.last_step) && a.last_step.unverified === true) return 'unknown (unverified)';
+    if (!attunementVerified(a)) return 'unknown';
+    if (!a.chain || !isInt(a.total) || !isInt(a.steps_done) || a.total <= 0) return 'unknown';
+    if (a.steps_done >= a.total) return a.steps_done + '/' + a.total + ' attuned';
+    return a.steps_done + '/' + a.total;
+  }
+
+  function attunementTitle(a) {
+    if (!isObj(a)) return 'No Onyxia attunement data in this export.';
+    if (isObj(a.last_step) && a.last_step.unverified === true) {
+      return 'The last matched step ("' + str(a.last_step.name) + '", quest ' + str(a.last_step.id) +
+        ') has an unverified quest id, so progress is unknown.';
+    }
+    if (!attunementVerified(a)) {
+      return 'No verified attunement step matched in this export, so progress is unknown (not zero).';
+    }
+    var raw = (isInt(a.steps_done) ? a.steps_done : '?') + '/' + (isInt(a.total) ? a.total : '?');
+    return 'Onyxia attunement (' + (str(a.chain) || 'unknown chain') + '): ' + raw +
+      (isObj(a.last_step) ? '; last step "' + str(a.last_step.name) + '"' : '');
+  }
+
+  // ---------- validation ----------
+  function typeName(v) {
+    if (v === null) return 'null';
+    if (v === undefined) return 'nothing';
+    if (Array.isArray(v)) return 'an array';
+    return 'a ' + typeof v;
+  }
+
+  // v3 only. A missing or malformed lockouts summary fails closed: guessing
+  // here could turn "unknown" into "no lockouts".
+  function validateLockouts(wk, errors) {
+    if (!Object.prototype.hasOwnProperty.call(wk, 'lockouts')) {
+      errors.push('Missing required key: weekly_items.lockouts (schema v3).');
+      return;
+    }
+    var lk = wk.lockouts;
+    if (!isObj(lk)) {
+      errors.push('Key "weekly_items.lockouts" must be an object (got ' + typeName(lk) + ').');
+      return;
+    }
+    if (LOCKOUT_STATUSES.indexOf(lk.status) === -1) {
+      errors.push('Key "weekly_items.lockouts.status" must be one of ' + LOCKOUT_STATUSES.join(', ') +
+        ' (got ' + JSON.stringify(lk.status === undefined ? null : lk.status) + ').');
+    }
+    if (!Array.isArray(lk.characters)) {
+      errors.push('Key "weekly_items.lockouts.characters" must be an array (got ' + typeName(lk.characters) + ').');
+      return;
+    }
+    lk.characters.forEach(function (c, i) {
+      var why = !isObj(c) ? 'not an object'
+        : (LOCKOUT_CHAR_STATUSES.indexOf(c.status) === -1 ? 'status must be one of ' + LOCKOUT_CHAR_STATUSES.join(', ')
+          : (!Array.isArray(c.lockouts) ? 'lockouts must be an array' : null));
+      if (why) errors.push('Key "weekly_items.lockouts.characters" row ' + i + ' is malformed: ' + why + '.');
+    });
+  }
+
+  function validate(data) {
+    var errors = [], warnings = [];
+    if (!isObj(data)) {
+      return { ok: false, errors: ['The top level must be a JSON object (got ' + typeName(data) + ').'], warnings: warnings };
+    }
+    if (!Object.prototype.hasOwnProperty.call(data, 'schema_version')) {
+      errors.push('Missing schema_version. This previewer reads companion schema v2 or v3 (scripts/export_companion.py).');
+    } else if (SUPPORTED_SCHEMA_VERSIONS.indexOf(data.schema_version) === -1) {
+      errors.push('Unsupported schema_version: ' + JSON.stringify(data.schema_version) + '. This previewer reads schema v2 and v3 only.');
+    }
+    if (errors.length) return { ok: false, errors: errors, warnings: warnings };
+    ARRAY_KEYS.forEach(function (k) {
+      if (!Object.prototype.hasOwnProperty.call(data, k)) errors.push('Missing required key: ' + k);
+      else if (!Array.isArray(data[k])) errors.push('Key "' + k + '" must be an array (got ' + typeName(data[k]) + ').');
+    });
+    if (!Object.prototype.hasOwnProperty.call(data, 'weekly_items')) {
+      errors.push('Missing required key: weekly_items');
+    } else if (!isObj(data.weekly_items)) {
+      errors.push('Key "weekly_items" must be an object (got ' + typeName(data.weekly_items) + ').');
+    } else {
+      ['entries', 'watched'].forEach(function (k) {
+        if (!Array.isArray(data.weekly_items[k])) errors.push('Key "weekly_items.' + k + '" must be an array.');
+      });
+      if (data.schema_version === 3) validateLockouts(data.weekly_items, errors);
+    }
+    var unknown = Object.keys(data).filter(function (k) { return KNOWN_KEYS.indexOf(k) === -1; }).sort();
+    if (unknown.length) warnings.push('Unknown top-level key(s) ignored: ' + unknown.join(', ') + '.');
+    var skipped = 0;
+    ARRAY_KEYS.forEach(function (k) {
+      if (Array.isArray(data[k])) skipped += data[k].length - objs(data[k]).length;
+    });
+    if (isObj(data.weekly_items)) {
+      ['entries', 'watched'].forEach(function (k) {
+        var a = data.weekly_items[k];
+        if (Array.isArray(a)) skipped += a.length - objs(a).length;
+      });
+    }
+    if (skipped) warnings.push(skipped + ' row(s) that are not JSON objects were skipped.');
+    return { ok: errors.length === 0, errors: errors, warnings: warnings };
+  }
+
+  function parseText(text) {
+    if (typeof text !== 'string' || text.trim() === '') {
+      return { ok: false, errors: ['The file is empty.'], warnings: [] };
+    }
+    var data;
+    try {
+      data = JSON.parse(text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text);
+    } catch (e) {
+      return { ok: false, errors: ['This file is not valid JSON: ' + str(e && e.message)], warnings: [] };
+    }
+    var v = validate(data);
+    v.data = data;
+    return v;
+  }
+
+  // ---------- view model ----------
+  function staleness(data, now) {
+    var best = null, raw = null;
+    function consider(v) {
+      var t = parseTakenAt(v);
+      if (t !== null && (best === null || t > best)) { best = t; raw = v; }
+    }
+    objs(data.latest_snapshots).forEach(function (s) { consider(s.taken_at); });
+    objs(data.trends).forEach(function (tr) { objs(tr.points).forEach(function (p) { consider(p.taken_at); }); });
+    if (best === null || !isNum(now)) {
+      return { newest_raw: null, newest_ms: null, newest_utc: null, age_ms: null, age_label: 'unknown', level: 'unknown' };
+    }
+    var age = now - best;
+    var level = age < -FUTURE_SLACK_MS ? 'future' : (age < FRESH_MS ? 'fresh' : (age < STALE_MS ? 'aging' : 'stale'));
+    return {
+      newest_raw: raw,
+      newest_ms: best,
+      newest_utc: formatUtc(best),
+      age_ms: age,
+      age_label: level === 'future' ? 'unknown (newest taken_at is ahead of this clock)' : formatAge(Math.max(0, age)),
+      level: level,
+    };
+  }
+
+  function professionView(p) {
+    var name = str(p.name) || 'Unknown profession';
+    var state = 'unknown';
+    // max 0 (or less) is not a real rank cap: state stays unknown.
+    if (isNum(p.skill) && isNum(p.max) && p.max > 0) {
+      if (p.skill >= p.max) state = p.max < SKILL_CAP ? 'cap' : 'max';
+      else state = p.max - p.skill <= NEAR_CAP_POINTS ? 'near' : 'ok';
+    }
+    return { name: name, kind: str(p.kind) || null, skill: isNum(p.skill) ? p.skill : null,
+             max: isNum(p.max) ? p.max : null, label: name + ' ' + numLabel(p.skill) + '/' + numLabel(p.max), state: state };
+  }
+
+  function weekliesView(entries) {
+    if (!entries.length) return { label: 'None recorded', reset_week: null, items: [], older_count: 0 };
+    var week = entries.reduce(function (w, e) { var r = str(e.reset_week); return r > w ? r : w; }, '');
+    var items = entries.filter(function (e) { return str(e.reset_week) === week; }).map(function (e) {
+      var state = weeklyState(e.status);
+      return { id: e.id, item: str(e.item) || DASH, status: weeklyStatusLabel(e.status, state), detail: str(e.detail).trim(),
+               state: state };
+    });
+    items.sort(function (a, b) { return a.item < b.item ? -1 : (a.item > b.item ? 1 : numId(a.id) - numId(b.id)); });
+    return {
+      label: items.map(function (i) { return i.item + ': ' + i.status; }).join(' · '),
+      reset_week: week || null,
+      items: items,
+      older_count: entries.length - items.length,
+    };
+  }
+
+  function paceView(level, points) {
+    if (!isInt(level)) return { label: DASH, state: 'unknown' };
+    if (level >= LEVEL_CAP) return { label: 'Level ' + LEVEL_CAP, state: 'done' };
+    var pts = points.map(function (p) { return { t: parseTakenAt(p.taken_at), l: p.level }; })
+      .filter(function (p) { return p.t !== null && isInt(p.l); })
+      .sort(function (a, b) { return a.t - b.t; });
+    if (pts.length < 2 || pts[pts.length - 1].t <= pts[0].t) return { label: 'insufficient history', state: 'insufficient' };
+    var first = pts[0], last = pts[pts.length - 1];
+    var days = (last.t - first.t) / DAY;
+    var gain = last.l - first.l;
+    if (gain <= 0) return { label: 'no level gain in ' + formatDays(days), state: 'flat', points: pts.length };
+    var rate = gain / days;
+    var eta = (LEVEL_CAP - level) / rate;
+    return {
+      label: rate.toFixed(2) + ' lvl/day · ' + (eta < 1 ? '<1d' : '~' + Math.round(eta) + 'd') + ' to ' + LEVEL_CAP,
+      state: 'pace', rate: rate, eta_days: eta, points: pts.length,
+    };
+  }
+
+  // ---------- raid lockouts (schema v3, T-009) ----------
+  // Informational only: never "open", never a priority. unavailable and
+  // no_writer mean the source could not say; they never mean zero lockouts.
+  var LOCKOUT_SUMMARY_LABELS = { no_writer: 'No lockout writer', unavailable: 'Lockouts unavailable',
+                                 no_lockout: 'No lockouts', locked: 'Locked' };
+  var LOCKOUT_SUMMARY_NOTES = {
+    no_writer: 'waypoint.lockouts has never written an observation. Not the same as zero lockouts.',
+    unavailable: 'The source could not say for at least one character. Not the same as zero lockouts.',
+    no_lockout: 'The source answered for every character and showed no kill since the reset.',
+    locked: 'At least one character has a boss kill since the reset.',
+  };
+
+  function lockoutInstances(c) {
+    return objs(c.lockouts).map(function (l) {
+      return {
+        instance: str(l.instance) || DASH,
+        mode: str(l.mode) || null,
+        encounters: objs(l.encounters).map(function (e) {
+          var t = str(e.last_kill_ct);
+          return (str(e.name) || DASH) + (t ? ' (' + t + ')' : '');
+        }),
+      };
+    });
+  }
+
+  function instanceLabel(i) { return i.instance + (i.mode ? ' (' + i.mode + ')' : ''); }
+
+  function charLockoutLabel(status, reason, instances) {
+    if (status === 'locked') return instances.length ? 'Locked: ' + instances.map(instanceLabel).join(', ') : 'Locked';
+    if (status === 'no_lockout') return 'No lockouts';
+    return 'Lockouts unavailable' + (reason ? ' (' + reason + ')' : '');
+  }
+
+  function lockoutState(status) {
+    if (status === 'locked') return 'locked';
+    if (status === 'no_lockout') return 'clear';
+    return 'unknown';
+  }
+
+  function lockoutsView(data) {
+    var wk = isObj(data.weekly_items) ? data.weekly_items : {};
+    if (data.schema_version !== 3 || !isObj(wk.lockouts)) return null;
+    var lk = wk.lockouts;
+    var names = new Map();
+    objs(data.characters).forEach(function (c) { if (isInt(c.id)) names.set(c.id, displayName(c)); });
+    var chars = objs(lk.characters).map(function (c) {
+      var status = LOCKOUT_CHAR_STATUSES.indexOf(c.status) !== -1 ? c.status : 'unavailable';
+      var reason = str(c.reason).trim() || null;
+      var instances = lockoutInstances(c);
+      return {
+        character_id: isInt(c.character_id) ? c.character_id : null,
+        slug: str(c.slug) || null,
+        name: (isInt(c.character_id) && names.get(c.character_id)) || str(c.slug) || DASH,
+        status: status,
+        state: lockoutState(status),
+        reason: reason,
+        label: charLockoutLabel(status, reason, instances),
+        instances: instances,
+        reset_week: str(c.reset_week) || null,
+        observed_at: str(c.observed_at_ct) || null,
+      };
+    });
+    var status = LOCKOUT_STATUSES.indexOf(lk.status) !== -1 ? lk.status : 'unavailable';
+    var label = LOCKOUT_SUMMARY_LABELS[status];
+    if (status === 'locked') {
+      var seen = [];
+      chars.forEach(function (c) {
+        if (c.status !== 'locked') return;
+        c.instances.forEach(function (i) { if (seen.indexOf(i.instance) === -1) seen.push(i.instance); });
+      });
+      if (seen.length) label += ': ' + seen.join(', ');
+    }
+    return {
+      status: status,
+      state: lockoutState(status),
+      label: label,
+      note: LOCKOUT_SUMMARY_NOTES[status],
+      writer: str(lk.writer) || null,
+      source: str(lk.source) || null,
+      observed_at: str(lk.observed_at_ct) || null,
+      reset_week: str(lk.reset_week) || null,
+      characters: chars,
+    };
+  }
+
+  function characterLockout(lk, id) {
+    if (!lk) return { label: null, state: null };
+    for (var i = 0; i < lk.characters.length; i++) {
+      if (lk.characters[i].character_id === id) return { label: lk.characters[i].label, state: lk.characters[i].state };
+    }
+    return { label: lk.status === 'no_writer' ? 'No lockout writer' : 'Lockouts unknown', state: 'unknown' };
+  }
+
+  function characterRows(data, now, lockouts) {
+    // Prototype-free maps keyed by integer ids only, so ids like "constructor"
+    // or "__proto__" can never resolve to an inherited property.
+    var snaps = Object.create(null), trends = Object.create(null), profs = Object.create(null), weekly = Object.create(null);
+    objs(data.latest_snapshots).forEach(function (s) { if (isInt(s.character_id)) snaps[s.character_id] = s; });
+    objs(data.trends).forEach(function (t) { if (isInt(t.character_id)) trends[t.character_id] = objs(t.points); });
+    objs(data.professions).forEach(function (p) {
+      if (isInt(p.character_id)) (profs[p.character_id] = profs[p.character_id] || []).push(p);
+    });
+    latestWeekly(data.weekly_items && data.weekly_items.entries).rows.forEach(function (e) {
+      if (isInt(e.character_id)) (weekly[e.character_id] = weekly[e.character_id] || []).push(e);
+    });
+    var people = [], seen = Object.create(null);
+    objs(data.characters).forEach(function (c) {
+      if (c.owner === 'guildmate' || !isInt(c.id) || seen[c.id]) return;
+      seen[c.id] = true;
+      people.push({ id: c.id, ident: c });
+    });
+    // A snapshot whose character row is missing still shows (identity from the snapshot).
+    objs(data.latest_snapshots).forEach(function (s) {
+      if (s.owner === 'guildmate' || !isInt(s.character_id) || seen[s.character_id]) return;
+      seen[s.character_id] = true;
+      people.push({ id: s.character_id, ident: s });
+    });
+    return people.map(function (p) {
+      var c = p.ident, snap = snaps[p.id] || null;
+      var level = snap && isInt(snap.level) ? snap.level : null;
+      var profSource = profs[p.id] && profs[p.id].length ? profs[p.id]
+        : (snap && Array.isArray(snap.professions) ? objs(snap.professions) : null);
+      var professions = (profSource || []).map(professionView);
+      var takenMs = snap ? parseTakenAt(snap.taken_at) : null;
+      var takenLabel = !snap ? 'no snapshot'
+        : (takenMs === null ? 'taken_at unknown'
+          : (isNum(now) && now - takenMs >= -FUTURE_SLACK_MS ? 'taken ' + formatAge(Math.max(0, now - takenMs)) + ' ago' : 'taken_at ahead of this clock'));
+      var att = snap ? snap.attunement : null;
+      var pace = paceView(level, trends[p.id] || []);
+      var lockout = characterLockout(lockouts, p.id);
+      return {
+        character_id: p.id,
+        slug: str(c.slug) || null,
+        name: displayName(c),
+        nickname: str(c.nickname) || null,
+        class_label: str(c['class']) || (snap && str(snap['class'])) || DASH,
+        level: level,
+        level_label: level === null ? DASH : String(level),
+        ilvl_label: snap ? numLabel(snap.ilvl) : DASH,
+        gold_label: snap ? formatGold(snap.gold_copper) : DASH,
+        professions: professions,
+        professions_label: profSource === null ? DASH : (professions.length ? professions.map(function (x) { return x.label; }).join(', ') : 'None'),
+        weeklies: weekliesView(weekly[p.id] || []),
+        lockout_label: lockout.label,
+        lockout_state: lockout.state,
+        pace: pace,
+        pace_label: pace.label,
+        attunement_label: attunementLabel(att),
+        attunement_title: attunementTitle(att),
+        legacy_label: snap && isInt(snap.legacy_count) ? String(snap.legacy_count) : DASH,
+        has_snapshot: !!snap,
+        taken_at_raw: snap ? (snap.taken_at === undefined ? null : snap.taken_at) : null,
+        taken_at_label: takenLabel,
+      };
+    });
+  }
+
+  function synergyRows(data) {
+    return objs(data.guildmate_synergy).map(function (g) {
+      var profs = Array.isArray(g.professions) ? objs(g.professions).map(professionView) : null;
+      var shared = objs(g.shared_professions).map(function (s) {
+        var slugs = Array.isArray(s.nathan_slugs) ? s.nathan_slugs.map(str).join(', ') : DASH;
+        return str(s.profession) + ' (theirs ' + numLabel(s.guildmate_skill) + ') ↔ ' + (slugs || DASH);
+      });
+      return {
+        character_id: isInt(g.character_id) ? g.character_id : null,
+        slug: str(g.slug) || null,
+        name: displayName(g),
+        class_label: str(g['class']) || DASH,
+        level_label: numLabel(g.level),
+        ilvl_label: numLabel(g.ilvl),
+        last_login_label: str(g.last_login_ct) || DASH,
+        attunement_label: attunementLabel(g.attunement),
+        attunement_title: attunementTitle(g.attunement),
+        same_class_as_nathan: g.same_class_as_nathan === true,
+        professions: profs || [],
+        professions_label: profs === null ? DASH : (profs.length ? profs.map(function (x) { return x.label; }).join(', ') : 'None'),
+        shared: shared,
+        shared_label: shared.length ? shared.join(' · ') : 'None',
+      };
+    });
+  }
+
+  function weeklySection(data) {
+    var names = new Map();
+    objs(data.characters).forEach(function (c) { if (isInt(c.id)) names.set(c.id, displayName(c)); });
+    var wk = isObj(data.weekly_items) ? data.weekly_items : {};
+    var latest = latestWeekly(wk.entries);
+    return {
+      superseded_count: latest.superseded,
+      entries: latest.rows.map(function (e) {
+        var state = weeklyState(e.status);
+        return {
+          character: (isInt(e.character_id) && names.get(e.character_id)) || str(e.slug) || DASH,
+          reset_week: str(e.reset_week) || DASH,
+          item: str(e.item) || DASH,
+          status: weeklyStatusLabel(e.status, state),
+          state: state,
+          detail: str(e.detail).trim() || DASH,
+          recorded_at: str(e.recorded_at) || DASH,
+        };
+      }),
+      watched: objs(wk.watched).map(function (w) {
+        return {
+          item_id: isInt(w.item_id) ? String(w.item_id) : DASH,
+          name: str(w.name) || DASH,
+          reason: str(w.reason) || DASH,
+          added_at: str(w.added_at) || DASH,
+        };
+      }),
+    };
+  }
+
+  // Deterministic: fixed rank order (stale data, open weeklies, profession at
+  // rank cap, near 60, profession near cap; the T-010 ticket order), then
+  // character order from the file, then profession order. Only facts present
+  // in the file; nothing is guessed.
+  function priorityList(st, rows) {
+    var out = [];
+    if (st.level === 'stale') {
+      out.push({ kind: 'stale', badge: 'Stale data', slug: null, title: 'Data is ' + st.age_label + ' old',
+                 detail: 'Re-export latest.json on the box and copy it over before planning from it.' });
+    } else if (st.level === 'unknown') {
+      out.push({ kind: 'unknown-age', badge: 'Data age unknown', slug: null, title: 'No valid taken_at in this file',
+                 detail: 'Cannot tell how old these numbers are. Re-export latest.json.' });
+    } else if (st.level === 'future') {
+      out.push({ kind: 'clock', badge: 'Clock mismatch', slug: null, title: 'Newest taken_at is ahead of this PC clock',
+                 detail: 'Check the PC clock or the export; data age cannot be trusted.' });
+    }
+    var newestWeek = rows.reduce(function (w, r) { var x = r.weeklies.reset_week || ''; return x > w ? x : w; }, '');
+    rows.forEach(function (r) {
+      if (!newestWeek || r.weeklies.reset_week !== newestWeek) return;
+      var open = r.weeklies.items.filter(function (i) { return i.state === 'open'; });
+      if (!open.length) return;
+      out.push({ kind: 'weekly', badge: 'Weekly open', slug: r.slug,
+                 title: r.name + ': ' + open.map(function (i) { return i.item; }).join(', '),
+                 detail: 'Reset week ' + newestWeek + ': ' + open.map(function (i) {
+                   return i.item + ' (' + i.status + (i.detail ? ', ' + i.detail : '') + ')';
+                 }).join(', ') });
+    });
+    rows.forEach(function (r) {
+      r.professions.forEach(function (pr) {
+        if (pr.state === 'cap') {
+          out.push({ kind: 'prof-cap', badge: 'Train next rank', slug: r.slug, title: r.name + ': ' + pr.label,
+                     detail: 'At this rank’s cap; skill-ups stop until the next rank is trained.' });
+        }
+      });
+    });
+    rows.forEach(function (r) {
+      if (r.level === null || r.level >= LEVEL_CAP) return;
+      var p = r.pace;
+      if (p.state === 'pace' && (r.level >= NEAR_60_LEVEL || p.eta_days <= NEAR_60_DAYS)) {
+        out.push({ kind: 'level', badge: 'Near 60', slug: r.slug,
+                   title: r.name + ': level ' + r.level + ', ' + (p.eta_days < 1 ? '<1d' : '~' + Math.round(p.eta_days) + 'd') + ' to 60',
+                   detail: p.rate.toFixed(2) + ' levels/day across ' + p.points + ' trend points.' });
+      } else if (p.state !== 'pace' && r.level >= NEAR_60_LEVEL) {
+        out.push({ kind: 'level', badge: 'Near 60', slug: r.slug, title: r.name + ': level ' + r.level,
+                   detail: 'Pace unknown (' + p.label + ').' });
+      }
+    });
+    rows.forEach(function (r) {
+      r.professions.forEach(function (pr) {
+        if (pr.state === 'near') {
+          out.push({ kind: 'prof-near', badge: 'Near cap', slug: r.slug, title: r.name + ': ' + pr.label,
+                     detail: 'Within ' + NEAR_CAP_POINTS + ' points of this rank’s cap.' });
+        }
+      });
+    });
+    return out;
+  }
+
+  function buildModel(data, now) {
+    data = isObj(data) ? data : {};
+    var st = staleness(data, now);
+    var lockouts = lockoutsView(data);
+    var rows = characterRows(data, now, lockouts);
+    var all = priorityList(st, rows);
+    return {
+      schema_version: data.schema_version,
+      staleness: st,
+      lockouts: lockouts,
+      priorities: all.slice(0, MAX_PRIORITIES),
+      priorities_all: all,
+      priorities_total: all.length,
+      characters: rows,
+      synergy: synergyRows(data),
+      weekly: weeklySection(data),
+      counts: {
+        characters: rows.length,
+        guildmates: objs(data.characters).filter(function (c) { return c.owner === 'guildmate'; }).length,
+      },
+    };
+  }
+
+  // ---------- DOM rendering (textContent / setAttribute only) ----------
+  function append(doc, node, children) {
+    if (children === null || children === undefined) return node;
+    if (!Array.isArray(children)) children = [children];
+    children.forEach(function (c) {
+      if (c === null || c === undefined || c === false) return;
+      if (Array.isArray(c)) { append(doc, node, c); return; }
+      if (typeof c === 'string' || typeof c === 'number') node.appendChild(doc.createTextNode(String(c)));
+      else node.appendChild(c);
+    });
+    return node;
+  }
+
+  function el(doc, tag, attrs, children) {
+    var node = doc.createElement(tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        var v = attrs[k];
+        if (v === null || v === undefined || v === false) return;
+        if (/^on/i.test(k)) throw new Error('event handler attributes are not allowed');
+        node.setAttribute(k, v === true ? '' : String(v));
+      });
+    }
+    return append(doc, node, children);
+  }
+
+  function table(doc, headers, rows, rowAttrs) {
+    return el(doc, 'div', { 'class': 'table-wrap' }, el(doc, 'table', null, [
+      el(doc, 'thead', null, el(doc, 'tr', null, headers.map(function (h) { return el(doc, 'th', { scope: 'col' }, h); }))),
+      el(doc, 'tbody', null, rows.map(function (cells) {
+        return el(doc, 'tr', rowAttrs || null, cells);
+      })),
+    ]));
+  }
+
+  function noneSpan(doc, text, title) { return el(doc, 'span', { 'class': 'none', title: title || null }, text); }
+
+  function renderErrors(doc, errors) {
+    return el(doc, 'div', { 'class': 'view' }, el(doc, 'div', { 'class': 'notice notice-error', role: 'alert', 'data-testid': 'error-banner' }, [
+      el(doc, 'strong', null, 'Could not open this file. '),
+      'Nothing was rendered from it.',
+      el(doc, 'ul', null, errors.map(function (e) { return el(doc, 'li', null, e); })),
+      el(doc, 'div', { 'class': 'small' }, 'Expected: a companion latest.json with schema_version 2 or 3, written by scripts/export_companion.py.'),
+    ]));
+  }
+
+  function localTime(ms) {
+    try {
+      return new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    } catch (e) {
+      return formatUtc(ms);
+    }
+  }
+
+  function renderHeader(doc, model, opts) {
+    var st = model.staleness;
+    var newest = st.newest_ms === null
+      ? el(doc, 'span', { 'class': 'muted' }, 'Newest taken_at: none valid in this file')
+      : el(doc, 'span', { 'class': 'muted' }, ['Newest taken_at: ',
+          el(doc, 'time', { title: 'raw: ' + st.newest_raw + ' · ' + st.newest_utc }, localTime(st.newest_ms) + ' (local)')]);
+    return el(doc, 'section', { 'class': 'card', 'data-testid': 'header' }, [
+      el(doc, 'div', { 'class': 'status-line' }, [
+        el(doc, 'span', { 'class': 'data-age', 'data-testid': 'data-age' }, 'Data age: ' + st.age_label),
+        el(doc, 'span', { 'class': 'badge freshness-' + st.level, title: 'fresh < 6h · aging < 24h · stale ≥ 24h' }, st.level),
+        newest,
+      ]),
+      el(doc, 'div', { 'class': 'small muted' }, [
+        opts && opts.fileName ? 'File: ' + opts.fileName + ' · ' : '',
+        'schema v' + model.schema_version + ' · ' + model.counts.characters + ' of Nathan’s characters · ' +
+          model.counts.guildmates + ' guildmates · data age = now minus newest taken_at (the export carries no clock time)',
+      ]),
+    ]);
+  }
+
+  function badgeClass(kind) {
+    if (kind === 'stale' || kind === 'unknown-age' || kind === 'clock') return 'badge badge-alert';
+    if (kind === 'prof-cap' || kind === 'level') return 'badge badge-gold';
+    return 'badge badge-warn';
+  }
+
+  function renderPriorities(doc, model) {
+    var body;
+    if (!model.priorities.length) {
+      body = el(doc, 'p', { 'class': 'calm' }, 'No urgent priorities in this snapshot.');
+    } else {
+      body = el(doc, 'ol', { 'class': 'priority-list' }, model.priorities.map(function (p, i) {
+        return el(doc, 'li', { 'data-testid': 'priority', 'data-kind': p.kind }, [
+          el(doc, 'span', { 'class': 'p-num' }, String(i + 1)),
+          el(doc, 'span', { 'class': badgeClass(p.kind) }, p.badge),
+          el(doc, 'span', { 'class': 'p-title' }, p.title),
+          el(doc, 'span', { 'class': 'p-detail' }, p.detail),
+        ]);
+      }));
+    }
+    var more = model.priorities_total - model.priorities.length;
+    return el(doc, 'section', { 'class': 'card priorities', 'data-testid': 'priorities' }, [
+      el(doc, 'h2', null, 'Top 3 priorities'),
+      body,
+      more > 0 ? el(doc, 'p', { 'class': 'small muted' }, '+' + more + ' more in the rows below.') : null,
+    ]);
+  }
+
+  function pillList(doc, items, emptyLabel, emptyTitle) {
+    if (!items.length) return noneSpan(doc, emptyLabel, emptyTitle);
+    return items.map(function (x) { return el(doc, 'span', { 'class': 'pill pill-' + x.state, title: x.title || null }, x.label); });
+  }
+
+  function renderCharacters(doc, model) {
+    var rows = model.characters.map(function (r) {
+      var weeklies = r.weeklies.items.length
+        ? pillList(doc, r.weeklies.items.map(function (i) {
+            return { state: i.state, label: i.item + ': ' + i.status,
+                     title: 'Reset week ' + r.weeklies.reset_week + (i.detail ? ' · ' + i.detail : '') };
+          }))
+        : noneSpan(doc, 'None recorded', 'No weekly_status rows for this character. That is not the same as zero lockouts.');
+      var profs = r.professions_label === DASH ? noneSpan(doc, DASH, 'No profession data in this export.')
+        : (r.professions.length ? pillList(doc, r.professions) : noneSpan(doc, 'None'));
+      return [
+        el(doc, 'td', null, [el(doc, 'div', { 'class': 'name' }, r.name),
+          r.nickname ? el(doc, 'div', { 'class': 'small muted' }, '“' + r.nickname + '”') : null,
+          el(doc, 'div', { 'class': 'small muted', title: r.taken_at_raw ? 'taken_at: ' + r.taken_at_raw : null }, r.taken_at_label)]),
+        el(doc, 'td', null, r.class_label),
+        el(doc, 'td', { 'class': 'num' }, r.level_label),
+        el(doc, 'td', { 'class': 'num' }, r.ilvl_label),
+        el(doc, 'td', { 'class': 'num' }, r.gold_label),
+        el(doc, 'td', null, [weeklies,
+          r.weeklies.older_count ? el(doc, 'div', { 'class': 'small muted' }, '+' + r.weeklies.older_count + ' from older weeks') : null,
+          r.lockout_label ? el(doc, 'div', null, el(doc, 'span', { 'class': 'pill pill-' + (r.lockout_state === 'locked' ? 'locked' : (r.lockout_state === 'clear' ? 'clear' : 'unknown')),
+            title: 'Raid lockouts (waypoint.lockouts). Informational; unavailable never means zero.' }, r.lockout_label)) : null]),
+        el(doc, 'td', null, profs),
+        el(doc, 'td', null, r.pace_label),
+        el(doc, 'td', { title: r.attunement_title }, r.attunement_label),
+        el(doc, 'td', { 'class': 'num' }, r.legacy_label),
+      ];
+    });
+    var body = rows.length
+      ? table(doc, ['Character', 'Class', 'Lvl', 'ilvl', 'Gold', 'Weeklies / lockouts', 'Professions', 'Pace to 60', 'Onyxia', 'Legacy'],
+          rows, { 'data-testid': 'char-row' })
+      : el(doc, 'p', { 'class': 'calm' }, 'No characters for Nathan in this file.');
+    return el(doc, 'section', { 'class': 'card', 'data-testid': 'characters' }, [el(doc, 'h2', null, 'Nathan’s characters'), body]);
+  }
+
+  function renderLockouts(doc, model) {
+    var lk = model.lockouts;
+    if (!lk) return null;
+    var meta = [
+      lk.source ? 'Source: ' + lk.source : null,
+      lk.writer ? 'writer ' + lk.writer : null,
+      lk.observed_at ? 'observed ' + lk.observed_at + ' CT' : null,
+      lk.reset_week ? 'reset week ' + lk.reset_week : null,
+    ].filter(Boolean).join(' · ');
+    return el(doc, 'details', { 'class': 'card', 'data-testid': 'lockouts', open: true }, [
+      el(doc, 'summary', null, 'Raid lockouts: ' + lk.label),
+      el(doc, 'p', { 'class': 'small muted' }, lk.note),
+      meta ? el(doc, 'p', { 'class': 'small muted' }, meta) : null,
+      lk.characters.length
+        ? table(doc, ['Character', 'Status', 'Instances and kills', 'Observed'], lk.characters.map(function (c) {
+            return [
+              el(doc, 'td', null, el(doc, 'div', { 'class': 'name' }, c.name)),
+              el(doc, 'td', null, el(doc, 'span', { 'class': 'pill pill-' + (c.state === 'locked' ? 'locked' : (c.state === 'clear' ? 'clear' : 'unknown')) }, c.label)),
+              el(doc, 'td', null, c.instances.length ? c.instances.map(function (i) {
+                return el(doc, 'div', null, [el(doc, 'strong', null, instanceLabel(i)), i.encounters.length ? ': ' + i.encounters.join(', ') : '']);
+              }) : noneSpan(doc, DASH)),
+              el(doc, 'td', { 'class': 'num' }, c.observed_at || DASH),
+            ];
+          }))
+        : null,
+    ]);
+  }
+
+  function renderWeekly(doc, model) {
+    var w = model.weekly;
+    return el(doc, 'details', { 'class': 'card', 'data-testid': 'weekly' }, [
+      el(doc, 'summary', null, 'Weekly items & watched items (' + w.entries.length + ' weekly · ' + w.watched.length + ' watched)'),
+      el(doc, 'div', { 'class': 'sub' }, 'Weekly status'),
+      w.entries.length
+        ? table(doc, ['Character', 'Reset week', 'Item', 'Status', 'Detail', 'Recorded'], w.entries.map(function (e) {
+            return [el(doc, 'td', null, e.character), el(doc, 'td', { 'class': 'num' }, e.reset_week), el(doc, 'td', null, e.item),
+                    el(doc, 'td', null, el(doc, 'span', { 'class': 'pill pill-' + e.state }, e.status)),
+                    el(doc, 'td', null, e.detail), el(doc, 'td', { 'class': 'num' }, e.recorded_at)];
+          }))
+        : noneSpan(doc, 'No weekly_status rows in this export (not the same as zero lockouts).'),
+      w.superseded_count ? el(doc, 'p', { 'class': 'small muted' }, w.superseded_count +
+        ' older row(s) hidden: a later row for the same character, week, and item replaces them.') : null,
+      el(doc, 'p', { 'class': 'small muted' }, 'Only an explicit open status (open, pending, todo, …) counts as open. ' +
+        'Unknown, empty, or unrecognized statuses show as unknown and are never a priority.'),
+      el(doc, 'div', { 'class': 'sub' }, 'Watched items'),
+      w.watched.length
+        ? table(doc, ['Item id', 'Name', 'Reason', 'Added'], w.watched.map(function (x) {
+            return [el(doc, 'td', { 'class': 'num' }, x.item_id), el(doc, 'td', null, x.name),
+                    el(doc, 'td', null, x.reason), el(doc, 'td', { 'class': 'num' }, x.added_at)];
+          }))
+        : noneSpan(doc, 'No watched items in this export.'),
+    ]);
+  }
+
+  function renderSynergy(doc, model) {
+    var s = model.synergy;
+    return el(doc, 'details', { 'class': 'card', 'data-testid': 'synergy' }, [
+      el(doc, 'summary', null, 'Guildmate synergy (' + s.length + ')'),
+      el(doc, 'p', { 'class': 'small muted' }, 'Only the fields the v2/v3 export carries for guildmates: class, level, item level, last login, Onyxia attunement, and professions. No gear, gold, achievements, Legacy, or quests.'),
+      s.length
+        ? table(doc, ['Guildmate', 'Class', 'Lvl', 'ilvl', 'Last login', 'Onyxia', 'Professions', 'Shared with Nathan'], s.map(function (g) {
+            return [
+              el(doc, 'td', null, [el(doc, 'div', { 'class': 'name' }, g.name),
+                g.same_class_as_nathan ? el(doc, 'span', { 'class': 'badge badge-gold' }, 'same class as Nathan') : null]),
+              el(doc, 'td', null, g.class_label),
+              el(doc, 'td', { 'class': 'num' }, g.level_label),
+              el(doc, 'td', { 'class': 'num' }, g.ilvl_label),
+              el(doc, 'td', { 'class': 'num' }, g.last_login_label),
+              el(doc, 'td', { title: g.attunement_title }, g.attunement_label),
+              el(doc, 'td', null, g.professions_label === DASH ? noneSpan(doc, DASH)
+                : (g.professions.length ? pillList(doc, g.professions) : noneSpan(doc, 'None'))),
+              el(doc, 'td', null, g.shared.length ? g.shared.map(function (x) { return el(doc, 'div', null, x); }) : noneSpan(doc, 'None')),
+            ];
+          }))
+        : noneSpan(doc, 'No guildmates in this export.'),
+    ]);
+  }
+
+  function renderModel(doc, model, opts, warnings) {
+    opts = opts || {};
+    return el(doc, 'div', { 'class': 'view' }, [
+      opts.sample ? el(doc, 'div', { 'class': 'notice notice-success', 'data-testid': 'sample-banner' },
+        'Sample data (synthetic). These are made-up characters so you can judge the layout. Open your own latest.json to see real data.') : null,
+      warnings && warnings.length ? el(doc, 'div', { 'class': 'notice notice-warning', 'data-testid': 'warning-banner' },
+        el(doc, 'ul', null, warnings.map(function (w) { return el(doc, 'li', null, w); }))) : null,
+      renderHeader(doc, model, opts),
+      renderPriorities(doc, model),
+      renderCharacters(doc, model),
+      renderLockouts(doc, model),
+      renderWeekly(doc, model),
+      renderSynergy(doc, model),
+    ]);
+  }
+
+  function renderParsed(doc, parsed, now, opts) {
+    if (!parsed.ok) return { ok: false, errors: parsed.errors, node: renderErrors(doc, parsed.errors), model: null };
+    try {
+      var model = buildModel(parsed.data, now);
+      return { ok: true, errors: [], warnings: parsed.warnings, node: renderModel(doc, model, opts, parsed.warnings), model: model };
+    } catch (e) {
+      var errors = ['Could not render this file: ' + str(e && e.message)];
+      return { ok: false, errors: errors, node: renderErrors(doc, errors), model: null };
+    }
+  }
+
+  function renderText(doc, text, now, opts) { return renderParsed(doc, parseText(text), now, opts); }
+
+  function nowMs(now) {
+    if (now && typeof now.getTime === 'function') return now.getTime();
+    return isNum(now) ? now : Date.now();
+  }
+
+  function renderData(data, now, doc) {
+    doc = doc || root.document;
+    var v = validate(data);
+    v.data = data;
+    return renderParsed(doc, v, nowMs(now)).node;
+  }
+
+  // ---------- page wiring (browser only) ----------
+  function app() { return root.document.getElementById('app'); }
+
+  function show(node) { app().replaceChildren(node); }
+
+  function showText(text, now, opts) {
+    var r = renderText(root.document, text, nowMs(now), opts);
+    show(r.node);
+    return r;
+  }
+
+  function showErrors(errors) { show(renderErrors(root.document, errors)); }
+
+  function sampleText() {
+    var node = root.document.getElementById('sample-data');
+    return node ? node.textContent : '';
+  }
+
+  // Every load (file pick, drop, sample) takes a new token. A FileReader that
+  // finishes after a newer load started is dropped, so a slow or stale read
+  // can never replace what the user asked for last.
+  var loadSeq = 0;
+  function nextLoad() { loadSeq += 1; return loadSeq; }
+  function isCurrent(token) { return token === loadSeq; }
+
+  function readFile(file) {
+    if (!file) return;
+    var token = nextLoad();
+    if (file.size > MAX_FILE_BYTES) {
+      showErrors(['File is ' + Math.round(file.size / 1048576) + ' MB; a companion latest.json is far smaller. Not opened.']);
+      return;
+    }
+    var reader = new root.FileReader();
+    reader.addEventListener('load', function () {
+      if (!isCurrent(token)) return;
+      showText(String(reader.result), Date.now(), { fileName: file.name + ' (' + Math.max(1, Math.round(file.size / 1024)) + ' KB)' });
+    });
+    reader.addEventListener('error', function () {
+      if (!isCurrent(token)) return;
+      showErrors(['Could not read the file: ' + str(reader.error && reader.error.message)]);
+    });
+    reader.readAsText(file);
+  }
+
+  function init() {
+    var doc = root.document;
+    var input = doc.getElementById('file-input');
+    var zone = doc.getElementById('dropzone');
+    input.addEventListener('change', function () {
+      readFile(input.files && input.files[0]);
+      input.value = '';
+    });
+    doc.getElementById('load-sample').addEventListener('click', function () {
+      nextLoad();
+      showText(sampleText(), Date.now(), { sample: true, fileName: 'built-in sample' });
+    });
+    // The whole page is a drop target; never let the browser navigate to a dropped file.
+    var depth = 0;
+    doc.addEventListener('dragenter', function (e) { e.preventDefault(); depth += 1; zone.classList.add('drag'); });
+    doc.addEventListener('dragleave', function () { depth = Math.max(0, depth - 1); if (!depth) zone.classList.remove('drag'); });
+    doc.addEventListener('dragover', function (e) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; });
+    doc.addEventListener('drop', function (e) {
+      e.preventDefault();
+      depth = 0;
+      zone.classList.remove('drag');
+      var files = e.dataTransfer && e.dataTransfer.files;
+      if (files && files.length) readFile(files[0]);
+    });
+    root.addEventListener('error', function (e) {
+      showErrors(['Unexpected error in the preview: ' + str(e && e.message) + '. Your file was not changed.']);
+    });
+  }
+
+  root.WaypointPreview = {
+    supportedSchemaVersions: function () { return SUPPORTED_SCHEMA_VERSIONS.slice(); },
+    parseTakenAt: parseTakenAt,
+    formatAge: formatAge,
+    formatGold: formatGold,
+    attunementLabel: attunementLabel,
+    parseText: parseText,
+    validate: validate,
+    buildModel: buildModel,
+    renderText: renderText,
+    renderData: renderData,
+    renderModel: renderModel,
+    showText: showText,
+    sampleText: sampleText,
+  };
+
+  if (root.document && typeof root.document.getElementById === 'function' && root.document.getElementById('app')) init();
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+</body>
+</html>
