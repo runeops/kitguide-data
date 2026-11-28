@@ -1,0 +1,13 @@
+{
+  "created": "2026-11-26T19:54:12.305825+00:00",
+  "entries": [
+    {"id": "0000000000000000000000000000000a", "name": "Auctionator", "from_version": "352", "to_version": "354", "url": "https://example.invalid/auctionator", "notes": "Synthetic.", "truncated": false},
+    {"id": "0000000000000000000000000000000b", "name": "CraftmansHelper", "from_version": "1.11.1", "to_version": "1.14.0", "url": "https://example.invalid/ch", "notes": "Synthetic.", "truncated": false},
+    {"id": "0000000000000000000000000000000c", "name": "EllesmereUI", "from_version": "v9.9.2", "to_version": "v9.9.5", "url": "https://example.invalid/eui", "notes": "", "truncated": false},
+    {"id": "0000000000000000000000000000000d", "name": "ForeverLevelingBiS", "from_version": "v1.4.7-forever", "to_version": "v1.6.2-forever", "url": "https://example.invalid/flb", "notes": "", "truncated": true},
+    {"id": "0000000000000000000000000000000e", "name": "Mastercraft", "from_version": "v2.1.1", "to_version": "v2.1.3", "url": "https://example.invalid/mastercraft", "notes": "", "truncated": false},
+    {"id": "0000000000000000000000000000000f", "name": "Node Sight", "from_version": "v3.2.1", "to_version": "v4.0.5", "url": "https://example.invalid/ns", "notes": "", "truncated": false},
+    {"id": "00000000000000000000000000000010", "name": "Polestar Guides", "from_version": "v0.4.2.2", "to_version": "v0.4.3.1", "url": "https://example.invalid/polestar", "notes": "", "truncated": true},
+    {"id": "00000000000000000000000000000011", "name": "Questie", "from_version": "bundle/v12.12.0+v1.1.4", "to_version": "bundle/v12.15.0+v1.1.6", "url": "https://example.invalid/questie", "notes": "", "truncated": false}
+  ]
+}

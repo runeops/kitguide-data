@@ -1,0 +1,8 @@
+{
+  "created": "2026-11-23T15:04:33.703438+00:00",
+  "entries": [
+    {"name": "Auctionator", "from_version": "351", "to_version": "352", "url": "https://example.invalid/auctionator", "notes": "Synthetic release notes (never read by Waypoint)."},
+    {"name": "Mastercraft", "from_version": "v2.0.9-hotfix", "to_version": "v2.1.1", "url": "https://example.invalid/mastercraft", "notes": "Synthetic."},
+    {"name": "ForeverLevelingBiS", "from_version": "v1.4.5-forever", "to_version": "v1.4.7-forever", "url": "https://example.invalid/flb", "notes": ""}
+  ]
+}
