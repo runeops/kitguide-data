@@ -169,3 +169,63 @@ def attunement_from_docs(docs, faction=None):
     if body is None:
         return None
     return progress(completed_quest_ids(body), faction)
+
+
+# T-008: what the export and the daily report show. Stored rows keep the raw
+# progress() object (evidence); display() is applied when reading them, so old
+# rows holding the false zero "0 of 16" are shown as unknown too.
+UNKNOWN_REASON = ('Forever attunement quest ids are not verified from a cited source '
+                  '(Classic ids plus one community id), so a count of matched steps, '
+                  'including 0, is not progress. Practical check: Drakefire Amulet (item 16309) in bags/bank.')
+
+
+def _chain_verified(chain):
+    steps = CHAINS.get(chain) or []
+    return bool(steps) and all(s['verified'] for s in steps)
+
+
+def display(att):
+    """Raw progress() object -> display object. None (quests not fetched) stays None.
+
+    While any step id of the chain is unverified: {'status': 'unknown', 'reason',
+    'chain', 'unverified_match': {'steps_matched', 'chain_length', 'last_step'}};
+    no steps_done/total, so nothing can render "0 of 16". A fully verified chain gives
+    status not_started / in_progress / complete with steps_done and total.
+    Idempotent: an object that already has a status is returned unchanged."""
+    if att is None:
+        return None
+    if not isinstance(att, dict):
+        return {'status': 'unknown', 'reason': UNKNOWN_REASON, 'chain': None, 'unverified_match': None}
+    chain = att.get('chain')
+    if 'status' in att:
+        # Already a display object. Trust it only if it is unknown or its chain is verified.
+        if att.get('status') == 'unknown' or _chain_verified(chain):
+            return att
+        att = {'chain': chain, 'steps_done': att.get('steps_done'), 'total': att.get('total'),
+               'last_step': att.get('last_step')}
+    if chain is None or not _chain_verified(chain):
+        return {
+            'status': 'unknown',
+            'reason': UNKNOWN_REASON,
+            'chain': chain,
+            'unverified_match': {
+                'steps_matched': att.get('steps_done'),
+                'chain_length': att.get('total'),
+                'last_step': att.get('last_step'),
+            },
+        }
+    done, total = att.get('steps_done') or 0, att.get('total')
+    status = 'complete' if total and done >= total else ('in_progress' if done else 'not_started')
+    return {'status': status, 'reason': None, 'chain': chain, 'steps_done': done, 'total': total,
+            'last_step': att.get('last_step')}
+
+
+def label(att):
+    """Short console form for scripts/blizzard_pull.py: 'attune ?' (not fetched),
+    'attune unknown' (unverified ids), or 'attune in_progress 3/16' once verified."""
+    out = display(att)
+    if out is None:
+        return 'attune ?'
+    if out['status'] == 'unknown':
+        return 'attune unknown'
+    return f"attune {out['status']} {out['steps_done']}/{out['total']}"

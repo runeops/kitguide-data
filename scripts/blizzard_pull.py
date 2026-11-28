@@ -44,7 +44,7 @@ import requests
 from zoneinfo import ZoneInfo
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from onyxia_attunement import attunement_from_docs, slim_completed_quests
+from onyxia_attunement import attunement_from_docs, label as attune_label, slim_completed_quests
 from waypoint import roster as roster_seed, tracked_items
 from waypoint.daily_snapshot import InputRefused, check_input_path
 
@@ -783,15 +783,13 @@ def main():
             report['characters'][slug] = pub
             nprof = '?' if pub['professions'] is None else len(pub['professions'])
             att = pub.get('attunement')
-            att_s = 'attune ?' if att is None else (
-                'attune 0' if not att.get('total') else f"attune {att['steps_done']}/{att['total']}")
+            att_s = attune_label(att)  # T-008: never a raw count while quest ids are unverified
             print(f"{slug}: L{pub['level']} ilvl {pub.get('ilvl')} {pub.get('class') or '?'} professions {nprof} {att_s}")
         else:
             summ['statuses'] = docs['_statuses']; summ['owner'] = owner
             summ['attunement'] = attune
             report['characters'][slug] = summ
-            att_s = 'attune ?' if attune is None else (
-                'attune 0' if not attune.get('total') else f"attune {attune['steps_done']}/{attune['total']}")
+            att_s = attune_label(attune)
             print(f"{slug}: L{summ['level']} ilvl {summ['ilvl_equipped']} quests {summ['quests_completed']} legacy {'?' if summ['legacy_completed'] is None else len(summ['legacy_completed'])} {att_s}")
         if not no_db:
             if cid is None:

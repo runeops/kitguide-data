@@ -48,6 +48,60 @@ class OnyxiaAttunement(unittest.TestCase):
         self.assertIn(98325, m.ALL_ATTUNE_IDS)
         self.assertIn(4182, m.ALL_ATTUNE_IDS)
 
+    # ---- T-008: display form, never a false "0 of 16"
+    def test_display_is_unknown_while_ids_are_unverified(self):
+        m = load()
+        for raw in (m.progress(set(), 'Alliance'), m.progress({4182, 4183}, 'Alliance'),
+                    m.progress({98325}, 'Horde'), m.progress(set(), None)):
+            out = m.display(raw)
+            self.assertEqual(out['status'], 'unknown')
+            self.assertIn('not verified', out['reason'])
+            self.assertNotIn('steps_done', out)
+            self.assertNotIn('total', out)
+        out = m.display(m.progress({4182, 4183}, 'Alliance'))
+        self.assertEqual(out['chain'], 'alliance')
+        self.assertEqual(out['unverified_match'], {'steps_matched': 2, 'chain_length': 16,
+                                                   'last_step': {'id': 4183, 'name': 'The True Masters',
+                                                                 'unverified': True}})
+
+    def test_display_keeps_not_fetched_as_none_and_is_idempotent(self):
+        m = load()
+        self.assertIsNone(m.display(None))
+        once = m.display(m.progress(set(), 'Alliance'))
+        self.assertEqual(m.display(once), once)
+
+    def test_display_of_a_fully_verified_chain_counts_steps(self):
+        m = load()
+        saved = m.CHAINS['alliance']
+        try:
+            m.CHAINS['alliance'] = [dict(s, verified=True) for s in saved]
+            self.assertEqual(m.display(m.progress(set(), 'Alliance'))['status'], 'not_started')
+            mid = m.display(m.progress({4182, 4183}, 'Alliance'))
+            self.assertEqual((mid['status'], mid['steps_done'], mid['total']), ('in_progress', 2, 16))
+            done = m.display(m.progress({s['id'] for s in saved}, 'Alliance'))
+            self.assertEqual(done['status'], 'complete')
+        finally:
+            m.CHAINS['alliance'] = saved
+
+    def test_raw_progress_is_unchanged_for_stored_evidence(self):
+        m = load()
+        self.assertEqual(m.progress(set(), 'Alliance'),
+                         {'chain': 'alliance', 'steps_done': 0, 'total': 16, 'last_step': None})
+
+
+    def test_display_does_not_trust_a_status_on_an_unverified_chain(self):
+        """Sentinel Low 12."""
+        m = load()
+        out = m.display({'status': 'not_started', 'chain': 'alliance', 'steps_done': 0, 'total': 16})
+        self.assertEqual(out['status'], 'unknown')
+        self.assertNotIn('steps_done', out)
+
+    def test_label_never_prints_a_count_while_unverified(self):
+        """Sentinel M5: blizzard_pull prints this label."""
+        m = load()
+        self.assertEqual(m.label(None), 'attune ?')
+        self.assertEqual(m.label(m.progress(set(), 'Alliance')), 'attune unknown')
+        self.assertEqual(m.label(m.progress({4182, 4183}, 'Alliance')), 'attune unknown')
 
 if __name__ == '__main__':
     unittest.main()

@@ -46,6 +46,21 @@ def _load_json(value):
         return None
 
 
+_ONYXIA = []
+
+
+def _attunement(value):
+    """T-008: show stored attunement through onyxia_attunement.display(), so an
+    unverified-id count (including the false zero "0 of 16") exports as unknown."""
+    if not _ONYXIA:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('onyxia_attunement', os.path.join(HERE, 'onyxia_attunement.py'))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _ONYXIA.append(mod)
+    return _ONYXIA[0].display(value)
+
+
 def _dump(obj):
     return json.dumps(obj, sort_keys=True, indent=2, ensure_ascii=False) + '\n'
 
@@ -105,7 +120,7 @@ def _latest(con, char_index):
         }
         extra = _load_json(r['extra_json']) or {}
         rec['last_login_ct'] = extra.get('last_login_ct') if isinstance(extra, dict) else None
-        rec['attunement'] = extra.get('attunement') if isinstance(extra, dict) else None
+        rec['attunement'] = _attunement(extra.get('attunement')) if isinstance(extra, dict) else None
         if info.get('owner') != 'guildmate':
             rec['legacy_ids'] = None
             rec['legacy_count'] = None
