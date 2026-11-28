@@ -34,7 +34,9 @@ FILES = (  # (path in zip, source path under ROOT)
     ("waypoint/lua_sv.py", "waypoint/lua_sv.py"),
     ("waypoint/schema_check.py", "waypoint/schema_check.py"),
     ("waypoint/sv_characters.py", "waypoint/sv_characters.py"),
-    ("waypoint/daily-snapshot.schema.json", "contract/v3/daily-snapshot.schema.json"),
+    ("waypoint/daily-snapshot.schema.json", "contract/v4/daily-snapshot.schema.json"),
+    # T-007: per-character Wayscribe journals (read in place, part of the daily snapshot v4).
+    ("waypoint/wayscribe.py", "waypoint/wayscribe.py"),
     ("waypoint/tracked_items.py", "waypoint/tracked_items.py"),
     # T-003 tracked items: the default config and its schema, read with pkgutil inside the zip.
     ("waypoint/tracked_items.json", "config/tracked_items.json"),
@@ -44,10 +46,10 @@ FILES = (  # (path in zip, source path under ROOT)
     ("waypoint/tracked-characters.schema.json", "contract/v1/tracked-characters.schema.json"),
     # Writ item ids for characters[].writs (held writs); read with pkgutil inside the zip.
     ("waypoint/writs-data-craftmanshelper-1.11.1.json", "research/writs-data-craftmanshelper-1.11.1.json"),
-    # Full inventory + equipped gear (--inventory): a separate format, so the daily snapshot (v3) is unchanged.
+    # Full inventory + equipped gear (--inventory): a separate format (not part of the daily snapshot).
     ("waypoint/inventory.py", "waypoint/inventory.py"),
     ("waypoint/inventory.schema.json", "contract/v1/inventory.schema.json"),
-    # Addon integrations (--addons): a separate format, so the daily snapshot (v3) is unchanged.
+    # Addon integrations (--addons): a separate format (not part of the daily snapshot).
     ("waypoint/cbor_lite.py", "waypoint/cbor_lite.py"),
     ("waypoint/addon_integrations.py", "waypoint/addon_integrations.py"),
     ("waypoint/addon-integrations.schema.json", "contract/v1/addon-integrations.schema.json"),
@@ -113,13 +115,16 @@ def build_bytes() -> bytes:
 
 def readme(sha: str, size: int) -> str:
     zip_path = ENGINE + "\\" + ZIP_NAME
-    return f"""# Waypoint PC bundle (T-002, tracked items and roster T-003)
+    return f"""# Waypoint PC bundle (T-002, tracked items and roster T-003, Wayscribe journals T-007)
 
-Read-only daily snapshot for Nathan's PC, schema_version 3. Stdlib only,
+Read-only daily snapshot for Nathan's PC, schema_version 4. Stdlib only,
 Python 3.12, no pip, no network. From `--input` it opens only
 `SavedVariables\\Mastercraft.lua` and `SavedVariables\\Polestar.lua` (exact
 names; it does call `os.listdir` on the SavedVariables folder once as a
-readability probe and ignores the listing). The roster and tracked-items
+readability probe and ignores the listing), plus (T-007) each tracked
+character's `<realm>\\<Name>-<Surname>\\SavedVariables\\Wayscribe.lua`
+journal, read in place (it lists the realm folders to find them; the
+account-level `SavedVariables\\Wayscribe.lua` is never opened). The roster and tracked-items
 configs are read from inside the zip; the only other file it opens is one you
 name with `--tracked-characters` / `--tracked-items`. It refuses any
 `--input`, `--tracked-characters` or `--tracked-items` path with a
@@ -187,6 +192,20 @@ python3 -m waypoint.daily_snapshot --date <date> --pc-json /workspace/waypoint/c
 
 That writes `/workspace/waypoint/snapshots/<date>.json` with `ah_writs` and
 `day_diff` (against the newest earlier snapshot in `snapshots/`).
+
+## Wayscribe journals (T-007, in the daily snapshot)
+
+`characters[].wayscribe` holds each character's Wayscribe journal (Wayscribe
+0.1.1, `WayscribeCharDB.schema` 1): played time per session and per CT day
+(a session is split at CT midnight), skill-ups per day (Wayscribe's own
+counters: professions and weapon skills), deaths and Legacy completions, for
+the 7 CT days up to `--date`, plus totals through `--date`. A character
+without `Wayscribe.lua` gets `null` with a `missing.wayscribe` reason:
+unknown, not 0. Any other Wayscribe schema, or a journal this build does not
+recognise, exits 2 naming both schema versions and prints nothing.
+Wayscribe does not record Legacy point spends; the snapshot says so in
+`wayscribe_note` and never infers a spend from completions or journals.
+`players` (other players met) and the footsteps table are never read out.
 
 ## Inventory (`--inventory`)
 

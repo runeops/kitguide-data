@@ -1,0 +1,5 @@
+
+ItemRackUser = {
+	["Sets"] = {
+	},
+}

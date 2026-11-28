@@ -4,14 +4,15 @@
 
 Run from the repo root. Writes <out>/<date>.json (default
 /workspace/waypoint/snapshots/), validated against
-contract/v3/daily-snapshot.schema.json (schema_version 3). Idempotent: the output depends only
+contract/v4/daily-snapshot.schema.json (schema_version 4). Idempotent: the output depends only
 on --date and the input files (no wall-clock time), and an unchanged file is
 not rewritten.
 
 --input is a WoW ``WTF/Account/<ACCOUNT>`` folder or a copy of one (default:
 $WAYPOINT_SV_DIR, else /workspace/waypoint/pc/wtf/account). Only
 SavedVariables/Mastercraft.lua and SavedVariables/Polestar.lua are opened
-from it; the characters reported and the tracked items come from
+from it, plus (T-007, waypoint.wayscribe) each tracked character's
+<realm>/<Name>-<Surname>/SavedVariables/Wayscribe.lua; the characters reported and the tracked items come from
 config/tracked_characters.json and config/tracked_items.json (inside the
 PC zip; --tracked-characters / --tracked-items override them).
 A missing or unreadable folder gives pc_status "offline"; a readable folder
@@ -42,6 +43,7 @@ from datetime import date as _date, datetime
 from . import sv_characters
 from .lua_sv import SavedVariablesError, parse_file
 from .schema_check import DAILY_FORMAT, DAILY_SCHEMA, DAILY_VERSION, SchemaError, validate_or_raise
+from .wayscribe import NOTE as WAYSCRIBE_NOTE  # T-007: every snapshot states it
 
 
 def _late_errors():
@@ -165,7 +167,11 @@ def section_characters(ctx):
     rows, ctx["warnings"] = sv_characters.build_characters_full(
         ctx["docs"], ctx["slug_of"], tracked_config=ctx["tracked"]["config"], report_date=ctx["date"],
         characters=ctx["characters"])
+    from . import wayscribe  # T-007: per-character journals, read in place like the files above
+    wayscribe.attach(rows, wayscribe.read_for_characters(ctx["input_dir"], ctx["characters"], ctx["date"]))
     errors = sv_characters.check_missing_reasons(rows)
+    errors += [f"{r['slug']}.wayscribe is null without a reason" for r in rows
+               if r["wayscribe"] is None and "wayscribe" not in r["missing"]]
     if errors:
         raise SchemaError("characters: " + "; ".join(errors))
     return "ok", rows
@@ -290,7 +296,7 @@ def build(report_date: str, input_dir: str, prices_path: str | None = None,
         tracked = _tracked(tracked_items_path)
         characters, chars_info = _tracked_characters(tracked_characters_path, characters)
         status, reason, sources, docs = read_input(input_dir)
-    ctx = {"date": report_date, "pc_status": status, "docs": docs, "slug_of": comp.slug_of,
+    ctx = {"date": report_date, "pc_status": status, "docs": docs, "slug_of": comp.slug_of, "input_dir": input_dir,
            "prices_path": prices_path, "history_dir": history_dir, "pc_doc": pc_doc,
            "tracked": tracked, "characters": tuple(characters), "warnings": []}
     doc = {
@@ -308,6 +314,7 @@ def build(report_date: str, input_dir: str, prices_path: str | None = None,
         doc["sections"][name], doc[key] = fn(ctx)
     doc["tracked_characters_config"] = chars_info
     doc["tracked_items_config"] = tracked["info"]
+    doc["wayscribe_note"] = WAYSCRIBE_NOTE
     doc["warnings"] = list(ctx["warnings"])
     if pc_doc is not None:
         doc["warnings"] += _pc_config_mismatch(chars_info, tracked["info"])

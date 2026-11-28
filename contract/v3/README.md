@@ -1,5 +1,7 @@
 # Contract v3
 
+Superseded by `../v4/` (schema_version 4, T-007 Wayscribe journals); kept for reference.
+
 - `daily-snapshot.schema.json`: `waypoint-daily-snapshot`, schema_version 3 (T-003).
   Changes from v2 (`../v2/daily-snapshot.schema.json`):
   - `characters[].tracked_items`: counts of the items in the tracked-items

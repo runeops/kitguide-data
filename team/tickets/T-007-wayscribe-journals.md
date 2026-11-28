@@ -2,7 +2,7 @@ Tracker: https://github.com/runeops/waypoint/issues/7
 
 # T-007 Parse per-character Wayscribe journals (DEFERRED until 2026-11-27) (owner: Ledger) — opened 2026-11-23 14:10 CT
 
-Status: **DEFERRED.** Do not start this build before 2026-11-27. Nathan asked for the ticket now, but parsing starts only after a few days of Wayscribe data exist. Addon Wayscribe 0.1.1-forever is new; its SavedVariables schema may change.
+Status: **BUILT 2026-11-27, in review** (Nathan approved the start 2026-11-27 10:13 CT; branch `ledger/t-007-wayscribe-journals`, tests ead52eb, impl 9113540). Originally deferred: do not start this build before 2026-11-27. Nathan asked for the ticket now, but parsing starts only after a few days of Wayscribe data exist. Addon Wayscribe 0.1.1-forever is new; its SavedVariables schema may change.
 
 Goal: the PC bundle, still read-only, parses each character's Wayscribe journal and the daily snapshot reports played time per session and per day, plus skill-ups. This does not provide Legacy point spends; those stay whatever Nathan reports.
 
@@ -30,3 +30,9 @@ Read-only on Nathan's PC: listing and reading in place only; never write, move, 
 
 ## Review
 Sentinel cross-model review (Fable + Astra) of the PR, when one exists. Waypoint then sends Nathan a card: merge / changes / drop. Only Nathan merges. No force-push or history rewrite. Ledger leaves pushing the branch to Waypoint unless Nathan has approved a push. Do not hand this ticket to a builder until 2026-11-27 (or later if there is still not a few days of journal data).
+
+## Build notes (Ledger, 2026-11-27)
+- Live schema (Wayscribe 0.1.1, `WayscribeCharDB.schema` 1, read-only in place on the PC) has sessions (`months[YYYYMM].sessions` {s, e}) and per-CT-day skill-up counters, so scope 1's stop condition did not apply. Documented in `contract/v4/README.md`.
+- Daily snapshot bumped to **v4**: `characters[].wayscribe`, top-level `wayscribe_note`, `day_diff.characters[].wayscribe`. Top-level `sources` unchanged.
+- Wayscribe has no lifetime /played: session totals start when Wayscribe was installed (Nov 23). `played_seconds` (Mastercraft /played) is unchanged.
+- Merge checklist: `contract/v4/README.md` "Deploy" (archive v3 snapshots to `snapshots/v3-archive/`, copy the new zip and check its hash, then routine prompt).

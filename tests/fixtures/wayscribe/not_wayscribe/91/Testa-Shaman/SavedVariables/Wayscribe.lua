@@ -1,0 +1,4 @@
+
+WayscribeCharDBX = {
+	["schema"] = 1,
+}

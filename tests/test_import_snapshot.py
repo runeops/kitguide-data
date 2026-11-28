@@ -95,7 +95,7 @@ class Import(Base):
         self.assertEqual(extra["tracked_items"][0]["item_id"], 8170)
         self.assertEqual(extra["tracked_items"][0]["target"]["text"], "Rugged Leather banked: 0 / 600")
         self.assertEqual(extra["snapshot"]["date"], DATE)
-        self.assertEqual(extra["snapshot"]["schema_version"], 3)
+        self.assertEqual(extra["snapshot"]["schema_version"], 4)
         self.assertEqual(len(extra["snapshot"]["file_sha256"]), 64)
         for col in ("level", "ilvl", "gold_copper", "professions", "gear"):
             self.assertNotIn(col, extra)

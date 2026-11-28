@@ -74,6 +74,7 @@
         "played_seconds": "Not in Mastercraft SavedVariables (only Mastercraft saves this).",
         "professions.max": "Polestar saves skill rank only; max skill needs Mastercraft.",
         "tracked_items": "Not in Mastercraft SavedVariables (only Mastercraft saves this).",
+        "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0.",
         "writs": "Not in Mastercraft SavedVariables (only Mastercraft saves this)."
       },
       "name": "Arcanet",
@@ -113,6 +114,7 @@
       ],
       "surname": "Runestorm",
       "tracked_items": null,
+      "wayscribe": null,
       "writs": null,
       "xp": 17898,
       "xp_max": 129100,
@@ -147,6 +149,7 @@
         "race": "Character not in Mastercraft or Polestar SavedVariables.",
         "rested_xp": "Character not in Mastercraft or Polestar SavedVariables.",
         "tracked_items": "Character not in Mastercraft or Polestar SavedVariables.",
+        "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0.",
         "writs": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp_max": "Character not in Mastercraft or Polestar SavedVariables.",
@@ -161,6 +164,7 @@
       "sources": [],
       "surname": "Soulmender",
       "tracked_items": null,
+      "wayscribe": null,
       "writs": null,
       "xp": null,
       "xp_max": null,
@@ -195,6 +199,7 @@
         "race": "Character not in Mastercraft or Polestar SavedVariables.",
         "rested_xp": "Character not in Mastercraft or Polestar SavedVariables.",
         "tracked_items": "Character not in Mastercraft or Polestar SavedVariables.",
+        "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0.",
         "writs": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp_max": "Character not in Mastercraft or Polestar SavedVariables.",
@@ -209,6 +214,7 @@
       "sources": [],
       "surname": "Rootweaver",
       "tracked_items": null,
+      "wayscribe": null,
       "writs": null,
       "xp": null,
       "xp_max": null,
@@ -243,6 +249,7 @@
         "race": "Character not in Mastercraft or Polestar SavedVariables.",
         "rested_xp": "Character not in Mastercraft or Polestar SavedVariables.",
         "tracked_items": "Character not in Mastercraft or Polestar SavedVariables.",
+        "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0.",
         "writs": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp_max": "Character not in Mastercraft or Polestar SavedVariables.",
@@ -257,6 +264,7 @@
       "sources": [],
       "surname": "Galefang",
       "tracked_items": null,
+      "wayscribe": null,
       "writs": null,
       "xp": null,
       "xp_max": null,
@@ -291,6 +299,7 @@
         "race": "Character not in Mastercraft or Polestar SavedVariables.",
         "rested_xp": "Character not in Mastercraft or Polestar SavedVariables.",
         "tracked_items": "Character not in Mastercraft or Polestar SavedVariables.",
+        "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0.",
         "writs": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp": "Character not in Mastercraft or Polestar SavedVariables.",
         "xp_max": "Character not in Mastercraft or Polestar SavedVariables.",
@@ -305,6 +314,7 @@
       "sources": [],
       "surname": "Oathforge",
       "tracked_items": null,
+      "wayscribe": null,
       "writs": null,
       "xp": null,
       "xp_max": null,
@@ -324,7 +334,7 @@
   "format": "waypoint-daily-snapshot",
   "pc_reason": null,
   "pc_status": "ok",
-  "schema_version": 3,
+  "schema_version": 4,
   "sections": {
     "ah_writs": "unavailable",
     "characters": "ok",
@@ -379,5 +389,6 @@
       "section": "characters",
       "text": "Arcanet Oathforge is in the tracked-characters config but neither Mastercraft nor Polestar saved it (not logged in with the addons yet, or the name differs)."
     }
-  ]
+  ],
+  "wayscribe_note": "Wayscribe does not record Legacy point spends. Legacy completions are listed as Wayscribe saved them; no spend is inferred from completions or journals. Spends stay whatever Nathan reports."
 }
