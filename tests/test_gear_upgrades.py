@@ -378,6 +378,56 @@ class Suggest(unittest.TestCase):
         self.assertIn(902, f.call_args[0][0])
         self.assertEqual(gu.load_ah(path)[0][902]["min_unit"], 5)
 
+    def dual_cfg(self, weights):
+        cfg = copy.deepcopy(CFG)
+        cfg["characters"]["testa-shaman"]["dual_spec"] = {"spec": "test tank", "label": "Slot 2 Tank", "weights": weights}
+        return cfg
+
+    def test_dual_spec_scored_with_its_own_weights(self):
+        items = copy.deepcopy(ITEMS)
+        items[700] = item(700, "Tank Neck", 2, [[7, 30]], req=45, sub=0)              # Stamina only
+        db = itemdb.ItemDB(items, {}, "test")
+        ah_path = self.write_ah({"500": {"min_unit": 50000}, "700": {"min_unit": 40000}}, "ah-dual.json")
+        doc = self.build(db=db, cfg=self.dual_cfg({"7": 1.0}), ah_path=ah_path)
+        row = self.row(doc)
+        # the main spec's list is exactly what it was without dual_spec
+        plain = self.row(self.build(db=db, ah_path=ah_path))
+        self.assertEqual(row["upgrades"], plain["upgrades"])
+        self.assertNotIn("Tank Neck", [u["name"] for u in row["upgrades"]])
+        dual = row["dual_spec"]
+        self.assertEqual((dual["spec"], dual["label"]), ("test tank", "Slot 2 Tank"))
+        self.assertEqual([(u["slot"], u["name"], u["gain"], u["replaces"]) for u in dual["upgrades"]],
+                         [("Neck", "Tank Neck", 30.0, "Glowing Eye of Mordresh")])        # SP items score 0 here
+        line = gu.lines({"characters": [row]})[0]
+        self.assertIn("in your bags) · Slot 2 Tank: Neck: Tank Neck (+30 est., AH 4g) · Rugged", line)
+        self.assertLess(line.index("Slot 2 Tank"), line.index("Rugged Leather banked"))  # goals stay last
+
+    def test_dual_spec_with_nothing_better_says_so(self):
+        row = self.row(self.build(cfg=self.dual_cfg({"7": 1.0})))
+        self.assertEqual(row["dual_spec"]["upgrades"], [])
+        self.assertIn(" · Slot 2 Tank: no upgrades found · ", gu.lines({"characters": [row]})[0])
+
+    def test_no_dual_spec_means_no_second_list(self):
+        doc = self.build()
+        for r in doc["characters"]:
+            self.assertNotIn("dual_spec", r)
+        self.assertFalse(any("Slot 2" in ln or "2nd spec" in ln for ln in gu.lines(doc)))
+        # an empty weights block is the same as none
+        row = self.row(self.build(cfg=self.dual_cfg({})))
+        self.assertNotIn("dual_spec", row)
+
+    def test_fetch_ah_prices_the_dual_spec_candidates_too(self):
+        from unittest import mock
+        from waypoint import ah_prices
+        items = copy.deepcopy(ITEMS)
+        items[700] = item(700, "Tank Neck", 2, [[7, 30]], req=45, sub=0)
+        db = itemdb.ItemDB(items, {}, "test")
+        path = os.path.join(self.tmp, "gear-cache-dual.json")
+        for cfg, priced in ((CFG, False), (self.dual_cfg({"7": 1.0}), True)):
+            with mock.patch.object(ah_prices, "fetch", return_value=prices_doc({"700": {"min_unit": 5}})) as f:
+                gu.fetch_ah("2026-11-25", self.db_path, cfg, db, path)
+            self.assertEqual(700 in f.call_args[0][0], priced)
+
     def test_observed_api_stats_keep_each_ring(self):
         raw = os.path.join(self.tmp, "raw2")
         d = os.path.join(raw, "2026-11-25", "testa-shaman")
