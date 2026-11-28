@@ -1,0 +1,16 @@
+{
+ "_links": {
+  "self": {
+   "href": "https://us.api.blizzard.com/profile/wow/character/testc-gamma/encounters/raids?namespace=profile-forever-us"
+  }
+ },
+ "character": {
+  "key": {
+   "href": "https://us.api.blizzard.com/profile/wow/character/testc-gamma?namespace=profile-forever-us"
+  },
+  "name": "Testc",
+  "id": 1003,
+  "surname": "Gamma",
+  "slug": "testc-gamma"
+ }
+}

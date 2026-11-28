@@ -63,7 +63,7 @@ class CompanionExport(unittest.TestCase):
             data = json.loads(open(a).read())
             # Re-serialize with sort_keys must match the file (file already has trailing newline)
             self.assertEqual(open(a).read(), json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False) + '\n')
-            self.assertEqual(data['schema_version'], 2)
+            self.assertEqual(data['schema_version'], 3)
             self.assertNotIn('exported_at', data)
             self.assertNotIn('generated_at', data)
             con.close()
@@ -119,6 +119,7 @@ class CompanionExport(unittest.TestCase):
             self.assertTrue(any(p.get('ilvl') == 40 for p in trend_g['points']))
             self.assertEqual(data['weekly_items']['entries'][0]['item'], 'Pix Xizzix')
             self.assertEqual(data['weekly_items']['watched'][0]['item_id'], 123)
+            self.assertEqual(data['weekly_items']['lockouts']['status'], 'no_writer')
             names = {(p['owner'], p['name']) for p in data['professions']}
             self.assertEqual(names, {('Nathan', 'Leatherworking'), ('guildmate', 'Leatherworking')})
             syn = data['guildmate_synergy']
@@ -146,8 +147,9 @@ class CompanionExport(unittest.TestCase):
             con.close()
 
     def test_schema_file_lists_required_keys(self):
-        schema = json.loads(open(os.path.join(ROOT, 'companion', 'schema', 'v2.json')).read())
-        self.assertEqual(schema['properties']['schema_version']['const'], 2)
+        schema = json.loads(open(os.path.join(ROOT, 'companion', 'schema', 'v3.json')).read())
+        self.assertEqual(schema['properties']['schema_version']['const'], 3)
+        self.assertEqual(schema['properties']['weekly_items']['required'], ['entries', 'watched', 'lockouts'])
         required = set(schema['required'])
         self.assertEqual(required, {
             'schema_version', 'characters', 'latest_snapshots', 'trends',

@@ -30,14 +30,16 @@ PATTERNS = {
 
 
 def scanned_files():
-    """Tracked docs and contract files: top-level *.md, docs/, contract/."""
+    """Tracked docs and contract files: top-level *.md, docs/, contract/, companion/, team/tickets/,
+    and the T-009 lockout fixtures."""
     try:
         out = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
         files = out.splitlines()
     except (OSError, subprocess.CalledProcessError):
         files = [os.path.relpath(os.path.join(d, f), ROOT) for d, _, fs in os.walk(ROOT) for f in fs]
     return sorted(f for f in files
-                  if (("/" not in f and f.endswith(".md")) or f.startswith(("docs/", "contract/")))
+                  if (("/" not in f and f.endswith(".md"))
+                      or f.startswith(("docs/", "contract/", "companion/", "team/tickets/", "tests/fixtures/lockouts/")))
                   and os.path.isfile(os.path.join(ROOT, f)))
 
 

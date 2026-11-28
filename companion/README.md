@@ -4,7 +4,7 @@ Read model for a future deterministic Waypoint companion app. There is no UI in 
 
 ## Files
 
-- `schema/v2.json` — current versioned schema (`schema_version` 2). `schema/v1.json` is the previous contract. Safe to commit.
+- `schema/v3.json` — current versioned schema (`schema_version` 3): v2 plus `weekly_items.lockouts` (T-009). `schema/v2.json` and `schema/v1.json` are earlier contracts. Safe to commit.
 - `latest.json` — live export of character data. Gitignored. Written to this folder on the box (`/workspace/waypoint/companion/latest.json`).
 
 ## Export
@@ -25,7 +25,7 @@ The same database always produces the same JSON: object keys are sorted, arrays 
 | `characters` | Tracked characters. Guildmates are limited to name, ids, region, owner, and class. |
 | `latest_snapshots` | Newest non-`journey-summary` snapshot per character. Includes `attunement` for Nathan and guildmates: `status` `unknown` with a `reason` and the raw `unverified_match` count while any Forever quest id in the chain is unverified (T-008; never a "0 of 16"), or `not_started` / `in_progress` / `complete` with `steps_done` / `total` once every id is verified. Stored rows keep the raw count. |
 | `trends` | Level / ilvl / gold history (guildmates: level and ilvl only). |
-| `weekly_items` | `weekly_status` entries plus `watched_items`. |
+| `weekly_items` | `weekly_status` entries plus `watched_items`, and `lockouts`: each Nathan character's newest `raid_lockouts` row (`python3 -m waypoint.lockouts`; a character left out of the newest pull is `stale`) summarized as `no_writer`, `unavailable`, `no_lockout`, or `locked`, with per-character reason and observation time. `unavailable` and `no_writer` never mean zero lockouts. |
 | `professions` | Flattened profession rows from the latest snapshot that has them. |
 | `guildmate_synergy` | Guildmate class, level, ilvl, last login, Onyxia attunement, professions, and professions shared with Nathan. |
 

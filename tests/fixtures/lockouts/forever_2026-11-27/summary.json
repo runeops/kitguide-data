@@ -1,0 +1,62 @@
+{
+ "pulled_at_ct": "2026-11-27 09:29:30",
+ "guild": {
+  "status": 200,
+  "member_count": 0,
+  "members": []
+ },
+ "characters": {
+  "testa-alpha": {
+   "id": 1001,
+   "name": "Testa",
+   "surname": "Alpha",
+   "level": 49,
+   "owner": "Nathan",
+   "status": {
+    "is_valid": true
+   },
+   "statuses": {
+    "profile": 200,
+    "encounters": 200,
+    "encounters/dungeons": 200,
+    "encounters/raids": 200
+   }
+  },
+  "testb-beta": {
+   "status": 404,
+   "owner": "Nathan",
+   "why": "not found: under level 10, renamed/deleted, or hidden by privacy"
+  },
+  "testc-gamma": {
+   "id": 1003,
+   "name": "Testc",
+   "surname": "Gamma",
+   "level": 10,
+   "owner": "Nathan",
+   "status": {
+    "is_valid": true
+   },
+   "statuses": {
+    "profile": 200,
+    "encounters": 200,
+    "encounters/dungeons": 200,
+    "encounters/raids": 200
+   }
+  },
+  "testg-guildmate": {
+   "id": 1009,
+   "name": "Testg",
+   "surname": "Guildmate",
+   "level": 48,
+   "owner": "guildmate",
+   "status": {
+    "is_valid": true
+   },
+   "statuses": {
+    "profile": 200,
+    "professions": 200,
+    "quests/completed": 200
+   }
+  }
+ }
+}

@@ -1,0 +1,16 @@
+{
+ "_links": {
+  "self": {
+   "href": "https://us.api.blizzard.com/profile/wow/character/testa-alpha/encounters/raids?namespace=profile-forever-us"
+  }
+ },
+ "character": {
+  "key": {
+   "href": "https://us.api.blizzard.com/profile/wow/character/testa-alpha?namespace=profile-forever-us"
+  },
+  "name": "Testa",
+  "id": 1001,
+  "surname": "Alpha",
+  "slug": "testa-alpha"
+ }
+}
