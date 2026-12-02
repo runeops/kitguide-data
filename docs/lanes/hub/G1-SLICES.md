@@ -2,7 +2,7 @@
 
 Written Tue Dec 1, 2026, about 11:50 PM CT; revised after the Kitguide Lead ruling of 2026-12-01 23:52 CT (hereafter **ruling**). Nothing here is started. A rule attributed to Nathan is a **Nathan rule as relayed by Kitguide Lead**; I have not seen Nathan's own words.
 
-**Activation gate:** Kitguide Lead confirms Phase 1 rename and G0 (signed updater) have landed, and the repo exists. OPEN-4 is settled (**ruling** #8): own repo `runeops/kitguide-hub`, no `hub/` folder in the app repo. KITGUIDE v0.6 §5 and §10 record `runeops/kitguide-hub` as the planned Worker repo; the Discord bot lives there under `discord/`, not in its own repo. Cites: **KG** = `docs/KITGUIDE.md` v0.6 (amendments Accepted 2026-12-02), **GH** = `2026-11-30-guild-hub/`, **DP** = dev plan, **MOD** = this folder's MODULE.md (rule numbers).
+**Activation gate:** Nathan waived the rename/G0 start gate for this lane on 2026-12-02 1:56 AM CT (card): create private `runeops/kitguide-hub` and start H-00 now. G0 remains the signed-updater product gate (KG §9). OPEN-4 is settled (**ruling** #8): own repo `runeops/kitguide-hub`, no `hub/` folder in the app repo. KITGUIDE v0.7 §5 and §10 record `runeops/kitguide-hub` as the planned Worker repo; the Discord bot lives there under `discord/`, not in its own repo. Cites: **KG** = `docs/KITGUIDE.md` v0.7, **GH** = `2026-11-30-guild-hub/`, **DP** = dev plan, **MOD** = this folder's MODULE.md (rule numbers).
 
 **G1 (KG §9):** 3 volunteers explain the preview; forget verified in under 24 h with the 7-day window disclosed, removing the raw Discord ID and any linked-role connection, and disclosing that Kitguide cannot recall copies already posted to Discord; a cross-tenant read fails; one non-Nathan pack install; hosting $0. Hub-lane share: the 2nd, 3rd and 5th clauses, plus serving what the 1st needs. Pack install is an open G1 criterion the lead is taking to Nathan; this lane adds no pack endpoint in G1 (**ruling** #5). Hub v0 also needs three named volunteers (D-012).
 
@@ -12,7 +12,7 @@ Packet first (goal, acceptance, files claimed, invariant worksheet, base SHA, pi
 
 **Landing is standing, not per slice** (Nathan rule as relayed by Kitguide Lead; **ruling** #6): a slice auto-lands fast-forward only (never force-push) once the SHA-bound `gpt-6-sol` review approves, the full suite passes and CI is green. If the integration-branch base moved, rebase, rerun CI and get a fresh review on the new SHA before landing. Only merges to `main` and releases need Nathan. The integration branch name is still Nathan's choice; until he picks, plan on `build/main-candidate` (**ruling** #6).
 
-Churn per D-015: diagnose at the 3rd "Request changes"; hard stop at the 5th or 90 min, then a hard-stop card (split, descope, continue with a budget) to Nathan. Fable/Astra trigger (**ruling** #6): a 3rd request-changes, a 2nd failed fix, or a recurring CI failure. Then post the exact prompts in chat, run Fable (`claude --model fable`) and Astra (`codex -m gpt-6.2-astra`) at high effort without waiting, and verify their claims.
+Churn per D-015 (amended 2026-12-02 1:49 AM CT): no cap on review passes; Low/Medium findings are fixed with a sibling audit and re-reviewed until Approve; stop and ask Nathan only for High or security findings, a hard-rule change, a release, or spend over budget; Lead decides product calls that follow approved decisions and reports them in the landing ping; a finding recurring twice means split or re-plan. Fable/Astra trigger (**ruling** #6, and D-015): a 3rd request-changes, a 2nd failed fix, or a recurring CI failure. Then post the exact prompts in chat, run Fable (`claude --model fable`) and Astra (`codex -m gpt-6.2-astra`) at high effort without waiting, and verify their claims.
 
 One-line stage pings (D-017). Handoff names every KG hard rule and D-number touched. Two landing collisions in a week pauses the coach/data lane, not this one (D-020).
 
@@ -20,7 +20,7 @@ One-line stage pings (D-017). Handoff names every KG hard rule and D-number touc
 
 | ID | Slice | Depends on |
 |---|---|---|
-| H-00 | Preflight (no code) | Lead's go; Nathan: repo created |
+| H-00 | Preflight (no code) | Rename/G0 start gate waived 2026-12-02 1:56 AM CT; create the private repo and start |
 | H-01 | Scaffold + CI | H-00 |
 | H-02 | Formats, catalog, family refusal | H-01 |
 | H-03 | D1 schema, migrations, tenant layer, forget-log DB | H-01 |
@@ -39,7 +39,7 @@ One-line stage pings (D-017). Handoff names every KG hard rule and D-number touc
 D-005 allows 2 disjoint parallel slices only before G0; after, lanes run parallel and landing is serial. Inside this lane I plan one slice at a time, H-09 being the only candidate for overlap.
 
 ### H-00 Preflight (no code)
-Goal: nothing starts on a guess. Acceptance: Lead's message that rename + G0 landed; repo exists and Nathan chose visibility; MODULE.md accepted by Nathan; remaining open items below have answers or defaults; settled **ruling** items are recorded; packet template copied. KITGUIDE v0.6 (OPEN-4 wording) is expected from the lead but is not a start blocker once the lead's go arrives.
+Goal: nothing starts on a guess. Acceptance: Nathan's 2026-12-02 1:56 AM CT waiver of the rename/G0 start gate; the private repo exists (this lane may create it); remaining open items below have answers or defaults; settled **ruling** items are recorded; packet template copied. Planning copies in `docs/lanes/hub/` and KITGUIDE v0.7 are binding. G0 remains the signed-updater product gate and is not a start blocker.
 
 ### H-01 Scaffold + CI
 Adds the layout in REPO-SKELETON.md as empty modules with one health route, `AGENTS.md`/`CLAUDE.md`, vendored KITGUIDE, `ci.yml`. Acceptance: CI green from a PR on a clean clone with no secrets and no Cloudflare account; secret-scan script catches a planted fake key (fixture test); `wrangler.jsonc` has no account or database id; `check-bindings` fails if any binding other than the two D1s (`members`, `forget_log`) appears; CI has no deploy step; typecheck, lint, test commands documented in MODULE.md; the default integration branch in docs and CI is `build/main-candidate` until Nathan picks another (**ruling** #6). Depends on: Nathan creating the repo.
