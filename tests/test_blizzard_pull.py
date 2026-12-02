@@ -380,6 +380,69 @@ class BlizzardPull(unittest.TestCase):
             con.close()
 
 
+class LockedDatabase(unittest.TestCase):
+    """KG-WP-reportfix: a second pull while another writer holds waypoint.db waits DB_LOCK_TIMEOUT_S,
+    then exits with a clear message (no traceback, non-zero), never touching the other writer's data."""
+
+    def hold_lock(self, db):
+        other = sqlite3.connect(db, timeout=0, isolation_level=None)
+        other.execute('BEGIN IMMEDIATE')
+        other.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Held','Bythefirst','us','Nathan')")
+        return other
+
+    def test_timeout_constant_is_used(self):
+        m = load()
+        self.assertEqual(m.DB_LOCK_TIMEOUT_S, 30)
+        seen, busy = [], []
+        real_connect = sqlite3.connect
+
+        class Recording(sqlite3.Connection):
+            def close(self):  # main() closes the connection at the end; read the setting first
+                busy.append(self.execute('PRAGMA busy_timeout').fetchone()[0])
+                super().close()
+
+        def spy(*a, **kw):
+            seen.append((a, kw))
+            return real_connect(*a, factory=Recording, **kw)
+        with Tmp() as t:
+            m.DB_LOCK_TIMEOUT_S = 0.25
+            with mock.patch.object(m.sqlite3, 'connect', side_effect=spy):
+                run(m, t, ['--date=2026-01-07'])
+            self.assertEqual([(a[0], kw.get('timeout')) for a, kw in seen], [(t.db, 0.25)])
+            self.assertEqual(busy, [250])
+
+    def test_locked_db_exits_cleanly(self):
+        import time
+        m = load()
+        with Tmp() as t:
+            other = self.hold_lock(t.db)
+            try:
+                m.DB_LOCK_TIMEOUT_S = 0.2
+                start = time.monotonic()
+                with self.assertRaises(SystemExit) as cm:
+                    run(m, t, ['--date=2026-01-08'])
+                waited = time.monotonic() - start
+            finally:
+                other.execute('ROLLBACK'); other.close()
+            msg = cm.exception.code
+            self.assertIsInstance(msg, str)  # a message, not exit 0 and not an OperationalError traceback
+            self.assertIn('waypoint.db is locked', msg)
+            self.assertIn('another blizzard_pull', msg)
+            self.assertIn('rerun after it finishes', msg)
+            self.assertGreaterEqual(waited, 0.15)  # it did wait for the lock first
+            self.assertLess(waited, 5)            # the patched constant, not sqlite's default
+            self.assertEqual(count(t.db), 0)
+            con = sqlite3.connect(t.db)
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM characters").fetchone()[0], 1)
+            con.close()
+
+    def test_other_operational_errors_still_raise(self):
+        m = load()
+        with Tmp() as t:
+            with mock.patch.object(m, 'ensure_schema', side_effect=sqlite3.OperationalError('no such table: x')):
+                with self.assertRaises(sqlite3.OperationalError):
+                    run(m, t, ['--date=2026-01-09'])
+
 
 if __name__ == '__main__':
     unittest.main()

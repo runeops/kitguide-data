@@ -1,4 +1,4 @@
-"""T-004: the daily report's leather block, from the day's daily snapshot (v4 since T-007) and the us-111 prices file.
+"""T-004: the daily report's leather block, from the day's daily snapshot (v4, or a v3 day from before T-007) and the us-111 prices file.
 
     python3 -m waypoint.leather_prices --snapshot snapshots/D.json [--prices cache/ah/us-111-latest.json]
                                        [--tracked-items PATH] [--json]
@@ -27,7 +27,8 @@ import sys
 from datetime import date as _date
 
 from . import ah_prices, ah_writs, sv_characters, tracked_items
-from .schema_check import DAILY_FORMAT, DAILY_SCHEMA, DAILY_VERSION, SchemaError, validate_or_raise
+from .daily_compat import READ_SCHEMAS, read_schema
+from .schema_check import DAILY_FORMAT, SchemaError, validate_or_raise
 
 LEATHER_ID, HIDE_ID = 8170, 15407
 HIDE_NOTE = "Re-price before Leatherworking 270."
@@ -36,7 +37,7 @@ GUID_LABEL = "tracked character (by GUID)"
 
 
 class ReportError(ValueError):
-    """The snapshot is not a valid daily-snapshot document of this build's schema_version."""
+    """The snapshot is not a valid daily-snapshot document of a schema_version this build reads (3 or 4)."""
 
 
 def money(copper: int) -> str:
@@ -51,7 +52,7 @@ def _price_status(prices_doc, report_date):
     if prices_doc is None:
         return "unavailable", None, "us-111 prices unavailable: no prices file.", None
     ah_prices.check_doc(prices_doc)
-    as_of = sv_characters.ct_datetime(ah_writs.parse_as_of(prices_doc["as_of"]).timestamp())
+    as_of = sv_characters.ct_datetime(ah_prices.parse_as_of(prices_doc["as_of"]).timestamp())
     as_of_ct = as_of.strftime("%Y-%m-%d %H:%M CT")
     age = (_date.fromisoformat(report_date) - as_of.date()).days
     if age < 0:
@@ -76,12 +77,15 @@ def _price_bits(prices, item_id):
 
 
 def build(snapshot: dict, prices_doc: dict | None, tracked: dict) -> dict:
-    """snapshot: daily-snapshot v3; prices_doc: us-111 prices (or None); tracked: tracked-items config.
+    """snapshot: daily-snapshot v3 or v4 (validated against its own version's schema); prices_doc: us-111
+    prices (or None); tracked: tracked-items config.
     Raises ReportError (snapshot) or ah_prices.PricesError (prices: wrong house, bad file)."""
-    if not isinstance(snapshot, dict) or (snapshot.get("format"), snapshot.get("schema_version")) != (DAILY_FORMAT, DAILY_VERSION):
-        raise ReportError(f"snapshot is not {DAILY_FORMAT} schema_version {DAILY_VERSION}")
+    schema = read_schema(snapshot)
+    if schema is None:
+        raise ReportError(f"snapshot is not {DAILY_FORMAT} schema_version "
+                          f"{' or '.join(map(str, sorted(READ_SCHEMAS)))}")
     try:
-        validate_or_raise(snapshot, DAILY_SCHEMA)
+        validate_or_raise(snapshot, schema)
     except SchemaError as exc:
         raise ReportError(f"snapshot: {exc}") from None
     status, prices, footer, as_of_ct = _price_status(prices_doc, snapshot["date"])
@@ -136,7 +140,7 @@ def build(snapshot: dict, prices_doc: dict | None, tracked: dict) -> dict:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python3 -m waypoint.leather_prices",
                                  description="Rugged Leather banked count + us-111 prices for the daily report.")
-    ap.add_argument("--snapshot", required=True, help="snapshots/<date>.json (daily-snapshot v3)")
+    ap.add_argument("--snapshot", required=True, help="snapshots/<date>.json (daily-snapshot v3 or v4)")
     ap.add_argument("--prices", help="us-111 prices file (cache/ah/us-111-latest.json); omitted = price unavailable")
     ap.add_argument("--tracked-items", help="tracked-items config (default config/tracked_items.json)")
     ap.add_argument("--json", action="store_true", help="print the full result as JSON")

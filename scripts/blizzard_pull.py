@@ -65,6 +65,7 @@ SUBDOCS = ['equipment', 'statistics', 'specializations', 'professions', 'achieve
 GUILDMATE_SUBDOCS = ['professions', 'quests/completed']
 GUILDMATE_RAW_KEEP = frozenset({'profile.json', 'professions.json', 'attunement.json'})
 RETENTION_DAYS = 30
+DB_LOCK_TIMEOUT_S = 30  # wait this long for another writer (e.g. a second blizzard_pull) before giving up
 JOURNEY_SOURCE = 'journey-summary'
 # Legacy challenge achievements live under this category name in the static data
 # Forever's achievement root categories ARE the 6 Legacy challenge categories (65 at launch)
@@ -736,10 +737,18 @@ def main():
     if no_db:
         con = sqlite3.connect(f'file:{DB}?mode=ro', uri=True) if os.path.exists(DB) else None
     else:
-        con = sqlite3.connect(DB)
-        con.execute('PRAGMA foreign_keys=ON')
-        ensure_schema(con)
-        seeded = roster_seed.seed(con, nathan_roster, None, roster_defaults)
+        try:
+            con = sqlite3.connect(DB, timeout=DB_LOCK_TIMEOUT_S)
+            con.execute(f'PRAGMA busy_timeout={int(DB_LOCK_TIMEOUT_S * 1000)}')
+            con.execute('PRAGMA foreign_keys=ON')
+            ensure_schema(con)
+            seeded = roster_seed.seed(con, nathan_roster, None, roster_defaults)
+        except sqlite3.OperationalError as e:
+            if 'locked' not in str(e).lower():
+                raise
+            sys.exit(f'blizzard_pull: FAILED: {os.path.basename(DB)} is locked ({e}) after waiting '
+                     f'{DB_LOCK_TIMEOUT_S}s: another blizzard_pull (or another writer) holds it. '
+                     'Nothing pulled; rerun after it finishes.')
         if seeded:
             con.commit()
             print('seeded characters:', ', '.join(seeded))
