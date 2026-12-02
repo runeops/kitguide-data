@@ -117,6 +117,7 @@ FIELD_OR_SECTION = ("Models", "Test commands")
 HEADING = re.compile(r" {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*")
 FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
 TABLE_SEPARATOR = re.compile(r"\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?")
+LIST_MARKER = re.compile(r"^[-*+](?:[ \t]+|$)")  # a leading list marker, or a line that is only one
 BASE_VALUE = re.compile(rf"[`*]*({H})(?![0-9A-Za-z])")  # the Base SHA value must start with the SHA
 KITGUIDE_FIELD = r"KITGUIDE(?: sha256)?"               # display only, see kitguide_pin
 KITGUIDE_SHA = re.compile(r"(?:sha256\W{0,3}|^[`*]*)([0-9a-fA-F]{64})(?![0-9a-fA-F])", re.I)
@@ -313,14 +314,15 @@ def record_verdict(value) -> str | None:
     return VERDICTS[m["verdict"].lower()] if m else None
 
 
-def parse_review(repo: str, path: str, packet_base: str | None = None) -> tuple[Review, list[str]]:
+def parse_review(repo: str, path: str) -> tuple[Review, list[str]]:
     """Exact grammars by position; other body prose is never interpreted. The first
     non-empty line must be `reviewed: <base>..<candidate>` naming two commits in --repo,
     and no other line may be a `reviewed:` line. The last non-empty line must be the
     VERDICT_LINE footer, and no other line may fit that grammar. Without exactly one
     footer, the file counts as Request changes. A legacy review-<sha>.txt may omit the
-    header (no `reviewed:` line at all): its range is then <packet base>..<sha>; with a
-    header, the header's candidate must be the commit the name gives."""
+    header (no `reviewed:` line at all): only its candidate is known (the commit the name
+    gives); its base stays unset, never guessed, so it gets no range check and cannot
+    approve anything. With a header, the header's candidate must be the commit the name gives."""
     review, problems = Review(file=os.path.basename(path)), []
     legacy = LEGACY_NAME.fullmatch(review.file)
     review.legacy = bool(legacy)
@@ -335,10 +337,7 @@ def parse_review(repo: str, path: str, packet_base: str | None = None) -> tuple[
     base, cand = (resolve(repo, m[1]), resolve(repo, m[2])) if m else (None, None)
     extra = [ln for ln in lines[1:] if REVIEWED_ANY.fullmatch(ln)]
     if legacy and not any(REVIEWED_ANY.fullmatch(ln) for ln in lines):
-        if named and packet_base:
-            review.base_sha, review.candidate_sha = packet_base, named
-        elif named:
-            problems.append("a legacy review without a 'reviewed:' line needs a resolved packet base")
+        review.candidate_sha = named
     elif base and cand and not extra and (not legacy or cand == named):
         review.base_sha, review.candidate_sha = base, cand
     elif base and cand and not extra:
@@ -398,10 +397,12 @@ def packet_sections(lines: list[tuple[str, bool]]) -> dict[str, list[list[tuple[
 
 
 def content_lines(body: list[tuple[str, bool]]) -> list[str]:
-    """Stripped non-empty lines that are neither fence lines nor headings (a subsection
-    heading is not content of its parent; text inside a fence is)."""
+    """Stripped lines that are neither fence lines, headings (a subsection heading is not
+    content of its parent; text inside a fence is) nor empty once a leading list marker
+    (`-`, `*`, `+`) is dropped."""
     return [line.strip() for line, fenced in body
-            if line.strip() and not FENCE.fullmatch(line) and (fenced or not HEADING.fullmatch(line))]
+            if LIST_MARKER.sub("", line.strip()) and not FENCE.fullmatch(line)
+            and (fenced or not HEADING.fullmatch(line))]
 
 
 def has_content(body: list[tuple[str, bool]]) -> bool:
@@ -412,14 +413,14 @@ def section_value(body: list[tuple[str, bool]], name: str) -> str:
     """A field-or-section body as one value to compare with the field: content lines,
     a leading list marker or `Name:` dropped, joined by newlines."""
     pattern = field_pattern(re.escape(name))
-    return "\n".join(m[1] if (m := pattern.fullmatch(ln)) else re.sub(r"^[-*+][ \t]+", "", ln)
+    return "\n".join(m[1] if (m := pattern.fullmatch(ln)) else LIST_MARKER.sub("", ln)
                      for ln in content_lines(body))
 
 
 def table_data_rows(body: list[tuple[str, bool]]) -> int:
     """Data rows of the best unfenced pipe table: a `|` row, a `|---|` separator, then
     contiguous `|` rows with at least one non-empty cell."""
-    rows = [None if fenced else line.strip() for line, fenced in body]
+    rows = [None if fenced or HEADING.fullmatch(line) else line.strip() for line, fenced in body]
     best = 0
     for i in range(1, len(rows)):
         if rows[i] and "|" in rows[i] and TABLE_SEPARATOR.fullmatch(rows[i]) and rows[i - 1] and "|" in rows[i - 1]:
@@ -572,7 +573,7 @@ def review_state(st: State, slice_dir: str, repo: str) -> list[Refusal]:
             out.append(Refusal("REVIEW_UNPARSEABLE", f"{name}: same N as {numbers[int(m.group(1))]}"))
         else:
             numbers[int(m.group(1))] = name
-        review, problems = parse_review(repo, os.path.join(slice_dir, name), st.base_sha)
+        review, problems = parse_review(repo, os.path.join(slice_dir, name))
         st.reviews.append(review)
         out += [Refusal("REVIEW_UNPARSEABLE", f"{name}: {p}") for p in problems]
         if review.base_sha and review.candidate_sha:

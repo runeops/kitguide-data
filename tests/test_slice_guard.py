@@ -1097,6 +1097,12 @@ class PacketCompleteness(GuardTestCase):
         self.write_raw(self.packet().replace("Do the thing.\n", "### Notes\nDo the thing.\n"))
         self.assertOk(phase="write")
 
+    def test_bare_list_marker_is_not_content(self):
+        for marker in ("-", "- ", "*", "+", "  -"):
+            with self.subTest(marker=marker):
+                payload = self.assertIncomplete(self.packet().replace("Do the thing.\n", marker + "\n"), "Goal")
+                self.assertEqual(payload["state"]["packet_missing"], ["Goal"])
+
     def test_field_and_section_must_agree(self):
         self.write_raw(self.packet().replace("- Models: writer w effort high; reviewer r effort high\n",
                                              "- Models: writer A\n") + "\n## Models\nwriter B\n")
@@ -1153,6 +1159,13 @@ class PacketCompleteness(GuardTestCase):
         self.write_raw(self.packet().replace("|---|---|---|", "| :--- | :---: | ---: |"))
         self.assertOk(phase="write")
 
+    def test_heading_with_a_pipe_is_not_a_table_row(self):
+        rows = "| it holds | it breaks | a test |\n"
+        for new in ("### Notes | context\n", "```\n| a | b | c |\n```\n"):
+            with self.subTest(new=new):
+                payload = self.assertIncomplete(self.packet().replace(rows, new), "Invariant worksheet table data row")
+                self.assertEqual(payload["state"]["packet_missing"], ["Invariant worksheet table data row"])
+
     def test_worksheet_table_under_a_subsection_counts(self):
         self.write_raw(self.packet().replace("| Invariant |", "### Core\n\n| Invariant |"))
         self.assertOk(phase="write")
@@ -1205,12 +1218,13 @@ class LegacyReviews(GuardTestCase):
         self.f.save_record()
 
     def test_legacy_folder_ordered_by_candidate_depth(self):
-        self.legacy(self.f.cand, verdict="Approve", width=40)
-        self.legacy(self.first, width=7, header=True)
+        self.legacy(self.f.cand, verdict="Approve", width=40, header=True)
+        self.legacy(self.first, width=7)  # headerless: candidate from the name, base unknown
         self.ready_to_push()
         st = self.assertOk(phase="push")
         self.assertEqual([r["candidate_sha"] for r in st["reviews"]], [self.first, self.f.cand])
-        self.assertTrue(all(r["legacy"] and r["base_sha"] == self.f.base and r["range_ok"] for r in st["reviews"]))
+        self.assertEqual([(r["legacy"], r["base_sha"], r["range_ok"]) for r in st["reviews"]],
+                         [(True, None, False), (True, self.f.base, True)])
         self.assertEqual((st["review_scheme"], st["last_verdict"], st["approve_on_head"], st["restarts"]),
                          ("legacy", "Approve", True, 0))
 
@@ -1226,7 +1240,7 @@ class LegacyReviews(GuardTestCase):
         self.assertIn("PUSH_NOT_APPROVED", codes(self.f.run(phase="push")[1]))
 
     def test_two_legacy_reviews_of_head_must_both_approve(self):
-        self.legacy(self.f.cand, verdict="Approve", width=40)
+        self.legacy(self.f.cand, verdict="Approve", width=40, header=True)
         self.legacy(self.f.cand, verdict="Request changes", width=7)
         self.ready_to_push()
         for _ in range(2):  # whichever name sorts first, the Request changes is "last"
@@ -1252,7 +1266,8 @@ class LegacyReviews(GuardTestCase):
             "name names no commit": ("review-0000000.txt", "Verdict: Approve\n"),
             "header candidate is not the name": (f"review-{self.first[:7]}.txt",
                                                  f"reviewed: {self.f.base}..{self.f.cand}\nVerdict: Approve\n"),
-            "empty range (review of the base)": (f"review-{self.f.base[:7]}.txt", "Verdict: Approve\n"),
+            "empty range (review of the base)": (f"review-{self.f.base[:7]}.txt",
+                                                 f"reviewed: {self.f.base}..{self.f.base}\nVerdict: Approve\n"),
             "header not first": (f"review-{self.f.cand[:7]}.txt",
                                  f"Summary\nreviewed: {self.f.base}..{self.f.cand}\nVerdict: Approve\n"),
             "no verdict footer": (f"review-{self.f.cand[:7]}.txt", "Verdict: Approve\nthanks\n"),
@@ -1265,6 +1280,28 @@ class LegacyReviews(GuardTestCase):
                 self.ready_to_push()
                 payload = self.assertRefused("REVIEW_UNPARSEABLE", phase="push")
                 self.assertIn("PUSH_NOT_APPROVED", codes(payload))
+
+    def test_headerless_approve_of_head_does_not_approve_a_push(self):
+        self.legacy(self.f.cand, verdict="Approve")
+        self.ready_to_push()
+        self.f.record["reviewed_sha"] = None
+        self.f.save_record()
+        payload = self.assertRefused("PUSH_NOT_APPROVED", phase="push")
+        self.assertEqual(codes(payload), ["PUSH_NOT_APPROVED"])
+        self.assertEqual((payload["state"]["reviews"][0]["base_sha"], payload["state"]["reviews"][0]["candidate_sha"]),
+                         (None, self.f.cand))
+
+    def test_restart_from_a_headerless_legacy_candidate(self):
+        """The packet base moves to a candidate that has a headerless legacy review: that
+        review is not read as an empty <base>..<base> range (no base is guessed)."""
+        self.legacy(self.first, verdict="Approve")
+        self.f.base = self.first
+        self.f.write_packet(f"- Base SHA: {self.f.base}\n")
+        self.f.record["base_sha"] = self.f.base
+        self.legacy(self.f.cand, verdict="Approve", header=True)
+        self.ready_to_push()
+        st = self.assertOk(phase="push")
+        self.assertEqual((st["approve_on_head"], st["restarts"]), (True, 0))
 
     def test_name_fitting_neither_scheme_is_still_unparseable(self):
         self.legacy(self.f.cand, verdict="Approve")
