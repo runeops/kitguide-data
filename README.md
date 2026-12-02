@@ -1,13 +1,17 @@
-# Waypoint
+# Kitguide Data
 
-Private development repo for Waypoint, Nathan's World of Warcraft: Forever character coach. Advice and tracking only; it never plays the game.
+Part of [Kitguide](https://github.com/runeops/kitguide).
+
+This is Kitguide's data layer. It extracts read-only values from addon SavedVariables and the Blizzard API, writes snapshots and companion `latest.json`, and holds `contract/v1`. The app, the coach, and later the hub read from this layer rather than parsing SavedVariables a second time. Advice and tracking only; it never plays the game.
+
+End result: one data layer feeds every Kitguide module.
 
 The working agreement for any agent (Claude Code, Codex, or otherwise) is in [WAYPOINT.md](WAYPOINT.md). Read that first.
 
 ## Layout
 
 - `WAYPOINT.md` — model-agnostic spec, hard rules, data sources, report format
-- `scripts/blizzard_pull.py` — daily Blizzard Profile API pull; default targets are Nathan's roster in `config/tracked_characters.json` (`--tracked-characters PATH`) plus `owner='guildmate'` rows, and a DB run seeds missing roster characters (T-005). A 404 (under level 10 or hidden) is expected, not a failure
+- `scripts/blizzard_pull.py` — daily Blizzard Profile API pull; default targets are the roster in `config/tracked_characters.json` (`--tracked-characters PATH`) plus `owner='guildmate'` rows, and a DB run seeds missing roster characters (T-005). A 404 (under level 10 or hidden) is expected, not a failure
 - `waypoint/import_snapshot.py` — T-005: `python3 -m waypoint.import_snapshot --date YYYY-MM-DD` appends `snapshots/<date>.json` (v3) to `waypoint.db` as `pc-snapshot` rows (taken_at = latest `sources[].modified_ct`, else `<date> 00:00:00`; insert-only, skips rows already imported and warns if the file changed) after seeding missing roster characters from `config/tracked_characters.json` (`waypoint/roster.py`), all in one transaction
 - `scripts/write_snapshots.py` — one-shot SavedVariables snapshot import (23 Nov 2026); not a general tool
 - `routines/` — saved prompts for the daily report and the official news digest
@@ -17,8 +21,8 @@ The working agreement for any agent (Claude Code, Codex, or otherwise) is in [WA
 - `pc/` — read-only PC scan notes and the installed-addon list
 - `journey/timeline.md` — screenshot-journey highlights (OCR indexes are not in git)
 - `tests/` — offline unit tests for the scripts
-- `contract/v1/` — shared Addonwell / companion JSON schemas, seed catalog, and examples
-- `scripts/addonwell_export.py` — builds Addonwell plan proposals and install suggestions
+- `contract/v1/` — shared Kitguide App / companion JSON schemas, seed catalog, and examples
+- `scripts/addonwell_export.py` — builds Kitguide App plan proposals and install suggestions
 - `exchange/outbox/` — generated exchange files (gitignored; examples are committed)
 - `waypoint/` — daily report data snapshot (`python3 -m waypoint.daily_snapshot`), data-only SavedVariables reader; schema `contract/v1/daily-snapshot.schema.json`; output `snapshots/<date>.json` (gitignored)
 - `waypoint/ah_prices.py`, `waypoint/ah_writs.py` — T-002 item 2: `python3 -m waypoint.ah_prices --out cache/ah/us-111-latest.json` (forever-ah.com /v1, us-111 only, ~1 req/s), then `daily_snapshot --prices <file>` ranks writs by copper per Commerce Authority rep offline; schema `contract/v1/ah-prices.schema.json`; `cache/` is gitignored
@@ -31,7 +35,7 @@ The working agreement for any agent (Claude Code, Codex, or otherwise) is in [WA
 - `waypoint/lockouts.py` — T-009 raid lockout source probe: `python3 -m waypoint.lockouts --raw raw/blizzard-api/<date> [--db waypoint.db] [--reset-start "YYYY-MM-DD HH:MM"]` classifies each Nathan character's saved `encounters/raids` response offline (no network, no tokens) as `unavailable` (with a reason; Forever answers links-only today), `no_lockout`, or `locked`, and appends one `weekly_status` row per character (`item='raid_lockouts'`, insert-only). `--reset-start` must be a cited reset in CT and the pull must fall inside that week. Exit 2 = bad input or refused path, 3 = DB append failed. The companion export summarizes it as `weekly_items.lockouts` (`no_writer` / `unavailable` / `no_lockout` / `locked`); see `team/tickets/T-009-lockout-source-probe.md`
 - `dist-pc/` — read-only PC bundle of the same snapshot (`waypoint-pc.zip`, run command + sha256 in `dist-pc/README.md`); rebuild with `python3 scripts/build_pc_bundle.py`
 
-Live data (`waypoint.db`, `raw/`, `history/`) stays on the bot's box and is gitignored. Forever-Addon-Steward and Addonwell live on Nathan's PC; this repo only points at them.
+Live data (`waypoint.db`, `raw/`, `history/`) stays on the bot's box and is gitignored. Kitguide App and Forever-Addon-Steward live on the player's PC; this repo only points at them.
 
 ## Run the Blizzard pull
 
@@ -59,17 +63,17 @@ Output goes to `raw/blizzard-api/<date>/` (gitignored) and, unless `--no-db` is 
 Characters under level 10 return 404. That is expected on Forever.
 
 
-## Addonwell file exchange
+## Kitguide App file exchange
 
-Waypoint and Addonwell share a versioned file contract in `contract/v1/` (JSON Schemas for `waypoint-suggestions`, `feature-owner-map`, `feature-plan-proposals`, and `addon-checks`). See `contract/v1/README.md` for the rules, limits, and ambiguities resolved for the matching Addonwell import.
+Kitguide Data and Kitguide App share a versioned file contract in `contract/v1/` (JSON Schemas for `waypoint-suggestions`, `feature-owner-map`, `feature-plan-proposals`, and `addon-checks`). See `contract/v1/README.md` for the rules, limits, and ambiguities resolved for the matching Kitguide App import.
 
-Nathan exports his feature plan from Addonwell and drops the file where Waypoint can read it. Optionally, Waypoint may read Addonwell's local folder at `$env:LOCALAPPDATA\io.addonwell.desktop` (`C:\Users\<user>\AppData\Local\io.addonwell.desktop`) read-only (never a write, never credential files, never the WoW folder). Then:
+The player exports a feature plan from Kitguide App and drops the file where this repo can read it. Optionally, this repo may read the app's local folder at `$env:LOCALAPPDATA\io.addonwell.desktop` (`C:\Users\<user>\AppData\Local\io.addonwell.desktop`) read-only (never a write, never credential files, never the WoW folder). Then:
 
 ```bash
 python3 scripts/addonwell_export.py
 ```
 
-Output goes to `exchange/outbox/<date>/` on the bot's box (gitignored). Commit-worthy examples live in `contract/v1/examples/`. Nathan imports the proposal file in Addonwell and accepts items in the existing draft review. Suggested addons only open the normal Install flow. Installs stay his click. Waypoint never writes on the PC.
+Output goes to `exchange/outbox/<date>/` on the bot's box (gitignored). Commit-worthy examples live in `contract/v1/examples/`. The player imports the proposal file in Kitguide App and accepts items in the existing draft review. Suggested addons only open the normal Install flow. Installs stay the player's click. This repo never writes on the PC.
 
 Until a plan export exists, `expect_before` is null (new features). Real conflict checks start after the first export. Wayfarer / Emberkeep is seeded as a protected feature and is never proposed for change after that.
 
