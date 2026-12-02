@@ -913,9 +913,14 @@ class ManifestExclusionByPath(Base):
     def test_manifest_given_by_another_spelling_is_still_skipped(self):
         m = os.path.join(self.vendor, "vendor-set.json")
         shutil.copy(os.path.join(self.src, *MANIFEST.split("/")), m)
-        spelled = os.path.join(self.vendor, "examples", "..", "vendor-set.json")
-        code, p, _, _ = run("check", *self.src_args("--vendor-root", self.vendor, "--manifest", spelled, "--strict"))
-        self.assertEqual((code, p["extra"]), (0, []))
+        spelled = os.path.join(self.vendor, ".", "examples", "", "..", "vendor-set.json")
+        self.assertRefused(("check",) + self.src_args("--vendor-root", self.vendor, "--manifest", spelled),
+                           "'..'")  # fixup 4: a '..' segment is refused, never collapsed
+        for spelled in (os.path.join(self.vendor, ".", "vendor-set.json"), self.vendor + "//vendor-set.json"):
+            with self.subTest(spelled=spelled):
+                code, p, _, _ = run("check", *self.src_args("--vendor-root", self.vendor, "--manifest", spelled,
+                                                            "--strict"))
+                self.assertEqual((code, p["extra"]), (0, []))
 
 
 class RevModeGuarded(Base):
@@ -1585,6 +1590,536 @@ class EmptyArgumentsRefused(Base):
         self.assertEqual(run("check", *self.src_args())[0], 0)
         self.assertEqual(run("check", "--rev", "HEAD", "--repo", self.src)[0], 0)
         self.assertEqual(run("check", *self.src_args("--digest", self.expected_digest()))[0], 0)
+
+
+SCRIPT = os.path.join(ROOT, "scripts", "contract_digest.py")
+
+
+class InCwd(Base):
+    """Base for tests that run from a chosen current directory (restored afterwards)."""
+
+    def chdir(self, path):
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(path)
+
+    def init_repo(self, repo=None):
+        repo = repo or self.src
+        git(repo, "init", "-q", "-b", "main")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "contract")
+        return repo
+
+
+class WrongTreeArguments(InCwd):
+    """Fixup 4 / finding 1: a path argument is never normalised. `x/..` is refused (exit 2), and
+    every other spelling goes to the OS as given, so `file/.` is not silently the file."""
+
+    def test_dotdot_root_arguments_are_refused(self):
+        vendor = self.vendor_copy()
+        self.init_repo()
+        for cwd, argv, flag in (
+                (self.src, ("check", "--source-root", "KGD-absent/.."), "--source-root"),
+                (self.src, ("compute", "--source-root", "KGD-absent/../"), "--source-root"),
+                (self.src, ("check", "--rev", "HEAD", "--repo", "KGD-absent/.."), "--repo"),
+                (vendor, ("check", "--source-root", self.src, "--vendor-root", "KGD-absent/.."), "--vendor-root"),
+                (vendor, ("check", "--source-root", self.src, "--vendor-root", "KGD-absent/../.", "--strict"),
+                 "--vendor-root"),
+                (self.src, ("check", "--source-root", ".", "--manifest", "KGD-absent/../" + MANIFEST),
+                 "--manifest")):
+            with self.subTest(argv=argv):
+                self.chdir(cwd)
+                self.assertRefused(argv, f"{flag} ")
+                self.assertRefused(argv, "'..'")
+
+    def test_dotdot_through_a_symlink_is_refused(self):
+        other = os.path.join(self.tmp, "other", "inner")
+        os.makedirs(other)
+        os.symlink(other, os.path.join(self.src, "L"))  # L/.. is "other" for the OS, src textually
+        self.chdir(self.tmp)
+        self.assertRefused(("check", "--source-root", "src/L/.."), "'..'")
+        self.assertRefused(("check", "--source-root", os.path.join(self.src, "L", "..")), "'..'")
+
+    def test_leading_dotdot_is_refused_too(self):
+        self.chdir(os.path.join(self.src, "contract"))
+        self.assertRefused(("check", "--source-root", ".."), "'..'")
+
+    def test_manifest_spelled_as_a_directory_is_refused(self):
+        self.chdir(self.src)
+        for spelled in (MANIFEST + "/.", MANIFEST + "/", "./" + MANIFEST + "/."):
+            for cmd in ("compute", "check"):
+                with self.subTest(cmd=cmd, spelled=spelled):
+                    self.assertRefused((cmd, "--source-root", ".", "--manifest", spelled))
+
+    def test_update_through_a_directory_spelling_writes_nothing(self):
+        write_manifest(self.src, manifest_doc(ZERO))  # stale pin: update would write
+        before = snapshot(self.src)
+        self.chdir(self.src)
+        for spelled in (MANIFEST + "/.", MANIFEST + "/", "contract/v1/../vendor-set.json"):
+            with self.subTest(spelled=spelled):
+                self.assertRefused(("update", "--source-root", ".", "--manifest", spelled))
+        self.assertEqual(snapshot(self.src), before)
+
+    def test_ordinary_spellings_still_work(self):
+        vendor = self.vendor_copy()
+        self.chdir(self.tmp)
+        for argv in (("check", "--source-root", "src"), ("check", "--source-root", "src/"),
+                     ("check", "--source-root", "./src/."), ("check", "--source-root", self.src + "/"),
+                     ("check", "--source-root", "src", "--manifest", "./src/" + MANIFEST),
+                     ("check", "--source-root", "src", "--manifest", "src/./contract//vendor-set.json"),
+                     ("check", "--source-root", "src", "--vendor-root", "vendor/", "--strict")):
+            with self.subTest(argv=argv):
+                code, p, text, err = run(*argv)
+                self.assertEqual(code, 0, (text, err))
+        self.chdir(self.src)
+        self.assertEqual(run("check", "--source-root", ".")[0], 0)
+        self.assertEqual(run("check", "--source-root", "./")[0], 0)
+        self.assertEqual(vendor, os.path.join(self.tmp, "vendor"))
+
+
+class RepeatedOptions(Base):
+    """Fixup 4 / finding 2: an option given twice is a usage error (exit 2); argparse would keep
+    only the last value, so a bad first value would never be validated."""
+
+    def test_repeated_value_options_are_refused(self):
+        vendor = self.vendor_copy()
+        good = self.expected_digest()
+        for argv in (("check",) + self.src_args("--digest", "garbage", "--digest", good),
+                     ("check", "--source-root", os.path.join(self.tmp, "KGD-absent"), "--source-root", self.src),
+                     ("check", f"--source-root={self.tmp}", f"--source-root={self.src}"),
+                     ("check",) + self.src_args("--vendor-root", self.tmp, "--vendor-root", vendor),
+                     ("check",) + self.src_args("--manifest", self.tmp, "--manifest",
+                                                os.path.join(self.src, *MANIFEST.split("/"))),
+                     ("check", "--rev", "nope", "--rev", "HEAD", "--repo", self.src),
+                     ("check", "--rev", "HEAD", "--repo", self.tmp, "--repo", self.src)):
+            with self.subTest(argv=argv):
+                code, _, text, err = run(*argv)
+                self.assertEqual(code, 2, (text, err))
+                self.assertIn("more than once", err)
+
+    def test_repeated_switches_are_refused(self):
+        vendor = self.vendor_copy()
+        for argv in (("check",) + self.src_args("--vendor-root", vendor, "--strict", "--strict"),
+                     ("check",) + self.src_args("--json")):
+            with self.subTest(argv=argv):
+                code, _, text, err = run(*argv)  # run() adds --json: the second --json repeats it
+                self.assertEqual(code, 2, (text, err))
+                self.assertIn("more than once", err)
+
+    def test_single_options_still_work(self):
+        self.assertEqual(run("check", *self.src_args("--digest", self.expected_digest()))[0], 0)
+
+
+def subprocess_env():
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.pop("PYTHONWARNINGS", None)
+    return env
+
+
+@unittest.skipUnless(os.path.exists("/dev/full") and os.name == "posix", "needs /dev/full and POSIX fds")
+class OutputFailures(Base):
+    """Fixup 4 / finding 3: a report that cannot be written is exit 2 with a stderr message,
+    in a real process: stdout on /dev/full (fails only at flush), closed, or a pipe with no
+    reader. Never 0 with no report, never 120 from the interpreter's shutdown flush."""
+
+    def script(self, *argv, stdout=None, preexec=None):
+        proc = subprocess.run([sys.executable, "-B", SCRIPT, *argv], stdout=stdout, stderr=subprocess.PIPE,
+                              stdin=subprocess.DEVNULL, env=subprocess_env(), preexec_fn=preexec, timeout=120)
+        return proc.returncode, proc.stderr.decode("utf-8", "replace")
+
+    def to_dev_full(self, *argv):
+        with open("/dev/full", "wb") as full:
+            return self.script(*argv, stdout=full)
+
+    def assertReportFailed(self, code, err, *needles):
+        self.assertEqual(code, 2, err)
+        self.assertIn("REFUSED (exit 2)", err)
+        self.assertNotIn("Traceback", err)
+        self.assertNotIn("Exception ignored", err)
+        for n in needles:
+            self.assertIn(n, err)
+
+    def test_baseline_report_goes_to_stdout(self):
+        proc = subprocess.run([sys.executable, "-B", SCRIPT, "check", *self.src_args()], capture_output=True,
+                              env=subprocess_env(), timeout=120)
+        self.assertEqual((proc.returncode, proc.stderr), (0, b""))
+        self.assertIn(b"result ok (exit 0)", proc.stdout)
+
+    def test_dev_full(self):
+        for json_out in ((), ("--json",)):
+            for cmd in ("compute", "check"):
+                with self.subTest(cmd=cmd, json_out=json_out):
+                    self.assertReportFailed(*self.to_dev_full(cmd, *self.src_args(*json_out)), "report")
+
+    def test_dev_full_json_refusal(self):
+        code, err = self.to_dev_full("check", "--source-root", os.path.join(self.tmp, "KGD-absent"), "--json")
+        self.assertReportFailed(code, err, "does not exist")
+
+    def test_dev_full_after_update_says_the_manifest_was_written(self):
+        write_manifest(self.src, manifest_doc(ZERO))
+        for json_out in ((), ("--json",)):
+            with self.subTest(json_out=json_out):
+                write_manifest(self.src, manifest_doc(ZERO))
+                code, err = self.to_dev_full("update", *self.src_args(*json_out))
+                self.assertReportFailed(code, err, "was updated", self.expected_digest())
+                self.assertEqual(json.loads(read(self.src, MANIFEST))["digest"], self.expected_digest())
+
+    def test_stdout_closed(self):
+        for json_out in ((), ("--json",)):
+            with self.subTest(json_out=json_out):
+                code, err = self.script("check", *self.src_args(*json_out), preexec=lambda: os.close(1))
+                self.assertReportFailed(code, err, "stdout")
+
+    def test_pipe_with_no_reader(self):
+        for json_out in ((), ("--json",)):
+            with self.subTest(json_out=json_out):
+                r, w = os.pipe()
+                os.close(r)  # closed before the child starts: every write is EPIPE
+                try:
+                    code, err = self.script("check", *self.src_args(*json_out), stdout=w)
+                finally:
+                    os.close(w)
+                self.assertReportFailed(code, err, "report")
+
+    def test_stdout_none_in_process(self):
+        err = io.StringIO()
+        for json_out in ((), ("--json",)):
+            with self.subTest(json_out=json_out), mock.patch.object(sys, "stdout", None), \
+                    contextlib.redirect_stderr(err):
+                self.assertEqual(cd.main(["check", *self.src_args(*json_out)]), 2)
+        self.assertIn("REFUSED (exit 2)", err.getvalue())
+
+    def test_flush_failure_in_process(self):
+        class FailsOnFlush(io.StringIO):
+            def flush(self):
+                raise OSError(errno.ENOSPC, "No space left on device")
+        for json_out in ((), ("--json",)):
+            with self.subTest(json_out=json_out):
+                err = io.StringIO()
+                with contextlib.redirect_stdout(FailsOnFlush()), contextlib.redirect_stderr(err):
+                    self.assertEqual(cd.main(["check", *self.src_args(*json_out)]), 2)
+                self.assertIn("REFUSED (exit 2)", err.getvalue())
+
+
+class RealpathStrict(Base):
+    """Fixup 4 / finding 4: an lstat error inside os.path.realpath (stdlib) is a refusal; the
+    default strict=False would swallow it and the check would pass."""
+
+    def test_eio_on_an_ancestor_of_the_vendor_root(self):
+        vendor = self.vendor_copy()
+        self.assertEqual(run("check", *self.src_args("--vendor-root", vendor))[0], 0)
+        with mock.patch.object(os, "lstat", fail_for_path(os.lstat, self.tmp)):
+            self.assertRefused(("check",) + self.src_args("--vendor-root", vendor))
+            self.assertRefused(("check",) + self.src_args("--vendor-root", vendor, "--strict"))
+
+    def test_eio_on_an_ancestor_of_the_manifest(self):
+        vendor = self.vendor_copy()
+        mparent = os.path.join(self.tmp, "mparent")
+        m = write(os.path.join(mparent, "m"), "vendor-set.json", read(self.src, MANIFEST))
+        argv = ("check",) + self.src_args("--vendor-root", vendor, "--manifest", m)
+        self.assertEqual(run(*argv)[0], 0)
+        with mock.patch.object(os, "lstat", fail_for_path(os.lstat, mparent)):
+            self.assertRefused(argv)
+
+
+class UnicodeControls(Base):
+    """Fixup 4 / finding 5: C1 controls (U+0085 ...) and Unicode line/paragraph separators
+    (U+2028, U+2029) are refused in manifest paths and listed names, like C0 and DEL."""
+
+    BAD = ("\u0085", "\u0080", "\u009f", " ", " ")
+
+    def test_correctly_pinned_vendor_path_is_refused(self):
+        for ch in self.BAD:
+            with self.subTest(ch=hex(ord(ch))):
+                files = dict(FILES)
+                s = "contract/v1/alpha.schema.json"
+                files[s] = (f"alpha{ch}.schema.json",) + FILES[s][1:]
+                write_manifest(self.src, manifest_doc(self.expected_digest(files), files))
+                self.assertRefused(("check",) + self.src_args(), "control character")
+
+    def test_correctly_pinned_source_path_is_refused(self):
+        for ch in self.BAD:
+            with self.subTest(ch=hex(ord(ch))):
+                files = {k: v for k, v in FILES.items() if k != "contract/v1/examples/alpha.json"}
+                files[f"contract/v1/examples/al{ch}pha.json"] = FILES["contract/v1/examples/alpha.json"]
+                self.build_source(self.src, files)
+                self.assertRefused(("check",) + self.src_args(), "control character")
+
+    def test_listed_names_are_refused(self):
+        vendor = self.vendor_copy()
+        for ch in self.BAD:
+            with self.subTest(ch=hex(ord(ch))):
+                p = write(self.src, f"contract/v1/notes{ch}.md", b"x")
+                self.assertRefused(("check",) + self.src_args(), "control character")
+                os.remove(p)
+                p = write(vendor, f"extra{ch}.txt", b"x")
+                self.assertRefused(("check",) + self.src_args("--vendor-root", vendor), "control character")
+                os.remove(p)
+
+    def test_listed_names_in_a_commit_are_refused(self):
+        write(self.src, "contract/v1/notes .md", b"x")
+        git(self.src, "init", "-q", "-b", "main")
+        git(self.src, "add", "-A")
+        git(self.src, "commit", "-q", "-m", "odd name")
+        self.assertRefused(("check", "--rev", "HEAD", "--repo", self.src), "control character")
+
+    def test_ordinary_unicode_is_still_allowed(self):
+        files = dict(FILES)
+        s = "contract/v1/alpha.schema.json"
+        files[s] = ("alpha-é中.schema.json",) + FILES[s][1:]
+        write_manifest(self.src, manifest_doc(self.expected_digest(files), files))
+        self.assertEqual(run("check", *self.src_args())[0], 0)
+
+
+class GitOutputStrict(Base):
+    """Fixup 4 / finding 6: git output must have exactly the expected shape: ls-tree a sequence
+    of complete NUL-terminated records naming the requested path, rev-parse one object id and a
+    newline, cat-file exactly the blob listed (its object id is recomputed)."""
+
+    def setUp(self):
+        super().setUp()
+        git(self.src, "init", "-q", "-b", "main")
+        git(self.src, "add", "-A")
+        git(self.src, "commit", "-q", "-m", "contract")
+        self.argv = ("check", "--rev", "HEAD", "--repo", self.src)
+        self.assertEqual(run(*self.argv)[0], 0)
+
+    def rewriting(self, verb, fn, when=None):
+        real = subprocess.run
+
+        def fake(cmd, *a, **kw):
+            proc = real(cmd, *a, **kw)
+            if cmd[0] == "git" and cmd[3] == verb and (when is None or when(cmd)):
+                return subprocess.CompletedProcess(cmd, proc.returncode, fn(proc.stdout), proc.stderr)
+            return proc
+        return mock.patch.object(cd.subprocess, "run", fake)
+
+    def test_ls_tree_without_final_nul(self):
+        with self.rewriting("ls-tree", lambda out: out[:-1] if out.endswith(b"\0") else out):
+            self.assertRefused(self.argv)
+
+    def test_ls_tree_last_name_truncated(self):
+        def cut(out):
+            return out[:-2] + b"\0" if out.endswith(b"\0") else out
+        with self.rewriting("ls-tree", cut, when=lambda cmd: cmd[-1] == "contract/v1/alpha.schema.json"):
+            self.assertRefused(self.argv)
+        with self.rewriting("ls-tree", lambda out: out[:-2] if out.endswith(b"\0") else out,
+                            when=lambda cmd: cmd[-1] == "contract/v1/alpha.schema.json"):
+            self.assertRefused(self.argv)
+
+    def test_ls_tree_empty_record(self):
+        with self.rewriting("ls-tree", lambda out: out + b"\0" if out else out):
+            self.assertRefused(self.argv)
+
+    def test_ls_tree_names_another_path(self):
+        with self.rewriting("ls-tree", lambda out: out.replace(b"\tcontract/v1/alpha.schema.json\0",
+                                                               b"\tcontract/v1/alphA.schema.json\0"),
+                            when=lambda cmd: cmd[-1] == "contract/v1/alpha.schema.json" and "-r" not in cmd):
+            self.assertRefused(self.argv)
+
+    def test_ls_tree_duplicate_record(self):
+        with self.rewriting("ls-tree", lambda out: out * 2,
+                            when=lambda cmd: cmd[-1] == "contract/v1/alpha.schema.json"):
+            self.assertRefused(self.argv)
+
+    def test_rev_parse_without_newline(self):
+        with self.rewriting("rev-parse", lambda out: out.rstrip(b"\n")):
+            self.assertRefused(self.argv)
+
+    def test_rev_parse_with_extra_text(self):
+        with self.rewriting("rev-parse", lambda out: b" " + out):
+            self.assertRefused(self.argv)
+
+    def test_cat_file_same_length_other_bytes(self):
+        flip = lambda out: bytes([out[0] ^ 1]) + out[1:] if out else out  # noqa: E731
+        oid = git(self.src, "hash-object", "contract/v1/alpha.schema.json")
+        alpha = lambda cmd: cmd[-1] == oid  # noqa: E731  (not the manifest: that would fail to parse)
+        with self.rewriting("cat-file", flip, when=alpha):
+            self.assertRefused(self.argv, "object id")
+        vendor = self.vendor_copy()
+        with self.rewriting("cat-file", flip, when=alpha):
+            self.assertRefused(self.argv + ("--vendor-root", vendor), "object id")
+
+    def test_real_output_still_parses(self):
+        self.assertEqual(run(*self.argv)[0], 0)
+        self.assertEqual(run(*self.argv, "--vendor-root", self.vendor_copy(), "--strict")[0], 0)
+
+
+class ChangedWhileChecking(Base):
+    """Fixup 4 / finding 7: a file read OK that is gone from the later listing (or the reverse)
+    means the tree changed while it was being checked: refused, never ok."""
+
+    def deleting_after_read(self, target):
+        real = cd.read_file
+
+        def fake(path, what):
+            data = real(path, what)
+            if os.path.normpath(path) == os.path.normpath(target):
+                os.remove(path)
+            return data
+        return mock.patch.object(cd, "read_file", fake)
+
+    def test_vendor_file_deleted_after_read(self):
+        vendor = self.vendor_copy()
+        for strict in ((), ("--strict",)):
+            with self.subTest(strict=strict):
+                write(vendor, "examples/alpha.json", read(self.src, "contract/v1/examples/alpha.json"))
+                with self.deleting_after_read(os.path.join(vendor, "examples", "alpha.json")):
+                    self.assertRefused(("check",) + self.src_args("--vendor-root", vendor, *strict), "changed")
+
+    def test_vendor_file_appearing_after_a_missing_read(self):
+        vendor = self.vendor_copy()
+        target = os.path.join(vendor, "examples", "alpha.json")
+        data = read(vendor, "examples/alpha.json")
+        os.remove(target)
+        real = cd.DirTree.read
+
+        def fake(tree, rel, what=None):
+            out = real(tree, rel, what)
+            if tree.label == "vendor" and rel == "examples/alpha.json" and out is None:
+                write(vendor, rel, data)
+            return out
+        with mock.patch.object(cd.DirTree, "read", fake):
+            self.assertRefused(("check",) + self.src_args("--vendor-root", vendor), "changed")
+
+    def test_source_file_deleted_after_read(self):
+        with self.deleting_after_read(os.path.join(self.src, "contract", "v1", "alpha.schema.json")):
+            self.assertRefused(("check",) + self.src_args(), "changed")
+
+    def test_not_vendored_file_deleted_after_listing(self):
+        target = os.path.join(self.src, "contract", "v1", "beta.schema.json")
+        real = cd.DirTree.files
+
+        def fake(tree, top=""):
+            out = real(tree, top)
+            if top == "contract" and os.path.exists(target):
+                os.remove(target)
+            return out
+        with mock.patch.object(cd.DirTree, "files", fake):
+            self.assertRefused(("check",) + self.src_args(), "changed")
+
+
+class MissingSides(Base):
+    """Fixup 4 / finding 8: MISSING names the side (source, vendor or both); the digest is only
+    computed when both sides of every file were read."""
+
+    def setUp(self):
+        super().setUp()
+        self.vendor = self.vendor_copy()
+
+    def row(self, p, vendor):
+        return next(f for f in p["files"] if f["vendor"] == vendor)
+
+    def test_source_missing_vendor_present(self):
+        os.remove(os.path.join(self.src, "contract", "v1", "alpha.schema.json"))
+        code, p, _, _ = run("check", *self.src_args("--vendor-root", self.vendor))
+        self.assertEqual((code, self.row(p, "alpha.schema.json")["side"], p["digest"]), (1, "source", None))
+        self.assertIn("MISSING", self.problems(p))
+
+    def test_both_missing(self):
+        os.remove(os.path.join(self.src, "contract", "v1", "alpha.schema.json"))
+        os.remove(os.path.join(self.vendor, "alpha.schema.json"))
+        code, p, _, _ = run("check", *self.src_args("--vendor-root", self.vendor))
+        self.assertEqual((code, self.row(p, "alpha.schema.json")["side"], p["digest"]), (1, "both", None))
+        _, _, text, _ = run("check", *self.src_args("--vendor-root", self.vendor), json_out=False)
+        self.assertIn("source and vendor", text)
+
+    def test_vendor_missing(self):
+        os.remove(os.path.join(self.vendor, "alpha.schema.json"))
+        code, p, _, _ = run("check", *self.src_args("--vendor-root", self.vendor))
+        self.assertEqual((code, self.row(p, "alpha.schema.json")["side"], p["digest"]), (1, "vendor", None))
+
+    def test_update_never_pins_with_a_missing_file(self):
+        write_manifest(self.src, manifest_doc(ZERO))
+        os.remove(os.path.join(self.src, "contract", "v1", "alpha.schema.json"))
+        before = read(self.src, MANIFEST)
+        code, p, _, _ = run("update", *self.src_args())
+        self.assertEqual((code, p["digest"], p["updated"]), (1, None, False))
+        self.assertEqual(read(self.src, MANIFEST), before)
+
+
+class UpdateRace(Base):
+    """Fixup 4 / finding 9: a manifest changed between update's re-read and its os.replace
+    (different identity: device, inode, size or mtime) is never overwritten: exit 2, nothing
+    written, temp removed."""
+
+    def setUp(self):
+        super().setUp()
+        write_manifest(self.src, manifest_doc(ZERO))
+        self.m = os.path.join(self.src, *MANIFEST.split("/"))
+        self.dir = os.path.dirname(self.m)
+        self.names = sorted(os.listdir(self.dir))
+
+    def racing_fsync(self, change):
+        real, done = os.fsync, []
+
+        def fake(fd):
+            if not done:  # the temp file's fsync: after the re-read, before os.replace
+                done.append(True)
+                change()
+            return real(fd)
+        return mock.patch.object(cd.os, "fsync", fake)
+
+    def test_rewritten_in_place(self):
+        concurrent = read(self.src, MANIFEST).replace(b"synthetic", b"concurrent edit of the")
+        with self.racing_fsync(lambda: write(self.src, MANIFEST, concurrent)):
+            self.assertRefused(("update",) + self.src_args(), "changed")
+        self.assertEqual((read(self.src, MANIFEST), sorted(os.listdir(self.dir))), (concurrent, self.names))
+
+    def test_replaced_by_another_file_of_the_same_size(self):
+        concurrent = read(self.src, MANIFEST).replace(b"synthetic", b"SYNTHETIC")
+
+        def swap():
+            other = write(self.tmp, "other.json", concurrent)
+            os.replace(other, self.m)
+        with self.racing_fsync(swap):
+            self.assertRefused(("update",) + self.src_args(), "changed")
+        self.assertEqual((read(self.src, MANIFEST), sorted(os.listdir(self.dir))), (concurrent, self.names))
+
+    def test_unchanged_manifest_is_still_updated(self):
+        self.assertEqual(run("update", *self.src_args())[0], 0)
+        self.assertEqual(json.loads(read(self.src, MANIFEST))["digest"], self.expected_digest())
+
+
+class GitEnvironment(Base):
+    """Fixup 4 / finding 10: git runs with GIT_NO_LAZY_FETCH=1 and GIT_TERMINAL_PROMPT=0 after
+    every caller GIT_* variable is removed, so a partial clone never fetches (or writes) objects."""
+
+    def setUp(self):
+        super().setUp()
+        git(self.src, "init", "-q", "-b", "main")
+        git(self.src, "add", "-A")
+        git(self.src, "commit", "-q", "-m", "contract")
+
+    def test_environment_passed_to_git(self):
+        seen, real = [], subprocess.run
+
+        def spy(cmd, *a, **kw):
+            seen.append(kw.get("env"))
+            return real(cmd, *a, **kw)
+        caller = {"GIT_DIR": os.path.join(self.tmp, "nowhere"), "GIT_NO_LAZY_FETCH": "0",
+                  "GIT_TERMINAL_PROMPT": "1", "GIT_CONFIG_PARAMETERS": "'core.bare'='true'"}
+        with mock.patch.dict(os.environ, caller), mock.patch.object(cd.subprocess, "run", spy):
+            self.assertEqual(run("check", "--rev", "HEAD", "--repo", self.src)[0], 0)
+        self.assertTrue(seen)
+        for env in seen:
+            self.assertEqual((env.get("GIT_NO_LAZY_FETCH"), env.get("GIT_TERMINAL_PROMPT")), ("1", "0"))
+            self.assertNotIn("GIT_DIR", env)
+            self.assertNotIn("GIT_CONFIG_PARAMETERS", env)
+
+    def test_partial_clone_does_not_lazy_fetch(self):
+        version = git(self.src, "--version").split()[2]
+        if tuple(int(x) for x in version.split(".")[:2] if x.isdigit()) < (2, 44):
+            self.skipTest(f"git {version} does not honour GIT_NO_LAZY_FETCH")
+        git(self.src, "config", "uploadpack.allowFilter", "true")
+        clone = os.path.join(self.tmp, "clone")
+        git(self.tmp, "clone", "-q", "--no-checkout", "--filter=blob:none", "file://" + self.src, clone)
+
+        def objects():
+            return sorted(os.path.relpath(os.path.join(d, f), clone) for d, _, fs in
+                          os.walk(os.path.join(clone, ".git", "objects")) for f in fs)
+        before = objects()
+        self.assertRefused(("check", "--rev", "HEAD", "--repo", clone))
+        self.assertEqual(objects(), before)  # nothing fetched, nothing written
 
 
 class RealRepo(unittest.TestCase):
