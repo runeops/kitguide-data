@@ -81,6 +81,8 @@ Offline, no network, no secrets, never touches the live `waypoint.db`:
 python3 -m unittest discover -s tests
 ```
 
+CI (`.github/workflows/tests.yml`) runs the same suite on Ubuntu with Python 3.12 for every push and PR to `build/integration` and `main`; see the repo's Actions tab or the PR checks.
+
 Contract tests also use the `jsonschema` package when it is installed (`pip install jsonschema`). They still run without it, using the built-in validator in `scripts/addonwell_export.py`.
 
 On the box, run the suite with the test venv so the schema tests run instead of skipping (the system Python is PEP 668 managed):

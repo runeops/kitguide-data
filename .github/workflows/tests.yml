@@ -1,0 +1,31 @@
+name: tests
+
+on:
+  push:
+    branches: [build/integration, main]
+  pull_request:
+    branches: [build/integration, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# github.ref differs for push (refs/heads/...) and PR (refs/pull/N/merge) runs,
+# so a PR run never cancels a branch push run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unittest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      # Stdlib only: no pip install, no cache.
+      - run: python -B -m unittest discover -s tests
