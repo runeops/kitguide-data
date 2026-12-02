@@ -2,7 +2,7 @@
 
 Written Tue Dec 1, 2026, about 11:50 PM CT; revised after the Kitguide Lead ruling of 2026-12-01 23:52 CT (hereafter **ruling**). Nothing here is started. A rule attributed to Nathan is a **Nathan rule as relayed by Kitguide Lead**; I have not seen Nathan's own words.
 
-**Activation gate:** Nathan waived the rename/G0 start gate for this lane on 2026-12-02 1:56 AM CT (card): create private `runeops/kitguide-hub` and start H-00 now. G0 remains the signed-updater product gate (KG §9). OPEN-4 is settled (**ruling** #8): own repo `runeops/kitguide-hub`, no `hub/` folder in the app repo. KITGUIDE v0.7 §5 and §10 record `runeops/kitguide-hub` as the planned Worker repo; the Discord bot lives there under `discord/`, not in its own repo. Cites: **KG** = `docs/KITGUIDE.md` v0.7, **GH** = `2026-11-30-guild-hub/`, **DP** = dev plan, **MOD** = this folder's MODULE.md (rule numbers).
+**Activation gate:** waived and used. Nathan pre-authorized creating `runeops/kitguide-hub` at 1:18 AM CT and waived the rename/G0 start gate on the 1:56 AM CT card. At 2:02 AM CT he delegated Kitguide decisions to Lead, who chose private. The private repo exists: main `6d71946`, integration branch `build/integration`. G0 remains the signed-updater product gate (KG §9). OPEN-4 is settled (**ruling** #8): own repo `runeops/kitguide-hub`, no `hub/` folder in the app repo. The Discord bot lives there under `discord/`, not in its own repo. Other Hub choices Lead decided at 2:05 AM CT: `docs/lanes/hub/RULINGS-2026-12-02.md`. Cites: **KG** = `docs/KITGUIDE.md` v0.7, **GH** = `2026-11-30-guild-hub/`, **DP** = dev plan, **MOD** = this folder's MODULE.md (rule numbers), **RULINGS** = `docs/lanes/hub/RULINGS-2026-12-02.md`.
 
 **G1 (KG §9):** 3 volunteers explain the preview; forget verified in under 24 h with the 7-day window disclosed, removing the raw Discord ID and any linked-role connection, and disclosing that Kitguide cannot recall copies already posted to Discord; a cross-tenant read fails; one non-Nathan pack install; hosting $0. Hub-lane share: the 2nd, 3rd and 5th clauses, plus serving what the 1st needs. Pack install is an open G1 criterion the lead is taking to Nathan; this lane adds no pack endpoint in G1 (**ruling** #5). Hub v0 also needs three named volunteers (D-012).
 
@@ -10,7 +10,7 @@ Written Tue Dec 1, 2026, about 11:50 PM CT; revised after the Kitguide Lead ruli
 
 Packet first (goal, acceptance, files claimed, invariant worksheet, base SHA, pinned model ids, budgets, test commands, forbidden paths, KITGUIDE SHA). Own worktree and branch. `claude-opus-5-5` (high) writes; `gpt-6-sol` (high), read-only, reviews the exact `base..candidate` SHA; any edit voids review and tests. The full suite must pass. CI runs from one PR per slice and must be green on that SHA.
 
-**Landing is standing, not per slice** (Nathan rule as relayed by Kitguide Lead; **ruling** #6): a slice auto-lands fast-forward only (never force-push) once the SHA-bound `gpt-6-sol` review approves, the full suite passes and CI is green. If the integration-branch base moved, rebase, rerun CI and get a fresh review on the new SHA before landing. Only merges to `main` and releases need Nathan. The integration branch name is still Nathan's choice; until he picks, plan on `build/main-candidate` (**ruling** #6).
+**Landing is standing, not per slice** (Nathan rule as relayed by Kitguide Lead; **ruling** #6): a slice auto-lands fast-forward only (never force-push) once the SHA-bound `gpt-6-sol` review approves, the full suite passes and CI is green. If the integration-branch base moved, rebase, rerun CI and get a fresh review on the new SHA before landing. Only merges to `main` and releases need Nathan. The integration branch is `build/integration` (created with the repo; **RULINGS** already-settled).
 
 Churn per D-015 (amended 2026-12-02 1:49 AM CT): no cap on review passes; Low/Medium findings are fixed with a sibling audit and re-reviewed until Approve; stop and ask Nathan only for High or security findings, a hard-rule change, a release, or spend over budget; Lead decides product calls that follow approved decisions and reports them in the landing ping; a finding recurring twice means split or re-plan. Fable/Astra trigger (**ruling** #6, and D-015): a 3rd request-changes, a 2nd failed fix, or a recurring CI failure. Then post the exact prompts in chat, run Fable (`claude --model fable`) and Astra (`codex -m gpt-6.2-astra`) at high effort without waiting, and verify their claims.
 
@@ -39,10 +39,10 @@ One-line stage pings (D-017). Handoff names every KG hard rule and D-number touc
 D-005 allows 2 disjoint parallel slices only before G0; after, lanes run parallel and landing is serial. Inside this lane I plan one slice at a time, H-09 being the only candidate for overlap.
 
 ### H-00 Preflight (no code)
-Goal: nothing starts on a guess. Acceptance: Nathan's 2026-12-02 1:56 AM CT waiver of the rename/G0 start gate; the private repo exists (this lane may create it); remaining open items below have answers or defaults; settled **ruling** items are recorded; packet template copied. Planning copies in `docs/lanes/hub/` and KITGUIDE v0.7 are binding. G0 remains the signed-updater product gate and is not a start blocker.
+Goal: nothing starts on a guess. Acceptance: the private repo exists (`runeops/kitguide-hub` main `6d71946`, `build/integration`); remaining items below have answers, defaults, or a pointer to `docs/lanes/hub/RULINGS-2026-12-02.md`; settled **ruling** items are recorded; packet template copied. Planning copies in `docs/lanes/hub/` and KITGUIDE v0.7 are binding. G0 remains the signed-updater product gate and is not a start blocker.
 
 ### H-01 Scaffold + CI
-Adds the layout in REPO-SKELETON.md as empty modules with one health route, `AGENTS.md`/`CLAUDE.md`, vendored KITGUIDE, `ci.yml`. Acceptance: CI green from a PR on a clean clone with no secrets and no Cloudflare account; secret-scan script catches a planted fake key (fixture test); `wrangler.jsonc` has no account or database id; `check-bindings` fails if any binding other than the two D1s (`members`, `forget_log`) appears; CI has no deploy step; typecheck, lint, test commands documented in MODULE.md; the default integration branch in docs and CI is `build/main-candidate` until Nathan picks another (**ruling** #6). Depends on: the private repo existing (this lane may create it, per the 2026-12-02 1:56 AM CT waiver).
+Adds the layout in REPO-SKELETON.md as empty modules with one health route, `AGENTS.md`/`CLAUDE.md`, vendored KITGUIDE, `ci.yml`. Acceptance: CI green from a PR on a clean clone with no secrets and no Cloudflare account; secret-scan script catches a planted fake key (fixture test); `wrangler.jsonc` has no account or database id; `check-bindings` fails if any binding other than the two D1s (`members`, `forget_log`) appears; CI has no deploy step; typecheck, lint, test commands documented in MODULE.md; the default integration branch in docs and CI is `build/integration`. Depends on: the private repo, which exists at main `6d71946`.
 
 ### H-02 Formats, catalog, family refusal (paired with App)
 `formats/guildhub/v1`: catalog with only `addons.inventory` (D-013: matrix from addon files only; family keys, version tokens, managed flag; GH neutral/fable §4.1), generated envelope schema, fixtures, digests. Acceptance:
@@ -73,7 +73,7 @@ Paths: "Leave and forget me", officer removes a member (GH neutral/fable §3.6; 
 - Privacy text discloses that Kitguide cannot recall copies already posted to Discord (board posts or DMs).
 - A stale upload from the old device after forget is refused; another member's reads show nothing of the member.
 - **Restore-then-replay proof (required):** take a snapshot of the member D1, perform a forget, then restore the member D1 to the pre-forget snapshot (local stand-in for Time Travel; *verify* whether local D1 emulation exposes Time Travel, otherwise use a file snapshot of the member DB only). Replay the forget log. Assert the forgotten rows are again absent and the verifier is clean. A control case without replay must fail (rows reappear), so the test is actually exercising replay.
-- The privacy text asserts the Time Travel window (string test against `privacy-note.md` and the page). The runbook forbids Time-Travel-restoring `forget_log`, requires replay before reopening after any member-D1 restore, and describes fallback to Nathan's signed export if `forget_log` itself is damaged. The restore *policy* (whether a restore is allowed at all) stays on Nathan's list.
+- The privacy text asserts the Time Travel window (string test against `privacy-note.md` and the page). The runbook forbids Time-Travel-restoring `forget_log`, requires replay before reopening after any member-D1 restore, and describes fallback to Nathan's signed export if `forget_log` itself is damaged. The restore policy is **RULINGS** ruling 5: Nathan may restore the member D1 only; never Time-Travel-restore `forget_log`; replay and verify before reopen.
 - Time bound: purge is immediate on the request path; the scheduled expiry purge (cron, 5 allowed on Free) completes under 24 h; a test with an injected clock proves a 30-day-old row is purged (or whatever retention Nathan picks).
 - **Live verification** (the G1 clause) is a manual step in H-11 with a test member, recorded in the slice record.
 Depends on: App lane (Leave/forget UI, receipt display).
@@ -103,41 +103,45 @@ Pack install is an open G1 criterion the lead is taking to Nathan; this rehearsa
 
 ## Nathan items, as choices
 
-Settled items removed from this list (**ruling**, plus 2026-12-02 1:56 AM CT): landing is standing (not a choice); OPEN-4 repo shape; tenant meaning; consent-page scope (informational + OAuth callback, no data browsing); no coach export; no pack storage in G1 (the pack-install G1 clause is with the lead); Time Travel is disclosed and a forget log with restore-then-replay is required (the restore *policy* remains below); create private `runeops/kitguide-hub` now (Nathan's 1:56 AM CT card; this lane may create it).
+Settled items removed from this list (**ruling**, plus 2026-12-02 1:18 AM–2:05 AM CT): landing is standing (not a choice); OPEN-4 repo shape; tenant meaning; consent-page scope (informational + OAuth callback, no data browsing, with D-025 disclosures in **RULINGS** ruling 4); no coach export; no pack storage in G1 (G1 pack-install is an App-lane event, **RULINGS** ruling 6); Time Travel is disclosed and a forget log with restore-then-replay is required, and the restore policy is **RULINGS** ruling 5; private `runeops/kitguide-hub` exists (main `6d71946`, `build/integration`). Other Hub choices Lead decided at 2:05 AM CT are in `docs/lanes/hub/RULINGS-2026-12-02.md`.
 
-1. Settled 2026-12-02 1:56 AM CT: create `runeops/kitguide-hub` now, private. This lane may create it. (CI cost / the $12 pool figure is from DP and not re-verified; not a start blocker.)
+1. Decided: private `runeops/kitguide-hub` exists (main `6d71946`, integration branch `build/integration`). Nathan pre-authorized creating it at 1:18 AM CT and waived the rename/G0 start gate at 1:56 AM CT; at 2:02 AM CT he delegated Kitguide decisions to Lead, who chose private. (CI cost / the $12 pool figure is from DP and not re-verified; not a start blocker.)
 2. Cloudflare account + both D1s + secrets + every deploy: Nathan only. When: H-11 only.
 3. Discord application registration (client id/secret): Nathan only. When: H-11.
-4. Auth for v0: A) Discord `identify` + invite + device key (KG §4, recommended by merge) / B) Cloudflare Access service token per member (neutral Fable's v0 pick, lost 3-1 in merge).
-5. Offline signing key for kill-switch config: A) reuse the updater key (D-018) / B) a second offline key.
-6. Retention: A) 30 days from last heartbeat (neutral Fable §4.3) / B) 24 h from observation (Astra's in-memory pilot).
-7. Upload throttle: A) 15 min (neutral Fable) / B) 10 min (swapped Fable).
-8. Tokens: A) vendored copy with digest check / B) wait for a shared package.
-9. Integration branch name in the new repo: plan on `build/main-candidate` until he picks (**ruling** #6). `main` stays Nathan-only.
-10. Time Travel restore *policy* (**ruling** #1; the forget log and replay are already required, not a choice): A) never restore, still disclose the 7-day window and keep the log so a mistaken restore can be repaired / B) restore allowed only with Nathan, then mandatory replay from `forget_log` (or his signed export) and a clean verifier before reopen.
+4. Decided (**RULINGS** ruling 1): Discord `identify` + officer invite + per-device key. Cloudflare Access is not required for v0 member auth.
+5. Decided (**RULINGS** ruling 2): a second offline kill-switch key, held by Nathan, distinct from the D-018 updater key. An unsigned server-side freeze stays available for emergencies.
+6. Decided (**RULINGS** ruling 3): member section rows expire 30 days after the last successful upload or heartbeat.
+7. Decided (**RULINGS** ruling 3): one upload per member per 15 minutes.
+8. Decided (**RULINGS** ruling 8): vendor a copy of the app `tokens.css` with a digest check; no shared package in G1.
+9. Decided: the integration branch is `build/integration` (repo already created on it). `main` stays Nathan-only.
+10. Decided (**RULINGS** ruling 5): Nathan may restore the member D1 only; never Time-Travel-restore `forget_log`; after a restore, replay forgets and reopen only when the verifier is clean.
 
 ## Open questions and conflicts
 
 **Settled (per Kitguide Lead ruling 2026-12-01 23:52 CT)**
 - **Q4. Hub page scope.** Informational plus the OAuth callback. No data browsing. Exact-JSON preview stays in the app.
 - **Q6. "Tenant".** Guild scoping plus member isolation, nothing heavier.
-- **Q8 / Q11 design.** Disclose Time Travel, and design the forget log so a restore is always followed by replaying forgets. H-07 must prove restore-then-replay. The restore policy itself stays on Nathan's list (item 10).
-- **Q12. Pack storage.** None in G1. Pack install remains an open G1 criterion the lead is taking to Nathan.
+- **Q8 / Q11 design.** Disclose Time Travel, and design the forget log so a restore is always followed by replaying forgets. H-07 must prove restore-then-replay. Restore policy is **RULINGS** ruling 5 (item 10, decided).
+- **Q12. Pack storage.** None in G1. G1 pack-install is an App-lane event (**RULINGS** ruling 6); Hub adds no pack endpoint.
 - **Q14. Coach export.** Follow KITGUIDE: no coach-export endpoint.
-- **Q17. Landing.** Standing, not per slice (Nathan rule as relayed by Kitguide Lead). Auto-land fast-forward on the integration branch once review, full suite and CI are green. Only `main` and releases need Nathan. Plan on `build/main-candidate` until Nathan names the branch.
+- **Q17. Landing.** Standing, not per slice. Auto-land fast-forward on `build/integration` once review, full suite and CI are green. Only `main` and releases need Nathan.
 - **OPEN-4 wording.** Settled as own repo `runeops/kitguide-hub`, no `hub/` folder in kitguide-app. KITGUIDE §5 and §10 record that, and place the Discord bot under `discord/` in kitguide-hub.
-- **Q5. Repo visibility.** Private, per Nathan's 2026-12-02 1:56 AM CT card (create private `runeops/kitguide-hub` now). The $12 pool / CI cost figure is from DP and not re-verified; it is not a start blocker.
+- **Q5. Repo visibility.** Decided: private. Nathan pre-authorized creating `runeops/kitguide-hub` at 1:18 AM CT; at 2:02 AM CT he delegated Kitguide decisions to Lead, who chose private; the repo exists at main `6d71946` with integration branch `build/integration`. The $12 pool / CI cost figure is from DP and not re-verified; it is not a start blocker.
+
+**Settled 2026-12-02 2:05 AM CT (see `docs/lanes/hub/RULINGS-2026-12-02.md`)**
+- **Q1.** Vendored `docs/KITGUIDE.md` with a SHA pin check; re-pinning is a rails slice.
+- **Q2.** This repo is the source of truth for `guildhub-*`; the app vendors it, reader first.
+- **Q3 / item 8.** Vendor a copy of the app `tokens.css` with a digest check; no shared package in G1.
+- **Q7 / items 6–7.** 30-day expiry from last successful upload or heartbeat; one upload per member per 15 minutes.
+- **Q9 / item 4.** Discord `identify` + officer invite + per-device key; Cloudflare Access not required for v0.
+- **Q10 / item 5.** A second offline kill-switch key, held by Nathan; unsigned server-side freeze for emergencies.
+- **Q13.** "No pull" means no collection from other PCs or Blizzard; serving opted-in uploads is not a pull.
+- **Q15.** No guild roster in G1, and no Blizzard or Waypoint roster pull. Claims rely on officer invite and approval until a later ruling.
+- **Q16.** Do not replace master-list line 244. Account sync stays forbidden. Accepted KITGUIDE (D-011, D-013, D-025, D-027, §2, §6) is enough for G1 catalog-limited, consented sharing.
 
 **Still open**
-- **Q1. KITGUIDE in a second repo.** AGENTS.draft says "read `docs/KITGUIDE.md`" at each repo root. KITGUIDE now lives in `runeops/kitguide-data` at `docs/KITGUIDE.md` (KG §10, landed 2026-12-02). A hub or app repo still needs a pinned read-only copy or a pointer; D-021 does not yet say how a copy stays in step.
-- **Q2. Where `guildhub-*` is the source of truth** is unstated. KG §6 names `runeops/kitguide-data/contract/` for exchange formats only. I assumed this repo (`formats/guildhub/`), vendored by the app, and not in the Waypoint contract folder.
-- **Q3. tokens.css is in the app repo** (`tools/desktop/src/tokens.css`, module-app.stub) and KG §4.1 says extract a shared package only when a second consumer exists. The hub page is that consumer. I assume a vendored copy with a digest (Nathan item 8).
-- **Q7. Retention** differs between runs (30 days vs 24 h); KG is silent. Nathan item 6.
-- **Q9. Auth is "not separately locked"** (KG §4), while neutral Fable picked Access service tokens and swapped Fable puts admin routes behind Cloudflare Access (free for 50 users, per GH). Admin and officer approval has no designed path without Access. Nathan item 4.
-- **Q10. Kill-switch signing key** is unspecified. D-018 says the updater key is offline with Nathan; reuse or a second key is open. An offline-signed config means every kill needs Nathan. Server-side freeze (no signature) covers the emergency. Nathan item 5.
-- **Q13. "Read" vs "no pull".** KG §2: "No pull of other players' data. Sharing is push." The hub's read route serves members' opted-in data to other members. I read "no pull" as no collection from other PCs or Blizzard, not as no guild view. Not in the lead's rulings; still needs confirmation.
-- **Q15. Roster data.** neutral Fable §3.2 has Waypoint push a names-only guild roster to the hub for claim checks. That is Blizzard API data; KG §3.6 requires refresh or deletion within 30 days. Out of the first slices; claims would rely on officer approval only until decided.
-- **Q16. Rule-change gate.** D-025 (Accepted 2026-12-02) is the approved rule change for Discord identity and opt-in contact. Raw SavedVariables still never leave the player machine. H-11 may use synthetic test members for isolation and forget proofs.
+- **OPEN-8.** Manage Roles stays unverified. Do not request or rely on it for H-12 or the first proving slice; verify before H-13.
+- Naming the three G1 volunteers (D-012) stays with Nathan. Cloudflare account, both D1s, secrets and every live deploy stay Nathan-run (H-11; items 2–3).
 
 **Unchanged notes**
 - **Rename.** Nothing in this lane's paths depends on the old name, except `tokens.css` and `guildhub-*` naming. No "WoW", "Warcraft" or "Forever" in any hub repo name, domain, worker name or `workers.dev` subdomain (KG §1; the page may carry the "companion for World of Warcraft: Forever®" line plus the not-affiliated notice only in the form KG §1 allows).
