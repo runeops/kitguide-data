@@ -1,31 +1,38 @@
 #!/usr/bin/env python3
-"""Slice guard. KG-02a: enforce D-015 (the churn budget) from a slice's own files, so an
-orchestrator cannot keep a churning slice going on self-report. KG-02b: compute the
-slice's git state, compare record.json SHAs and the last review with it, and gate pushes.
-KG-02c: require a complete packet, accept legacy review-<sha>.txt names, diagnose at the
-second restart, and fail closed on unreadable or repo-linked inputs.
+"""Slice guard. KG-02a/KG-02d: enforce D-015 (amended 2026-12-02) from a slice's own
+files. KG-02b: compute the slice's git state, compare record.json SHAs and the last
+review with it, and gate pushes. KG-02c: require a complete packet, accept legacy
+review-<sha>.txt names, diagnose at the second restart, and fail closed on unreadable
+or repo-linked inputs.
 
     python3 scripts/slice_guard.py check|state --slice-dir DIR --repo WORKTREE
         --phase write|review|fixup|push [--now ISO-with-offset] [--json]
 
-`check` writes guard-state.json (and hard-stop-card.json on a hard stop) in the slice
-dir; `state` evaluates exactly the same and writes nothing. D-015: 3 Request changes and
-no non-empty diagnosis.md -> diagnose (write/fixup); 5 Request changes or 90 minutes since
-write start -> hard stop (every phase), limits raised only by an approved record.json
-churn_override. 2 restarts (distinct review bases - 1) also need a diagnosis. Fail
-closed: input the guard cannot read exactly is a coded refusal, never "absent". Record
-SHAs are only compared with SHAs computed from git, never used as truth. git is only
-asked READ_ONLY_GIT verbs. Stdlib only, Python >= 3.11, no network.
+`check` writes guard-state.json in the slice dir; `state` evaluates exactly the same and
+writes nothing. D-015 (amended 2026-12-02): no review-pass cap and no hard stop on
+count or time alone. 5 Request changes or 90 minutes since write start are non-blocking
+churn warnings. 3 Request changes and no non-empty Fable+Astra evidence
+(troubleshoot-fable.md or fable.md, and troubleshoot-astra.md or astra.md) ->
+FABLE_ASTRA_REQUIRED (write/fixup). Recurrence detection is out of this slice (a later
+optional slice may read structured record.json entries, not review markdown). 2 restarts
+(distinct review bases - 1) still need a non-empty diagnosis.md (write/fixup). A
+record.json churn_override is still validated if present, but it cannot raise a cap that
+no longer exists. Fail closed: input the guard cannot read exactly is a coded refusal,
+never "absent". Record SHAs are only compared with SHAs computed from git, never used as
+truth. git is only asked READ_ONLY_GIT verbs. Stdlib only, Python >= 3.11, no network.
 
-Exit codes: 0 ok, 2 refused, 3 DIAGNOSE_REQUIRED, 4 HARD_STOP (hard stop wins).
-Refusal codes (exit 2; each check's docstring has the details):
+Exit codes: 0 ok (warnings do not change this), 2 refused, 3 DIAGNOSE_REQUIRED or
+FABLE_ASTRA_REQUIRED. Exit 4 is unused (the old D-015 hard stop was removed).
+Refusal codes (each check's docstring has the details; process gates listed here
+exit 3, everything else exit 2):
   REPO_UNREADABLE          a git query the state depends on failed (any nonzero exit except
                            rev-parse 1 = unknown SHA and merge-base 1 = not an ancestor), or
                            --repo has no HEAD commit; every phase, nothing evaluated or written
   SLICE_DIR_IN_REPO        slice dir inside the repo worktree or its git dir; nothing written
   INPUT_SYMLINK_IN_REPO    an input the guard reads (packet.md, record.json, invocations.txt,
-                           diagnosis.md, review*.txt) is a symlink whose real path is inside the
-                           repo worktree or its git dirs; nothing written
+                           diagnosis.md, Fable/Astra evidence files, review*.txt) is a symlink
+                           whose real path is inside the repo worktree or its git dirs; nothing
+                           written
   NO_PACKET                packet.md missing or unreadable
   PACKET_INCOMPLETE        packet.md lacks a REQUIRED_SECTIONS heading with content (exact, see
                            heading_key; fenced headings are not headings, a subsection heading
@@ -34,6 +41,11 @@ Refusal codes (exit 2; each check's docstring has the details):
   PACKET_AMBIGUOUS         a required field or section given twice with different values, or a
                            Models / Test commands field disagreeing with its same-named section
   DIAGNOSIS_UNREADABLE     diagnosis.md there but unreadable (every phase; missing is fine)
+  FABLE_ASTRA_REQUIRED     3 Request changes and no non-empty Fable and Astra evidence
+                           (write/fixup only)
+  EVIDENCE_UNREADABLE      a Fable or Astra evidence file is there but unreadable
+                           (every phase; missing is fine)
+  DIAGNOSE_REQUIRED        2 restarts and no non-empty diagnosis.md (write/fixup only)
   BASE_UNRESOLVED          packet.md has no single `Base SHA:` field value starting with a 7-40
                            hex SHA that names exactly one commit in --repo
   BASE_NOT_ANCESTOR        the packet base is not an ancestor of (or equal to) HEAD
@@ -90,14 +102,17 @@ UTC = timezone.utc
 PHASES = ("write", "review", "fixup", "push")
 CANDIDATE_PHASES = ("review", "fixup", "push")  # record candidate_sha must be HEAD
 READ_ONLY_GIT = frozenset({"rev-parse", "merge-base", "status", "rev-list", "cat-file"})
+# EXIT_HARD_STOP is unused (the old count/time cap was removed) and is never returned.
 EXIT_OK, EXIT_REFUSED, EXIT_DIAGNOSE, EXIT_HARD_STOP = 0, 2, 3, 4
 
-# D-015 churn budget.
-DIAGNOSE_AT_REQUEST_CHANGES = 3
+# D-015 (amended 2026-12-02). Count and time are warning thresholds only.
+FABLE_ASTRA_AT_REQUEST_CHANGES = 3
 DIAGNOSE_AT_RESTARTS = 2
-HARD_STOP_REQUEST_CHANGES = 5
-HARD_STOP_MINUTES = 90
-DIAGNOSE_PHASES = ("write", "fixup")
+WARN_AT_REQUEST_CHANGES = 5
+WARN_AT_MINUTES = 90
+PROCESS_PHASES = ("write", "fixup")
+FABLE_EVIDENCE = ("troubleshoot-fable.md", "fable.md")
+ASTRA_EVIDENCE = ("troubleshoot-astra.md", "astra.md")
 
 APPROVE, REQUEST_CHANGES = "Approve", "Request changes"
 VERDICTS = {"approve": APPROVE, "request changes": REQUEST_CHANGES}
@@ -146,7 +161,7 @@ INVOCATION_LINES = {kind: re.compile(grammar) for kind, grammar in {
 }.items()}
 NOT_A_WRITE = ("preflight", "note")  # every other line proves a write already ran
 UNSAFE_TO_WRITE = frozenset({"REPO_UNREADABLE", "SLICE_DIR_IN_REPO", "INPUT_SYMLINK_IN_REPO"})
-INPUT_FILES = ("packet.md", "record.json", "invocations.txt", "diagnosis.md")  # plus review files
+INPUT_FILES = ("packet.md", "record.json", "invocations.txt", "diagnosis.md") + FABLE_EVIDENCE + ASTRA_EVIDENCE  # plus review files
 
 
 @dataclass
@@ -193,10 +208,12 @@ class State:
     write_start: str | None = None
     elapsed_minutes: float | None = None
     override: str = "none"
-    request_changes_limit: int = HARD_STOP_REQUEST_CHANGES
-    minutes_limit: int = HARD_STOP_MINUTES
+    request_changes_limit: int = WARN_AT_REQUEST_CHANGES  # warning threshold, not a cap
+    minutes_limit: int = WARN_AT_MINUTES
     diagnose_due: bool = False
-    hard_stop_due: bool = False
+    fable_astra_due: bool = False
+    fable_astra_present: bool = False
+    warnings: list[dict] = field(default_factory=list)
 
 
 class GitError(Exception):
@@ -656,12 +673,12 @@ def time_state(st: State, slice_dir: str, now: datetime) -> tuple[float | None, 
             return None, out  # not started yet: elapsed unknown, not a stop
         why = "" if st.phase != "write" else ", but a review file or a logged line shows a write already ran"
         return None, out + [Refusal("WRITE_START_MISSING", f"no valid 'write start' line in invocations.txt{why}; "
-                                                           "the 90-minute limit cannot be checked")]
+                                                           "elapsed time cannot be computed")]
     st.write_start = start.astimezone(CT).isoformat()
     elapsed = (now - start).total_seconds() / 60
     if elapsed < 0:
         return None, out + [Refusal("INVOCATIONS_UNPARSEABLE", f"write start {st.write_start} is after now {st.now}")]
-    st.elapsed_minutes = round(elapsed, 1)
+    st.elapsed_minutes = elapsed  # same unrounded value the churn-time warning uses
     return elapsed, out
 
 
@@ -693,6 +710,33 @@ def read_record(path: str) -> dict:
 
 def is_budget(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def nonempty_evidence(slice_dir: str, names: tuple[str, ...]) -> bool:
+    """True if one of `names` in slice_dir is a non-empty readable file.
+    Unreadable files are not evidence; evidence_unreadability() refuses them."""
+    for name in names:
+        try:
+            if (read_text(os.path.join(slice_dir, name)) or "").strip():
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def evidence_unreadability(slice_dir: str) -> list[Refusal]:
+    """An evidence file that is present but unreadable is refused in every phase,
+    never treated as absent (KG-02c fail-closed, sibling of DIAGNOSIS_UNREADABLE)."""
+    out = []
+    for name in FABLE_EVIDENCE + ASTRA_EVIDENCE:
+        path = os.path.join(slice_dir, name)
+        if not os.path.lexists(path):
+            continue
+        try:
+            read_text(path)
+        except ValueError as exc:
+            out.append(Refusal("EVIDENCE_UNREADABLE", str(exc)))
+    return out
 
 
 def is_iso_with_offset(value) -> bool:
@@ -814,25 +858,41 @@ def push_gate(st: State, record: dict | None, repo: str) -> list[Refusal]:
     return out
 
 
-def churn_gate(st: State, elapsed: float | None, extra_reviews: int, extra_minutes: int) -> list[Refusal]:
-    """D-015. An approved override raises the hard-stop limits; it never resets counts.
-    A second restart needs a diagnosis like a third Request changes; it never hard-stops."""
+def churn_gate(st: State, elapsed: float | None, slice_dir: str) -> list[Refusal]:
+    """D-015 amended 2026-12-02. Count and time never refuse. A third Request changes
+    requires Fable+Astra evidence on write/fixup. A second restart still needs a
+    diagnosis. Recurrence detection is not in this slice."""
     st.request_changes = max(st.file_request_changes, st.record_request_changes)
-    st.request_changes_limit = HARD_STOP_REQUEST_CHANGES + extra_reviews
-    st.minutes_limit = HARD_STOP_MINUTES + extra_minutes
-    st.diagnose_due = (st.request_changes >= DIAGNOSE_AT_REQUEST_CHANGES
-                       or st.restarts >= DIAGNOSE_AT_RESTARTS) and not st.diagnosis_present
-    st.hard_stop_due = st.request_changes >= st.request_changes_limit or (
-        elapsed is not None and elapsed >= st.minutes_limit)
+    st.request_changes_limit = WARN_AT_REQUEST_CHANGES
+    st.minutes_limit = WARN_AT_MINUTES
+    st.diagnose_due = st.restarts >= DIAGNOSE_AT_RESTARTS and not st.diagnosis_present
+    st.fable_astra_present = (nonempty_evidence(slice_dir, FABLE_EVIDENCE)
+                              and nonempty_evidence(slice_dir, ASTRA_EVIDENCE))
+    st.fable_astra_due = (st.request_changes >= FABLE_ASTRA_AT_REQUEST_CHANGES
+                          and not st.fable_astra_present)
+    st.warnings = []
+    if st.request_changes >= st.request_changes_limit:
+        st.warnings.append({
+            "code": "CHURN_REVIEWS",
+            "detail": (f"{st.request_changes} request changes (warn at {st.request_changes_limit}); "
+                       "not a hard stop under amended D-015"),
+        })
+    if elapsed is not None and elapsed >= st.minutes_limit:
+        st.warnings.append({
+            "code": "CHURN_TIME",
+            "detail": (f"{st.elapsed_minutes} min since write start (warn at {st.minutes_limit}); "
+                       "not a hard stop under amended D-015"),
+        })
     out = []
-    if st.hard_stop_due:
-        out.append(Refusal("HARD_STOP", f"{st.request_changes} request changes (limit {st.request_changes_limit}), "
-                                        f"{st.elapsed_minutes} min since write start (limit {st.minutes_limit}), "
-                                        f"override {st.override}"))
-    if st.diagnose_due and st.phase in DIAGNOSE_PHASES:
+    if st.fable_astra_due and st.phase in PROCESS_PHASES:
+        out.append(Refusal("FABLE_ASTRA_REQUIRED",
+                           f"{st.request_changes} request changes (Fable+Astra at "
+                           f"{FABLE_ASTRA_AT_REQUEST_CHANGES}) and no non-empty Fable and Astra "
+                           "evidence (troubleshoot-fable.md or fable.md, and troubleshoot-astra.md "
+                           "or astra.md) in the slice dir"))
+    if st.diagnose_due and st.phase in PROCESS_PHASES:
         why = f"; {st.diagnosis_error}, not a diagnosis" if st.diagnosis_error else ""
-        out.append(Refusal("DIAGNOSE_REQUIRED", f"{st.request_changes} request changes (diagnose at "
-                                                f"{DIAGNOSE_AT_REQUEST_CHANGES}), {st.restarts} restarts (diagnose at "
+        out.append(Refusal("DIAGNOSE_REQUIRED", f"{st.restarts} restarts (diagnose at "
                                                 f"{DIAGNOSE_AT_RESTARTS}) and no non-empty diagnosis.md in the slice "
                                                 f"dir{why}"))
     return out
@@ -867,39 +927,26 @@ def evaluate(st: State, slice_dir: str, repo: str, now: datetime) -> list[Refusa
         out.append(Refusal("RECORD_UNREADABLE", str(exc)))
     else:
         extra_reviews, extra_minutes, st.override, problem = read_override(record)
+        if extra_reviews or extra_minutes or st.override.startswith("approved by"):
+            st.override = (st.override + "; ignored: no cap to raise under amended D-015"
+                           if st.override.startswith("approved by") else st.override)
         out += [problem] if problem else []
         out += bind_record_reviews(st, record, repo)
         out += compare_record(st, record, repo)
+    out += evidence_unreadability(slice_dir)
     if st.phase == "push":
         out += push_gate(st, record, repo)
-    return out + churn_gate(st, elapsed, extra_reviews, extra_minutes)
+    return out + churn_gate(st, elapsed, slice_dir)
 
 
 def verdict_for(refusals: list[Refusal]) -> tuple[str, int]:
-    """Hard stop beats everything, then diagnose, then any other refusal."""
+    """Process gates (Fable+Astra, then diagnose) beat other refusals. Warnings never refuse."""
     codes = {r.code for r in refusals}
-    if "HARD_STOP" in codes:
-        return "hard_stop", EXIT_HARD_STOP
+    if "FABLE_ASTRA_REQUIRED" in codes:
+        return "fable_astra_required", EXIT_DIAGNOSE
     if "DIAGNOSE_REQUIRED" in codes:
         return "diagnose_required", EXIT_DIAGNOSE
     return ("refused", EXIT_REFUSED) if refusals else ("ok", EXIT_OK)
-
-
-def hard_stop_card(st: State) -> dict:
-    return {
-        "slice": st.slice, "phase": st.phase, "at": st.now,
-        "request_changes": st.request_changes, "request_changes_limit": st.request_changes_limit,
-        "elapsed_minutes": st.elapsed_minutes, "minutes_limit": st.minutes_limit,
-        "question": f"{st.slice} hit the D-015 hard stop. How should it continue?",
-        "options": [
-            {"id": "split", "label": "Split the slice",
-             "detail": "Keep the approved part as this slice; move the rest to a new packet."},
-            {"id": "descope", "label": "Descope",
-             "detail": "Drop the failing acceptance items from this slice and record them as follow-ups."},
-            {"id": "continue", "label": "Continue with a budget",
-             "detail": "Nathan sets record.json churn_override {approved_by, approved_at, extra_reviews, extra_minutes}."},
-        ],
-    }
 
 
 def write_json(path: str, doc: dict) -> None:
@@ -930,19 +977,21 @@ def parse_now(value: str) -> datetime:
 
 def render_text(st: State, refusals: list[Refusal], verdict: str, code: int) -> str:
     head = (f"slice {st.slice}  phase {st.phase}  verdict {verdict} (exit {code})  request changes "
-            f"{st.request_changes}/{st.request_changes_limit}  elapsed {st.elapsed_minutes}/{st.minutes_limit} min  "
-            f"diagnosis {st.diagnosis_present}  override {st.override}")
+            f"{st.request_changes} (warn at {st.request_changes_limit})  elapsed {st.elapsed_minutes} "
+            f"(warn at {st.minutes_limit}) min  diagnosis {st.diagnosis_present}  "
+            f"fable+astra {st.fable_astra_present}  override {st.override}")
     git_line = (f"head {st.head_sha}  branch {st.branch or '(detached)'}  dirty {st.dirty}  base {st.base_sha}  "
                 f"ancestor {st.base_is_ancestor}  commits since base {st.commits_since_base}  "
                 f"last verdict {st.last_verdict}  approve on head {st.approve_on_head}  restarts {st.restarts}  "
                 f"kitguide {st.kitguide_path} sha256 {st.kitguide_sha256} (not pinned yet)")
-    return "\n".join([head, git_line] + [f"{r.code}: {r.detail}" for r in refusals])
+    warn_lines = [f"warning {w['code']}: {w['detail']}" for w in st.warnings]
+    return "\n".join([head, git_line] + warn_lines + [f"{r.code}: {r.detail}" for r in refusals])
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Slice guard: D-015 churn budget, slice state vs git, push gate.")
+    parser = argparse.ArgumentParser(description="Slice guard: D-015 churn signals, slice state vs git, push gate.")
     parser.add_argument("command", choices=("check", "state"),
-                        help="check writes guard-state.json (and the hard-stop card); state writes nothing")
+                        help="check writes guard-state.json; state writes nothing")
     parser.add_argument("--slice-dir", required=True)
     parser.add_argument("--repo", required=True)
     parser.add_argument("--phase", required=True, choices=PHASES)
@@ -960,8 +1009,6 @@ def main(argv: list[str] | None = None) -> int:
     payload = {"state": asdict(st), "refusals": [asdict(r) for r in refusals], "verdict": verdict}
     if args.command == "check" and os.path.isdir(slice_dir) and not UNSAFE_TO_WRITE & {r.code for r in refusals}:
         write_json(os.path.join(slice_dir, "guard-state.json"), payload)
-        if code == EXIT_HARD_STOP:
-            write_json(os.path.join(slice_dir, "hard-stop-card.json"), hard_stop_card(st))
     print(json.dumps(payload, indent=2) if args.json else render_text(st, refusals, verdict, code))
     return code
 

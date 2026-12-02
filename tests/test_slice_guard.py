@@ -1,6 +1,8 @@
-"""KG-02a (D-015 churn guard core), KG-02b (state vs git, push gate) and KG-02c (packet
-completeness, legacy review names, restarts, input hardening) tests for scripts/slice_guard.py. Temp git repos and slice folders only; no network, never reads
-runs/ or another worktree."""
+"""KG-02a (D-015 churn guard core), KG-02b (state vs git, push gate), KG-02c (packet
+completeness, legacy review names, restarts, input hardening) and KG-02d (amended D-015:
+no count/time hard stop, Fable+Astra at 3 Request changes; recurrence detection is out
+of this slice) tests for scripts/slice_guard.py. Temp git repos and slice folders only;
+no network, never reads runs/ or another worktree."""
 import contextlib
 import io
 import json
@@ -93,6 +95,10 @@ class Fixture:
     def write_packet(self, head):
         self.write("packet.md", PACKET.format(head=head))
 
+    def write_fable_astra(self):
+        self.write("troubleshoot-fable.md", "Fable report\n")
+        self.write("troubleshoot-astra.md", "Astra report\n")
+
     def save_record(self):
         self.write("record.json", json.dumps(self.record))
 
@@ -118,6 +124,11 @@ class Fixture:
 
 def codes(payload):
     return [r["code"] for r in payload["refusals"]]
+
+
+def warn_codes(payload_or_state):
+    state = payload_or_state["state"] if "state" in payload_or_state and "warnings" not in payload_or_state else payload_or_state
+    return [w["code"] for w in state.get("warnings") or []]
 
 
 class GuardTestCase(unittest.TestCase):
@@ -260,7 +271,7 @@ class Reviews(GuardTestCase):
             self.f.record["review_findings"].append({"verdict": "Approve", "candidate_sha": self.f.cand})
         self.f.save_record()
         payload = self.assertRefused("REVIEW_UNPARSEABLE", phase="fixup", exit_code=3)
-        self.assertIn("DIAGNOSE_REQUIRED", codes(payload))
+        self.assertIn("FABLE_ASTRA_REQUIRED", codes(payload))
         self.assertEqual(payload["state"]["file_request_changes"], 3)
 
     def test_near_miss_verdicts_are_no_verdict(self):
@@ -270,9 +281,11 @@ class Reviews(GuardTestCase):
             self.f.review(n, text=f"reviewed: {self.f.base}..{self.f.cand}\nVerdict: {verdict}\n", record=False)
             self.f.record["review_findings"].append({"verdict": "Request changes", "candidate_sha": self.f.cand})
         self.f.save_record()
-        payload = self.assertRefused("REVIEW_UNPARSEABLE", phase="write", exit_code=4)
+        payload = self.assertRefused("REVIEW_UNPARSEABLE", phase="write", exit_code=3)
+        self.assertIn("FABLE_ASTRA_REQUIRED", codes(payload))
         self.assertEqual(payload["state"]["file_request_changes"], 8)
         self.assertEqual(codes(payload).count("REVIEW_UNPARSEABLE"), 8)
+        self.assertIn("CHURN_REVIEWS", warn_codes(payload))
 
     def test_emphasis_around_verdicts_is_tolerated(self):
         footers = ("**Verdict:** **Approve**", "**Verdict:** _Request changes_.", "**Verdict:** **Approve.**",
@@ -295,8 +308,10 @@ class Reviews(GuardTestCase):
             self.f.review(n, text=f"reviewed: {self.f.base}..{self.f.cand}\n{footer}\n", record=False)
             self.f.record["review_findings"].append({"verdict": "Approve", "candidate_sha": self.f.cand})
         self.f.save_record()
-        payload = self.assertRefused("REVIEW_UNPARSEABLE", phase="write", exit_code=4)
+        payload = self.assertRefused("REVIEW_UNPARSEABLE", phase="write", exit_code=3)
+        self.assertIn("FABLE_ASTRA_REQUIRED", codes(payload))
         self.assertEqual(payload["state"]["file_request_changes"], 9)
+        self.assertIn("CHURN_REVIEWS", warn_codes(payload))
 
     def test_near_miss_last_verdict_line_is_no_verdict(self):
         for near in ("Verdict - Request changes", "**Verdict** Request changes", "Final verdict: Request changes",
@@ -401,10 +416,11 @@ class Record(GuardTestCase):
         for n in range(1, 6):
             self.f.review(n)
         self.f.review(5, verdict="Approve", record=False)  # rewrite the file only
-        payload = self.assertRefused("RECORD_REVIEW_MISMATCH", exit_code=4)
-        self.assertIn("HARD_STOP", codes(payload))
+        payload = self.assertRefused("RECORD_REVIEW_MISMATCH")
+        self.assertNotIn("HARD_STOP", codes(payload))
         st = payload["state"]
         self.assertEqual((st["file_request_changes"], st["record_request_changes"], st["request_changes"]), (4, 5, 5))
+        self.assertIn("CHURN_REVIEWS", warn_codes(payload))
 
     def test_unresolvable_candidate_without_verbatim(self):
         """Fable 3.4: a hex candidate_sha that names no commit was accepted."""
@@ -422,16 +438,17 @@ class Record(GuardTestCase):
                                                      "candidate_sha": self.f.cand if n < 5 else None})
         self.f.save_record()
         self.f.write("diagnosis.md", "why\n")
-        payload = self.assertRefused("HARD_STOP", exit_code=4)
-        self.assertIn("RECORD_REVIEW_MISMATCH", codes(payload))
+        payload = self.assertRefused("RECORD_REVIEW_MISMATCH")
+        self.assertNotIn("HARD_STOP", codes(payload))
         self.assertEqual(payload["state"]["record_request_changes"], 5)
+        self.assertIn("CHURN_REVIEWS", warn_codes(payload))
 
     def test_record_entries_without_verbatim_still_count(self):
         for n in range(1, 4):
             self.f.review(n, verdict="Approve", record=False)
             self.f.record["review_findings"].append({"verdict": "Request changes", "candidate_sha": self.f.cand[:7]})
         self.f.save_record()
-        payload = self.assertRefused("DIAGNOSE_REQUIRED", phase="write", exit_code=3)
+        payload = self.assertRefused("FABLE_ASTRA_REQUIRED", phase="write", exit_code=3)
         self.assertEqual(payload["state"]["request_changes"], 3)
 
 
@@ -504,16 +521,19 @@ class Time(GuardTestCase):
             with self.subTest(label=label):
                 self.f.write("invocations.txt", f"write start 2026-11-01 01:30:00{label}\n")
                 code, payload = self.f.run(now="2026-11-01T02:00:00-06:00")
-                self.assertEqual((code, payload["state"]["elapsed_minutes"]), (4 if minutes >= 90 else 0, minutes))
+                self.assertEqual((code, payload["state"]["elapsed_minutes"]), (0, minutes))
+                self.assertEqual("CHURN_TIME" in warn_codes(payload), minutes >= 90)
 
-    def test_bad_line_does_not_hide_the_hard_stop(self):
-        """Astra 3.2: a valid start 90 minutes ago plus a garbage line gave exit 2, not 4."""
+    def test_bad_line_does_not_hide_the_churn_clock(self):
+        """Astra 3.2: a valid start 90 minutes ago plus a garbage line still reports elapsed."""
         self.f.write("invocations.txt", WRITE_START + "write start garbage\n")
         for phase in sg.PHASES:
             with self.subTest(phase=phase):
-                payload = self.assertRefused("HARD_STOP", phase=phase, now="2026-12-01T21:30:00-06:00", exit_code=4)
-                self.assertIn("INVOCATIONS_UNPARSEABLE", codes(payload))
+                payload = self.assertRefused("INVOCATIONS_UNPARSEABLE", phase=phase,
+                                             now="2026-12-01T21:30:00-06:00")
+                self.assertNotIn("HARD_STOP", codes(payload))
                 self.assertEqual(payload["state"]["elapsed_minutes"], 90.0)
+                self.assertIn("CHURN_TIME", warn_codes(payload))
 
     def test_write_phase_after_a_review_needs_a_write_start(self):
         for logged in ("review 1 bf3df82 start 2026-12-01 20:30:00 CST", "fixup1 start 2026-12-01 20:30:00 CST",
@@ -567,74 +587,99 @@ class Time(GuardTestCase):
     def test_elapsed_is_real_time_across_dst(self):
         # 00:30 CDT -> 01:30 CST on fall-back day is 120 real minutes, 60 on the wall clock.
         self.f.write("invocations.txt", "write start 2026-11-01 00:30:00 CDT\n")
-        payload = self.assertRefused("HARD_STOP", now="2026-11-01T01:30:00-06:00", exit_code=4)
-        self.assertEqual(payload["state"]["elapsed_minutes"], 120.0)
+        st = self.assertOk(now="2026-11-01T01:30:00-06:00")
+        self.assertEqual(st["elapsed_minutes"], 120.0)
+        self.assertIn("CHURN_TIME", warn_codes(st))
 
 
 class D015(GuardTestCase):
-    def test_diagnose_at_three_request_changes(self):
+    def test_fable_astra_at_three_request_changes(self):
         for n in range(1, 4):
             self.f.review(n)
         for phase in ("write", "fixup"):
-            self.assertRefused("DIAGNOSE_REQUIRED", phase=phase, exit_code=3)
-        self.assertOk(phase="review")  # diagnose is not a review-phase gate
-        self.f.write("diagnosis.md", "  \n")  # empty does not count
-        self.assertRefused("DIAGNOSE_REQUIRED", phase="fixup", exit_code=3)
-        self.f.write("diagnosis.md", "Root cause: ...\n")
+            self.assertRefused("FABLE_ASTRA_REQUIRED", phase=phase, exit_code=3)
+        self.assertOk(phase="review")  # Fable+Astra is not a review-phase gate
+        self.f.write("troubleshoot-fable.md", "  \n")  # empty does not count
+        self.f.write("troubleshoot-astra.md", "Astra report\n")
+        self.assertRefused("FABLE_ASTRA_REQUIRED", phase="fixup", exit_code=3)
+        self.f.write("troubleshoot-fable.md", "Fable report\n")
         self.assertOk(phase="fixup")
+        os.remove(os.path.join(self.f.dir, "troubleshoot-fable.md"))
+        self.f.write("diagnosis.md", "Root cause: ...\n")
+        self.assertRefused("FABLE_ASTRA_REQUIRED", phase="fixup", exit_code=3)
 
-    def test_hard_stop_at_five_request_changes_writes_card(self):
+    def test_five_request_changes_is_a_warning_not_a_hard_stop(self):
         for n in range(1, 6):
             self.f.review(n)
-        self.f.write("diagnosis.md", "why\n")
+        self.f.write_fable_astra()
         for phase in sg.PHASES:
             with self.subTest(phase=phase):
-                with contextlib.suppress(FileNotFoundError):
-                    os.remove(self.card_path())
-                payload = self.assertRefused("HARD_STOP", phase=phase, exit_code=4)
-                self.assertEqual(payload["verdict"], "hard_stop")
-                with open(self.card_path(), encoding="utf-8") as fh:
-                    card = json.load(fh)
-                self.assertEqual([o["id"] for o in card["options"]], ["split", "descope", "continue"])
-                self.assertEqual(card["request_changes"], 5)
+                if phase == "push":
+                    self.f.review(6, verdict="Approve")
+                    self.f.record.update(tested_sha=self.f.cand, reviewed_sha=self.f.cand)
+                    self.f.save_record()
+                st = self.assertOk(phase=phase)
+                self.assertIn("CHURN_REVIEWS", warn_codes(st))
+                self.assertEqual(st["request_changes"], 5)
+                self.assertFalse(os.path.exists(self.card_path()))
 
-    def test_hard_stop_at_ninety_minutes(self):
-        self.assertOk(phase="write", now="2026-12-01T21:29:59-06:00")
-        payload = self.assertRefused("HARD_STOP", phase="write", now="2026-12-01T21:30:00-06:00", exit_code=4)
-        self.assertEqual(payload["state"]["elapsed_minutes"], 90.0)
+    def test_ninety_minutes_is_a_warning_not_a_hard_stop(self):
+        st = self.assertOk(phase="write", now="2026-12-01T21:29:59-06:00")
+        self.assertNotIn("CHURN_TIME", warn_codes(st))
+        self.assertLess(st["elapsed_minutes"], 90)
+        self.assertNotEqual(st["elapsed_minutes"], 90.0)
+        st = self.assertOk(phase="write", now="2026-12-01T21:29:59.999400-06:00")
+        self.assertNotIn("CHURN_TIME", warn_codes(st))
+        self.assertLess(st["elapsed_minutes"], 90)
+        self.assertNotEqual(st["elapsed_minutes"], 90.0)
+        st = self.assertOk(phase="write", now="2026-12-01T21:30:00-06:00")
+        self.assertEqual(st["elapsed_minutes"], 90.0)
+        self.assertIn("CHURN_TIME", warn_codes(st))
+        self.assertFalse(os.path.exists(self.card_path()))
 
-    def test_hard_stop_beats_other_refusals(self):
+    def test_process_gate_collects_other_refusals(self):
         for n in range(1, 6):
             self.f.review(n)
         self.f.record["review_findings"].append(None)
         self.f.save_record()
-        payload = self.assertRefused("HARD_STOP", phase="fixup", exit_code=4)
-        self.assertTrue({"RECORD_REVIEW_MISMATCH", "DIAGNOSE_REQUIRED"} <= set(codes(payload)))
+        payload = self.assertRefused("FABLE_ASTRA_REQUIRED", phase="fixup", exit_code=3)
+        self.assertIn("RECORD_REVIEW_MISMATCH", codes(payload))
+        self.assertNotIn("HARD_STOP", codes(payload))
+        self.assertNotIn("DIAGNOSE_REQUIRED", codes(payload))
+        self.assertIn("CHURN_REVIEWS", warn_codes(payload))
 
 
 class Override(GuardTestCase):
-    def test_approved_override_raises_limits(self):
+    def test_approved_override_does_not_raise_warning_thresholds(self):
         for n in range(1, 6):
             self.f.review(n)
-        self.f.write("diagnosis.md", "why\n")
+        self.f.write_fable_astra()
         self.f.record["churn_override"] = OVERRIDE
         self.f.save_record()
-        st = self.assertOk(phase="fixup", now="2026-12-01T21:59:00-06:00")  # 119 min, limit 120
-        self.assertEqual((st["request_changes_limit"], st["minutes_limit"]), (7, 120))
+        st = self.assertOk(phase="fixup", now="2026-12-01T21:59:00-06:00")  # 119 min
+        self.assertEqual((st["request_changes_limit"], st["minutes_limit"]), (5, 90))
         self.assertIn("approved by Nathan", st["override"])
-        self.assertRefused("HARD_STOP", phase="fixup", now="2026-12-01T22:00:00-06:00", exit_code=4)
+        self.assertIn("no cap to raise", st["override"])
+        self.assertIn("CHURN_TIME", warn_codes(st))
+        self.assertIn("CHURN_REVIEWS", warn_codes(st))
+        st = self.assertOk(phase="fixup", now="2026-12-01T22:00:00-06:00")
+        self.assertIn("CHURN_TIME", warn_codes(st))
         self.f.review(6)
         self.f.review(7)
-        self.assertRefused("HARD_STOP", phase="fixup", exit_code=4)
+        st = self.assertOk(phase="fixup")
+        self.assertEqual(st["request_changes"], 7)
+        self.assertIn("CHURN_REVIEWS", warn_codes(st))
+        self.assertFalse(os.path.exists(self.card_path()))
 
     def test_override_without_approved_by_is_ignored_and_reported(self):
         for n in range(1, 6):
             self.f.review(n)
         self.f.record["churn_override"] = {k: v for k, v in OVERRIDE.items() if k != "approved_by"}
         self.f.save_record()
-        payload = self.assertRefused("HARD_STOP", exit_code=4)
-        self.assertIn("ignored", payload["state"]["override"])
-        self.assertNotIn("OVERRIDE_INVALID", codes(payload))
+        st = self.assertOk()
+        self.assertIn("ignored", st["override"])
+        self.assertIn("CHURN_REVIEWS", warn_codes(st))
+        self.assertFalse(os.path.exists(self.card_path()))
 
     def test_malformed_override(self):
         bad = [None, [], "yes", 1,
@@ -664,14 +709,15 @@ class Outputs(GuardTestCase):
                 self.assertEqual(code, 2)
                 self.assertEqual(sorted(os.listdir(slice_dir)), before)
 
-    def test_slice_dir_in_repo_with_hard_stop_still_writes_nothing(self):
+    def test_slice_dir_in_repo_with_churn_warnings_still_writes_nothing(self):
         for n in range(1, 6):
             self.f.review(n)
         slice_dir = os.path.join(self.f.repo, "slices", "T-1")
         shutil.copytree(self.f.dir, slice_dir)
         code, payload = self.f.run(slice_dir=slice_dir)
-        self.assertEqual(code, 4)
+        self.assertEqual(code, 2)
         self.assertIn("SLICE_DIR_IN_REPO", codes(payload))
+        self.assertIn("CHURN_REVIEWS", warn_codes(payload))
         self.assertFalse(os.path.exists(os.path.join(slice_dir, "guard-state.json")))
         self.assertFalse(os.path.exists(os.path.join(slice_dir, "hard-stop-card.json")))
 
@@ -679,11 +725,14 @@ class Outputs(GuardTestCase):
         target = os.path.join(self.f.repo, "base.txt")
         os.symlink(target, os.path.join(self.f.dir, "guard-state.json"))
         os.link(target, os.path.join(self.f.dir, "hard-stop-card.json"))
-        self.f.write("invocations.txt", "write start 2026-12-01 18:00:00\n")  # 150 min: hard stop
-        self.assertRefused("HARD_STOP", phase="write", exit_code=4)
+        self.f.write("invocations.txt", "write start 2026-12-01 18:00:00\n")  # 150 min: warning only
+        st = self.assertOk(phase="write")
+        self.assertIn("CHURN_TIME", warn_codes(st))
         with open(target, encoding="utf-8") as fh:
             self.assertEqual(fh.read(), "base\n")
         self.assertFalse(os.path.islink(os.path.join(self.f.dir, "guard-state.json")))
+        with open(os.path.join(self.f.dir, "hard-stop-card.json"), encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "base\n")
         self.assertEqual(self.f.git("status", "--porcelain", "--untracked-files=all"), "")
 
     def test_repo_unreadable_writes_nothing(self):
@@ -728,7 +777,8 @@ class GitState(PushGuardTestCase):
         self.f.review(5, verdict="Approve")
         self.f.write("diagnosis.md", "Root cause: ...\n")
         st = self.assertOk(phase="push")
-        self.assertEqual((st["request_changes"], st["hard_stop_due"]), (3, False))
+        self.assertEqual(st["request_changes"], 3)
+        self.assertTrue(st["fable_astra_due"])  # evidence was not provided; push is not gated
 
     def test_detached_head_and_short_shas(self):
         self.f.git("checkout", "-q", "--detach")
@@ -745,9 +795,10 @@ class GitState(PushGuardTestCase):
         self.assertOk(phase="push")
 
     def test_state_command_writes_nothing(self):
-        self.f.write("invocations.txt", "write start 2026-12-01 18:00:00\n")  # 150 min: hard stop
+        self.f.write("invocations.txt", "write start 2026-12-01 18:00:00\n")  # 150 min: warning only
         code, payload = self.f.run(phase="push", command="state")
-        self.assertEqual((code, payload["verdict"]), (4, "hard_stop"))
+        self.assertEqual((code, payload["verdict"]), (0, "ok"))
+        self.assertIn("CHURN_TIME", warn_codes(payload))
         self.assertEqual(sorted(n for n in os.listdir(self.f.dir) if n.endswith(".json")), ["record.json"])
         self.f.write("invocations.txt", WRITE_START)
         proc = subprocess.run([sys.executable, "-B", os.path.join(ROOT, "scripts", "slice_guard.py"), "state",
@@ -982,9 +1033,10 @@ class MisnamedReviewFiles(PushGuardTestCase):
         for n in range(2, 6):
             self.f.review(n)
         self.f.review("reveiw-6.txt")  # the fifth Request changes
-        payload = self.assertRefused("HARD_STOP", phase="review", exit_code=4)
-        self.assertIn("REVIEW_UNPARSEABLE", codes(payload))
+        payload = self.assertRefused("REVIEW_UNPARSEABLE", phase="review")
+        self.assertNotIn("HARD_STOP", codes(payload))
         self.assertEqual(payload["state"]["file_request_changes"], 5)
+        self.assertIn("CHURN_REVIEWS", warn_codes(payload))
 
 
 class PushGate(PushGuardTestCase):
@@ -1046,8 +1098,9 @@ class PushGate(PushGuardTestCase):
         for n in range(2, 5):
             self.f.review(n)
         self.f.review(5, verdict="Approve")
-        self.assertOk(phase="push")  # 3 Request changes, no diagnosis: diagnose gates write/fixup only
-        self.assertRefused("HARD_STOP", phase="push", now="2026-12-01T21:30:00-06:00", exit_code=4)
+        self.assertOk(phase="push")  # 3 Request changes, no Fable+Astra: that gate is write/fixup only
+        st = self.assertOk(phase="push", now="2026-12-01T21:30:00-06:00")
+        self.assertIn("CHURN_TIME", warn_codes(st))
 
     def test_unreadable_record_still_refuses_push(self):
         self.f.write("record.json", "{")
@@ -1340,7 +1393,7 @@ class Restarts(GuardTestCase):
                 payload = self.assertRefused("DIAGNOSE_REQUIRED", phase=phase, exit_code=3)
                 self.assertEqual(codes(payload), ["DIAGNOSE_REQUIRED"])
                 st = payload["state"]
-                self.assertEqual((st["restarts"], st["request_changes"], st["hard_stop_due"]), (2, 0, False))
+                self.assertEqual((st["restarts"], st["request_changes"]), (2, 0))
                 self.assertIn("2 restarts", payload["refusals"][0]["detail"])
         self.assertOk(phase="review")  # a restart is not a hard stop; diagnose gates write/fixup only
         self.f.write("diagnosis.md", "Root cause: ...\n")
@@ -1393,10 +1446,11 @@ class InputHardening(GuardTestCase):
         for make in (lambda p: os.symlink(os.path.join(self.tmp, "nowhere"), p), os.mkdir):
             with self.subTest(make=make):
                 self.replace("diagnosis.md", make)
-                payload = self.assertRefused("DIAGNOSE_REQUIRED", phase="fixup", exit_code=3)
+                payload = self.assertRefused("FABLE_ASTRA_REQUIRED", phase="fixup", exit_code=3)
                 self.assertFalse(payload["state"]["diagnosis_present"])
                 self.assertIn("DIAGNOSIS_UNREADABLE", codes(payload))
-                self.assertTrue(all("diagnosis.md exists but is unreadable" in r["detail"]
+                self.assertNotIn("DIAGNOSE_REQUIRED", codes(payload))
+                self.assertTrue(any("diagnosis.md exists but is unreadable" in r["detail"]
                                     for r in payload["refusals"]))
                 shutil.rmtree(os.path.join(self.f.dir, "diagnosis.md"), ignore_errors=True)
                 with contextlib.suppress(FileNotFoundError):
@@ -1412,14 +1466,34 @@ class InputHardening(GuardTestCase):
         os.remove(os.path.join(self.f.dir, "diagnosis.md"))
         self.assertOk(phase="fixup")  # missing is "no diagnosis", not a refusal
 
+    def test_unreadable_evidence_is_refused_when_not_due(self):
+        self.replace("fable.md", lambda p: os.symlink(os.path.join(self.tmp, "nowhere"), p))
+        for phase in ("write", "review", "fixup"):
+            with self.subTest(phase=phase):
+                payload = self.assertRefused("EVIDENCE_UNREADABLE", phase=phase)
+                self.assertEqual(codes(payload), ["EVIDENCE_UNREADABLE"])
+                self.assertFalse(payload["state"]["fable_astra_present"])
+        os.remove(os.path.join(self.f.dir, "fable.md"))
+        self.assertOk(phase="fixup")  # missing is "no evidence", not a refusal
+
+    def test_dangling_evidence_is_not_evidence(self):
+        for n in range(1, 4):
+            self.f.review(n)
+        self.replace("troubleshoot-fable.md", lambda p: os.symlink(os.path.join(self.tmp, "nowhere"), p))
+        self.f.write("troubleshoot-astra.md", "Astra report\n")
+        payload = self.assertRefused("FABLE_ASTRA_REQUIRED", phase="fixup", exit_code=3)
+        self.assertIn("EVIDENCE_UNREADABLE", codes(payload))
+        self.assertFalse(payload["state"]["fable_astra_present"])
+
     def test_input_symlink_into_the_repo_writes_nothing(self):
-        for name in ("packet.md", "record.json", "invocations.txt", "diagnosis.md", "review-1.txt", "reveiw-2.txt"):
+        for name in ("packet.md", "record.json", "invocations.txt", "diagnosis.md",
+                     "troubleshoot-fable.md", "review-1.txt", "reveiw-2.txt"):
             for where in ("worktree", "git dir", "dangling in worktree"):
                 with self.subTest(name=name, where=where):
                     self.setUp()
                     if name.startswith(("review", "reveiw")):
                         self.f.review(name)
-                    elif name == "diagnosis.md":
+                    elif name in ("diagnosis.md", "troubleshoot-fable.md"):
                         self.f.write(name, "x\n")
                     src = os.path.join(self.f.dir, name)
                     target = os.path.join(self.f.repo, *((".git",) if where == "git dir" else ()), "planted-" + name)
