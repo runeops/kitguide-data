@@ -6,7 +6,7 @@
 
 - **Owns:** the SavedVariables parser (single parser, D-008); the app↔data file contract; parsing; contract fixtures; and the TOC reader. The App lane owns rendering. The App may bundle this same pinned parser (D-023) and must never implement a second one.
 - **Paths (provisional):** `runeops/kitguide-data` — `waypoint/`, `scripts/`, `contract/`, `companion/schema/`, matching tests and fixtures, `team/`. `runeops/kitguide-app` — vendored `contract/waypoint-v1/`, the companion `latest.json` schema, and their fixtures.
-- **Does not own:** app UI, updater, Gate, installer; Worker and D1; KITGUIDE and ADRs (docs slice, Nathan merges, D-021). A change outside these paths is paired and sequential (KITGUIDE §5).
+- **Does not own:** app UI, updater, Gate, installer; Worker and D1; KITGUIDE and ADRs (docs slice under D-021 and §3 rule 8; only merges to main and releases need Nathan). A change outside these paths is paired and sequential (KITGUIDE §5).
 - **No live API** between the box and the app (D-001). Files still cross that boundary. D-023: the App also bundles the exact same pinned kitguide-data parser build and may compute locally; never a second implementation. **Today** may be computed in the App from that engine, or still read companion `latest.json` from the box.
 
 ## 2. Contract changes (adds to KITGUIDE §6)
