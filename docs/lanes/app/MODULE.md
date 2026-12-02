@@ -33,7 +33,7 @@ D-015 applies (diagnose at the 3rd "Request changes"; hard stop at the 5th or 90
 - New screens are their own files and components, not more state in `App.tsx`.
 
 ## 7. Boundary tests the lane owns
-- A test fails if `tauri.conf.json` CSP `connect-src` gains any host beyond the real allowed value `ipc: http://ipc.localhost` (that value is correct; KITGUIDE §5 still says `connect-src ipc:` and should be aligned in a later docs pass), or if the capability file gains filesystem or shell permissions.
+- A test fails if `tauri.conf.json` CSP `connect-src` gains any host beyond the allowed value `ipc: http://ipc.localhost` (KITGUIDE §5; `http://ipc.localhost` is the WebView2 IPC endpoint, not an internet host), or if the capability file gains filesystem or shell permissions.
 - A test fails if UI code calls `fetch`, `XMLHttpRequest` or `WebSocket`.
 - Anything a hub, share file, news feed or model supplies is rendered as text and never becomes a path, URL, command or install.
 
