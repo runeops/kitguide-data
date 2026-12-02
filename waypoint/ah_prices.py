@@ -10,8 +10,14 @@ to waypoint.db (house us-111 only; rows with the same item / house / scanned_at
 The database must already exist ($WAYPOINT_DB or /workspace/waypoint/waypoint.db);
 it is never created here. A missing or broken database never blocks the fetch.
 
+as_of is RFC 3339 UTC with a Z and an optional 1-9 digit fraction of a second:
+"YYYY-MM-DDTHH:MM:SS[.fff]Z" (forever-ah sends microseconds since Dec 2026,
+e.g. 2026-12-02T05:33:01.825922Z). The fraction is validated, then dropped:
+the cache file keeps as_of exactly as sent, and load_prices hands callers the
+whole second.
+
 Rows: scanned_at is the house as_of converted to America/Chicago local time,
-"YYYY-MM-DD HH:MM:SS" (the format of the legacy ah_prices rows). In the
+"YYYY-MM-DD HH:MM:SS" (the format of the legacy ah_prices rows; whole seconds). In the
 November fall-back hour two as_of values share one CT string; the second is
 skipped as a repeat. min_buyout = min_unit, market_value = median_unit,
 quantity = listed quantity, source = 'forever-ah'. Each run is one
@@ -37,12 +43,14 @@ import argparse
 import json
 import os
 import pathlib
+import re
 import sqlite3
 import sys
 import tempfile
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 
 from .schema_check import SchemaError, validate_or_raise
 
@@ -60,6 +68,7 @@ DB_SOURCE = "forever-ah"
 DEFAULT_DB = "/workspace/waypoint/waypoint.db"
 DB_TIMEOUT_S = 10.0
 EXIT_FETCH, EXIT_DB = 2, 3
+AS_OF_RE = re.compile(r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?Z", re.ASCII)
 
 
 class PricesError(ValueError):
@@ -70,8 +79,31 @@ class DbError(PricesError):
     """The database is missing, locked, read-only, or lacks ah_prices."""
 
 
+def parse_as_of(value) -> datetime:
+    """'YYYY-MM-DDTHH:MM:SS[.fff]Z' (UTC, 0-9 fraction digits) -> aware UTC datetime, whole seconds.
+    The fraction is checked, then dropped. Anything else (no Z, an offset, lowercase t/z, an empty
+    or over-long fraction, month 13, second 60) raises PricesError."""
+    m = AS_OF_RE.fullmatch(value) if isinstance(value, str) else None
+    try:
+        if m is None:
+            raise ValueError
+        return datetime(*map(int, m.groups()), tzinfo=timezone.utc)
+    except ValueError:
+        raise PricesError(f"as_of {value!r} is not a real UTC time (YYYY-MM-DDTHH:MM:SS[.fff]Z)") from None
+
+
+def canonical_as_of(value) -> str:
+    """A valid as_of -> 'YYYY-MM-DDTHH:MM:SSZ' (fraction dropped). Raises PricesError."""
+    parse_as_of(value)
+    return value[:19] + "Z"
+
+
 def load_prices(path: str) -> tuple[dict, bytes]:
-    """Read and validate a prices file. -> (doc, raw bytes). Raises PricesError."""
+    """Read and validate a prices file. -> (doc, raw bytes). Raises PricesError.
+    The returned doc's as_of is whole seconds ('YYYY-MM-DDTHH:MM:SSZ'): ah_writs.build (in the PC
+    zip, not changed here) still parses that shape only, and daily_snapshot --prices, gear_upgrades,
+    addon_integrations and bbb_crosscheck all get their doc from here. The file and the returned
+    raw bytes (prices_sha256) stay exactly as forever-ah sent them."""
     try:
         with open(path, "rb") as fh:
             raw = fh.read()
@@ -82,6 +114,7 @@ def load_prices(path: str) -> tuple[dict, bytes]:
     except (UnicodeDecodeError, ValueError) as exc:
         raise PricesError(f"{os.path.basename(path)}: not JSON ({exc})") from exc
     check_doc(doc, os.path.basename(path))
+    doc["as_of"] = canonical_as_of(doc["as_of"])
     return doc, raw
 
 
@@ -99,10 +132,9 @@ def check_doc(doc, name: str = "prices") -> None:
     for key in doc["prices"]:
         if not key.isdigit():
             raise PricesError(f"{name}: price key {key!r} is not an item id")
-    from .ah_writs import PricesInvalid, parse_as_of
     try:
         parse_as_of(doc["as_of"])
-    except PricesInvalid as exc:
+    except PricesError as exc:
         raise PricesError(f"{name}: {exc}") from None
 
 
@@ -113,13 +145,10 @@ def fetch_ids(loaded=None) -> list[int]:
 
 
 def scanned_at_ct(as_of: str) -> str:
-    """House as_of (UTC 'YYYY-MM-DDTHH:MM:SSZ') -> CT local 'YYYY-MM-DD HH:MM:SS'. Raises PricesError."""
+    """House as_of (UTC 'YYYY-MM-DDTHH:MM:SS[.fff]Z') -> CT local 'YYYY-MM-DD HH:MM:SS' (fraction dropped).
+    Raises PricesError."""
     from . import sv_characters
-    from .ah_writs import PricesInvalid, parse_as_of
-    try:
-        epoch = parse_as_of(as_of).timestamp()
-    except PricesInvalid as exc:
-        raise PricesError(str(exc)) from None
+    epoch = parse_as_of(as_of).timestamp()
     return sv_characters.ct_datetime(epoch).strftime("%Y-%m-%d %H:%M:%S")
 
 

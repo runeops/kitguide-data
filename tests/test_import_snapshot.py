@@ -646,5 +646,61 @@ class BlizzardReviewFixes(BlizzardRoster):
         self.assertEqual(self.summary()["characters"]["testa-newalt"]["status"], 404)
 
 
+def v3_of(doc):
+    """A v4 daily snapshot -> the same day as a valid v3 document (no Wayscribe fields), like the
+    box's pre-T-007 snapshots/2026-11-23 .. 2026-12-01."""
+    d = copy.deepcopy(doc)
+    d["schema_version"] = 3
+    d.pop("wayscribe_note", None)
+    for c in d["characters"]:
+        c.pop("wayscribe", None)
+        (c.get("missing") or {}).pop("wayscribe", None)
+    for r in (d.get("day_diff") or {}).get("characters") or []:
+        r.pop("wayscribe", None)
+        if "wayscribe" in r["not_compared"]:
+            r["not_compared"].remove("wayscribe")
+    return d
+
+
+class ReadsV3History(Base):
+    """KG-WP-reportfix: the nine live v3 days (2026-11-23 .. 12-01) import; other versions are refused."""
+
+    def test_v3_day_imports_and_records_its_version(self):
+        from waypoint import schema_check
+        def to_v3(d):
+            v3 = v3_of(d)
+            d.clear(); d.update(v3)
+        self.write_snap(to_v3)
+        with open(os.path.join(self.snaps, f"{DATE}.json"), encoding="utf-8") as fh:
+            doc = json.load(fh)
+        self.assertEqual(schema_check.errors_for(doc, schema_check.load_schema("v3/daily-snapshot.schema.json")), [])
+        before = len(dump(self.db, "snapshots"))
+        code, out, err = self.run_imp()
+        self.assertEqual(code, 0, err)
+        new = dump(self.db, "snapshots")[before:]
+        self.assertEqual(len(new), 4)
+        for r in new:
+            extra = json.loads(r[11])
+            self.assertEqual(extra["snapshot"]["schema_version"], 3)
+            self.assertNotIn("wayscribe", extra)
+        self.assertEqual(self.run_imp()[0], 0)  # idempotent like v4
+        self.assertEqual(len(dump(self.db, "snapshots")), before + 4)
+
+    def test_v4_shape_labelled_v3_is_refused(self):
+        self.write_snap(lambda d: d.update(schema_version=3))  # still has wayscribe: not a valid v3 file
+        before = dump(self.db, "snapshots")
+        code, _, err = self.run_imp()
+        self.assertEqual(code, 2); self.assertIn("v3/daily-snapshot.schema.json", err)
+        self.assertEqual(dump(self.db, "snapshots"), before)
+
+    def test_other_versions_still_refused(self):
+        before = dump(self.db, "snapshots")
+        for v in (1, 2, 5, "4", True):
+            self.write_snap(lambda d: d.update(schema_version=v))
+            code, _, err = self.run_imp()
+            self.assertEqual(code, 2, v); self.assertIn(f"schema_version {v!r} is not waypoint-daily-snapshot v3 or v4", err)
+        self.assertEqual(dump(self.db, "snapshots"), before)
+
+
 if __name__ == "__main__":
     unittest.main()

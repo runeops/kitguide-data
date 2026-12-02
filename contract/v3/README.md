@@ -40,4 +40,14 @@ Superseded by `../v4/` (schema_version 4, T-007 Wayscribe journals); kept for re
   A v2 or v1 snapshot is never diffed against: `day_diff` exits 2 naming both
   versions.
 
+## Reading older snapshots
+
+The box still reads v3 files (the days before T-007, `snapshots/2026-11-23`
+.. `2026-12-01`): `day_diff` uses a v3 previous day as history (`wayscribe`
+lands in `not_compared`), `import_snapshot` imports a v3 day (its rows record
+`schema_version` 3 in `extra_json`), and `leather_prices` reports from one.
+Each is validated against this folder's schema (`waypoint/daily_compat.py`).
+A v3 file is never rewritten or upgraded; only v4 is written, and `--pc-json`
+still refuses v3 PC output.
+
 Version rule: see `../v1/README.md` ("Waypoint-internal formats").

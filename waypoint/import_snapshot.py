@@ -1,4 +1,4 @@
-"""T-005: import one day's PC snapshot (snapshots/<date>.json, daily-snapshot v4 since T-007) into waypoint.db.
+"""T-005: import one day's PC snapshot (snapshots/<date>.json, daily-snapshot v4, or v3 for a day before T-007) into waypoint.db.
 
     python3 -m waypoint.import_snapshot --date YYYY-MM-DD [--snapshots DIR] [--db PATH] [--tracked-characters PATH]
 
@@ -14,7 +14,9 @@ In one BEGIN IMMEDIATE transaction (all or nothing):
    sources), or "<date> 00:00:00" when the file lists no source times; level,
    ilvl, gold_copper, gear_json, professions_json, and every other character
    field (tracked_items, played_seconds, writs, ...) plus {"snapshot": {date,
-   schema_version, pc_status, file_sha256}} in extra_json.
+   schema_version, pc_status, file_sha256}} in extra_json. schema_version is
+   the file's own (3 or 4); each is validated against its own schema, and v3
+   rows simply have no wayscribe field. Other versions are refused.
 
 Insert-only and idempotent: a row with the same character + taken_at + source
 is never written twice (checked in code and again in the INSERT itself) and
@@ -42,7 +44,8 @@ import sys
 from datetime import date as _date
 
 from . import roster, tracked_items
-from .schema_check import DAILY_FORMAT, DAILY_SCHEMA, DAILY_VERSION, SchemaError, validate_or_raise
+from .daily_compat import READ_SCHEMAS, read_schema
+from .schema_check import DAILY_FORMAT, SchemaError, validate_or_raise
 
 LIVE_ROOT = "/workspace/waypoint"
 DEFAULT_SNAPSHOTS = os.path.join(LIVE_ROOT, "snapshots")
@@ -73,11 +76,13 @@ def load_snapshot(snap_dir: str, day: str) -> tuple[dict, str]:
         doc = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as exc:
         raise SnapshotImportError(f"{name}: not JSON ({exc})") from None
-    if not isinstance(doc, dict) or (doc.get("format"), doc.get("schema_version")) != (DAILY_FORMAT, DAILY_VERSION):
+    schema = read_schema(doc)
+    if schema is None:
         got = doc.get("schema_version") if isinstance(doc, dict) else None
-        raise SnapshotImportError(f"{name}: schema_version {got!r} is not {DAILY_FORMAT} v{DAILY_VERSION}")
+        raise SnapshotImportError(f"{name}: schema_version {got!r} is not {DAILY_FORMAT} "
+                                  f"{' or '.join(f'v{v}' for v in sorted(READ_SCHEMAS))}")
     try:
-        validate_or_raise(doc, DAILY_SCHEMA)
+        validate_or_raise(doc, schema)
     except SchemaError as exc:
         raise SnapshotImportError(f"{name}: {exc}") from None
     if doc["date"] != day:
@@ -172,7 +177,8 @@ def run(doc: dict, sha: str, con, names, defaults=None) -> dict:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python3 -m waypoint.import_snapshot",
-                                 description="Append snapshots/<date>.json (v4) to waypoint.db and seed roster characters.")
+                                 description="Append snapshots/<date>.json (daily-snapshot v4, or v3 for a day "
+                                             "before T-007) to waypoint.db and seed roster characters.")
     ap.add_argument("--date", required=True, help="report date YYYY-MM-DD (America/Chicago)")
     ap.add_argument("--snapshots", default=DEFAULT_SNAPSHOTS, help="folder with <date>.json")
     ap.add_argument("--db", default=None, help="existing waypoint.db (default $WAYPOINT_DB or /workspace/waypoint/waypoint.db)")

@@ -93,10 +93,36 @@ class PreviousMustMatch(Base):
             json.dump(doc, fh)
 
     def test_version_mismatch_fails(self):
-        for v in (1, 2, 3, 5):
+        for v in (1, 2, 5):
             self.rewrite_prev(lambda d: d.__setitem__("schema_version", v))
             code, _, err = self.diff()
-            self.assertEqual(code, 2); self.assertIn(f"is schema_version {v}; this build reads and writes schema_version 4", err)
+            self.assertEqual(code, 2)
+            self.assertIn(f"is schema_version {v}; this build reads and writes schema_version 4 and reads 3 as history", err)
+
+    def test_v3_previous_must_match_the_v3_schema(self):
+        """KG-WP-reportfix: v3 is read as history, but validated against v3: a v4-shaped file labelled 3 is refused."""
+        self.rewrite_prev(lambda d: d.__setitem__("schema_version", 3))
+        code, _, err = self.diff()
+        self.assertEqual(code, 2)
+        self.assertIn("2026-11-21.json does not match the current schema for schema_version 3", err)
+
+    def test_v3_previous_is_diffed(self):
+        from test_import_snapshot import v3_of
+        path = os.path.join(self.hist, "2026-11-21.json")
+        with open(path, encoding="utf-8") as fh:
+            v3 = v3_of(json.load(fh))
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(v3, fh)
+        code, doc, err = self.diff()
+        self.assertEqual(code, 0, err)
+        d = doc["day_diff"]
+        self.assertEqual((d["status"], d["previous_date"]), ("ok", "2026-11-21"))
+        rs = {c["slug"]: c for c in d["characters"]}["arcanet-runestorm"]
+        self.assertEqual(rs["level"], {"from": 46, "to": 47})  # the rest is diffed as before
+        for c in d["characters"]:
+            self.assertIn("wayscribe", c["not_compared"]); self.assertIsNone(c["wayscribe"])
+        from waypoint import schema_check
+        schema_check.validate_or_raise(doc, ds.SCHEMA)
 
     def test_real_v1_snapshot_fails_with_both_versions(self):
         """The shape the first live PC run produced (177c40f): valid v1, never diffed by v2."""
@@ -108,6 +134,30 @@ class PreviousMustMatch(Base):
         code, _, err = run("--date", "2026-11-24", "--input", self.inp, "--history", v1, "--stdout")
         self.assertEqual(code, 2)
         self.assertIn("2026-11-23.json is schema_version 1; this build reads and writes schema_version 4", err)
+
+    def test_real_v3_baseline_is_diffed_and_left_unchanged(self):
+        """KG-WP-reportfix: a v4 run on a history folder of v3 days (the live 2026-11-23 .. 12-01) diffs,
+        validates, and never rewrites the v3 file."""
+        import hashlib
+        hist = os.path.join(self.tmp, "v3hist")
+        shutil.copytree(os.path.join(FIX, "v3_baseline"), hist)
+        path = os.path.join(hist, "2026-11-23.json")
+        with open(path, "rb") as fh:
+            before = fh.read()
+        code, out, err = run("--date", "2026-11-24", "--input", self.inp, "--history", hist, "--stdout")
+        self.assertEqual(code, 0, err)
+        doc = json.loads(out)
+        from waypoint import schema_check
+        schema_check.validate_or_raise(doc, ds.SCHEMA)
+        d = doc["day_diff"]
+        self.assertEqual((doc["schema_version"], d["status"], d["previous_date"], d["previous_sha256"]),
+                         (4, "ok", "2026-11-23", hashlib.sha256(before).hexdigest()))
+        self.assertTrue(d["characters"])
+        for c in d["characters"]:
+            self.assertIn("wayscribe", c["not_compared"]); self.assertIsNone(c["wayscribe"])
+        with open(path, "rb") as fh:
+            self.assertEqual(fh.read(), before)
+        self.assertEqual(os.listdir(hist), ["2026-11-23.json"])
 
     def test_pc_json_other_version_fails(self):
         doc = self.diff()[1]; doc["schema_version"] = 1

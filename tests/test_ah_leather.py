@@ -516,5 +516,166 @@ class Helper(unittest.TestCase):
             shutil.rmtree(os.path.dirname(tracked))
 
 
+FRAC = "2026-12-02T05:33:01.825922Z"   # what forever-ah sends since Dec 2026 (live, 2 Dec 2026)
+FRAC_CT = "2026-12-01 23:33:01"        # CST (UTC-6): previous CT day, fraction dropped
+
+
+class FractionalAsOf(Base):
+    """KG-WP-reportfix: as_of with a 1-9 digit fraction of a second is accepted everywhere it is read."""
+
+    def write_prices(self, as_of, src=PRICES):
+        with open(src, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        doc["as_of"] = as_of
+        path = os.path.join(self.tmp, "frac.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+        return path
+
+    def test_schema_and_parser_accept(self):
+        from waypoint import schema_check
+        for good in (FRAC, "2026-12-02T05:33:01.1Z", "2026-12-02T05:33:01.123456789Z", "2026-12-02T05:33:01Z"):
+            p = load_p(); p["as_of"] = good
+            schema_check.validate_or_raise(p, ah_prices.SCHEMA)
+            ah_prices.check_doc(p)
+            self.assertEqual(ah_prices.parse_as_of(good).isoformat(), "2026-12-02T05:33:01+00:00")
+            self.assertEqual(ah_prices.canonical_as_of(good), "2026-12-02T05:33:01Z")
+
+    def test_schema_and_parser_reject(self):
+        from waypoint import schema_check
+        pattern_bad = ("2026-12-02T05:33:01.", "2026-12-02T05:33:01.Z", "2026-12-02T05:33:01.1234567890Z",
+                       "2026-12-02T05:33:01.825922z", "2026-12-02T05:33:01z", "2026-12-02t05:33:01Z",
+                       "2026-12-02T05:33:01+00:00", "2026-12-02T05:33:01.825922+00:00", "2026-12-02 05:33:01Z", "")
+        real_bad = ("2026-13-01T05:33:01Z", "2026-12-02T05:33:60Z", "2026-12-02T05:33:61.5Z", "2026-02-30T10:00:00Z")
+        for bad in pattern_bad + real_bad:
+            p = load_p(); p["as_of"] = bad
+            if bad in pattern_bad:
+                with self.assertRaises(schema_check.SchemaError, msg=bad):
+                    schema_check.validate_or_raise(p, ah_prices.SCHEMA)
+            with self.assertRaises(ah_prices.PricesError, msg=bad) as cm:
+                ah_prices.check_doc(p)
+            self.assertIn("as_of", str(cm.exception))
+        for bad in pattern_bad + real_bad + (None, 1764653581, "٢٠٢٦-12-02T05:33:01Z"):
+            with self.assertRaises(ah_prices.PricesError, msg=bad) as cm:
+                ah_prices.parse_as_of(bad)
+            if bad in real_bad:
+                self.assertIn("YYYY-MM-DDTHH:MM:SS[.fff]Z", str(cm.exception))
+
+    def test_scanned_at_ct_drops_fraction(self):
+        self.assertEqual(ah_prices.scanned_at_ct(FRAC), FRAC_CT)
+        self.assertEqual(ah_prices.scanned_at_ct("2026-07-04T17:30:05.999999999Z"), "2026-07-04 12:30:05")  # CDT
+
+    def test_fetch_with_fractional_as_of(self):
+        before = rows(self.db)
+        opener, _ = fake_opener({8170: (120, 150, 840), 15407: (271050, 285000, 12)}, as_of=FRAC)
+        code, out, err = self.main("--out", self.out, "--db", self.db, opener=opener)
+        self.assertEqual(code, 0, err)
+        with open(self.out, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["as_of"], FRAC)  # cache keeps what forever-ah sent
+        new = rows(self.db)[len(before):]
+        self.assertEqual(sorted((r[1], r[2], r[3]) for r in new),
+                         [(8170, "us-111", FRAC_CT), (15407, "us-111", FRAC_CT)])
+        self.assertIn("2 rows appended", out)
+        # Rerun of the same snapshot: dedupe on the stored (whole-second) scanned_at, as before.
+        code, out, _ = self.main("--out", self.out, "--db", self.db, opener=opener)
+        self.assertEqual(code, 0); self.assertIn("0 rows appended", out)
+        # --load of the fractional cache into another database.
+        db2 = os.path.join(self.tmp, "second.db"); make_db(db2)
+        code, out, err = self.main("--load", self.out, "--db", db2)
+        self.assertEqual(code, 0, err); self.assertIn(f"scanned_at {FRAC_CT} CT", out)
+        self.assertEqual(sorted(r[3] for r in rows(db2) if r[2] == "us-111"), [FRAC_CT, FRAC_CT])
+
+    def test_load_prices_canonicalizes_but_keeps_raw(self):
+        import hashlib
+        path = self.write_prices(FRAC)
+        with open(path, "rb") as fh:
+            on_disk = fh.read()
+        doc, raw = ah_prices.load_prices(path)
+        self.assertEqual(doc["as_of"], "2026-12-02T05:33:01Z")
+        self.assertEqual(raw, on_disk)
+        with open(path, "rb") as fh:
+            self.assertEqual(hashlib.sha256(fh.read()).hexdigest(), hashlib.sha256(on_disk).hexdigest())
+        ah_writs.parse_as_of(doc["as_of"])  # the bundled reader takes the returned doc unchanged
+
+    def test_daily_snapshot_prices_with_fractional_cache(self):
+        import hashlib
+        sys.path.insert(0, HERE)
+        from test_daily_snapshot import FIX as DS_FIX, fixture_copy, run as ds_run
+        inp = fixture_copy("full", self.tmp)
+        plain = os.path.join(DS_FIX, "prices", "us-111-2026-11-23.json")
+        with open(plain, encoding="utf-8") as fh:
+            as_of = json.load(fh)["as_of"]
+        frac = self.write_prices(as_of[:-1] + ".5Z", src=plain)
+        results = []
+        for path in (plain, frac):
+            code, out, err = ds_run("--date", "2026-11-23", "--input", inp, "--prices", path, "--stdout")
+            self.assertEqual(code, 0, err)
+            results.append(json.loads(out)["ah_writs"])
+        a, b = results
+        self.assertEqual(b["ah_status"], "ok")
+        self.assertEqual(b["as_of_ct"], a["as_of_ct"])
+        with open(frac, "rb") as fh:
+            self.assertEqual(b["prices_sha256"], hashlib.sha256(fh.read()).hexdigest())
+        self.assertEqual({k: v for k, v in b.items() if k != "prices_sha256"},
+                         {k: v for k, v in a.items() if k != "prices_sha256"})
+
+    def test_leather_with_fractional_prices(self):
+        p = load_p(); p["as_of"] = "2026-11-23T20:08:03.825922Z"  # a doc passed straight in, not via load_prices
+        out = lp.build(load_snap(), p, TRACKED)
+        self.assertEqual(out["lines"][-1], "us-111 prices as of 2026-11-23 14:08 CT (Forever AH, Blizzard Battle.net API).")
+        path = self.write_prices("2026-11-23T20:08:03.825922Z")
+        tracked = os.path.join(self.tmp, "t.json")
+        with open(tracked, "w", encoding="utf-8") as fh:
+            json.dump(TRACKED, fh)
+        o, e = io.StringIO(), io.StringIO()
+        with redirect_stdout(o), redirect_stderr(e):
+            code = lp.main(["--snapshot", SNAP, "--prices", path, "--tracked-items", tracked])
+        self.assertEqual(code, 0, e.getvalue())
+        self.assertEqual(o.getvalue().splitlines()[-1], out["lines"][-1])
+
+
+class LeatherReadsV3(unittest.TestCase):
+    """KG-WP-reportfix: the leather block reads the v3 days (2026-11-23 .. 12-01) as well as v4."""
+
+    def test_v3_and_v4_snapshots(self):
+        sys.path.insert(0, HERE)
+        from test_import_snapshot import v3_of
+        v4 = load_snap()
+        self.assertEqual(v4["schema_version"], 4)
+        a = lp.build(v4, load_p(), TRACKED)
+        b = lp.build(v3_of(v4), load_p(), TRACKED)
+        self.assertEqual(a, b)
+        self.assertEqual(a["lines"][0], "Testa Banker: Rugged Leather banked: 137 / 600 · us-111 min buyout 1s 20c each (840 listed)")
+
+    def test_v3_cli(self):
+        sys.path.insert(0, HERE)
+        from test_import_snapshot import v3_of
+        tmp = tempfile.mkdtemp()
+        try:
+            snap = os.path.join(tmp, "2026-11-23.json")
+            with open(snap, "w", encoding="utf-8") as fh:
+                json.dump(v3_of(load_snap()), fh)
+            tracked = os.path.join(tmp, "t.json")
+            with open(tracked, "w", encoding="utf-8") as fh:
+                json.dump(TRACKED, fh)
+            o, e = io.StringIO(), io.StringIO()
+            with redirect_stdout(o), redirect_stderr(e):
+                code = lp.main(["--snapshot", snap, "--prices", PRICES, "--tracked-items", tracked])
+            self.assertEqual(code, 0, e.getvalue())
+            self.assertIn("Rugged Leather banked: 137 / 600", o.getvalue())
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_other_versions_refused(self):
+        for v in (1, 2, 5, "4"):
+            snap = load_snap(); snap["schema_version"] = v
+            with self.assertRaises(lp.ReportError) as cm:
+                lp.build(snap, load_p(), TRACKED)
+            self.assertIn("schema_version 3 or 4", str(cm.exception))
+        snap = load_snap(); snap["schema_version"] = 3  # v4 shape labelled 3: fails the v3 schema
+        with self.assertRaises(lp.ReportError):
+            lp.build(snap, load_p(), TRACKED)
+
+
 if __name__ == "__main__":
     unittest.main()

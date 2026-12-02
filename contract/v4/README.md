@@ -22,8 +22,10 @@
   - Top-level `sources` is unchanged (Mastercraft / Polestar only, so T-005's
     `taken_at` keeps its meaning); the journal's file hash is in
     `characters[].wayscribe.source`.
-  A v3, v2 or v1 snapshot is never diffed against and v3 PC output is never
-  read with `--pc-json`: both exit 2 naming both versions.
+  A v3 snapshot is read as history (`day_diff`, `import_snapshot`,
+  `leather_prices`; validated against `../v3/`, never rewritten; see
+  `../v3/README.md`). A v2 or v1 snapshot is never diffed against and v3 PC
+  output is never read with `--pc-json`: both exit 2 naming both versions.
 
 Version rule: see `../v1/README.md` ("Waypoint-internal formats").
 
@@ -62,14 +64,16 @@ time since Wayscribe was installed (Nov 23).
 ## Deploy (after Nathan merges; T-003 pattern)
 
 0. Before merging: back up `waypoint.db`, then import every v3 day not yet in
-   it (`python3 -m waypoint.import_snapshot`, T-005). After the merge
-   `import_snapshot` reads v4 only (`import_snapshot.py:76-78`) and refuses a
-   v3 file, so a v3 day archived unimported never reaches the database.
+   it (`python3 -m waypoint.import_snapshot`, T-005). (Since KG-WP-reportfix
+   `import_snapshot` also reads v3 days, so a v3 day left unimported can
+   still be imported later.)
 1. On the box, before any run dated after the merge, move every v3
    `snapshots/<date>.json` into `snapshots/v3-archive/` (subfolders do not
-   match `<date>.json`). Until then every v4 run exits 2 on the v3 baseline
-   and writes nothing. The v3 files need PC data to regenerate, so archive
+   match `<date>.json`). The v3 files need PC data to regenerate, so archive
    rather than regenerate; the first v4 day gives `day_diff` `first_run`.
+   (Since KG-WP-reportfix this step is optional: v3 days left in
+   `snapshots/` are read as history, and the first v4 day diffs against the
+   last v3 day with `wayscribe` in `not_compared`.)
 2. Copy the new zip to the PC and check its sha256 (dist-pc/README.md)
    before any PC run. Output of the old v3 zip passed as `--pc-json` exits 2.
 3. Waypoint updates the routine prompt for `characters[].wayscribe`,

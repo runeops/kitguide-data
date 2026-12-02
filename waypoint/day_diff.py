@@ -2,10 +2,12 @@
 
 The previous snapshot is the newest snapshots/<YYYY-MM-DD>.json dated before
 the report date whose pc_status is "ok" (offline/no_data days carry no
-character data and are listed in skipped_previous). Its format and
-schema_version must match this build and it must validate against the current
-schema, and its own `date` must equal its file name, or the run fails
-(exit 2): a diff against a document we cannot read exactly would be a guess.
+character data and are listed in skipped_previous). Its format must match,
+its schema_version must be 4 (this build) or 3 (the pre-T-007 days, read as
+history and never rewritten; a v3 day has no wayscribe, so that field lands in
+not_compared), it must validate against its own version's schema, and its own
+`date` must equal its file name, or the run fails (exit 2): a diff against a
+document we cannot read exactly would be a guess.
 A <date>.json name that is not a real calendar date also exits 2. The history
 folder (snapshots/, where the routine saves) must exist: a missing folder
 exits 2 (a typo must not look like a first run). "first_run" only when the
@@ -24,6 +26,7 @@ import os
 import re
 from datetime import date as _date
 
+from .daily_compat import read_schema
 from .schema_check import DAILY_FORMAT, DAILY_SCHEMA, DAILY_VERSION, SchemaError, errors_for, load_schema
 
 FORMAT, VERSION, SCHEMA = DAILY_FORMAT, DAILY_VERSION, DAILY_SCHEMA
@@ -44,18 +47,19 @@ def _load(path):
         raise DiffError(f"previous snapshot {os.path.basename(path)}: unreadable ({exc})") from exc
     if not isinstance(doc, dict) or doc.get("format") != FORMAT:
         raise DiffError(f"previous snapshot {os.path.basename(path)}: format is not {FORMAT}")
-    if doc.get("schema_version") != VERSION:
+    schema = read_schema(doc)
+    if schema is None:
         raise DiffError(f"previous snapshot {os.path.basename(path)} is schema_version {doc.get('schema_version')!r}; "
-                        f"this build reads and writes schema_version {VERSION}. Regenerate it with this build or "
-                        f"move it out of the history folder (no cross-version diff).")
+                        f"this build reads and writes schema_version {VERSION} and reads 3 as history. "
+                        f"Regenerate it with this build or move it out of the history folder.")
     name_date = os.path.basename(path)[:-len(".json")]
     if doc.get("date") != name_date:
         raise DiffError(f"previous snapshot {os.path.basename(path)} says date {doc.get('date')!r}; "
                         f"the file name says {name_date} (misnamed or hand-placed file)")
-    errors = errors_for(doc, load_schema(SCHEMA))
+    errors = errors_for(doc, load_schema(schema))
     if errors:
-        raise DiffError(f"previous snapshot {os.path.basename(path)} does not match the current schema "
-                        f"(same version, older shape?): {errors[0]}")
+        raise DiffError(f"previous snapshot {os.path.basename(path)} does not match the current schema for "
+                        f"schema_version {doc['schema_version']} (same version, older shape?): {errors[0]}")
     return doc, raw
 
 

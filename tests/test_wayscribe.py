@@ -339,7 +339,7 @@ class DayOverDay(Base):
 
 
 class Baseline(Base):
-    """T-003 pattern: a v3 snapshot is never diffed against or read as PC output."""
+    """A v3 snapshot is read as history (KG-WP-reportfix), never rewritten, and never read as PC output."""
 
     def v3_doc(self):
         with open(os.path.join(HERE, "fixtures", "daily_snapshot", "v3_baseline", "2026-11-23.json"), encoding="utf-8") as fh:
@@ -347,11 +347,6 @@ class Baseline(Base):
 
     def test_v3_baseline_still_valid_v3(self):
         self.assertEqual(schema_check.errors_for(self.v3_doc(), schema_check.load_schema("v3/daily-snapshot.schema.json")), [])
-
-    def test_v3_history_exit_2_naming_both(self):
-        code, out, err = self.snap(history=os.path.join(HERE, "fixtures", "daily_snapshot", "v3_baseline"))
-        self.assertEqual((code, out), (2, ""))
-        self.assertIn("2026-11-23.json is schema_version 3; this build reads and writes schema_version 4", err)
 
     def test_v3_pc_json_rejected(self):
         path = os.path.join(HERE, "fixtures", "daily_snapshot", "v3_baseline", "2026-11-23.json")
