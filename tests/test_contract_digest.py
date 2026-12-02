@@ -3,6 +3,7 @@ source / vendor / --rev checks, fail-closed refusals and the pinned digest in
 contract/vendor-set.json. Synthetic temp trees and temp git repos only; no network,
 never waypoint.db."""
 import contextlib
+import errno
 import hashlib
 import io
 import json
@@ -12,6 +13,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import traceback
 import unittest
 from unittest import mock
 
@@ -99,6 +101,9 @@ def run(*argv, json_out=True):
             code = cd.main(args)
         except SystemExit as exc:  # argparse; main should not let this escape, but be safe
             code = exc.code
+        except Exception:  # an escaped exception is a test failure (exit "traceback"), not an error
+            code = "traceback"
+            err.write(traceback.format_exc())
     text = out.getvalue()
     payload = json.loads(text) if json_out and text.strip() else None
     return code, payload, text, err.getvalue()
@@ -306,11 +311,15 @@ class VendorMode(Base):
         self.assertEqual(code, 1)
         self.assertIn("DIGEST_MISMATCH", self.problems(p))
 
-    def test_stale_pin_when_override_matches_files(self):
+    def test_digest_overrides_a_stale_pin(self):
+        """Acceptance 3: --digest overrides the pinned digest on check (review 2, finding 4)."""
         write_manifest(self.src, manifest_doc("sha256:" + "b" * 64))
         code, p, _, _ = self.check("--digest", self.expected_digest())
-        self.assertEqual(code, 1)
-        self.assertEqual(self.problems(p), ["STALE_PIN"])
+        self.assertEqual((code, self.problems(p)), (0, []))
+        code, p, _, _ = self.check("--digest", "sha256:" + "a" * 64)
+        self.assertEqual((code, self.problems(p)), (1, ["DIGEST_MISMATCH"]))
+        code, p, _, _ = self.check()  # without --digest the pin is checked
+        self.assertEqual((code, self.problems(p)), (1, ["STALE_PIN"]))
 
     def test_vendor_symlink_refused(self):
         target = os.path.join(self.vendor, "alpha.schema.json")
@@ -979,6 +988,494 @@ class PathCharacters(Base):
         doc["files"][0]["vendor"] = f"a\t{h}\nb"
         write_manifest(self.src, doc)
         self.assertRefused(("check",) + self.src_args())
+
+
+def eio():
+    return OSError(errno.EIO, "Input/output error")
+
+
+def fail_for_path(real, target, exc=eio):
+    """real(path, ...) except for target (compared after normpath), which raises exc()."""
+    target = os.path.normpath(target)
+
+    def fake(path, *a, **kw):
+        if isinstance(path, (str, bytes, os.PathLike)) and os.path.normpath(os.fsdecode(path)) == target:
+            raise exc()
+        return real(path, *a, **kw)
+    return fake
+
+
+def always_fail(exc=eio):
+    def fake(*a, **kw):
+        raise exc()
+    return fake
+
+
+@contextlib.contextmanager
+def after_evaluate(*patchers):
+    """Start patchers once cd.evaluate has returned (the write phase of update only)."""
+    real, started = cd.evaluate, []
+
+    def wrapped(a):
+        out = real(a)
+        for p in patchers:
+            p.start()
+            started.append(p)
+        return out
+    with mock.patch.object(cd, "evaluate", wrapped):
+        try:
+            yield
+        finally:
+            for p in reversed(started):
+                p.stop()
+
+
+class UnclassifiedRead(Base):
+    """Review 2 finding 1: an unclassified schema is read through the guarded reader, so an
+    unreadable or oversize one refuses (exit 2) instead of being drift (exit 1)."""
+
+    def setUp(self):
+        super().setUp()
+        self.rel = "contract/v9/new.schema.json"
+        self.path = write(self.src, self.rel, b"{}")
+        code, p, _, _ = run("check", *self.src_args())
+        self.assertEqual((code, p["unclassified"]), (1, [self.rel]))
+
+    def test_oversize_unclassified_is_refused(self):
+        write(self.src, self.rel, b"x" * (cd.MAX_BYTES + 1))
+        self.assertRefused(("check",) + self.src_args(), "MiB")
+        self.assertRefused(("compute",) + self.src_args(), "MiB")
+
+    @NOT_ROOT
+    def test_unreadable_unclassified_is_refused(self):
+        lock(self, self.path)
+        self.assertRefused(("check",) + self.src_args(), "new.schema.json")
+
+    def test_open_failure_on_unclassified_is_refused(self):
+        with mock.patch.object(cd.os, "open", fail_for_path(os.open, self.path)):
+            self.assertRefused(("check",) + self.src_args(), "new.schema.json")
+
+    def test_unclassified_companion_schema_is_read(self):
+        write(self.src, "companion/schema/v9.json", b"x" * (cd.MAX_BYTES + 1))
+        self.assertRefused(("check",) + self.src_args(), "MiB")
+
+
+class RootsGuarded(Base):
+    """Review 2 finding 2: a root that is itself a symlink, not a directory or unreadable is
+    refused (lstat, never followed). Ancestors of a root are the caller's responsibility."""
+
+    def link_to(self, target, name):
+        link = os.path.join(self.tmp, name)
+        os.symlink(target, link)
+        return link
+
+    def test_symlinked_source_root_is_refused(self):
+        link = self.link_to(self.src, "src-link")
+        for spelled in (link, link + "/", link + "/."):
+            with self.subTest(spelled=spelled):
+                self.assertRefused(("check", "--source-root", spelled), "symlink")
+        self.assertRefused(("update", "--source-root", link), "symlink")
+
+    def test_symlinked_vendor_root_is_refused(self):
+        link = self.link_to(self.vendor_copy(), "vendor-link")
+        for spelled in (link, link + "/"):
+            with self.subTest(spelled=spelled):
+                self.assertRefused(("check",) + self.src_args("--vendor-root", spelled), "symlink")
+
+    def test_symlinked_repo_is_refused(self):
+        git(self.src, "init", "-q", "-b", "main")
+        git(self.src, "add", "-A")
+        git(self.src, "commit", "-q", "-m", "contract")
+        self.assertEqual(run("check", "--rev", "HEAD", "--repo", self.src)[0], 0)
+        link = self.link_to(self.src, "repo-link")
+        self.assertRefused(("check", "--rev", "HEAD", "--repo", link), "symlink")
+
+    def test_root_that_is_a_file_is_refused(self):
+        f = write(self.tmp, "plain-file", b"x")
+        self.assertRefused(("check", "--source-root", f), "not a directory")
+        self.assertRefused(("check",) + self.src_args("--vendor-root", f), "not a directory")
+        self.assertRefused(("check", "--rev", "HEAD", "--repo", f))
+
+    def test_root_lstat_failure_is_refused(self):
+        with mock.patch.object(cd.os, "lstat", fail_for_path(os.lstat, self.src)):
+            self.assertRefused(("check",) + self.src_args(), "source")
+
+    def test_root_that_cannot_be_listed_is_refused(self):
+        real = os.scandir
+        with mock.patch.object(cd.os, "scandir", fail_for_path(real, self.src,
+                                                               lambda: PermissionError(13, "Permission denied"))):
+            self.assertRefused(("check",) + self.src_args(), "source")
+
+    @NOT_ROOT
+    def test_root_without_read_permission_is_refused(self):
+        os.chmod(self.src, stat.S_IXUSR)  # searchable but not listable
+        self.addCleanup(os.chmod, self.src, stat.S_IRWXU)
+        self.assertRefused(("check",) + self.src_args(), "source")
+
+    def test_nul_in_any_path_argument_is_refused(self):
+        bad = self.tmp + "/a\0b"
+        for argv in (("check", "--source-root", bad), ("check",) + self.src_args("--vendor-root", bad),
+                     ("check",) + self.src_args("--manifest", bad), ("check", "--rev", "HEAD", "--repo", bad),
+                     ("check", "--rev", "HEAD\0", "--repo", self.src)):
+            with self.subTest(argv=argv):
+                self.assertRefused(argv)
+
+
+class ExplicitManifestGuarded(Base):
+    """Review 2 finding 3: an explicit --manifest must not be a symlink, and its parent must be
+    a directory and not a symlink; update writes only through that checked path."""
+
+    def setUp(self):
+        super().setUp()
+        self.real = os.path.join(self.tmp, "m-real")
+        os.makedirs(self.real)
+        self.m = os.path.join(self.real, "vendor-set.json")
+        write_manifest(self.real, manifest_doc(ZERO), "vendor-set.json")
+        self.link = os.path.join(self.tmp, "m-link")
+        os.symlink(self.real, self.link)
+
+    def test_symlinked_parent_is_refused_for_check_and_update(self):
+        before = read(self.real, "vendor-set.json")
+        for cmd in ("compute", "check", "update"):
+            for spelled in ("vendor-set.json", "./vendor-set.json"):
+                with self.subTest(cmd=cmd, spelled=spelled):
+                    self.assertRefused((cmd,) + self.src_args(
+                        "--manifest", os.path.join(self.link, spelled)), "symlink")
+        self.assertEqual(read(self.real, "vendor-set.json"), before)
+        self.assertEqual(os.listdir(self.real), ["vendor-set.json"])
+
+    def test_symlinked_manifest_is_refused(self):
+        os.symlink(self.m, os.path.join(self.tmp, "linked.json"))
+        for cmd in ("check", "update"):
+            with self.subTest(cmd=cmd):
+                self.assertRefused((cmd,) + self.src_args("--manifest", os.path.join(self.tmp, "linked.json")),
+                                   "symlink")
+        self.assertTrue(os.path.islink(os.path.join(self.tmp, "linked.json")))
+
+    def test_parent_that_is_a_file_is_refused(self):
+        f = write(self.tmp, "plain-file", b"x")
+        self.assertRefused(("check",) + self.src_args("--manifest", os.path.join(f, "vendor-set.json")))
+
+    def test_update_writes_the_checked_explicit_manifest(self):
+        self.assertEqual(run("update", *self.src_args("--manifest", self.m))[0], 0)
+        self.assertEqual(read(self.real, "vendor-set.json"),
+                         (json.dumps(manifest_doc(self.expected_digest()), indent=2) + "\n").encode())
+        self.assertEqual(sorted(os.listdir(self.real)), ["vendor-set.json"])
+        self.assertEqual(run("check", *self.src_args("--manifest", self.m))[0], 0)
+
+
+class DigestOverride(Base):
+    """Review 2 finding 4: --digest overrides the pin in every mode; without it the pin is checked."""
+
+    def test_rev_digest_overrides_stale_pin(self):
+        write_manifest(self.src, manifest_doc("sha256:" + "c" * 64))
+        git(self.src, "init", "-q", "-b", "main")
+        git(self.src, "add", "-A")
+        git(self.src, "commit", "-q", "-m", "stale pin")
+        base = ("check", "--rev", "HEAD", "--repo", self.src)
+        code, p, _, _ = run(*base, "--digest", self.expected_digest())
+        self.assertEqual((code, p["problems"], p["expected_digest"]), (0, [], self.expected_digest()))
+        code, p, _, _ = run(*base)
+        self.assertEqual((code, self.problems(p)), (1, ["STALE_PIN"]))
+
+    def test_source_digest_overrides_stale_pin_and_mismatch_is_named(self):
+        write_manifest(self.src, manifest_doc("sha256:" + "c" * 64))
+        code, p, _, _ = run("check", *self.src_args("--digest", self.expected_digest()))
+        self.assertEqual((code, self.problems(p)), (0, []))
+        code, p, _, _ = run("check", *self.src_args("--digest", ZERO))
+        self.assertEqual((code, self.problems(p)), (1, ["DIGEST_MISMATCH"]))
+        code, p, _, _ = run("check", *self.src_args())
+        self.assertEqual((code, self.problems(p)), (1, ["STALE_PIN"]))
+
+
+class ReadPathsFailClosed(Base):
+    """Sibling audit: every OSError on a read path is a refusal (exit 2) naming the file."""
+
+    def test_lstat_failure_on_a_file(self):
+        p = os.path.join(self.src, "contract", "v1", "alpha.schema.json")
+        with mock.patch.object(cd.os, "lstat", fail_for_path(os.lstat, p)):
+            self.assertRefused(("check",) + self.src_args(), "alpha.schema.json")
+
+    def test_lstat_failure_on_a_parent(self):
+        p = os.path.join(self.src, "contract", "v1")
+        with mock.patch.object(cd.os, "lstat", fail_for_path(os.lstat, p)):
+            self.assertRefused(("check",) + self.src_args(), "contract/v1")
+
+    def test_open_failure(self):
+        p = os.path.join(self.src, "contract", "v1", "examples", "alpha.json")
+        with mock.patch.object(cd.os, "open", fail_for_path(os.open, p)):
+            self.assertRefused(("check",) + self.src_args(), "alpha.json")
+
+    def test_fstat_failure(self):
+        with mock.patch.object(cd.os, "fstat", always_fail()):
+            self.assertRefused(("check",) + self.src_args(), "manifest")
+
+    def test_fstat_says_not_regular(self):
+        fifo = os.stat_result((stat.S_IFIFO | 0o644, 0, 0, 1, 0, 0, 0, 0, 0, 0))
+        with mock.patch.object(cd.os, "fstat", lambda fd: fifo):
+            self.assertRefused(("check",) + self.src_args(), "regular")
+
+    def test_read_failure(self):
+        class Unreadable:
+            def __init__(self, fd, mode):
+                self.fh = io.open(fd, mode)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.fh.close()
+
+            def fileno(self):
+                return self.fh.fileno()
+
+            def read(self, *a):
+                raise eio()
+        with mock.patch.object(cd, "open", Unreadable, create=True):
+            self.assertRefused(("check",) + self.src_args(), "manifest")
+
+    def test_entry_stat_failure_while_listing(self):
+        class Entry:
+            name, path = "x.schema.json", os.path.join(self.src, "contract", "x.schema.json")
+
+            def stat(self, follow_symlinks=True):
+                raise eio()
+
+        class Listing(FailingScandir):
+            def __init__(self):
+                self.left = [Entry()]
+
+            def __next__(self):
+                if not self.left:
+                    raise StopIteration
+                return self.left.pop()
+
+        target, real = os.path.normpath(os.path.join(self.src, "contract")), os.scandir
+        fake = lambda path=".", *a, **kw: Listing() if os.path.normpath(os.fspath(path)) == target \
+            else real(path, *a, **kw)  # noqa: E731
+        with mock.patch.object(cd.os, "scandir", fake):
+            self.assertRefused(("check",) + self.src_args(), "x.schema.json")
+
+    def test_realpath_failure(self):
+        vendor = self.vendor_copy()
+        m = os.path.join(self.src, *MANIFEST.split("/"))
+        with mock.patch.object(cd.os.path, "realpath", always_fail()):
+            self.assertRefused(("check",) + self.src_args("--vendor-root", vendor, "--manifest", m))
+
+    def test_deep_tree_is_listed_without_recursion_limit(self):
+        depth, limit = 300, 200  # deeper than the (lowered) recursion limit: the walk is iterative
+        path = os.path.join(self.src, "contract")
+        for _ in range(depth):
+            path = os.path.join(path, "d")
+            os.mkdir(path)
+        write(path, "deep.schema.json", b"{}")
+        rel = "contract/" + "/".join(["d"] * depth) + "/deep.schema.json"
+        old = sys.getrecursionlimit()
+        sys.setrecursionlimit(limit)
+        try:
+            code, p, text, err = run("check", *self.src_args())
+        finally:
+            sys.setrecursionlimit(old)
+        self.assertEqual((code, p["unclassified"] if p else None), (1, [rel]), err[-2000:])
+
+
+class GitPathsFailClosed(Base):
+    """Sibling audit for --rev: git failures, odd ls-tree output, non-blob entries and short
+    blobs are refusals (exit 2), never drift or ok."""
+
+    def setUp(self):
+        super().setUp()
+        git(self.src, "init", "-q", "-b", "main")
+        git(self.src, "add", "-A")
+        git(self.src, "commit", "-q", "-m", "contract")
+        self.argv = ("check", "--rev", "HEAD", "--repo", self.src)
+        self.assertEqual(run(*self.argv)[0], 0)
+
+    def commit(self, msg):
+        git(self.src, "add", "-A")
+        git(self.src, "commit", "-q", "-m", msg)
+
+    def faking(self, verb, returncode=0, stdout=b"", exc=None, when=None):
+        real = subprocess.run
+
+        def fake(cmd, *a, **kw):
+            if cmd[0] == "git" and cmd[3] == verb and (when is None or when(cmd)):
+                if exc is not None:
+                    raise exc
+                return subprocess.CompletedProcess(cmd, returncode, stdout, b"")
+            return real(cmd, *a, **kw)
+        return mock.patch.object(cd.subprocess, "run", fake)
+
+    def test_git_missing(self):
+        with self.faking("rev-parse", exc=FileNotFoundError(errno.ENOENT, "No such file or directory", "git")):
+            self.assertRefused(self.argv, "git could not run")
+
+    def test_rev_parse_prints_garbage(self):
+        with self.faking("rev-parse", stdout=b"not-a-sha\n"):
+            self.assertRefused(self.argv, "unknown rev")
+
+    def test_ls_tree_fails(self):
+        with self.faking("ls-tree", returncode=128):
+            self.assertRefused(self.argv, "ls-tree")
+
+    def test_ls_tree_garbage_or_non_utf8(self):
+        for out in (b"garbage\0", b"100644 blob abc\tx\0", b"100644 blob abc 3\t\xff.json\0"):
+            with self.subTest(out=out), self.faking("ls-tree", stdout=out):
+                self.assertRefused(self.argv)
+
+    def test_cat_file_fails(self):
+        with self.faking("cat-file", returncode=128):
+            self.assertRefused(self.argv, "cat-file")
+
+    def test_short_blob(self):
+        with self.faking("cat-file", stdout=b""):
+            self.assertRefused(self.argv, "size changed")
+
+    def test_cat_file_failure_on_unclassified_schema(self):
+        data = b'{"unclassified": true}\n'
+        write(self.src, "contract/v9/new.schema.json", data)
+        self.commit("unclassified")
+        oid = git(self.src, "hash-object", "contract/v9/new.schema.json")
+        with self.faking("cat-file", returncode=128, when=lambda cmd: oid in cmd):
+            self.assertRefused(self.argv, "cat-file")
+
+    def test_oversize_unclassified_blob(self):
+        write(self.src, "contract/v9/new.schema.json", b"x" * (cd.MAX_BYTES + 1))
+        self.commit("big unclassified")
+        self.assertRefused(self.argv, "MiB")
+
+    def gitlink(self, rel):
+        head = git(self.src, "rev-parse", "HEAD")
+        git(self.src, "update-index", "--add", "--cacheinfo", f"160000,{head},{rel}")
+        git(self.src, "commit", "-q", "-m", "gitlink")
+
+    def test_gitlink_at_a_listed_source_is_refused(self):
+        git(self.src, "rm", "-q", "--cached", "contract/v1/examples/alpha.json")
+        self.gitlink("contract/v1/examples/alpha.json")
+        self.assertRefused(self.argv, "regular")
+
+    def test_gitlink_under_a_scan_root_is_refused(self):
+        self.gitlink("contract/v9/sub")
+        self.assertRefused(self.argv, "regular")
+
+
+class UpdateFailsClosed(Base):
+    """Sibling audit for update: any failure while writing is a refusal (exit 2); the manifest
+    stays byte-identical and no temp file is left behind."""
+
+    def setUp(self):
+        super().setUp()
+        write_manifest(self.src, manifest_doc(ZERO))
+        self.m = os.path.join(self.src, *MANIFEST.split("/"))
+        self.dir = os.path.dirname(self.m)
+        self.before = (read(self.src, MANIFEST), sorted(os.listdir(self.dir)))
+
+    def assertUntouched(self):
+        self.assertEqual((read(self.src, MANIFEST), sorted(os.listdir(self.dir))), self.before)
+
+    def refused_while_writing(self, *patchers, needle=None):
+        with after_evaluate(*patchers):
+            payload = self.assertRefused(("update",) + self.src_args(), needle)
+        self.assertUntouched()
+        return payload
+
+    def test_lstat_fails(self):
+        self.refused_while_writing(mock.patch.object(cd.os, "lstat", fail_for_path(os.lstat, self.m)))
+
+    def test_mkstemp_fails(self):
+        self.refused_while_writing(mock.patch.object(
+            cd.tempfile, "mkstemp", always_fail(lambda: PermissionError(13, "Permission denied"))))
+
+    def test_fsync_fails(self):
+        self.refused_while_writing(mock.patch.object(cd.os, "fsync", always_fail()))
+
+    def test_chmod_fails(self):
+        patchers = [mock.patch.object(cd.os, "chmod", always_fail())]
+        if hasattr(os, "fchmod"):
+            patchers.append(mock.patch.object(cd.os, "fchmod", always_fail()))
+        self.refused_while_writing(*patchers)
+
+    def test_replace_fails(self):
+        self.refused_while_writing(mock.patch.object(cd.os, "replace", always_fail()))
+
+    def test_replace_and_cleanup_fail(self):
+        with after_evaluate(mock.patch.object(cd.os, "replace", always_fail()),
+                            mock.patch.object(cd.os, "unlink", always_fail())):
+            payload = self.assertRefused(("update",) + self.src_args(), "temp file")
+        self.assertEqual(read(self.src, MANIFEST), self.before[0])
+        left = sorted(set(os.listdir(self.dir)) - set(self.before[1]))
+        self.assertEqual(len(left), 1)
+        self.assertIn(left[0], payload["error"])  # the leftover temp file is named, never hidden
+
+    @NOT_ROOT
+    def test_read_only_directory(self):
+        os.chmod(self.dir, stat.S_IRUSR | stat.S_IXUSR)
+        self.addCleanup(os.chmod, self.dir, stat.S_IRWXU)
+        self.assertRefused(("update",) + self.src_args())
+        self.assertUntouched()
+
+    def test_manifest_changed_after_it_was_read(self):
+        concurrent = read(self.src, MANIFEST) + b"\n"
+        real = cd.evaluate
+
+        def racing(a):
+            out = real(a)
+            write(self.src, MANIFEST, concurrent)
+            return out
+        with mock.patch.object(cd, "evaluate", racing):
+            self.assertRefused(("update",) + self.src_args(), "changed")
+        self.assertEqual(read(self.src, MANIFEST), concurrent)
+
+    def test_parent_swapped_for_a_symlink_after_it_was_read(self):
+        moved = os.path.join(self.tmp, "contract-moved")
+        real = cd.evaluate
+
+        def racing(a):
+            out = real(a)
+            os.rename(self.dir, moved)
+            os.symlink(moved, self.dir)
+            return out
+        with mock.patch.object(cd, "evaluate", racing):
+            self.assertRefused(("update",) + self.src_args(), "symlink")
+        self.assertEqual((read(moved, "vendor-set.json"), sorted(os.listdir(moved))), self.before)
+
+
+class LastResort(Base):
+    """main never lets an exception out (except KeyboardInterrupt): internal error, exit 2."""
+
+    def test_unexpected_exception_is_refused(self):
+        for json_out in (True, False):
+            with self.subTest(json_out=json_out), \
+                    mock.patch.object(cd, "evaluate", side_effect=RuntimeError("boom")):
+                code, p, text, err = run("check", *self.src_args(), json_out=json_out)
+                self.assertEqual(code, 2, (text, err))
+                if json_out:
+                    self.assertEqual(p["result"], "refused")
+                    self.assertIn("internal error", p["error"])
+                else:
+                    self.assertIn("REFUSED (exit 2): internal error: ", err)
+                    self.assertNotIn("Traceback", err)
+
+    def test_keyboard_interrupt_is_not_swallowed(self):
+        with mock.patch.object(cd, "evaluate", side_effect=KeyboardInterrupt), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(KeyboardInterrupt):
+                cd.main(["check", *self.src_args()])
+
+    def test_output_failure_is_refused_not_ok(self):
+        class Broken(io.StringIO):
+            def write(self, s):
+                raise BrokenPipeError(errno.EPIPE, "Broken pipe")
+        for json_out in ((), ("--json",)):
+            with self.subTest(json_out=json_out):
+                err = io.StringIO()
+                with contextlib.redirect_stdout(Broken()), contextlib.redirect_stderr(err):
+                    try:
+                        code = cd.main(["check", *self.src_args(), *json_out])
+                    except Exception:  # escaped: a failure, not an error
+                        code = "traceback"
+                self.assertEqual(code, 2)
+                self.assertIn("REFUSED (exit 2)", err.getvalue())
 
 
 class RealRepo(unittest.TestCase):
