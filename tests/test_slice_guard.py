@@ -1,5 +1,5 @@
-"""KG-02a (D-015 churn guard core) and KG-02b (state vs git, push gate) tests for
-scripts/slice_guard.py. Temp git repos and slice folders only; no network, never reads
+"""KG-02a (D-015 churn guard core), KG-02b (state vs git, push gate) and KG-02c (packet
+completeness, legacy review names, restarts, input hardening) tests for scripts/slice_guard.py. Temp git repos and slice folders only; no network, never reads
 runs/ or another worktree."""
 import contextlib
 import io
@@ -22,6 +22,34 @@ NOW = "2026-12-01T20:30:00-06:00"        # 30 min after the fixture's write star
 WRITE_START = "write start 2026-12-01 20:00:00 CST HEAD=8c05afa\n"
 OVERRIDE = {"approved_by": "Nathan", "approved_at": "2026-12-01T20:10:00-06:00",
             "extra_reviews": 2, "extra_minutes": 30}
+# A complete packet (KG-02c); {head} holds the Base SHA line(s).
+PACKET = """# Packet T-1
+
+{head}- Models: writer w effort high; reviewer r effort high
+
+## Goal
+Do the thing.
+
+## Acceptance
+1. It works.
+
+## Files claimed
+- a.txt
+
+## Forbidden paths
+Everything else.
+
+## Invariant worksheet
+| Invariant | How it could break | Check |
+|---|---|---|
+| it holds | it breaks | a test |
+
+## Edge cases
+- none
+
+## Test commands
+- `python3 -B -m unittest`
+"""
 
 
 class Fixture:
@@ -38,7 +66,7 @@ class Fixture:
         self.cand = self.commit("work")
         self.record = {"slice_id": "T-1", "base_sha": self.base, "candidate_sha": self.cand, "review_findings": []}
         self.save_record()
-        self.write("packet.md", f"# Packet T-1\n\n- Base SHA: {self.base} (= main)\n")
+        self.write_packet(f"- Base SHA: {self.base} (= main)\n")
         self.write("invocations.txt", "preflight ok\n" + WRITE_START)
 
     def git(self, *args):
@@ -61,6 +89,9 @@ class Fixture:
     def write(self, name, text):
         with open(os.path.join(self.dir, name), "w", encoding="utf-8") as fh:
             fh.write(text)
+
+    def write_packet(self, head):
+        self.write("packet.md", PACKET.format(head=head))
 
     def save_record(self):
         self.write("record.json", json.dumps(self.record))
@@ -701,14 +732,14 @@ class GitState(PushGuardTestCase):
 
     def test_detached_head_and_short_shas(self):
         self.f.git("checkout", "-q", "--detach")
-        self.f.write("packet.md", f"- **Base SHA:** `{self.f.base[:7]}` (short)\n")
+        self.f.write_packet(f"- **Base SHA:** `{self.f.base[:7]}` (short)\n")
         self.f.record.update(base_sha=self.f.base, candidate_sha=self.f.cand[:8], tested_sha=self.f.cand[:9],
                              reviewed_sha=self.f.cand[:10])
         self.f.save_record()
         st = self.assertOk(phase="push")
         self.assertIsNone(st["branch"])
         self.assertEqual(st["base_sha"], self.f.base)
-        self.f.write("packet.md", f"- Base SHA: {self.f.base}\n")  # full packet, short record
+        self.f.write_packet(f"- Base SHA: {self.f.base}\n")  # full packet, short record
         self.f.record["base_sha"] = self.f.base[:7]
         self.f.save_record()
         self.assertOk(phase="push")
@@ -779,18 +810,18 @@ class Packet(PushGuardTestCase):
                      f"- Base SHA: {'0' * 40}\n", f"- Base SHA: {self.f.base[:6]}\n",
                      f"- Base SHA: {self.f.base}\n- Base SHA: {self.f.cand}\n"):
             with self.subTest(text=text):
-                self.f.write("packet.md", text)
+                self.f.write_packet(text)
                 payload = self.assertRefused("BASE_UNRESOLVED", phase="write")
                 self.assertIsNone(payload["state"]["base_sha"])
                 self.assertRefused("PUSH_NOT_APPROVED", phase="push")
 
     def test_same_base_given_twice_is_one_value(self):
-        self.f.write("packet.md", f"- Base SHA: {self.f.base}\nnotes\n- Base SHA: {self.f.base}\n")
+        self.f.write_packet(f"- Base SHA: {self.f.base}\nnotes\n- Base SHA: {self.f.base}\n")
         self.assertOk(phase="push")
 
     def test_base_not_ancestor(self):
         side = self.side_branch_commit()
-        self.f.write("packet.md", f"- Base SHA: {side}\n")
+        self.f.write_packet(f"- Base SHA: {side}\n")
         self.f.record["base_sha"] = side
         self.f.save_record()
         payload = self.assertRefused("BASE_NOT_ANCESTOR", phase="write")
@@ -845,7 +876,7 @@ class RecordShas(PushGuardTestCase):
                 self.assertOk(phase="review")
 
     def test_reviewed_sha_approved_under_another_base_is_unapproved(self):
-        self.f.write("packet.md", f"- Base SHA: {self.f.cand}\n")  # restarted from the candidate
+        self.f.write_packet(f"- Base SHA: {self.f.cand}\n")  # restarted from the candidate
         self.f.record["base_sha"] = self.f.cand
         self.f.save_record()
         self.assertRefused("RECORD_REVIEWED_UNAPPROVED", phase="review")
@@ -899,7 +930,7 @@ class ReviewBinding(PushGuardTestCase):
         side = self.side_branch_commit()
         self.f.review(2, candidate=side, text=f"reviewed: {self.f.base}..{side}\nVerdict: Request changes\n")
         new_base = self.f.cand
-        self.f.write("packet.md", f"- Base SHA: {new_base}\n")  # restarted from the approved candidate
+        self.f.write_packet(f"- Base SHA: {new_base}\n")  # restarted from the approved candidate
         self.f.cand = self.f.commit("next")
         self.f.review(3, verdict="Approve", text=f"reviewed: {new_base}..{self.f.cand}\nVerdict: Approve\n")
         self.f.record.update(base_sha=new_base, reviewed_sha=self.f.cand, tested_sha=self.f.cand)
@@ -929,7 +960,8 @@ class ReviewBinding(PushGuardTestCase):
 
 class MisnamedReviewFiles(PushGuardTestCase):
     def test_misnamed_review_files_are_refused(self):
-        for name in ("reveiw-4.txt", "review_4.txt", "review-abc1234.txt", "Review-2.txt", "REVIEW-2.TXT",
+        # review-abc1234.txt is a legacy name since KG-02c (LegacyReviews).
+        for name in ("reveiw-4.txt", "review_4.txt", "review-abc123.txt", "Review-2.txt", "REVIEW-2.TXT",
                      "review-2.TXT", "review4.txt", "reviews.txt", "review.txt", "rewiev-2.txt", "reviw-2.txt",
                      "review-9-sweep.txt", "review-2.txt.txt"):
             with self.subTest(name=name):
@@ -1021,6 +1053,379 @@ class PushGate(PushGuardTestCase):
         self.f.write("record.json", "{")
         payload = self.assertRefused("TESTED_SHA_MISMATCH", phase="push")
         self.assertIn("RECORD_UNREADABLE", codes(payload))
+
+
+# --- KG-02c: packet completeness, legacy names, restarts, input hardening ----------
+
+class PacketCompleteness(GuardTestCase):
+    def packet(self):
+        return PACKET.format(head=f"- Base SHA: {self.f.base}\n")
+
+    def write_raw(self, text):
+        self.f.write("packet.md", text)
+
+    def assertIncomplete(self, text, missing):
+        self.write_raw(text)
+        payload = self.assertRefused("PACKET_INCOMPLETE", phase="write")
+        self.assertIn(missing, payload["state"]["packet_missing"])
+        return payload
+
+    def test_every_required_part(self):
+        drops = {"Goal": "## Goal\nDo the thing.\n", "Acceptance": "## Acceptance\n1. It works.\n",
+                 "Files claimed": "## Files claimed\n- a.txt\n", "Forbidden paths": "## Forbidden paths\nEverything else.\n",
+                 "Edge cases": "## Edge cases\n- none\n", "Test commands": "## Test commands\n- `python3 -B -m unittest`\n",
+                 "Models": "- Models: writer w effort high; reviewer r effort high\n",
+                 "Base SHA": f"- Base SHA: {self.f.base}\n"}
+        for name, part in drops.items():
+            with self.subTest(name=name):
+                self.assertIn(part, self.packet())
+                payload = self.assertIncomplete(self.packet().replace(part, ""), name)
+                self.assertEqual(payload["state"]["packet_missing"], [name])
+        worksheet = self.packet()[self.packet().index("## Invariant worksheet"):self.packet().index("## Edge cases")]
+        self.assertIncomplete(self.packet().replace(worksheet, ""), "Invariant worksheet")
+        self.assertIn("BASE_UNRESOLVED", codes(self.assertIncomplete(self.packet().replace(f" {self.f.base}", ""),
+                                                                     "Base SHA")))
+
+    def test_empty_section_or_field_is_missing(self):
+        self.assertIncomplete(self.packet().replace("Do the thing.\n", "\n  \n"), "Goal")
+        self.assertIncomplete(self.packet().replace("Do the thing.\n", "```\n```\n"), "Goal")
+        self.assertIncomplete(self.packet().replace("writer w effort high; reviewer r effort high", ""), "Models")
+
+    def test_goalpost_is_not_goal(self):
+        for heading in ("## Goalpost", "## Goals", "## Goal post", "## The Goal", "##Goal", "## Goal.", "- Goal:"):
+            with self.subTest(heading=heading):
+                self.assertIncomplete(self.packet().replace("## Goal\n", heading + "\n"), "Goal")
+
+    def test_exact_heading_variants_are_accepted(self):
+        variants = {"## Goal\n": ("# goal:\n", "### GOAL\n", "##   Goal  \n", "## Goal :\n", "  ## Goal ##\n"),
+                    "## Test commands\n": ("## Test commands:\n",)}
+        for old, news in variants.items():
+            for new in news:
+                with self.subTest(new=new):
+                    self.write_raw(self.packet().replace(old, new))
+                    self.assertOk(phase="write")
+
+    def test_models_and_test_commands_as_field_or_section(self):
+        text = self.packet().replace("- Models: writer w effort high; reviewer r effort high\n", "")
+        text = text.replace("## Test commands\n- `python3 -B -m unittest`\n",
+                            "- **Test commands:** `python3 -B -m unittest`\n\n## Models\nwriter w; reviewer r\n")
+        self.write_raw(text)
+        self.assertOk(phase="write")
+
+    def test_fenced_headings_and_fields_are_ignored(self):
+        for fence in ("```", "~~~", "````md"):
+            with self.subTest(fence=fence):
+                close = fence.rstrip("md")
+                self.assertIncomplete(self.packet().replace("## Goal\nDo the thing.\n",
+                                                            f"{fence}\n## Goal\nDo the thing.\n{close}\n"), "Goal")
+        other = self.f.commit("other")
+        self.write_raw(self.packet() + f"\n```\n- Base SHA: {other}\n- Models: x\n## Goal\nother\n```\n")
+        self.assertOk(phase="review")
+
+    def test_fenced_test_commands_are_content(self):
+        self.write_raw(self.packet().replace("- `python3 -B -m unittest`\n", "```sh\npython3 -B -m unittest\n```\n"))
+        self.assertOk(phase="write")
+
+    def test_worksheet_needs_a_table_data_row(self):
+        rows = "| it holds | it breaks | a test |\n"
+        for why, new in {"header only": "", "empty cells": "|  |  |  |\n", "second separator": "|---|---|---|\n",
+                         "not a table": "it holds, it breaks, a test\n",
+                         "fenced table": None}.items():
+            with self.subTest(why=why):
+                text = self.packet().replace(rows, new) if new is not None else self.packet().replace(
+                    "| Invariant |", "```\n| Invariant |").replace(rows, rows + "```\n")
+                payload = self.assertIncomplete(text, "Invariant worksheet table data row")
+                self.assertEqual(payload["state"]["packet_missing"], ["Invariant worksheet table data row"])
+        self.write_raw(self.packet().replace("|---|---|---|", "| :--- | :---: | ---: |"))
+        self.assertOk(phase="write")
+
+    def test_worksheet_table_under_a_subsection_counts(self):
+        self.write_raw(self.packet().replace("| Invariant |", "### Core\n\n| Invariant |"))
+        self.assertOk(phase="write")
+
+    def test_field_or_section_twice_with_different_values_is_ambiguous(self):
+        other = self.f.commit("other")
+        cases = {"Base SHA": f"- Base SHA: {other}\n", "Models": "- Models: someone else\n",
+                 "Goal": "## Goal\nAnother goal.\n", "Test commands": "- Test commands: make test\n- Test commands: x\n"}
+        for name, extra in cases.items():
+            with self.subTest(name=name):
+                self.write_raw(self.packet() + "\n" + extra)
+                payload = self.assertRefused("PACKET_AMBIGUOUS", phase="write")
+                self.assertEqual(payload["state"]["packet_ambiguous"], [name])
+                if name == "Base SHA":
+                    self.assertIn("BASE_UNRESOLVED", codes(payload))
+        self.write_raw(self.packet() + f"\n- Base SHA: {self.f.base}\n- Models: writer w effort high; reviewer r "
+                                       "effort high\n## Goal\nDo the thing.\n")  # same values twice: one value
+        self.assertOk(phase="write")
+
+    def test_kitguide_is_display_only(self):
+        sha = "ab" * 32
+        for line, path in ((f"- KITGUIDE: KITGUIDE.md sha256={sha}\n", "KITGUIDE.md"),
+                           (f"- KITGUIDE sha256: `{sha.upper()}`\n", None)):
+            with self.subTest(line=line):
+                self.write_raw(line + self.packet())  # no such file anywhere: still no refusal
+                st = self.assertOk(phase="write")
+                self.assertEqual((st["kitguide_path"], st["kitguide_sha256"]), (path, sha))
+        self.write_raw(self.packet())
+        st = self.assertOk(phase="write")
+        self.assertIsNone(st["kitguide_sha256"])
+        st = sg.State(slice="s", phase="write", now=NOW)
+        self.assertEqual(sg.kitguide_pin(st, [f"/nonexistent/KITGUIDE.md sha256={sha}"]), [])
+        self.assertIn("TODO(KITGUIDE pin", sg.kitguide_pin.__doc__)
+        with open(sg.__file__, encoding="utf-8") as fh:
+            self.assertNotIn('Refusal("KITGUIDE_MISMATCH"', fh.read())
+
+
+class LegacyReviews(GuardTestCase):
+    def setUp(self):
+        super().setUp()
+        self.first = self.f.cand
+        self.f.cand = self.f.commit("fixup1")
+
+    def legacy(self, sha, verdict="Request changes", width=7, header=False):
+        text = (f"reviewed: {self.f.base}..{sha}\n" if header else "") + f"- finding\n\nVerdict: {verdict}\n"
+        return self.f.review(f"review-{sha[:width]}.txt", verdict=verdict, candidate=sha, text=text)
+
+    def ready_to_push(self):
+        self.f.record.update(reviewed_sha=self.f.cand, tested_sha=self.f.cand)
+        self.f.save_record()
+
+    def test_legacy_folder_ordered_by_candidate_depth(self):
+        self.legacy(self.f.cand, verdict="Approve", width=40)
+        self.legacy(self.first, width=7, header=True)
+        self.ready_to_push()
+        st = self.assertOk(phase="push")
+        self.assertEqual([r["candidate_sha"] for r in st["reviews"]], [self.first, self.f.cand])
+        self.assertTrue(all(r["legacy"] and r["base_sha"] == self.f.base and r["range_ok"] for r in st["reviews"]))
+        self.assertEqual((st["review_scheme"], st["last_verdict"], st["approve_on_head"], st["restarts"]),
+                         ("legacy", "Approve", True, 0))
+
+    def test_mixed_schemes_are_ambiguous(self):
+        self.f.review(1, candidate=self.first)
+        self.legacy(self.f.cand, verdict="Approve")
+        self.ready_to_push()
+        for phase in sg.PHASES:
+            with self.subTest(phase=phase):
+                payload = self.assertRefused("REVIEW_ORDER_AMBIGUOUS", phase=phase)
+                self.assertFalse(payload["state"]["approve_on_head"])
+                self.assertEqual(payload["state"]["review_scheme"], "mixed")
+        self.assertIn("PUSH_NOT_APPROVED", codes(self.f.run(phase="push")[1]))
+
+    def test_two_legacy_reviews_of_head_must_both_approve(self):
+        self.legacy(self.f.cand, verdict="Approve", width=40)
+        self.legacy(self.f.cand, verdict="Request changes", width=7)
+        self.ready_to_push()
+        for _ in range(2):  # whichever name sorts first, the Request changes is "last"
+            payload = self.assertRefused("PUSH_NOT_APPROVED", phase="push")
+            self.assertEqual(codes(payload), ["PUSH_NOT_APPROVED"])
+            self.assertEqual(payload["state"]["last_verdict"], "Request changes")
+        os.remove(os.path.join(self.f.dir, f"review-{self.f.cand[:7]}.txt"))
+        self.f.record["review_findings"].pop()
+        self.f.save_record()
+        self.assertOk(phase="push")
+
+    def test_legacy_approve_of_another_base_does_not_approve_head(self):
+        self.f.review(f"review-{self.f.cand[:7]}.txt", verdict="Approve", candidate=self.f.cand,
+                      text=f"reviewed: {self.first}..{self.f.cand}\nVerdict: Approve\n")
+        self.ready_to_push()
+        self.f.record["reviewed_sha"] = None
+        self.f.save_record()
+        payload = self.assertRefused("PUSH_NOT_APPROVED", phase="push")
+        self.assertEqual(codes(payload), ["PUSH_NOT_APPROVED"])
+
+    def test_bad_legacy_reviews(self):
+        cases = {
+            "name names no commit": ("review-0000000.txt", "Verdict: Approve\n"),
+            "header candidate is not the name": (f"review-{self.first[:7]}.txt",
+                                                 f"reviewed: {self.f.base}..{self.f.cand}\nVerdict: Approve\n"),
+            "empty range (review of the base)": (f"review-{self.f.base[:7]}.txt", "Verdict: Approve\n"),
+            "header not first": (f"review-{self.f.cand[:7]}.txt",
+                                 f"Summary\nreviewed: {self.f.base}..{self.f.cand}\nVerdict: Approve\n"),
+            "no verdict footer": (f"review-{self.f.cand[:7]}.txt", "Verdict: Approve\nthanks\n"),
+        }
+        for why, (name, text) in cases.items():
+            with self.subTest(why=why):
+                self.setUp()
+                self.f.review(name, verdict="Approve", candidate=self.f.cand, text=text, record=False)
+                self.f.record["review_findings"] = [{"verdict": "Approve", "candidate_sha": self.f.cand}]
+                self.ready_to_push()
+                payload = self.assertRefused("REVIEW_UNPARSEABLE", phase="push")
+                self.assertIn("PUSH_NOT_APPROVED", codes(payload))
+
+    def test_name_fitting_neither_scheme_is_still_unparseable(self):
+        self.legacy(self.f.cand, verdict="Approve")
+        self.f.review("review-final.txt", verdict="Approve")
+        self.ready_to_push()
+        payload = self.assertRefused("REVIEW_UNPARSEABLE", phase="push")
+        self.assertIn("PUSH_NOT_APPROVED", codes(payload))
+        self.assertNotIn("REVIEW_ORDER_AMBIGUOUS", codes(payload))
+
+    def test_seven_digit_name_is_legacy_six_digit_is_numbered(self):
+        self.assertIsNone(sg.REVIEW_NAME.fullmatch("review-1234567.txt"))
+        self.assertTrue(sg.LEGACY_NAME.fullmatch("review-1234567.txt"))
+        self.assertIsNone(sg.LEGACY_NAME.fullmatch("review-123456.txt"))
+
+
+class Restarts(GuardTestCase):
+    def restart(self):
+        """Approve the current candidate, then restart the packet from it with a new commit."""
+        self.f.review(len(self.f.record["review_findings"]) + 1, verdict="Approve")
+        self.f.base = self.f.cand
+        self.f.write_packet(f"- Base SHA: {self.f.base}\n")
+        self.f.record["base_sha"] = self.f.base
+        self.f.cand = self.f.commit(f"restart{len(self.f.record['review_findings'])}")
+
+    def test_diagnose_at_the_second_restart(self):
+        self.restart()
+        self.f.review(2, verdict="Approve")
+        self.assertEqual(self.assertOk(phase="fixup")["restarts"], 1)
+        self.f.base = self.f.cand
+        self.f.write_packet(f"- Base SHA: {self.f.base}\n")
+        self.f.record["base_sha"] = self.f.base
+        self.f.cand = self.f.commit("restart2")
+        self.f.review(3, verdict="Approve")
+        for phase in ("write", "fixup"):
+            with self.subTest(phase=phase):
+                payload = self.assertRefused("DIAGNOSE_REQUIRED", phase=phase, exit_code=3)
+                self.assertEqual(codes(payload), ["DIAGNOSE_REQUIRED"])
+                st = payload["state"]
+                self.assertEqual((st["restarts"], st["request_changes"], st["hard_stop_due"]), (2, 0, False))
+                self.assertIn("2 restarts", payload["refusals"][0]["detail"])
+        self.assertOk(phase="review")  # a restart is not a hard stop; diagnose gates write/fixup only
+        self.f.write("diagnosis.md", "Root cause: ...\n")
+        self.assertOk(phase="fixup")
+
+    def test_unresolved_review_bases_do_not_count(self):
+        self.f.review(1, text=f"reviewed: {'0' * 40}..{self.f.cand}\nVerdict: Approve\n", record=False)
+        self.f.record["review_findings"] = [{"verdict": "Approve", "candidate_sha": self.f.cand}]
+        self.f.save_record()
+        self.assertEqual(self.f.run(phase="fixup")[1]["state"]["restarts"], 0)
+
+
+class InputHardening(GuardTestCase):
+    CODES = {"packet.md": "NO_PACKET", "record.json": "RECORD_UNREADABLE",
+             "invocations.txt": "INVOCATIONS_UNPARSEABLE", "review-1.txt": "REVIEW_UNPARSEABLE"}
+
+    def replace(self, name, make):
+        path = os.path.join(self.f.dir, name)
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(path)
+        make(path)
+
+    def test_present_but_unopenable_inputs_are_refused_not_absent(self):
+        makers = {"dangling symlink": lambda p: os.symlink(os.path.join(self.tmp, "nowhere"), p),
+                  "directory": os.mkdir, "fifo": os.mkfifo,
+                  "symlink to a device": lambda p: os.symlink(os.devnull, p)}
+        for how, make in makers.items():
+            for name, code in self.CODES.items():
+                with self.subTest(how=how, name=name):
+                    self.setUp()
+                    if name.startswith("review-"):
+                        self.f.review(1)
+                    self.replace(name, make)
+                    payload = self.assertRefused(code, phase="write")
+                    self.assertTrue(any("unreadable" in r["detail"] for r in payload["refusals"] if r["code"] == code))
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads mode-000 files")
+    def test_unreadable_permissions(self):
+        for name, code in self.CODES.items():
+            with self.subTest(name=name):
+                self.setUp()
+                if name.startswith("review-"):
+                    self.f.review(1)
+                os.chmod(os.path.join(self.f.dir, name), 0)
+                self.assertRefused(code, phase="write")
+
+    def test_dangling_diagnosis_is_not_a_diagnosis(self):
+        for n in range(1, 4):
+            self.f.review(n)
+        for make in (lambda p: os.symlink(os.path.join(self.tmp, "nowhere"), p), os.mkdir):
+            with self.subTest(make=make):
+                self.replace("diagnosis.md", make)
+                payload = self.assertRefused("DIAGNOSE_REQUIRED", phase="fixup", exit_code=3)
+                self.assertFalse(payload["state"]["diagnosis_present"])
+                self.assertIn("diagnosis.md exists but is unreadable", payload["refusals"][0]["detail"])
+                shutil.rmtree(os.path.join(self.f.dir, "diagnosis.md"), ignore_errors=True)
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(os.path.join(self.f.dir, "diagnosis.md"))
+
+    def test_input_symlink_into_the_repo_writes_nothing(self):
+        for name in ("packet.md", "record.json", "invocations.txt", "diagnosis.md", "review-1.txt", "reveiw-2.txt"):
+            for where in ("worktree", "git dir", "dangling in worktree"):
+                with self.subTest(name=name, where=where):
+                    self.setUp()
+                    if name.startswith(("review", "reveiw")):
+                        self.f.review(name)
+                    elif name == "diagnosis.md":
+                        self.f.write(name, "x\n")
+                    src = os.path.join(self.f.dir, name)
+                    target = os.path.join(self.f.repo, *((".git",) if where == "git dir" else ()), "planted-" + name)
+                    if where != "dangling in worktree":
+                        shutil.copy(src, target)
+                    self.replace(name, lambda p: os.symlink(target, p))
+                    code, payload = self.f.run(phase="write")
+                    self.assertIn("INPUT_SYMLINK_IN_REPO", codes(payload))
+                    self.assertIn(code, (2, 3, 4))
+                    self.assertEqual(sorted(n for n in os.listdir(self.f.dir) if n.endswith(".json")
+                                            and n != "record.json"), [])
+
+    def test_input_symlink_outside_the_repo_is_read(self):
+        elsewhere = os.path.join(self.tmp, "elsewhere")
+        os.makedirs(elsewhere)
+        for name in ("packet.md", "record.json", "invocations.txt"):
+            shutil.move(os.path.join(self.f.dir, name), os.path.join(elsewhere, name))
+            os.symlink(os.path.join(elsewhere, name), os.path.join(self.f.dir, name))
+        self.assertOk(phase="write")
+        self.assertTrue(os.path.isfile(os.path.join(self.f.dir, "guard-state.json")))
+
+    def test_symlinked_slice_dir_into_repo(self):
+        inside = os.path.join(self.f.repo, "slice-copy")
+        shutil.copytree(self.f.dir, inside)
+        link = os.path.join(self.tmp, "link")
+        os.symlink(inside, link)
+        code, payload = self.f.run(phase="write", slice_dir=link)
+        self.assertEqual(code, 2)
+        self.assertIn("SLICE_DIR_IN_REPO", codes(payload))
+        self.assertFalse(os.path.exists(os.path.join(inside, "guard-state.json")))
+
+
+class ChicagoDst(GuardTestCase):
+    """KG-02a's UTC subtraction and label check, on 2026's two America/Chicago transitions."""
+
+    def test_fall_back_label_selects_the_pass(self):
+        cst = sg.chicago_instant("2026-11-01 01:30:00", "CST")
+        cdt = sg.chicago_instant("2026-11-01 01:30:00", "CDT")
+        self.assertEqual((cdt.isoformat(), cst.isoformat()), ("2026-11-01T06:30:00+00:00", "2026-11-01T07:30:00+00:00"))
+        self.assertEqual((cst.astimezone(sg.CT).fold, cdt.astimezone(sg.CT).fold), (1, 0))  # CST later, CDT earlier
+        self.assertEqual(sg.chicago_instant("2026-11-01 01:30:00", None), cdt)
+
+    def test_spring_forward_boundaries(self):
+        self.assertEqual(sg.chicago_instant("2026-03-08 01:59:59", "CST").isoformat(), "2026-03-08T07:59:59+00:00")
+        self.assertEqual(sg.chicago_instant("2026-03-08 03:00:00", "CDT").isoformat(), "2026-03-08T08:00:00+00:00")
+        self.f.write("invocations.txt", "write start 2026-03-08 01:30:00 CST\n")
+        code, payload = self.f.run(now="2026-03-08T03:30:00-05:00")  # 01:30 CST -> 03:30 CDT is one real hour
+        self.assertEqual((code, payload["state"]["elapsed_minutes"]), (0, 60.0))
+
+    def test_label_disagreeing_with_the_wall_time_or_nonexistent_time(self):
+        for wall, label in (("2026-11-01 00:30:00", "CST"), ("2026-11-01 02:30:00", "CDT"),
+                            ("2026-03-08 01:30:00", "CDT"), ("2026-03-08 03:30:00", "CST"),
+                            ("2026-03-08 02:30:00", None), ("2026-03-08 02:30:00", "CST"),
+                            ("2026-03-08 02:30:00", "CDT")):
+            with self.subTest(wall=wall, label=label):
+                with self.assertRaises(ValueError):
+                    sg.chicago_instant(wall, label)
+                self.f.write("invocations.txt", f"write start {wall}{' ' + label if label else ''}\n")
+                self.assertRefused("INVOCATIONS_UNPARSEABLE", phase="write")
+
+
+class InvocationDialects(GuardTestCase):
+    def test_historical_dialects_are_deferred_and_still_refused(self):
+        """KG-02c item 7 is deferred: old AW lines stay unknown, so the whitelist still refuses them."""
+        for line in ("commit bf3df82 KG-01 writer", "pc gate ok", "pc gate 2026-12-01 20:05:00",
+                     "review 1 verdict: Request changes", "review 2 verdict: Approve"):
+            with self.subTest(line=line):
+                self.f.write("invocations.txt", WRITE_START + line + "\n")
+                self.assertRefused("INVOCATIONS_UNPARSEABLE", phase="review")
 
 
 if __name__ == "__main__":

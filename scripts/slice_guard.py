@@ -2,6 +2,8 @@
 """Slice guard. KG-02a: enforce D-015 (the churn budget) from a slice's own files, so an
 orchestrator cannot keep a churning slice going on self-report. KG-02b: compute the
 slice's git state, compare record.json SHAs and the last review with it, and gate pushes.
+KG-02c: require a complete packet, accept legacy review-<sha>.txt names, diagnose at the
+second restart, and fail closed on unreadable or repo-linked inputs.
 
     python3 scripts/slice_guard.py check|state --slice-dir DIR --repo WORKTREE
         --phase write|review|fixup|push [--now ISO-with-offset] [--json]
@@ -10,9 +12,10 @@ slice's git state, compare record.json SHAs and the last review with it, and gat
 dir; `state` evaluates exactly the same and writes nothing. D-015: 3 Request changes and
 no non-empty diagnosis.md -> diagnose (write/fixup); 5 Request changes or 90 minutes since
 write start -> hard stop (every phase), limits raised only by an approved record.json
-churn_override. Fail closed: input the guard cannot read exactly is a coded refusal,
-never "absent". Record SHAs are only compared with SHAs computed from git, never used as
-truth. git is only asked READ_ONLY_GIT verbs. Stdlib only, Python >= 3.11, no network.
+churn_override. 2 restarts (distinct review bases - 1) also need a diagnosis. Fail
+closed: input the guard cannot read exactly is a coded refusal, never "absent". Record
+SHAs are only compared with SHAs computed from git, never used as truth. git is only
+asked READ_ONLY_GIT verbs. Stdlib only, Python >= 3.11, no network.
 
 Exit codes: 0 ok, 2 refused, 3 DIAGNOSE_REQUIRED, 4 HARD_STOP (hard stop wins).
 Refusal codes (exit 2; each check's docstring has the details):
@@ -20,15 +23,25 @@ Refusal codes (exit 2; each check's docstring has the details):
                            rev-parse 1 = unknown SHA and merge-base 1 = not an ancestor), or
                            --repo has no HEAD commit; every phase, nothing evaluated or written
   SLICE_DIR_IN_REPO        slice dir inside the repo worktree or its git dir; nothing written
+  INPUT_SYMLINK_IN_REPO    an input the guard reads (packet.md, record.json, invocations.txt,
+                           diagnosis.md, review*.txt) is a symlink whose real path is inside the
+                           repo worktree or its git dirs; nothing written
   NO_PACKET                packet.md missing or unreadable
+  PACKET_INCOMPLETE        packet.md lacks a REQUIRED_SECTIONS heading with content (exact, see
+                           heading_key; fenced headings are not headings), a REQUIRED_FIELDS
+                           value, or an Invariant worksheet table data row
+  PACKET_AMBIGUOUS         a required field or section given twice with different values
   BASE_UNRESOLVED          packet.md has no single `Base SHA:` field value starting with a 7-40
                            hex SHA that names exactly one commit in --repo
   BASE_NOT_ANCESTOR        the packet base is not an ancestor of (or equal to) HEAD
-  REVIEW_UNPARSEABLE       a review file not named review-<N>.txt (any `.txt` whose leading
-                           letters are `review...` in any case, or a near typo such as `reveiw`),
-                           a duplicate N, unreadable, not exactly header-first / verdict-last
-                           (see parse_review), or a reviewed range that is empty
-                           (base == candidate) or whose base is not an ancestor of its candidate
+  REVIEW_UNPARSEABLE       a review file not named review-<N>.txt or legacy review-<sha>.txt
+                           (any `.txt` whose leading letters are `review...` in any case, or a
+                           near typo such as `reveiw`), a duplicate N, unreadable, not exactly
+                           header-first / verdict-last (see parse_review), a legacy name naming
+                           no commit or not its header's candidate, or a reviewed range that is
+                           empty (base == candidate) or whose base is not an ancestor of its
+                           candidate
+  REVIEW_ORDER_AMBIGUOUS   review-<N>.txt and legacy review-<sha>.txt in one slice dir
   HISTORY_REWRITTEN        a review of <packet base>..<candidate> whose candidate is neither
                            HEAD nor an ancestor of HEAD
   RECORD_UNREADABLE        record.json missing, unreadable, not a strict JSON object
@@ -47,8 +60,12 @@ Refusal codes (exit 2; each check's docstring has the details):
   OVERRIDE_INVALID         churn_override present but malformed (no approved_by: ignored)
   DIRTY_TREE               push: `git status --porcelain --untracked-files=all` is not empty
   PUSH_NOT_APPROVED        push: the last review by N is not Approve of exactly
-                           <packet base>..HEAD (a review of any other base never approves HEAD)
+                           <packet base>..HEAD (a review of any other base never approves HEAD);
+                           legacy names: not every review of HEAD is such an Approve
   TESTED_SHA_MISMATCH      push: record tested_sha missing, null, or not HEAD
+Not a refusal yet: KITGUIDE_MISMATCH (see kitguide_pin; lands once KITGUIDE.md is committed).
+Deferred: older free-form invocations.txt dialects (`commit ...`, `pc gate ...`,
+`review N verdict: ...`) are still INVOCATIONS_UNPARSEABLE, like every unknown line.
 """
 from __future__ import annotations
 
@@ -57,6 +74,7 @@ import contextlib
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -73,6 +91,7 @@ EXIT_OK, EXIT_REFUSED, EXIT_DIAGNOSE, EXIT_HARD_STOP = 0, 2, 3, 4
 
 # D-015 churn budget.
 DIAGNOSE_AT_REQUEST_CHANGES = 3
+DIAGNOSE_AT_RESTARTS = 2
 HARD_STOP_REQUEST_CHANGES = 5
 HARD_STOP_MINUTES = 90
 DIAGNOSE_PHASES = ("write", "fixup")
@@ -83,11 +102,21 @@ VERDICTS = {"approve": APPROVE, "request changes": REQUEST_CHANGES}
 # the guard reads must fullmatch an exact grammar or it is refused.
 H = r"[0-9a-fA-F]{7,40}"
 SHA = re.compile(H)
-REVIEW_NAME = re.compile(r"review-(\d{1,6})\.txt")      # the only valid review file name
-# packet.md `Base SHA:` field (`- Base SHA: <sha> (note)`, `**Base SHA:** <sha>`); the
-# value must start with the SHA.
-BASE_FIELD = re.compile(r"[\s*-]*\**base sha\**\s*:\**\s*(.*?)\s*", re.I)
-BASE_VALUE = re.compile(rf"[`*]*({H})(?![0-9A-Za-z])")
+REVIEW_NAME = re.compile(r"review-(\d{1,6})\.txt")      # review-<N>.txt, ordered by N
+LEGACY_NAME = re.compile(rf"review-({H})\.txt")         # legacy review-<candidate sha>.txt
+# packet.md. Sections are ATX headings outside code fences; the title must equal the name
+# (case-insensitive, trimmed, one optional trailing `:`), so `## Goalpost` is not Goal.
+# Fields are `Name: value` lines outside fences (`- Base SHA: <sha> (note)`,
+# `**Models:** ...`). Models and Test commands may be a field or a section.
+REQUIRED_SECTIONS = ("Goal", "Acceptance", "Files claimed", "Forbidden paths", "Invariant worksheet", "Edge cases")
+REQUIRED_FIELDS = ("Base SHA", "Models", "Test commands")
+FIELD_OR_SECTION = ("Models", "Test commands")
+HEADING = re.compile(r" {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*")
+FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
+TABLE_SEPARATOR = re.compile(r"\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?")
+BASE_VALUE = re.compile(rf"[`*]*({H})(?![0-9A-Za-z])")  # the Base SHA value must start with the SHA
+KITGUIDE_FIELD = r"KITGUIDE(?: sha256)?"               # display only, see kitguide_pin
+KITGUIDE_SHA = re.compile(r"(?:sha256\W{0,3}|^[`*]*)([0-9a-fA-F]{64})(?![0-9a-fA-F])", re.I)
 REVIEWED_HEADER = re.compile(rf"reviewed: ({H})\.\.({H})")
 REVIEWED_ANY = re.compile(r"\s*reviewed\s*:.*", re.I)  # no second header, not even a copy
 # Verdict: Approve | Request changes, any case; balanced **, __ or _ around the label, the
@@ -112,7 +141,8 @@ INVOCATION_LINES = {kind: re.compile(grammar) for kind, grammar in {
     "note": r"# .*",
 }.items()}
 NOT_A_WRITE = ("preflight", "note")  # every other line proves a write already ran
-UNSAFE_TO_WRITE = frozenset({"REPO_UNREADABLE", "SLICE_DIR_IN_REPO"})
+UNSAFE_TO_WRITE = frozenset({"REPO_UNREADABLE", "SLICE_DIR_IN_REPO", "INPUT_SYMLINK_IN_REPO"})
+INPUT_FILES = ("packet.md", "record.json", "invocations.txt", "diagnosis.md")  # plus review files
 
 
 @dataclass
@@ -128,6 +158,7 @@ class Review:
     candidate_sha: str | None = None
     verdict: str | None = None
     range_ok: bool = False    # base..candidate resolved, non-empty, base an ancestor of candidate
+    legacy: bool = False      # named review-<sha>.txt
 
 
 @dataclass
@@ -141,13 +172,20 @@ class State:
     base_sha: str | None = None          # packet Base SHA, resolved to a full commit
     base_is_ancestor: bool | None = None
     commits_since_base: int | None = None
-    last_verdict: str | None = None      # of the last review by N
+    packet_missing: list[str] = field(default_factory=list)
+    packet_ambiguous: list[str] = field(default_factory=list)
+    kitguide_path: str | None = None     # from the packet, display only (no pin check yet)
+    kitguide_sha256: str | None = None
+    review_scheme: str | None = None     # numbered | legacy | mixed, None without reviews
+    last_verdict: str | None = None      # of the last review (by N; legacy: by candidate depth)
     approve_on_head: bool = False        # last review is Approve of exactly <packet base>..HEAD
     reviews: list[Review] = field(default_factory=list)
+    restarts: int = 0                    # distinct resolved review bases - 1
     file_request_changes: int = 0
     record_request_changes: int = 0
     request_changes: int = 0          # D-015 count: max(file, record)
     diagnosis_present: bool = False
+    diagnosis_error: str | None = None   # diagnosis.md there but unreadable: not a diagnosis
     write_start: str | None = None
     elapsed_minutes: float | None = None
     override: str = "none"
@@ -228,14 +266,42 @@ def is_within(path: str, root: str) -> bool:
 
 def read_text(path: str) -> str | None:
     """None only if nothing is at the path (not even a dangling symlink); ValueError if
-    something is there but is not readable UTF-8 text."""
+    something is there but is not a readable regular file of UTF-8 text (a dangling
+    symlink, a directory, a FIFO or device, no permission). O_NONBLOCK: a FIFO is refused,
+    never waited on."""
     if not os.path.lexists(path):
         return None
     try:
-        with open(path, encoding="utf-8") as fh:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise OSError("not a regular file")
+            fh = open(fd, encoding="utf-8")
+        except BaseException:
+            os.close(fd)
+            raise
+        with fh:
             return fh.read()
     except (OSError, UnicodeDecodeError) as exc:
         raise ValueError(f"{os.path.basename(path)} exists but is unreadable: {exc}") from exc
+
+
+def input_links(slice_dir: str, roots: set[str]) -> list[Refusal]:
+    """INPUT_SYMLINK_IN_REPO for each input that is a symlink (dangling or not) whose real
+    path is inside the repo worktree or its git dirs. Symlinks elsewhere are read normally."""
+    try:
+        names = set(INPUT_FILES) | {n for n in os.listdir(slice_dir) if is_review_file(n)}
+    except OSError:
+        names = set(INPUT_FILES)  # review_state refuses the unlistable dir
+    out = []
+    for name in sorted(names):
+        path = os.path.join(slice_dir, name)
+        real = os.path.realpath(path)
+        inside = [root for root in sorted(roots) if is_within(real, root)]
+        if os.path.islink(path) and inside:
+            out.append(Refusal("INPUT_SYMLINK_IN_REPO", f"{name} is a symlink to {real}, inside {inside[0]}; "
+                                                        "nothing written"))
+    return out
 
 
 def record_verdict(value) -> str | None:
@@ -244,22 +310,36 @@ def record_verdict(value) -> str | None:
     return VERDICTS[m["verdict"].lower()] if m else None
 
 
-def parse_review(repo: str, path: str) -> tuple[Review, list[str]]:
+def parse_review(repo: str, path: str, packet_base: str | None = None) -> tuple[Review, list[str]]:
     """Exact grammars by position; other body prose is never interpreted. The first
     non-empty line must be `reviewed: <base>..<candidate>` naming two commits in --repo,
     and no other line may be a `reviewed:` line. The last non-empty line must be the
     VERDICT_LINE footer, and no other line may fit that grammar. Without exactly one
-    footer, the file counts as Request changes."""
+    footer, the file counts as Request changes. A legacy review-<sha>.txt may omit the
+    header (no `reviewed:` line at all): its range is then <packet base>..<sha>; with a
+    header, the header's candidate must be the commit the name gives."""
     review, problems = Review(file=os.path.basename(path)), []
+    legacy = LEGACY_NAME.fullmatch(review.file)
+    review.legacy = bool(legacy)
+    named = resolve(repo, legacy[1]) if legacy else None
+    if legacy and not named:
+        problems.append(f"legacy name SHA {legacy[1]} names no single commit in --repo")
     try:
         lines = [ln.strip() for ln in (read_text(path) or "").splitlines() if ln.strip()]
     except ValueError as exc:
-        return review, [str(exc)]
+        return review, problems + [str(exc)]
     m = REVIEWED_HEADER.fullmatch(lines[0]) if lines else None
     base, cand = (resolve(repo, m[1]), resolve(repo, m[2])) if m else (None, None)
     extra = [ln for ln in lines[1:] if REVIEWED_ANY.fullmatch(ln)]
-    if base and cand and not extra:
+    if legacy and not any(REVIEWED_ANY.fullmatch(ln) for ln in lines):
+        if named and packet_base:
+            review.base_sha, review.candidate_sha = packet_base, named
+        elif named:
+            problems.append("a legacy review without a 'reviewed:' line needs a resolved packet base")
+    elif base and cand and not extra and (not legacy or cand == named):
         review.base_sha, review.candidate_sha = base, cand
+    elif base and cand and not extra:
+        problems.append(f"'reviewed:' candidate {cand[:12]} is not the commit {legacy[1]} the name gives")
     else:
         problems.append("the first line must be the only 'reviewed: <base>..<candidate>' line, naming two "
                         "commits in --repo" + (f"; also {extra[0]!r}" if extra else ""))
@@ -274,28 +354,136 @@ def parse_review(repo: str, path: str) -> tuple[Review, list[str]]:
     return review, problems
 
 
+def packet_lines(text: str) -> list[tuple[str, bool]]:
+    """(line, fenced) pairs. A ``` or ~~~ fence runs to a closing fence of the same
+    character at least as long (or to the end); the fence lines themselves are fenced."""
+    out, fence = [], None
+    for line in text.splitlines():
+        m = FENCE.fullmatch(line)
+        if fence is None and m:
+            fence = m[1]
+        elif fence is not None and m and m[1][0] == fence[0] and len(m[1]) >= len(fence) and not m[2].strip():
+            out.append((line, True))
+            fence = None
+            continue
+        out.append((line, fence is not None))
+    return out
+
+
+def heading_key(title: str) -> str:
+    """Heading identity: trimmed, one trailing `:` dropped, case-folded. Nothing else is
+    normalised, so `Goalpost` stays `goalpost`, never `goal`."""
+    title = title.strip()
+    return (title[:-1].rstrip() if title.endswith(":") else title).lower()
+
+
+def packet_sections(lines: list[tuple[str, bool]]) -> dict[str, list[list[tuple[str, bool]]]]:
+    """Heading key -> one body per occurrence. A body runs to the next heading of the
+    same or a higher level (subsections belong to it)."""
+    sections, open_ = {}, []  # open_: (level, body) of the enclosing headings
+    for line, fenced in lines:
+        m = None if fenced else HEADING.fullmatch(line)
+        if m:
+            open_ = [(lv, body) for lv, body in open_ if lv < len(m[1])]
+        for _, body in open_:
+            body.append((line, fenced))
+        if m:
+            body = []
+            sections.setdefault(heading_key(m[2] or ""), []).append(body)
+            open_.append((len(m[1]), body))
+    return sections
+
+
+def has_content(body: list[tuple[str, bool]]) -> bool:
+    return any(line.strip() and not FENCE.fullmatch(line) for line, _ in body)
+
+
+def table_data_rows(body: list[tuple[str, bool]]) -> int:
+    """Data rows of the best unfenced pipe table: a `|` row, a `|---|` separator, then
+    contiguous `|` rows with at least one non-empty cell."""
+    rows = [None if fenced else line.strip() for line, fenced in body]
+    best = 0
+    for i in range(1, len(rows)):
+        if rows[i] and "|" in rows[i] and TABLE_SEPARATOR.fullmatch(rows[i]) and rows[i - 1] and "|" in rows[i - 1]:
+            n = 0
+            for row in rows[i + 1:]:
+                if not row or "|" not in row:
+                    break
+                n += not TABLE_SEPARATOR.fullmatch(row) and any(c.strip() for c in row.strip("|").split("|"))
+            best = max(best, n)
+    return best
+
+
+def field_values(lines: list[tuple[str, bool]], name: str) -> list[str]:
+    """Distinct values of unfenced `Name: value` lines, sorted. `name` is a regex."""
+    pattern = re.compile(rf"[\s*-]*\**(?:{name})\**\s*:\**\s*(.*?)\s*", re.I)
+    return sorted({m[1] for m in (pattern.fullmatch(ln) for ln, fenced in lines if not fenced) if m})
+
+
+def parse_packet(text: str) -> tuple[dict[str, list[str]], list[str], list[str]]:
+    """(field values, missing, ambiguous). A required section needs a heading with
+    content; Invariant worksheet also a table data row. A field or section given twice
+    with different values is ambiguous, never "first one wins"."""
+    lines = packet_lines(text)
+    sections = packet_sections(lines)
+    fields = {name: field_values(lines, re.escape(name)) for name in REQUIRED_FIELDS}
+    fields["KITGUIDE"] = field_values(lines, KITGUIDE_FIELD)
+    missing, ambiguous = [], []
+    for name in REQUIRED_SECTIONS + REQUIRED_FIELDS:
+        bodies = sections.get(name.lower(), []) if name in REQUIRED_SECTIONS + FIELD_OR_SECTION else []
+        values = fields.get(name, [])
+        if len(values) > 1 or len({tuple(ln.strip() for ln, _ in b if ln.strip()) for b in bodies}) > 1:
+            ambiguous.append(name)
+        elif not any(values) and not any(map(has_content, bodies)):
+            missing.append(name)
+        elif name == "Invariant worksheet" and not table_data_rows(bodies[0]):
+            missing.append("Invariant worksheet table data row")
+    return fields, missing, ambiguous
+
+
+def kitguide_pin(st: State, values: list[str]) -> list[Refusal]:
+    """TODO(KITGUIDE pin, later slice): refuse KITGUIDE_MISMATCH when the committed
+    KITGUIDE.md in --repo does not hash to the packet's sha256. Deferred until KITGUIDE.md
+    is committed in this repo. Until then this stub only copies a packet `KITGUIDE:` /
+    `KITGUIDE sha256:` value into the state for display: it never refuses and never
+    reads any KITGUIDE file (a draft outside the repo is never a source of truth)."""
+    sha = KITGUIDE_SHA.search(values[0]) if len(values) == 1 else None
+    if sha:
+        path = values[0].split()[0].strip("`*")
+        st.kitguide_sha256 = sha[1].lower()
+        st.kitguide_path = None if path.lower().startswith("sha256") or path.lower() == st.kitguide_sha256 else path
+    return []
+
+
 def packet_state(st: State, slice_dir: str, repo: str) -> list[Refusal]:
-    """The packet's Base SHA, resolved in --repo and checked against HEAD. Only the
-    `Base SHA:` field is read here; section and worksheet checks are KG-02c."""
+    """Packet completeness, then its Base SHA, resolved in --repo and checked against
+    HEAD. An incomplete packet still has its base resolved, so the state stays useful."""
     try:
         text = read_text(os.path.join(slice_dir, "packet.md"))
     except ValueError as exc:
         return [Refusal("NO_PACKET", str(exc))]
     if text is None:
         return [Refusal("NO_PACKET", f"no packet.md in {slice_dir}")]
-    values = sorted({m[1] for m in map(BASE_FIELD.fullmatch, text.splitlines()) if m})
+    fields, st.packet_missing, st.packet_ambiguous = parse_packet(text)
+    out = [Refusal("PACKET_INCOMPLETE", "packet.md is missing (or has empty) " + ", ".join(st.packet_missing))] \
+        if st.packet_missing else []
+    out += [Refusal("PACKET_AMBIGUOUS", "packet.md gives these twice with different values: "
+                    + ", ".join(st.packet_ambiguous))] if st.packet_ambiguous else []
+    out += kitguide_pin(st, fields["KITGUIDE"])
+    values = fields["Base SHA"]
     sha = BASE_VALUE.match(values[0]) if len(values) == 1 else None
     st.base_sha = resolve(repo, sha[1]) if sha else None
     if st.base_sha is None:
         why = ("has no `Base SHA:` field" if not values else
                f"gives `Base SHA:` {len(values)} different ways {values}" if len(values) > 1 else
                f"Base SHA {values[0]!r} does not start with a hex SHA naming exactly one commit in --repo")
-        return [Refusal("BASE_UNRESOLVED", f"packet.md {why}")]
+        return out + [Refusal("BASE_UNRESOLVED", f"packet.md {why}")]
     st.base_is_ancestor = is_ancestor(repo, st.base_sha, st.head_sha)
     if not st.base_is_ancestor:
-        return [Refusal("BASE_NOT_ANCESTOR", f"packet base {st.base_sha} is not an ancestor of HEAD {st.head_sha}")]
+        return out + [Refusal("BASE_NOT_ANCESTOR", f"packet base {st.base_sha} is not an ancestor of HEAD "
+                                                   f"{st.head_sha}")]
     st.commits_since_base = commit_count(repo, f"{st.base_sha}..{st.head_sha}")
-    return []
+    return out
 
 
 def typo_distance(a: str, b: str) -> int:
@@ -340,18 +528,27 @@ def review_state(st: State, slice_dir: str, repo: str) -> list[Refusal]:
     """Reviews in order of N. Every reviewed range must be non-empty and forward; a
     review of the packet base whose candidate left HEAD's history is HISTORY_REWRITTEN.
     approve_on_head only if every name is a unique review-<N>.txt (else "last" is
-    unknown) and the last is Approve of exactly <packet base>..HEAD."""
-    names = sorted((n for n in os.listdir(slice_dir) if is_review_file(n)), key=review_order)
-    out, numbers = [], {}
+    unknown) and the last is Approve of exactly <packet base>..HEAD. A folder of legacy
+    review-<sha>.txt names only is ordered by candidate depth (reviews of one candidate
+    cannot be ordered, so a non-Approve sorts last), and approve_on_head needs every
+    review of HEAD to be Approve of exactly <packet base>..HEAD. The two schemes cannot
+    be interleaved: mixing them is REVIEW_ORDER_AMBIGUOUS and nothing is "last"."""
+    try:
+        names = sorted((n for n in os.listdir(slice_dir) if is_review_file(n)), key=review_order)
+    except OSError as exc:
+        return [Refusal("REVIEW_UNPARSEABLE", f"the slice dir cannot be listed: {exc}")]
+    out, numbers, legacy = [], {}, []
     for name in names:
         m = REVIEW_NAME.fullmatch(name)
-        if not m:
-            out.append(Refusal("REVIEW_UNPARSEABLE", f"{name}: not named review-<N>.txt"))
+        if LEGACY_NAME.fullmatch(name):
+            legacy.append(name)
+        elif not m:
+            out.append(Refusal("REVIEW_UNPARSEABLE", f"{name}: not named review-<N>.txt or legacy review-<sha>.txt"))
         elif int(m.group(1)) in numbers:
             out.append(Refusal("REVIEW_UNPARSEABLE", f"{name}: same N as {numbers[int(m.group(1))]}"))
         else:
             numbers[int(m.group(1))] = name
-        review, problems = parse_review(repo, os.path.join(slice_dir, name))
+        review, problems = parse_review(repo, os.path.join(slice_dir, name), st.base_sha)
         st.reviews.append(review)
         out += [Refusal("REVIEW_UNPARSEABLE", f"{name}: {p}") for p in problems]
         if review.base_sha and review.candidate_sha:
@@ -362,12 +559,25 @@ def review_state(st: State, slice_dir: str, repo: str) -> list[Refusal]:
                 out.append(Refusal("HISTORY_REWRITTEN", f"{name}: candidate {review.candidate_sha} of the packet "
                                                         f"base is neither HEAD nor an ancestor of HEAD"))
     st.file_request_changes = sum(r.verdict != APPROVE for r in st.reviews)
+    st.restarts = max(0, len({r.base_sha for r in st.reviews if r.base_sha}) - 1)
+    st.review_scheme = "mixed" if numbers and legacy else "legacy" if legacy else "numbered" if numbers else None
+    if st.review_scheme == "mixed":
+        out.append(Refusal("REVIEW_ORDER_AMBIGUOUS", f"review-<N>.txt ({', '.join(numbers.values())}) and legacy "
+                                                     f"review-<sha>.txt ({', '.join(legacy)}) cannot be ordered "
+                                                     "together; nothing is the last review"))
+    elif st.review_scheme == "legacy":
+        st.reviews.sort(key=lambda r: (commit_count(repo, r.candidate_sha) if r.candidate_sha else -1,
+                                       r.verdict != APPROVE, r.file))
     if st.reviews:
-        last = st.reviews[-1]
+        last, approves_head = st.reviews[-1], lambda r: (
+            r.verdict == APPROVE and r.range_ok and st.base_sha is not None and r.base_sha == st.base_sha
+            and r.candidate_sha == st.head_sha)
         st.last_verdict = last.verdict
-        st.approve_on_head = (len(numbers) == len(names) and last.verdict == APPROVE and last.range_ok
-                              and st.base_sha is not None and last.base_sha == st.base_sha
-                              and last.candidate_sha == st.head_sha)
+        if st.review_scheme == "legacy":
+            on_head = [r for r in st.reviews if r.candidate_sha == st.head_sha]
+            st.approve_on_head = len(legacy) == len(names) and bool(on_head) and all(map(approves_head, on_head))
+        else:
+            st.approve_on_head = st.review_scheme == "numbered" and len(numbers) == len(names) and approves_head(last)
     return out
 
 
@@ -580,11 +790,13 @@ def push_gate(st: State, record: dict | None, repo: str) -> list[Refusal]:
 
 
 def churn_gate(st: State, elapsed: float | None, extra_reviews: int, extra_minutes: int) -> list[Refusal]:
-    """D-015. An approved override raises the hard-stop limits; it never resets counts."""
+    """D-015. An approved override raises the hard-stop limits; it never resets counts.
+    A second restart needs a diagnosis like a third Request changes; it never hard-stops."""
     st.request_changes = max(st.file_request_changes, st.record_request_changes)
     st.request_changes_limit = HARD_STOP_REQUEST_CHANGES + extra_reviews
     st.minutes_limit = HARD_STOP_MINUTES + extra_minutes
-    st.diagnose_due = st.request_changes >= DIAGNOSE_AT_REQUEST_CHANGES and not st.diagnosis_present
+    st.diagnose_due = (st.request_changes >= DIAGNOSE_AT_REQUEST_CHANGES
+                       or st.restarts >= DIAGNOSE_AT_RESTARTS) and not st.diagnosis_present
     st.hard_stop_due = st.request_changes >= st.request_changes_limit or (
         elapsed is not None and elapsed >= st.minutes_limit)
     out = []
@@ -593,28 +805,34 @@ def churn_gate(st: State, elapsed: float | None, extra_reviews: int, extra_minut
                                         f"{st.elapsed_minutes} min since write start (limit {st.minutes_limit}), "
                                         f"override {st.override}"))
     if st.diagnose_due and st.phase in DIAGNOSE_PHASES:
-        out.append(Refusal("DIAGNOSE_REQUIRED", f"{st.request_changes} request changes and no non-empty "
-                                                "diagnosis.md in the slice dir"))
+        why = f"; {st.diagnosis_error}, not a diagnosis" if st.diagnosis_error else ""
+        out.append(Refusal("DIAGNOSE_REQUIRED", f"{st.request_changes} request changes (diagnose at "
+                                                f"{DIAGNOSE_AT_REQUEST_CHANGES}), {st.restarts} restarts (diagnose at "
+                                                f"{DIAGNOSE_AT_RESTARTS}) and no non-empty diagnosis.md in the slice "
+                                                f"dir{why}"))
     return out
 
 
 def evaluate(st: State, slice_dir: str, repo: str, now: datetime) -> list[Refusal]:
     """All checks. The guard never writes inside the --repo worktree or its git dirs
-    (SLICE_DIR_IN_REPO); slice dirs elsewhere (including untracked folders of other
+    (SLICE_DIR_IN_REPO) and reads no input through a symlink into them
+    (INPUT_SYMLINK_IN_REPO); slice dirs elsewhere (including untracked folders of other
     checkouts) are allowed."""
-    inside = [root for root in sorted(repo_roots(repo)) if is_within(slice_dir, root)]
+    roots = repo_roots(repo)
+    inside = [root for root in sorted(roots) if is_within(slice_dir, root)]
     out = [Refusal("SLICE_DIR_IN_REPO", f"slice dir {slice_dir} is inside {inside[0]}; nothing written")] \
         if inside else []
+    out += input_links(slice_dir, roots) if os.path.isdir(slice_dir) else []
     git_state(st, repo)
     out += packet_state(st, slice_dir, repo)
     if os.path.isdir(slice_dir):
         out += review_state(st, slice_dir, repo)
     elapsed, problems = time_state(st, slice_dir, now)
     out += problems
-    try:  # an unreadable diagnosis.md is not a diagnosis: the trigger stays armed
+    try:  # an unreadable diagnosis.md (dangling link, directory) is not a diagnosis: the trigger stays armed
         st.diagnosis_present = bool((read_text(os.path.join(slice_dir, "diagnosis.md")) or "").strip())
-    except ValueError:
-        pass
+    except ValueError as exc:
+        st.diagnosis_error = str(exc)
     extra_reviews = extra_minutes = 0
     try:
         record = read_record(os.path.join(slice_dir, "record.json"))
@@ -690,7 +908,8 @@ def render_text(st: State, refusals: list[Refusal], verdict: str, code: int) -> 
             f"diagnosis {st.diagnosis_present}  override {st.override}")
     git_line = (f"head {st.head_sha}  branch {st.branch or '(detached)'}  dirty {st.dirty}  base {st.base_sha}  "
                 f"ancestor {st.base_is_ancestor}  commits since base {st.commits_since_base}  "
-                f"last verdict {st.last_verdict}  approve on head {st.approve_on_head}")
+                f"last verdict {st.last_verdict}  approve on head {st.approve_on_head}  restarts {st.restarts}  "
+                f"kitguide {st.kitguide_path} sha256 {st.kitguide_sha256} (not pinned yet)")
     return "\n".join([head, git_line] + [f"{r.code}: {r.detail}" for r in refusals])
 
 
