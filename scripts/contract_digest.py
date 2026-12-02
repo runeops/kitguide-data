@@ -69,9 +69,9 @@ def check_dir(path: str, what: str) -> str:
         raise Refused(f"{what} {path!r} is a symlink")
     if not stat.S_ISDIR(st.st_mode):
         raise Refused(f"{what} {path!r} is not a directory")
-    try:
-        with os.scandir(path):
-            pass
+    try:  # list to the end: a listing can fail at open or at any later entry
+        with os.scandir(path) as it:
+            list(it)
     except (OSError, ValueError) as exc:
         raise Refused(f"{what} {path!r} cannot be listed: {why(exc)}") from exc
     return path
@@ -146,7 +146,7 @@ class DirTree:
 
     def read(self, rel: str, what: str | None = None) -> bytes | None:
         """None only when nothing is at the path (or a parent directory is absent)."""
-        what = what or f"{self.label} {rel}"
+        what = what if what is not None else f"{self.label} {rel}"
         path = self._resolve(rel, what, is_dir=False)
         return None if path is None else read_file(path, what)
 
@@ -359,12 +359,12 @@ def crlf_only(a: bytes, b: bytes) -> bool:
 def evaluate(a: argparse.Namespace) -> tuple[dict, dict, bytes, str | None]:
     """(payload, manifest doc, manifest bytes, manifest path or None for --rev)."""
     if a.rev is not None:
-        ref = GitTree(a.repo or ROOT, a.rev)
+        ref = GitTree(a.repo if a.repo is not None else ROOT, a.rev)
         raw, mpath = ref.read(MANIFEST), None
         if raw is None:
             raise Refused(f"{MANIFEST} does not exist at rev {a.rev!r} ({ref.sha})")
     else:
-        ref = DirTree(a.source_root or ROOT, "source")
+        ref = DirTree(a.source_root if a.source_root is not None else ROOT, "source")
         if a.manifest is not None:  # itself not a symlink (read_file); its parent is checked like a root
             mpath = os.path.normpath(a.manifest)
             check_dir(os.path.dirname(mpath) or os.curdir, "manifest directory")
@@ -500,7 +500,8 @@ def flag_conflict(a: argparse.Namespace) -> str | None:
 
 
 def render(p: dict) -> str:
-    lines = [f"contract digest {p['command']} ({p['mode']}{', rev ' + p['rev'] if p['rev'] else ''})"]
+    rev = f", rev {p['rev']}" if p["rev"] is not None else ""
+    lines = [f"contract digest {p['command']} ({p['mode']}{rev})"]
     for f in p["files"]:
         if f["status"] == "ok":
             lines.append(f"  ok        {f['vendor']}  {f['sha256']}")
@@ -512,8 +513,9 @@ def render(p: dict) -> str:
     lines += [f"  EXTRA     {e}  (not in the manifest)" for e in p["extra"]]
     lines += [f"  UNCLASSIFIED  {u}" for u in p["unclassified"]]
     lines += [f"  NOT_VENDORED_MISSING  {n}" for n in p["not_vendored_missing"]]
-    lines.append(f"digest  {p['digest'] or '(not computed: a file is missing)'}")
-    lines.append(f"pinned  {p['pinned']}" + (f"  --digest {p['expected_digest']}" if p["expected_digest"] else ""))
+    lines.append("digest  " + (p["digest"] if p["digest"] is not None else "(not computed: a file is missing)"))
+    lines.append(f"pinned  {p['pinned']}"
+                 + (f"  --digest {p['expected_digest']}" if p["expected_digest"] is not None else ""))
     lines += [f"{q['code']}: {q['detail']}" for q in p["problems"]]
     lines.append(f"result {p['result']} (exit {p['exit']})")
     return "\n".join(lines)
@@ -554,7 +556,23 @@ def refuse(a: argparse.Namespace, msg: str) -> int:
     return EXIT_REFUSED
 
 
+VALUE_FLAGS = ("source_root", "vendor_root", "repo", "manifest", "rev", "digest")
+
+
+def blank_flag(a: argparse.Namespace) -> str | None:
+    """The first value flag given as an empty or all-whitespace string. Given means `is not
+    None`; a blank value is never "not given" (that would check the default repo or '.')."""
+    for name in VALUE_FLAGS:
+        value = getattr(a, name)
+        if value is not None and not value.strip():
+            return "--" + name.replace("_", "-")
+    return None
+
+
 def execute(a: argparse.Namespace) -> int:
+    blank = blank_flag(a)
+    if blank:
+        raise Refused(f"{blank} must not be empty")
     conflict = flag_conflict(a)
     if conflict:
         raise Refused(f"conflicting flags: {conflict}")
