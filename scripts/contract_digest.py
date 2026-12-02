@@ -47,6 +47,36 @@ class Refused(Exception):
     """Exit 2: an input the guard cannot read exactly. Nothing is reported as ok."""
 
 
+class GitFailed(Refused):
+    """A git command ran and exited non-zero."""
+
+
+def why(exc: BaseException) -> str:
+    return (exc.strerror if isinstance(exc, OSError) else None) or str(exc) or type(exc).__name__
+
+
+def check_dir(path: str, what: str) -> str:
+    """path (normalised) if it is itself a directory that can be listed: lstat, never followed,
+    so a symlink is refused. What lies above it is the caller's responsibility."""
+    path = os.path.normpath(path)  # "link/" and "link/." would make lstat follow the link
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError as exc:
+        raise Refused(f"{what} {path!r} does not exist") from exc
+    except (OSError, ValueError) as exc:
+        raise Refused(f"{what} {path!r} is unreadable: {why(exc)}") from exc
+    if stat.S_ISLNK(st.st_mode):
+        raise Refused(f"{what} {path!r} is a symlink")
+    if not stat.S_ISDIR(st.st_mode):
+        raise Refused(f"{what} {path!r} is not a directory")
+    try:
+        with os.scandir(path):
+            pass
+    except (OSError, ValueError) as exc:
+        raise Refused(f"{what} {path!r} cannot be listed: {why(exc)}") from exc
+    return path
+
+
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -71,8 +101,8 @@ def read_file(path: str, what: str) -> bytes:
             if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
                 raise Refused(f"{what} is not a regular file")
             data = fh.read(MAX_BYTES + 1)
-    except OSError as exc:
-        raise Refused(f"{what} is unreadable: {exc.strerror or exc}") from exc
+    except (OSError, ValueError) as exc:
+        raise Refused(f"{what} is unreadable: {why(exc)}") from exc
     if len(data) > MAX_BYTES:
         raise Refused(f"{what} is over 1 MiB")
     return data
@@ -94,9 +124,7 @@ class DirTree:
     """Files under a directory, addressed by manifest paths. No symlink anywhere below the root."""
 
     def __init__(self, root: str, label: str):
-        if not os.path.isdir(root):
-            raise Refused(f"{label} root {root!r} is not a directory")
-        self.root, self.label = root, label
+        self.root, self.label = check_dir(root, f"{label} root"), label
 
     def _resolve(self, rel: str, what: str, is_dir: bool) -> str | None:
         """Local path of rel, each component checked with lstat: never a symlink, every parent a
@@ -108,8 +136,8 @@ class DirTree:
                 st = os.lstat(path)
             except FileNotFoundError:
                 return None
-            except OSError as exc:
-                raise Refused(f"{what} is unreadable: {exc.strerror or exc}") from exc
+            except (OSError, ValueError) as exc:
+                raise Refused(f"{what} is unreadable: {why(exc)}") from exc
             if stat.S_ISLNK(st.st_mode):
                 raise Refused(f"{what}: {'/'.join(parts[:i + 1])} is a symlink")
             if (is_dir or i < len(parts) - 1) and not stat.S_ISDIR(st.st_mode):
@@ -128,33 +156,34 @@ class DirTree:
         file, a name that is not UTF-8 or has a control character."""
         base = self._resolve(top, f"{self.label} {top}/", is_dir=True) if top else self.root
         out: list[str] = []
-        if base is not None:
-            self._list(base, top, out)
+        todo = [(base, top)] if base is not None else []
+        while todo:  # iterative: no recursion limit on a deep tree
+            path, rel = todo.pop()
+            for entry in self._entries(path, rel):
+                name = f"{rel}/{entry.name}" if rel else entry.name
+                problem = name_problem(entry.name)
+                if problem:
+                    raise Refused(f"{self.label} {name!r}: the name {problem}")
+                try:
+                    mode = entry.stat(follow_symlinks=False).st_mode
+                except (OSError, ValueError) as exc:
+                    raise Refused(f"{self.label} {name} is unreadable: {why(exc)}") from exc
+                if stat.S_ISLNK(mode):
+                    raise Refused(f"{self.label} {name} is a symlink")
+                if stat.S_ISDIR(mode):
+                    todo.append((entry.path, name))
+                elif stat.S_ISREG(mode):
+                    out.append(name)
+                else:
+                    raise Refused(f"{self.label} {name} is not a regular file")
         return sorted(out)
 
-    def _list(self, path: str, rel: str, out: list[str]) -> None:
+    def _entries(self, path: str, rel: str) -> list:
         try:
             with os.scandir(path) as it:
-                entries = list(it)
-        except OSError as exc:
-            raise Refused(f"{self.label} {rel or '.'}/ cannot be listed: {exc.strerror or exc}") from exc
-        for entry in entries:
-            name = f"{rel}/{entry.name}" if rel else entry.name
-            problem = name_problem(entry.name)
-            if problem:
-                raise Refused(f"{self.label} {name!r}: the name {problem}")
-            try:
-                mode = entry.stat(follow_symlinks=False).st_mode
-            except OSError as exc:
-                raise Refused(f"{self.label} {name} is unreadable: {exc.strerror or exc}") from exc
-            if stat.S_ISLNK(mode):
-                raise Refused(f"{self.label} {name} is a symlink")
-            if stat.S_ISDIR(mode):
-                self._list(entry.path, name, out)
-            elif stat.S_ISREG(mode):
-                out.append(name)
-            else:
-                raise Refused(f"{self.label} {name} is not a regular file")
+                return list(it)
+        except (OSError, ValueError) as exc:
+            raise Refused(f"{self.label} {rel or '.'}/ cannot be listed: {why(exc)}") from exc
 
 
 def git(repo: str, verb: str, *args: str) -> bytes:
@@ -166,10 +195,10 @@ def git(repo: str, verb: str, *args: str) -> bytes:
     env.update(GIT_OPTIONAL_LOCKS="0", GIT_LITERAL_PATHSPECS="1", GIT_NO_REPLACE_OBJECTS="1")
     try:
         proc = subprocess.run(["git", "-C", repo, verb, *args], capture_output=True, env=env)
-    except OSError as exc:
-        raise Refused(f"git could not run: {exc}") from exc
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise Refused(f"git could not run: {why(exc)}") from exc
     if proc.returncode != 0:
-        raise Refused(f"git {verb} {' '.join(args[-2:])} failed (exit {proc.returncode})")
+        raise GitFailed(f"git {verb} {' '.join(args[-2:])} failed (exit {proc.returncode})")
     return proc.stdout
 
 
@@ -177,11 +206,12 @@ class GitTree:
     """Blobs of one commit, read with rev-parse / ls-tree / cat-file only."""
 
     def __init__(self, repo: str, rev: str):
-        if not rev or rev.startswith("-"):
+        repo = check_dir(repo, "repo")
+        if not rev or rev.startswith("-") or "\0" in rev:
             raise Refused(f"unknown rev {rev!r}")
         try:
             self.sha = git(repo, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}").decode().strip()
-        except (Refused, UnicodeDecodeError) as exc:
+        except (GitFailed, UnicodeDecodeError) as exc:
             raise Refused(f"unknown rev {rev!r} in {repo!r}") from exc
         if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", self.sha):
             raise Refused(f"unknown rev {rev!r}: git printed {self.sha!r}")
@@ -335,8 +365,10 @@ def evaluate(a: argparse.Namespace) -> tuple[dict, dict, bytes, str | None]:
             raise Refused(f"{MANIFEST} does not exist at rev {a.rev!r} ({ref.sha})")
     else:
         ref = DirTree(a.source_root or ROOT, "source")
-        if a.manifest is not None:
-            mpath, raw = a.manifest, read_file(a.manifest, "manifest")
+        if a.manifest is not None:  # itself not a symlink (read_file); its parent is checked like a root
+            mpath = os.path.normpath(a.manifest)
+            check_dir(os.path.dirname(mpath) or os.curdir, "manifest directory")
+            raw = read_file(mpath, "manifest")
         else:  # under the source root: same guarded lookup as every other file (no symlinked parent)
             mpath = os.path.join(ref.root, *MANIFEST.split("/"))
             raw = ref.read(MANIFEST, f"manifest {MANIFEST}")
@@ -369,8 +401,11 @@ def evaluate(a: argparse.Namespace) -> tuple[dict, dict, bytes, str | None]:
         listed = {f["vendor"] for f in doc["files"]}
         # The --manifest file itself is not EXTRA: matched by its path only, never by inode, so a
         # hard link to it elsewhere under the vendor root is still EXTRA.
-        skip = os.path.normcase(os.path.realpath(a.manifest)) if a.manifest is not None else None
-        vroot = os.path.realpath(vendor.root)
+        try:
+            skip = os.path.normcase(os.path.realpath(mpath)) if a.manifest is not None else None
+            vroot = os.path.realpath(vendor.root)
+        except (OSError, ValueError) as exc:
+            raise Refused(f"cannot resolve the manifest or vendor root path: {why(exc)}") from exc
         for p in vendor.files():
             if p in listed or os.path.normcase(os.path.join(vroot, *p.split("/"))) == skip:
                 continue
@@ -383,15 +418,19 @@ def evaluate(a: argparse.Namespace) -> tuple[dict, dict, bytes, str | None]:
         known = {f["source"] for f in doc["files"]} | {n["source"] for n in doc["not_vendored"]}
         unclassified = sorted(p for top, suffix in SCAN for p in ref.files(top)
                               if p.endswith(suffix) and p not in known)
+        for p in unclassified:  # read like a listed file: unreadable, oversize, ... refuse, never drift
+            if ref.read(p) is None:
+                raise Refused(f"{ref.label} {p} disappeared while it was being checked")
         # Guarded read, like a listed file: only a truly absent entry is drift; anything else refuses.
         nv_missing = sorted(n["source"] for n in doc["not_vendored"] if ref.read(n["source"]) is None)
         problems += [("UNCLASSIFIED", f"{p} is in neither files nor not_vendored") for p in unclassified]
         problems += [("NOT_VENDORED_MISSING", f"not_vendored {p} does not exist") for p in nv_missing]
-    if a.command == "check" and digest is not None:
-        if digest != doc["digest"]:
+    if a.command == "check" and digest is not None:  # --digest overrides the pin (Acceptance 3)
+        if a.digest is not None:
+            if digest != a.digest:
+                problems.append(("DIGEST_MISMATCH", f"computed {digest}, --digest {a.digest}"))
+        elif digest != doc["digest"]:
             problems.append(("STALE_PIN", f"computed {digest}, manifest pins {doc['digest']}"))
-        if a.digest is not None and digest != a.digest:
-            problems.append(("DIGEST_MISMATCH", f"computed {digest}, --digest {a.digest}"))
     mode = "vendor" if vendor else "rev" if a.rev is not None else "source"
     payload = {"command": a.command, "mode": mode, "rev": getattr(ref, "sha", None), "files": rows,
                "extra": extra, "unclassified": unclassified, "not_vendored_missing": nv_missing,
@@ -401,7 +440,10 @@ def evaluate(a: argparse.Namespace) -> tuple[dict, dict, bytes, str | None]:
 
 
 def write_pin(path: str, raw: bytes, doc: dict, digest: str) -> None:
-    """Replace only the digest value in the manifest text, then os.replace a temp file onto it."""
+    """Replace only the digest value in the manifest text, then os.replace a temp file onto it.
+    path is the manifest path evaluate() read; its directory is checked again (directory, not a
+    symlink) and the manifest re-read right before the write. Any failure is Refused with the
+    manifest untouched and the temp file removed (or named, if even that fails)."""
     text = raw.decode("utf-8")
     hits = list(PIN.finditer(text))
     if len(hits) != 1 or hits[0].group(2) != doc["digest"]:
@@ -409,19 +451,36 @@ def write_pin(path: str, raw: bytes, doc: dict, digest: str) -> None:
     new = text[:hits[0].start(2)] + digest + text[hits[0].end(2):]
     if parse_manifest(new.encode("utf-8"), "rewritten manifest") != {**doc, "digest": digest}:
         raise Refused("manifest: rewriting the digest would change something else")
-    mode = stat.S_IMODE(os.lstat(path).st_mode)
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), prefix=".vendor-set.")
+    parent = check_dir(os.path.dirname(path) or os.curdir, "manifest directory")
+    if read_file(path, "manifest") != raw:
+        raise Refused("manifest changed while it was being updated; nothing written")
+    try:
+        mode = stat.S_IMODE(os.lstat(path).st_mode)
+        fd, tmp = tempfile.mkstemp(dir=parent, prefix=".vendor-set.")
+    except (OSError, ValueError) as exc:
+        raise Refused(f"manifest: cannot prepare the update: {why(exc)}; nothing written") from exc
     try:
         with open(fd, "wb") as fh:
             fh.write(new.encode("utf-8"))
             fh.flush()
             os.fsync(fh.fileno())
-        os.chmod(tmp, mode)
+            if hasattr(os, "fchmod"):
+                os.fchmod(fh.fileno(), mode)
+        if not hasattr(os, "fchmod"):
+            os.chmod(tmp, mode)
         os.replace(tmp, path)
-    except BaseException:
-        with contextlib.suppress(FileNotFoundError):
+    except BaseException as exc:
+        left = None
+        try:
             os.unlink(tmp)
-        raise
+        except FileNotFoundError:
+            pass
+        except OSError:
+            left = tmp
+        if not isinstance(exc, (OSError, ValueError)):
+            raise
+        raise Refused(f"manifest: update failed: {why(exc)}; manifest left unchanged"
+                      + (f"; could not remove temp file {left}" if left else "")) from exc
 
 
 def flag_conflict(a: argparse.Namespace) -> str | None:
@@ -476,25 +535,38 @@ def main(argv: list[str] | None = None) -> int:
     except SystemExit as exc:  # usage errors are refusals (argparse already exits 2)
         return exc.code if isinstance(exc.code, int) else EXIT_REFUSED
     try:
-        conflict = flag_conflict(a)
-        if conflict:
-            raise Refused(f"conflicting flags: {conflict}")
-        if a.digest is not None and not DIGEST.fullmatch(a.digest):
-            raise Refused(f"--digest {a.digest!r} is not sha256:<64 lowercase hex>")
-        payload, doc, raw, mpath = evaluate(a)
-        code = EXIT_DRIFT if payload["problems"] else EXIT_OK
-        if a.command == "update":
-            payload["updated"] = False
-            if code == EXIT_OK and payload["digest"] != doc["digest"]:
-                write_pin(mpath, raw, doc, payload["digest"])
-                payload.update(updated=True, pinned=payload["digest"])
+        return execute(a)
     except Refused as exc:
+        return refuse(a, str(exc))
+    except Exception as exc:  # last resort: never a traceback, never exit 0/1 (KeyboardInterrupt passes)
+        return refuse(a, f"internal error: {type(exc).__name__}: {why(exc)}")
+
+
+def refuse(a: argparse.Namespace, msg: str) -> int:
+    """Report a refusal (exit 2). If stdout is gone, stderr still says so; the exit stays 2."""
+    with contextlib.suppress(Exception):
         if a.json:
-            print(json.dumps({"command": a.command, "error": str(exc), "exit": EXIT_REFUSED,
+            print(json.dumps({"command": a.command, "error": msg, "exit": EXIT_REFUSED,
                               "result": "refused"}, indent=2, sort_keys=True))
-        else:
-            print(f"REFUSED (exit 2): {exc}", file=sys.stderr)
-        return EXIT_REFUSED
+            return EXIT_REFUSED
+    with contextlib.suppress(Exception):
+        print(f"REFUSED (exit 2): {msg}", file=sys.stderr)
+    return EXIT_REFUSED
+
+
+def execute(a: argparse.Namespace) -> int:
+    conflict = flag_conflict(a)
+    if conflict:
+        raise Refused(f"conflicting flags: {conflict}")
+    if a.digest is not None and not DIGEST.fullmatch(a.digest):
+        raise Refused(f"--digest {a.digest!r} is not sha256:<64 lowercase hex>")
+    payload, doc, raw, mpath = evaluate(a)
+    code = EXIT_DRIFT if payload["problems"] else EXIT_OK
+    if a.command == "update":
+        payload["updated"] = False
+        if code == EXIT_OK and payload["digest"] != doc["digest"]:
+            write_pin(mpath, raw, doc, payload["digest"])
+            payload.update(updated=True, pinned=payload["digest"])
     payload.update(result="drift" if code else "ok", exit=code)
     print(json.dumps(payload, indent=2, sort_keys=True) if a.json else render(payload))
     return code

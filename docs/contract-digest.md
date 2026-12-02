@@ -40,16 +40,17 @@ python3 scripts/contract_digest.py compute|check|update
 
 - **Reference** (the expected bytes): `--source-root DIR` (default: this repo), or `--rev REV`, a commit of `--repo` (default: this repo). With `--rev`, the manifest and every `source` file come from that commit.
 - **Checked side:** the reference itself, or `--vendor-root DIR`, which reads each file at its `vendor` path and compares it with the reference byte for byte.
-- `--manifest FILE`: default `<source-root>/contract/vendor-set.json`. It cannot be combined with `--rev`, because the commit's own manifest is used. If the `--manifest` file sits inside `--vendor-root`, that one path is not reported as EXTRA. It is matched by path only: a hard link to it under another name is EXTRA.
-- `--digest sha256:HEX` (`check` only): the expected digest, for example the App's pin. The manifest pin is still checked too.
+- **Roots:** `--source-root`, `--vendor-root` and `--repo` must each itself be a directory that can be listed. It is checked with `lstat` and never followed, so a root that is a symlink is refused, also when spelled `link/` or `link/.`. Below a root, no path component may be a symlink. The directories *above* a root are the caller's responsibility: the guard does not inspect them.
+- `--manifest FILE`: default `<source-root>/contract/vendor-set.json`. It cannot be combined with `--rev`, because the commit's own manifest is used. An explicit `--manifest` must not be a symlink, and its immediate directory follows the same rule as a root (a directory, not a symlink, can be listed). `update` writes only through that checked path. If the `--manifest` file sits inside `--vendor-root`, that one path is not reported as EXTRA. It is matched by path only: a hard link to it under another name is EXTRA.
+- `--digest sha256:HEX` (`check` only): the expected digest, for example the App's pin. It overrides the manifest pin: the computed digest is compared with `--digest` only, and a stale manifest pin is not reported. Without `--digest`, `check` compares with the manifest pin.
 - `--strict` (with `--vendor-root`): files under the vendor root that are not in the manifest become drift. With or without `--strict`, every EXTRA file is checked like a listed one: a symlink, a non-regular file, a file over 1 MiB or an unreadable one is refused.
 - `--json`: deterministic JSON (sorted keys, no absolute paths).
 
 Commands:
 
 - `compute`: print each file's sha256 and the digest. No pin comparison.
-- `check`: `compute`, then the computed digest must equal the manifest pin (otherwise `STALE_PIN`) and `--digest` if given (otherwise `DIGEST_MISMATCH`).
-- `update`: source-root mode only. Rewrites only the manifest's `digest` value (the rest of the file stays byte-identical) with an atomic replace. It writes nothing if anything else is wrong, or if the pin is already current.
+- `check`: `compute`, then the computed digest must equal `--digest` if given (otherwise `DIGEST_MISMATCH`), or else the manifest pin (otherwise `STALE_PIN`).
+- `update`: source-root mode only. Rewrites only the manifest's `digest` value (the rest of the file stays byte-identical) with an atomic replace. It writes nothing if anything else is wrong, or if the pin is already current. Right before writing it checks the manifest's directory again and re-reads the manifest; if either changed, it refuses. If any step of the write fails, it refuses with the manifest unchanged and removes its temp file. If even that removal fails, the error names the leftover file.
 
 The test suite runs `check` on this repo (`tests/test_contract_digest.py`), so CI fails on an in-place edit of a vendored file or a new unclassified schema.
 
@@ -61,9 +62,9 @@ Output names every problem. Per file: `ok`, `MISSING` (which side) or `MISMATCH`
 |---|---|
 | 0 | ok |
 | 1 | drift: a file missing, a byte difference, an unclassified schema, a `not_vendored` entry that does not exist, a stale pin, a `--digest` mismatch, or EXTRA with `--strict` |
-| 2 | refused (fail closed): unreadable or malformed manifest (strict JSON: no duplicate keys, no NaN), unknown format or version, duplicate `source` or `vendor`, bad path, symlink (also a symlinked parent directory, also dangling), non-regular file (directory, FIFO, device), file over 1 MiB, unreadable file, a directory that cannot be listed, a file name that is not UTF-8 or has a control character, bad `--digest`, unknown rev or no manifest at that rev, conflicting flags. This applies to every file the guard touches: `files`, `not_vendored` entries, EXTRA files under a vendor root, and everything under `contract/` and `companion/schema/` (in a tree or a commit) |
+| 2 | refused (fail closed): unreadable or malformed manifest (strict JSON: no duplicate keys, no NaN), unknown format or version, duplicate `source` or `vendor`, bad path, symlink (also a symlinked parent directory, also dangling), non-regular file (directory, FIFO, device, git submodule), file over 1 MiB, unreadable file, a directory that cannot be listed, a file name that is not UTF-8 or has a control character, a root, `--repo` or `--manifest` directory that is a symlink, not a directory or cannot be listed, bad `--digest`, unknown rev or no manifest at that rev, git missing or failing, a failed `update` write, conflicting flags, and any unexpected internal error (`REFUSED (exit 2): internal error: ...`). This applies to every file the guard touches: `files`, `not_vendored` entries, EXTRA files under a vendor root, and every schema found under `contract/` and `companion/schema/` (in a tree or a commit), unclassified ones included |
 
-An unreadable file or directory is never treated as absent or empty. Only a path where nothing exists is absent (`MISSING` or `NOT_VENDORED_MISSING`, exit 1). When a file is missing, no digest is computed.
+An unreadable file or directory is never treated as absent or empty. Only a path where nothing exists is absent (`MISSING` or `NOT_VENDORED_MISSING`, exit 1). When a file is missing, no digest is computed. Every schema found under `contract/` and `companion/schema/` is read with the same guards as a listed file. Other files there (a README, seed data) are not read, but the listing still refuses a symlink, a non-regular file or a bad name among them.
 
 Conflicting flags: `--rev` with `--source-root`, `--repo` without `--rev`, `--rev` with `--manifest`, `--strict` without `--vendor-root`, `--digest` with any command but `check`, and `update` with `--vendor-root` or `--rev`.
 
@@ -76,10 +77,41 @@ python3 scripts/contract_digest.py check --rev <source SHA> \
     --vendor-root <app>/contract/waypoint-v1 --digest sha256:<pinned digest> --strict
 ```
 
-That proves three things agree: the commit's manifest pin, the App's own pin, and the bytes the App ships. A Windows checkout with CRLF line endings fails as `MISMATCH` with a CRLF hint. Fix the checkout (for example `.gitattributes` `-text` on the vendored files); never normalise the files.
+That proves the bytes the App ships equal the files at the source SHA, and that their digest is the App's own pin. `--digest` overrides the commit's manifest pin. This repo's own CI already enforces that pin at every commit (`RealRepo` in `tests/test_contract_digest.py`). To check the pin explicitly as well, run the same command once without `--digest`. A Windows checkout with CRLF line endings fails as `MISMATCH` with a CRLF hint. Fix the checkout (for example `.gitattributes` `-text` on the vendored files); never normalise the files.
 
 ## How to update (a deliberate, paired contract change)
 
 1. In a paired contract slice (KITGUIDE §6, MODULE §2): add the new contract version (never edit a merged file in place, MODULE §2.2), and add it to `files` or `not_vendored` in `contract/vendor-set.json`.
 2. Run `python3 scripts/contract_digest.py update`, then `check`.
 3. Commit the change and the new pin together. The App slice then copies the files from that SHA and updates its `{source SHA, digest}` pin.
+
+## Failure audit
+
+Every filesystem, git and write call in the script, and how a failure there ends. None of them ends in a traceback, in exit 0 or exit 1, or in "absent". Only a path where nothing exists (`FileNotFoundError` on a component) is absent. All tests are in `tests/test_contract_digest.py`.
+
+| Call site | Failure | Exit | Test |
+|---|---|---|---|
+| `check_dir` `os.lstat` (source / vendor root, `--repo`, `--manifest` directory) | missing, I/O error, NUL in the path | 2 | `test_missing_source_root`, `RootsGuarded.test_root_lstat_failure_is_refused`, `test_nul_in_any_path_argument_is_refused` |
+| `check_dir` result | symlink (also `link/`, `link/.`), not a directory | 2 | `test_symlinked_source_root_is_refused`, `test_symlinked_vendor_root_is_refused`, `test_symlinked_repo_is_refused`, `test_root_that_is_a_file_is_refused`, `ExplicitManifestGuarded.test_symlinked_parent_is_refused_for_check_and_update`, `ExplicitManifestGuarded.test_parent_that_is_a_file_is_refused` |
+| `check_dir` `os.scandir` | cannot be listed | 2 | `test_root_that_cannot_be_listed_is_refused`, `test_root_without_read_permission_is_refused` (skips as root) |
+| `DirTree._resolve` `os.lstat` per component | I/O error, permission; symlink or file parent | 2 | `ReadPathsFailClosed.test_lstat_failure_on_a_parent`, `test_unreadable_contract_subtree_is_refused`, `test_symlinked_manifest_parent_is_refused`, `test_parent_that_is_a_file_is_refused` |
+| `read_file` `os.lstat` | I/O error; symlink, non-regular, over 1 MiB | 2 | `test_lstat_failure_on_a_file`, `test_symlinked_source_file`, `test_non_regular_files`, `test_oversize_file` |
+| `read_file` `os.open` (`O_NOFOLLOW`, `O_NONBLOCK`) | permission, I/O error | 2 | `test_unreadable_file_is_refused_not_missing` (skips as root), `ReadPathsFailClosed.test_open_failure`, `UnclassifiedRead.test_open_failure_on_unclassified_is_refused` |
+| `read_file` `os.fstat` | I/O error; not regular after open (swap race) | 2 | `test_fstat_failure`, `test_fstat_says_not_regular` |
+| `read_file` `read` | I/O error; grew past 1 MiB | 2 | `test_read_failure`, `test_oversize_file` |
+| unclassified schema read (tree and `--rev`) | unreadable, over 1 MiB, open failure, `cat-file` failure | 2 | `UnclassifiedRead.*`, `GitPathsFailClosed.test_oversize_unclassified_blob`, `test_cat_file_failure_on_unclassified_schema` |
+| `DirTree.files` `os.scandir` | cannot open or iterate | 2 | `test_scandir_failure_is_refused`, `test_vendor_scandir_failure_is_refused_with_or_without_strict`, `test_unreadable_vendor_subtree_is_refused` (skips as root) |
+| `DirTree.files` `DirEntry.stat` | I/O error; symlink, non-regular, bad name | 2 | `test_entry_stat_failure_while_listing`, `test_symlinked_directory_under_scan_root_is_refused`, `test_non_utf8_or_control_names_are_refused` |
+| `DirTree.files` walk depth | very deep tree (iterative walk, no recursion limit) | 1 or 0 as the tree says | `test_deep_tree_is_listed_without_recursion_limit` |
+| `os.path.realpath` (manifest inside a vendor root) | OSError | 2 | `test_realpath_failure` |
+| `git` `subprocess.run` | git missing or cannot start, NUL in an argument | 2 | `test_git_missing`, `test_nul_in_any_path_argument_is_refused` |
+| `git rev-parse` | non-zero exit, garbage output | 2 (unknown rev) | `test_unknown_rev`, `test_rev_parse_prints_garbage` |
+| `git ls-tree` | non-zero exit, malformed or non-UTF-8 output | 2 | `test_ls_tree_fails`, `test_ls_tree_garbage_or_non_utf8` |
+| `git ls-tree` entries | symlink, submodule (gitlink), tree where a file is expected, blob over 1 MiB | 2 | `test_rev_symlink_refused`, `test_gitlink_at_a_listed_source_is_refused`, `test_gitlink_under_a_scan_root_is_refused`, `test_symlinked_parent_is_refused_not_missing`, `test_rev_oversize_refused` |
+| `git cat-file` | non-zero exit, blob shorter or longer than listed | 2 | `test_cat_file_fails`, `test_short_blob` |
+| `write_pin` re-check (`check_dir`, `read_file`) | directory swapped for a symlink, manifest changed since it was read | 2, nothing written | `test_parent_swapped_for_a_symlink_after_it_was_read`, `test_manifest_changed_after_it_was_read` |
+| `write_pin` `os.lstat`, `tempfile.mkstemp` | I/O error, read-only directory | 2, nothing written | `UpdateFailsClosed.test_lstat_fails`, `test_mkstemp_fails`, `test_read_only_directory` (skips as root) |
+| `write_pin` write, `os.fsync`, `os.fchmod` (`os.chmod` without `fchmod`), `os.replace` | I/O error | 2, manifest unchanged, temp removed | `test_fsync_fails`, `test_chmod_fails`, `test_replace_fails` |
+| `write_pin` `os.unlink` of the temp file | fails after a failed write | 2, manifest unchanged, the leftover temp file is named | `test_replace_and_cleanup_fail` |
+| `print` of the report | stdout closed or broken | 2 (stderr says so) | `test_output_failure_is_refused_not_ok` |
+| anything else in `main` | unexpected exception | 2 (`internal error`); `KeyboardInterrupt` is not caught | `test_unexpected_exception_is_refused`, `test_keyboard_interrupt_is_not_swallowed` |
