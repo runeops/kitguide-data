@@ -1478,6 +1478,115 @@ class LastResort(Base):
                 self.assertIn("REFUSED (exit 2)", err.getvalue())
 
 
+def iterate_fails_at(target):
+    """Patch os.scandir so listing target opens fine but fails on its first entry."""
+    real, target = os.scandir, os.path.normpath(target)
+
+    def fake(path=".", *a, **kw):
+        if os.path.normpath(os.fspath(path)) == target:
+            return FailingScandir()
+        return real(path, *a, **kw)
+    return mock.patch.object(cd.os, "scandir", fake)
+
+
+class ListingsIteratedFully(Base):
+    """Review 3 finding 1: check_dir lists every directory it guards to the end; an error while
+    iterating (not only at open) refuses (exit 2), never ok."""
+
+    def test_source_root_iteration_failure_is_refused(self):
+        for cmd in ("compute", "check", "update"):
+            with self.subTest(cmd=cmd), iterate_fails_at(self.src):
+                self.assertRefused((cmd,) + self.src_args(), "source root")
+
+    def test_vendor_root_iteration_failure_is_refused(self):
+        vendor = self.vendor_copy()
+        for strict in ((), ("--strict",)):
+            with self.subTest(strict=strict), iterate_fails_at(vendor):
+                self.assertRefused(("check",) + self.src_args("--vendor-root", vendor, *strict), "vendor")
+
+    def test_repo_iteration_failure_is_refused(self):
+        git(self.src, "init", "-q", "-b", "main")
+        git(self.src, "add", "-A")
+        git(self.src, "commit", "-q", "-m", "contract")
+        self.assertEqual(run("check", "--rev", "HEAD", "--repo", self.src)[0], 0)
+        for cmd in ("compute", "check"):
+            with self.subTest(cmd=cmd), iterate_fails_at(self.src):
+                self.assertRefused((cmd, "--rev", "HEAD", "--repo", self.src), "repo")
+
+    def test_manifest_directory_iteration_failure_is_refused(self):
+        mdir = os.path.join(self.tmp, "m")
+        os.makedirs(mdir)
+        m = write(mdir, "vendor-set.json", read(self.src, MANIFEST))
+        self.assertEqual(run("check", *self.src_args("--manifest", m))[0], 0)
+        for cmd in ("compute", "check", "update"):
+            with self.subTest(cmd=cmd), iterate_fails_at(mdir):
+                self.assertRefused((cmd,) + self.src_args("--manifest", m), "manifest directory")
+
+    def test_update_recheck_iteration_failure_writes_nothing(self):
+        mdir = os.path.join(self.tmp, "m")
+        os.makedirs(mdir)
+        write_manifest(mdir, manifest_doc(ZERO), "vendor-set.json")  # stale pin: update would write
+        m, before = os.path.join(mdir, "vendor-set.json"), read(mdir, "vendor-set.json")
+        with after_evaluate(iterate_fails_at(mdir)):
+            self.assertRefused(("update",) + self.src_args("--manifest", m), "manifest directory")
+        self.assertEqual((read(mdir, "vendor-set.json"), os.listdir(mdir)), (before, ["vendor-set.json"]))
+
+
+class EmptyArgumentsRefused(Base):
+    """Review 3 finding 2: an empty or all-whitespace path, rev or digest is refused (exit 2),
+    never treated as "not given" (which would check the default repo or the current directory)."""
+
+    BLANKS = ("", " ", "\t\n")
+
+    def setUp(self):
+        super().setUp()
+        cwd = os.path.join(self.tmp, "cwd")  # an empty current directory: '' must not mean '.'
+        os.makedirs(cwd)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(cwd)
+        git(self.src, "init", "-q", "-b", "main")
+        git(self.src, "add", "-A")
+        git(self.src, "commit", "-q", "-m", "contract")
+        self.real_manifest = read(ROOT, MANIFEST)
+        self.addCleanup(lambda: self.assertEqual(read(ROOT, MANIFEST), self.real_manifest))
+
+    def cases(self, v):
+        return {
+            "--source-root": [(cmd, "--source-root", v) for cmd in ("compute", "check", "update")],
+            "--vendor-root": [("check",) + self.src_args("--vendor-root", v, *s) for s in ((), ("--strict",))],
+            "--manifest": [(cmd,) + self.src_args("--manifest", v) for cmd in ("compute", "check", "update")],
+            "--repo": [(cmd, "--rev", "HEAD", "--repo", v) for cmd in ("compute", "check")],
+            "--rev": [(cmd, "--rev", v, "--repo", self.src) for cmd in ("compute", "check")]
+            + [("check", "--rev", v)],
+            "--digest": [("check",) + self.src_args("--digest", v), ("check", "--digest", v)],
+        }
+
+    def test_blank_arguments_are_refused(self):
+        for v in self.BLANKS:
+            for flag, argvs in self.cases(v).items():
+                for argv in argvs:
+                    with self.subTest(value=v, argv=argv):
+                        self.assertRefused(argv, f"{flag} must not be empty")
+
+    def test_blank_arguments_are_refused_in_text_mode(self):
+        for flag, argvs in self.cases("").items():
+            with self.subTest(flag=flag):
+                code, _, text, err = run(*argvs[0], json_out=False)
+                self.assertEqual(code, 2, (text, err))
+                self.assertIn(f"REFUSED (exit 2): {flag} must not be empty", err)
+                self.assertEqual(text, "")
+
+    def test_equals_spelling_is_refused_too(self):
+        self.assertRefused(("check", "--source-root="), "--source-root must not be empty")
+        self.assertRefused(("check", f"--source-root={self.src}", "--vendor-root="),
+                           "--vendor-root must not be empty")
+
+    def test_non_blank_arguments_still_work(self):
+        self.assertEqual(run("check", *self.src_args())[0], 0)
+        self.assertEqual(run("check", "--rev", "HEAD", "--repo", self.src)[0], 0)
+        self.assertEqual(run("check", *self.src_args("--digest", self.expected_digest()))[0], 0)
+
+
 class RealRepo(unittest.TestCase):
     """The committed manifest: pinned digest == computed at HEAD, every schema classified,
     and the vendored set is exactly the KGD-C1 acceptance list."""
