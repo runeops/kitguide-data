@@ -1,0 +1,41 @@
+# App MODULE.md (planning copy; additive only)
+
+> Additive only (D-021). Read `docs/KITGUIDE.md` first; it wins every conflict. If anything here conflicts, stop and report; do not pick. Builds on `module-app.stub.md`; the stub's UI-library list is not repeated. Planning copy in `runeops/kitguide-data` at `docs/lanes/app/`; after G0, lives in `runeops/kitguide-app`. Tracks KITGUIDE v0.6 (amendments Accepted 2026-12-02).
+
+## 1. Owns
+Windows app: manager, updater, Today, News UI, Guild tab UI, installer, Gate and logbook rails, Windows CI. Provisional paths (rewritten by the rename slice): `tools/desktop/` (React UI in `src/`, Rust host in `src-tauri/`), `tools/portable_steward/`, `tools/desktop_bridge.py`, `tools/build_windows.ps1`, `.github/workflows/`, and app-side tests for those trees. Not owned: Worker/D1 (Hub), SavedVariables parser and `contract/` (Coach/data). The Guild tab talks to the hub only through the hub contract, and only through the Gate.
+
+## 2. Workflow additions (on top of KITGUIDE §7)
+- Own box worktree, branch `app/<slice-id>`. Never use another lane's worktree. Never touch `main`, release tags or artifacts. Never force-push.
+- Writer `claude-opus-5-5` at high effort; reviewer `gpt-6-sol` at high effort, read-only, on the exact `base..candidate` SHAs. Any later edit voids review and tests.
+- CI for a slice is a PR into `build/windows-first`, so CI runs and there is a record. No `push` trigger for `app/**` branches for now. (KITGUIDE v0.6)
+- Landing (KITGUIDE v0.6): slices auto-land on `build/windows-first`, fast-forward only, never force-push, once all three hold on the exact SHA: the gpt-6-sol review approves, the full test suite passes, and CI is green. Only merges to `main` and releases need Nathan's OK. Hard rule 8 is being reworded in v0.6 to "Only Nathan approves merges to main and releases." Landing stays serial. Only Kitguide Lead fast-forwards the trunk. This bot prepares the candidate SHA (branch, PR, review, tests, CI) and hands it off; it does not land the trunk.
+- If the base moved, rebase, then fresh CI and a fresh review on the new SHA. Report a landing collision in the stage ping (D-020 safety valve). Packet first, with the invariant worksheet and the KITGUIDE SHA. One-line stage ping (D-017).
+
+## 3. Contract changes
+A change to anything the app reads from kitguide-data (`contract/waypoint-v1/`), or to hub formats, is a paired, sequential landing, reader first, new producer disabled until both land (KITGUIDE §6). The app reader and its fixtures land first, behind a shape probe that fails closed; the screen lands after the producer exists. A screen never ships ahead of its reader. The App may bundle the exact same pinned kitguide-data parser (D-023) and must never implement a second one.
+
+## 4. Churn
+D-015 applies (diagnose at the 3rd "Request changes"; hard stop at the 5th or 90 minutes). In addition (KITGUIDE v0.6): on a 3rd "Request changes", a 2nd failed fix, or a recurring CI failure, bring in Fable (`claude --model fable`) and Astra (`codex -m gpt-6.2-astra`) at high effort, post their exact prompts in chat, run them right away without waiting for approval, and verify their claims before acting. This extends v0.5 §7, which limits Fable/Astra to design and final consent or release reviews.
+
+## 5. Tests the lane expects
+- `python -B -m unittest discover -s tests -v` (all files, per CI truth).
+- `npm test --prefix tools/desktop` and `npx tsc --noEmit -p tools/desktop`.
+- `node tests/test-catalogue.cjs`, `node tests/test-update-selection.cjs`.
+- `cargo test --release --locked --manifest-path tools/desktop/src-tauri/Cargo.toml` (CI only).
+- Packaged acceptance (`tests/desktop_packaged_acceptance.py`) and the non-admin gate (D-010) for install, update, recovery or engine-launch changes. That gate on Nathan's PC is run by Lead's rails executor (KITGUIDE v0.6). This bot only reads results handed to it and never touches the PC.
+- A UI slice adds a Vitest case for each new state (loading, empty, unknown, stale, error) and a keyboard and reduced-motion check.
+
+## 6. UI rules (KITGUIDE §4.1 applies; these add)
+- No font files are bundled today and none are added. New colors become named tokens in their own slice first; new files must not add raw hex.
+- Errors and actionable states use `.notice`. A library (see stub) is its own slice with a WebView2 portal, focus and reduced-motion check.
+- Every shown value goes through one shared fact component showing source and age; unknown renders as "Unknown" with a reason, never 0 or blank (hard rule 10).
+- New screens are their own files and components, not more state in `App.tsx`.
+
+## 7. Boundary tests the lane owns
+- A test fails if `tauri.conf.json` CSP `connect-src` gains any host beyond the real allowed value `ipc: http://ipc.localhost` (that value is correct; KITGUIDE §5 still says `connect-src ipc:` and should be aligned in a later docs pass), or if the capability file gains filesystem or shell permissions.
+- A test fails if UI code calls `fetch`, `XMLHttpRequest` or `WebSocket`.
+- Anything a hub, share file, news feed or model supplies is rendered as text and never becomes a path, URL, command or install.
+
+## 8. Reminders specific to this lane
+KITGUIDE §3 binds every slice. This lane is most exposed to rules 1–4 and 7. The app never writes addon, SavedVariables or WTF content, and never opens `Config.wtf`.
