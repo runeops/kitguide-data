@@ -95,6 +95,16 @@ The PC bundle never needs jsonschema: `waypoint/schema_check.py` falls back to i
 
 For a live dry run that cannot write to the database, add `--no-db` (it opens `waypoint.db` read-only, or skips it if missing).
 
+## Slice guard (KG-02a, D-015 churn core)
+
+Orchestrators run this before every write, review and fixup dispatch:
+
+```sh
+python3 scripts/slice_guard.py check --slice-dir runs/slices/<ID> --repo <worktree> --phase write|review|fixup [--now ISO-with-offset] [--json]
+```
+
+It counts "Request changes" as the larger of the `review-<N>.txt` verdicts (each bound by its `reviewed: <base>..<candidate>` line; a file with no readable last `Verdict:` counts as Request changes) and the `record.json` `review_findings` entries, and measures real minutes (UTC) since the first `write start YYYY-MM-DD HH:MM:SS[ CST|CDT][ HEAD=<hex>]` line of `invocations.txt` (America/Chicago). D-015: 3 Request changes and no non-empty `diagnosis.md` is exit 3 `DIAGNOSE_REQUIRED` (write/fixup); 5 Request changes or 90 minutes is exit 4 `HARD_STOP` (every phase, beats everything) and writes `hard-stop-card.json` (split, descope, or continue with a budget). Only a `churn_override` with a non-empty string `approved_by`, ISO `approved_at` with an offset and integer `extra_reviews` / `extra_minutes` >= 0 raises the limits. Every other problem is exit 2 with a coded refusal (the list is in the script): the guard fails closed, so a null or malformed `review_findings` entry, a malformed write-start line or a non-strict `record.json` is refused, never skipped. It writes only `guard-state.json` and the card, via temp file and rename, and nothing at all if the slice dir is inside the repo (`SLICE_DIR_IN_REPO`); git is only asked `rev-parse`. Later slices add the record-vs-git and push checks (KG-02b) and packet, KITGUIDE, legacy review names and DST-label checks (KG-02c).
+
 ## Companion export
 
 `python3 scripts/export_companion.py` writes a deterministic JSON read model to `companion/latest.json` (gitignored). The schema is `companion/schema/v3.json`. The daily pull writes this file after it commits. See `companion/README.md`.
