@@ -817,6 +817,20 @@ class NotVendoredGuarded(Base):
         lock(self, self.path)
         self.assertRefused(("check",) + self.src_args(), "old.schema.json")
 
+    def test_outside_the_scan_roots_uses_the_guarded_reader_too(self):
+        nv = "legacy/schemas/old.schema.json"  # not under a scanned directory: no listing guard
+        write(self.src, nv, b"{}\n")
+        write_manifest(self.src, manifest_doc(self.expected_digest(), FILES, {**NOT_VENDORED, self.nv: b"", nv: b""}))
+        self.assertEqual(run("check", *self.src_args())[0], 0)
+        real = os.path.join(self.tmp, "real-schemas")
+        shutil.move(os.path.join(self.src, "legacy", "schemas"), real)
+        os.symlink(real, os.path.join(self.src, "legacy", "schemas"))
+        self.assertRefused(("check",) + self.src_args(), "legacy/schemas is a symlink")
+        os.remove(os.path.join(self.src, "legacy", "schemas"))
+        os.mkdir(os.path.join(self.src, "legacy", "schemas"))
+        os.symlink(os.path.join(real, "old.schema.json"), os.path.join(self.src, *nv.split("/")))
+        self.assertRefused(("check",) + self.src_args(), "symlink")
+
 
 class ExtrasValidated(Base):
     """Review finding 3: every EXTRA file under a vendor root is validated like a listed file."""

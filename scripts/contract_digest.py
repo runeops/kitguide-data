@@ -78,6 +78,18 @@ def read_file(path: str, what: str) -> bytes:
     return data
 
 
+def name_problem(value: str) -> str | None:
+    """Why a path or file name cannot appear in a digest line or a report, or None. A control
+    character (tab, newline, ...) would make the digest lines ambiguous or forge report lines."""
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return "is not valid UTF-8"
+    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in value):
+        return "has a control character"
+    return None
+
+
 class DirTree:
     """Files under a directory, addressed by manifest paths. No symlink anywhere below the root."""
 
@@ -86,8 +98,9 @@ class DirTree:
             raise Refused(f"{label} root {root!r} is not a directory")
         self.root, self.label = root, label
 
-    def read(self, rel: str) -> bytes | None:
-        """None only when nothing is at the path (or a parent directory is absent)."""
+    def _resolve(self, rel: str, what: str, is_dir: bool) -> str | None:
+        """Local path of rel, each component checked with lstat: never a symlink, every parent a
+        directory (and rel too if is_dir). None only when a component is absent."""
         parts, path = rel.split("/"), self.root
         for i, part in enumerate(parts):
             path = os.path.join(path, part)
@@ -96,25 +109,52 @@ class DirTree:
             except FileNotFoundError:
                 return None
             except OSError as exc:
-                raise Refused(f"{self.label} {rel} is unreadable: {exc.strerror or exc}") from exc
+                raise Refused(f"{what} is unreadable: {exc.strerror or exc}") from exc
             if stat.S_ISLNK(st.st_mode):
-                raise Refused(f"{self.label} {rel}: {'/'.join(parts[:i + 1])} is a symlink")
-            if i < len(parts) - 1 and not stat.S_ISDIR(st.st_mode):
-                raise Refused(f"{self.label} {rel}: {'/'.join(parts[:i + 1])} is not a directory")
-        return read_file(path, f"{self.label} {rel}")
+                raise Refused(f"{what}: {'/'.join(parts[:i + 1])} is a symlink")
+            if (is_dir or i < len(parts) - 1) and not stat.S_ISDIR(st.st_mode):
+                raise Refused(f"{what}: {'/'.join(parts[:i + 1])} is not a directory")
+        return path
 
-    def is_file(self, rel: str) -> bool:
-        path = os.path.join(self.root, *rel.split("/"))
-        return os.path.isfile(path) and not os.path.islink(path)
+    def read(self, rel: str, what: str | None = None) -> bytes | None:
+        """None only when nothing is at the path (or a parent directory is absent)."""
+        what = what or f"{self.label} {rel}"
+        path = self._resolve(rel, what, is_dir=False)
+        return None if path is None else read_file(path, what)
 
     def files(self, top: str = "") -> list[str]:
-        """Every non-directory entry under top (symlinked directories included, never followed)."""
-        base = os.path.join(self.root, *top.split("/")) if top else self.root
-        out = []
-        for d, dirs, names in os.walk(base):
-            names = names + [n for n in dirs if os.path.islink(os.path.join(d, n))]
-            out += [os.path.relpath(os.path.join(d, n), self.root).replace(os.sep, "/") for n in names]
+        """Every regular file under top (absent top: none). Refused, never skipped: a directory
+        that cannot be listed, a symlink, anything else that is not a directory or a regular
+        file, a name that is not UTF-8 or has a control character."""
+        base = self._resolve(top, f"{self.label} {top}/", is_dir=True) if top else self.root
+        out: list[str] = []
+        if base is not None:
+            self._list(base, top, out)
         return sorted(out)
+
+    def _list(self, path: str, rel: str, out: list[str]) -> None:
+        try:
+            with os.scandir(path) as it:
+                entries = list(it)
+        except OSError as exc:
+            raise Refused(f"{self.label} {rel or '.'}/ cannot be listed: {exc.strerror or exc}") from exc
+        for entry in entries:
+            name = f"{rel}/{entry.name}" if rel else entry.name
+            problem = name_problem(entry.name)
+            if problem:
+                raise Refused(f"{self.label} {name!r}: the name {problem}")
+            try:
+                mode = entry.stat(follow_symlinks=False).st_mode
+            except OSError as exc:
+                raise Refused(f"{self.label} {name} is unreadable: {exc.strerror or exc}") from exc
+            if stat.S_ISLNK(mode):
+                raise Refused(f"{self.label} {name} is a symlink")
+            if stat.S_ISDIR(mode):
+                self._list(entry.path, name, out)
+            elif stat.S_ISREG(mode):
+                out.append(name)
+            else:
+                raise Refused(f"{self.label} {name} is not a regular file")
 
 
 def git(repo: str, verb: str, *args: str) -> bytes:
@@ -157,13 +197,32 @@ class GitTree:
                 meta, name = rec.split("\t", 1)
                 mode, kind, oid, size = meta.split()
                 rows.append((mode, kind, oid, size, name))
-            return rows
         except (UnicodeDecodeError, ValueError) as exc:
             raise Refused(f"{self.label}: cannot list {path}: {exc}") from exc
+        for row in rows:
+            problem = name_problem(row[4])
+            if problem:
+                raise Refused(f"{self.label} {row[4]!r}: the name {problem}")
+        return rows
+
+    def _check_parents(self, rel: str) -> None:
+        """For a path with no entry: Refused if a leading component exists but is not a tree
+        (a symlinked or file parent hides the path; it is not simply absent)."""
+        parts = rel.split("/")
+        for i in range(1, len(parts)):
+            prefix = "/".join(parts[:i])
+            rows = [r for r in self._ls(prefix) if r[4] == prefix]
+            if not rows:
+                return
+            if rows[0][0] == "120000":
+                raise Refused(f"{self.label} {rel}: {prefix} is a symlink")
+            if rows[0][1] != "tree":
+                raise Refused(f"{self.label} {rel}: {prefix} is not a directory (mode {rows[0][0]})")
 
     def read(self, rel: str) -> bytes | None:
         rows = [r for r in self._ls(rel) if r[4] == rel]
         if not rows:
+            self._check_parents(rel)
             return None
         mode, kind, oid, size, _ = rows[0]
         if mode == "120000":
@@ -177,12 +236,20 @@ class GitTree:
             raise Refused(f"{self.label} {rel}: blob size changed while reading")
         return data
 
-    def is_file(self, rel: str) -> bool:
-        return any(r[4] == rel and r[0] in REGULAR_MODES for r in self._ls(rel))
-
     def files(self, top: str) -> list[str]:
-        """Every non-tree entry under top (symlinks and submodules included)."""
-        return sorted(r[4] for r in self._ls(top, recursive=True))
+        """Every regular file under top (absent top: none). Refused: top or a parent of it that
+        is not a tree, and any symlink or submodule under top."""
+        rows = self._ls(top, recursive=True)
+        if not rows:
+            self._check_parents(top)
+        for mode, _, _, _, name in rows:
+            if mode == "120000":
+                raise Refused(f"{self.label} {name} is a symlink")
+            if name == top:
+                raise Refused(f"{self.label} {top} is not a directory (mode {mode})")
+            if mode not in REGULAR_MODES:
+                raise Refused(f"{self.label} {name} is not a regular file (mode {mode})")
+        return sorted(r[4] for r in rows)
 
 
 def strict_json(data: bytes, what: str):
@@ -204,6 +271,9 @@ def strict_json(data: bytes, what: str):
 def check_path(value, what: str) -> str:
     if not isinstance(value, str) or not value:
         raise Refused(f"{what} must be a non-empty string")
+    problem = name_problem(value)
+    if problem:
+        raise Refused(f"{what} {value!r} {problem}")
     if value.startswith("/") or any(c in value for c in "\\:\0"):
         raise Refused(f"{what} {value!r} is absolute or has a backslash, ':' or NUL")
     if any(seg in ("", ".", "..") for seg in value.split("/")):
@@ -265,8 +335,13 @@ def evaluate(a: argparse.Namespace) -> tuple[dict, dict, bytes, str | None]:
             raise Refused(f"{MANIFEST} does not exist at rev {a.rev!r} ({ref.sha})")
     else:
         ref = DirTree(a.source_root or ROOT, "source")
-        mpath = a.manifest or os.path.join(ref.root, *MANIFEST.split("/"))
-        raw = read_file(mpath, "manifest")
+        if a.manifest is not None:
+            mpath, raw = a.manifest, read_file(a.manifest, "manifest")
+        else:  # under the source root: same guarded lookup as every other file (no symlinked parent)
+            mpath = os.path.join(ref.root, *MANIFEST.split("/"))
+            raw = ref.read(MANIFEST, f"manifest {MANIFEST}")
+            if raw is None:
+                raise Refused(f"manifest {MANIFEST} does not exist under the source root")
     doc = parse_manifest(raw, "manifest")
     vendor = DirTree(a.vendor_root, "vendor") if a.vendor_root is not None else None
     rows, problems, pairs = [], [], []
@@ -292,16 +367,24 @@ def evaluate(a: argparse.Namespace) -> tuple[dict, dict, bytes, str | None]:
     extra, unclassified, nv_missing = [], [], []
     if vendor:
         listed = {f["vendor"] for f in doc["files"]}
-        skip = os.lstat(a.manifest) if a.manifest else None  # the --manifest file itself is not EXTRA
-        extra = [p for p in vendor.files() if p not in listed and not (
-            skip and os.path.samestat(os.lstat(os.path.join(vendor.root, *p.split("/"))), skip))]
+        # The --manifest file itself is not EXTRA: matched by its path only, never by inode, so a
+        # hard link to it elsewhere under the vendor root is still EXTRA.
+        skip = os.path.normcase(os.path.realpath(a.manifest)) if a.manifest is not None else None
+        vroot = os.path.realpath(vendor.root)
+        for p in vendor.files():
+            if p in listed or os.path.normcase(os.path.join(vroot, *p.split("/"))) == skip:
+                continue
+            if vendor.read(p) is None:  # same guards as a listed file: symlink, size, readable
+                raise Refused(f"vendor {p} disappeared while it was being checked")
+            extra.append(p)
         if a.strict:
             problems += [("EXTRA", f"{p} is under the vendor root but not in the manifest") for p in extra]
     else:
         known = {f["source"] for f in doc["files"]} | {n["source"] for n in doc["not_vendored"]}
         unclassified = sorted(p for top, suffix in SCAN for p in ref.files(top)
                               if p.endswith(suffix) and p not in known)
-        nv_missing = sorted(n["source"] for n in doc["not_vendored"] if not ref.is_file(n["source"]))
+        # Guarded read, like a listed file: only a truly absent entry is drift; anything else refuses.
+        nv_missing = sorted(n["source"] for n in doc["not_vendored"] if ref.read(n["source"]) is None)
         problems += [("UNCLASSIFIED", f"{p} is in neither files nor not_vendored") for p in unclassified]
         problems += [("NOT_VENDORED_MISSING", f"not_vendored {p} does not exist") for p in nv_missing]
     if a.command == "check" and digest is not None:

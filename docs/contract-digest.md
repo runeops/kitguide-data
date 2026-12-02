@@ -16,7 +16,7 @@ It replaces hand-checking the vendored copy. KITGUIDE §6 makes a contract chang
 - `digest`: the pinned digest, `sha256:<64 lowercase hex>`.
 - `description`: optional text. No other keys.
 
-Paths use `/` only. Absolute paths, `..`, `.`, empty segments, backslashes, `:` and NUL are refused. A `source` may appear once across both lists, and a `vendor` once (also case-insensitively, for Windows checkouts).
+Paths use `/` only. Absolute paths, `..`, `.`, empty segments, backslashes, `:`, NUL, other control characters (tab, newline, ...) and text that is not valid UTF-8 are refused. A `source` may appear once across both lists, and a `vendor` once (also case-insensitively, for Windows checkouts).
 
 The vendored set today: the four `contract/v1/*.schema.json` files for `waypoint-suggestions`, `feature-owner-map`, `feature-plan-proposals` and `addon-checks` (vendor path: the same file name), their four `contract/v1/examples/*.json` (vendor path `examples/<name>.json`), and `companion/schema/v2.json` and `v3.json` (vendor path `companion/schema/v2.json` and `companion/schema/v3.json`). The companion vendor path is a proposal; App slice C2 confirms it.
 
@@ -40,9 +40,9 @@ python3 scripts/contract_digest.py compute|check|update
 
 - **Reference** (the expected bytes): `--source-root DIR` (default: this repo), or `--rev REV`, a commit of `--repo` (default: this repo). With `--rev`, the manifest and every `source` file come from that commit.
 - **Checked side:** the reference itself, or `--vendor-root DIR`, which reads each file at its `vendor` path and compares it with the reference byte for byte.
-- `--manifest FILE`: default `<source-root>/contract/vendor-set.json`. It cannot be combined with `--rev`, because the commit's own manifest is used. If the `--manifest` file sits inside `--vendor-root`, that one file is not reported as EXTRA.
+- `--manifest FILE`: default `<source-root>/contract/vendor-set.json`. It cannot be combined with `--rev`, because the commit's own manifest is used. If the `--manifest` file sits inside `--vendor-root`, that one path is not reported as EXTRA. It is matched by path only: a hard link to it under another name is EXTRA.
 - `--digest sha256:HEX` (`check` only): the expected digest, for example the App's pin. The manifest pin is still checked too.
-- `--strict` (with `--vendor-root`): files under the vendor root that are not in the manifest become drift.
+- `--strict` (with `--vendor-root`): files under the vendor root that are not in the manifest become drift. With or without `--strict`, every EXTRA file is checked like a listed one: a symlink, a non-regular file, a file over 1 MiB or an unreadable one is refused.
 - `--json`: deterministic JSON (sorted keys, no absolute paths).
 
 Commands:
@@ -61,9 +61,9 @@ Output names every problem. Per file: `ok`, `MISSING` (which side) or `MISMATCH`
 |---|---|
 | 0 | ok |
 | 1 | drift: a file missing, a byte difference, an unclassified schema, a `not_vendored` entry that does not exist, a stale pin, a `--digest` mismatch, or EXTRA with `--strict` |
-| 2 | refused (fail closed): unreadable or malformed manifest (strict JSON: no duplicate keys, no NaN), unknown format or version, duplicate `source` or `vendor`, bad path, symlink (also a symlinked parent directory, also dangling), non-regular file (directory, FIFO, device), file over 1 MiB, unreadable file, bad `--digest`, unknown rev or no manifest at that rev, conflicting flags |
+| 2 | refused (fail closed): unreadable or malformed manifest (strict JSON: no duplicate keys, no NaN), unknown format or version, duplicate `source` or `vendor`, bad path, symlink (also a symlinked parent directory, also dangling), non-regular file (directory, FIFO, device), file over 1 MiB, unreadable file, a directory that cannot be listed, a file name that is not UTF-8 or has a control character, bad `--digest`, unknown rev or no manifest at that rev, conflicting flags. This applies to every file the guard touches: `files`, `not_vendored` entries, EXTRA files under a vendor root, and everything under `contract/` and `companion/schema/` (in a tree or a commit) |
 
-An unreadable file is never treated as absent or empty. When a file is missing, no digest is computed.
+An unreadable file or directory is never treated as absent or empty. Only a path where nothing exists is absent (`MISSING` or `NOT_VENDORED_MISSING`, exit 1). When a file is missing, no digest is computed.
 
 Conflicting flags: `--rev` with `--source-root`, `--repo` without `--rev`, `--rev` with `--manifest`, `--strict` without `--vendor-root`, `--digest` with any command but `check`, and `update` with `--vendor-root` or `--rev`.
 
