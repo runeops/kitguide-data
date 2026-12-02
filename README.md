@@ -2,9 +2,9 @@
 
 Part of [Kitguide](https://github.com/runeops/kitguide).
 
-This is Kitguide's data layer. It extracts read-only values from addon SavedVariables and the Blizzard API, writes snapshots and companion `latest.json`, and holds `contract/v1`. Every other Kitguide module reads these fields, with source and age on every value. Unknown is never shown as 0. Advice and tracking only; it never plays the game.
+This is Kitguide's data layer. It extracts read-only values from addon SavedVariables and the Blizzard API, writes snapshots and companion `latest.json`, and holds `contract/v1`. The app, the coach, and later the hub read from this layer rather than parsing SavedVariables a second time. Advice and tracking only; it never plays the game.
 
-End result: the app, the coach, and later the hub share one trustworthy set of fields.
+End result: one data layer feeds every Kitguide module.
 
 The working agreement for any agent (Claude Code, Codex, or otherwise) is in [WAYPOINT.md](WAYPOINT.md). Read that first.
 
