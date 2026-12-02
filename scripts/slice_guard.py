@@ -28,9 +28,12 @@ Refusal codes (exit 2; each check's docstring has the details):
                            repo worktree or its git dirs; nothing written
   NO_PACKET                packet.md missing or unreadable
   PACKET_INCOMPLETE        packet.md lacks a REQUIRED_SECTIONS heading with content (exact, see
-                           heading_key; fenced headings are not headings), a REQUIRED_FIELDS
-                           value, or an Invariant worksheet table data row
-  PACKET_AMBIGUOUS         a required field or section given twice with different values
+                           heading_key; fenced headings are not headings, a subsection heading
+                           is not content), a REQUIRED_FIELDS value, or an Invariant worksheet
+                           table data row
+  PACKET_AMBIGUOUS         a required field or section given twice with different values, or a
+                           Models / Test commands field disagreeing with its same-named section
+  DIAGNOSIS_UNREADABLE     diagnosis.md there but unreadable (every phase; missing is fine)
   BASE_UNRESOLVED          packet.md has no single `Base SHA:` field value starting with a 7-40
                            hex SHA that names exactly one commit in --repo
   BASE_NOT_ANCESTOR        the packet base is not an ancestor of (or equal to) HEAD
@@ -394,8 +397,23 @@ def packet_sections(lines: list[tuple[str, bool]]) -> dict[str, list[list[tuple[
     return sections
 
 
+def content_lines(body: list[tuple[str, bool]]) -> list[str]:
+    """Stripped non-empty lines that are neither fence lines nor headings (a subsection
+    heading is not content of its parent; text inside a fence is)."""
+    return [line.strip() for line, fenced in body
+            if line.strip() and not FENCE.fullmatch(line) and (fenced or not HEADING.fullmatch(line))]
+
+
 def has_content(body: list[tuple[str, bool]]) -> bool:
-    return any(line.strip() and not FENCE.fullmatch(line) for line, _ in body)
+    return bool(content_lines(body))
+
+
+def section_value(body: list[tuple[str, bool]], name: str) -> str:
+    """A field-or-section body as one value to compare with the field: content lines,
+    a leading list marker or `Name:` dropped, joined by newlines."""
+    pattern = field_pattern(re.escape(name))
+    return "\n".join(m[1] if (m := pattern.fullmatch(ln)) else re.sub(r"^[-*+][ \t]+", "", ln)
+                     for ln in content_lines(body))
 
 
 def table_data_rows(body: list[tuple[str, bool]]) -> int:
@@ -414,16 +432,21 @@ def table_data_rows(body: list[tuple[str, bool]]) -> int:
     return best
 
 
+def field_pattern(name: str) -> re.Pattern:
+    return re.compile(rf"[\s*-]*\**(?:{name})\**\s*:\**\s*(.*?)\s*", re.I)
+
+
 def field_values(lines: list[tuple[str, bool]], name: str) -> list[str]:
     """Distinct values of unfenced `Name: value` lines, sorted. `name` is a regex."""
-    pattern = re.compile(rf"[\s*-]*\**(?:{name})\**\s*:\**\s*(.*?)\s*", re.I)
+    pattern = field_pattern(name)
     return sorted({m[1] for m in (pattern.fullmatch(ln) for ln, fenced in lines if not fenced) if m})
 
 
 def parse_packet(text: str) -> tuple[dict[str, list[str]], list[str], list[str]]:
     """(field values, missing, ambiguous). A required section needs a heading with
     content; Invariant worksheet also a table data row. A field or section given twice
-    with different values is ambiguous, never "first one wins"."""
+    with different values, or a field whose same-named section says something else, is
+    ambiguous, never "first one wins"."""
     lines = packet_lines(text)
     sections = packet_sections(lines)
     fields = {name: field_values(lines, re.escape(name)) for name in REQUIRED_FIELDS}
@@ -432,7 +455,8 @@ def parse_packet(text: str) -> tuple[dict[str, list[str]], list[str], list[str]]
     for name in REQUIRED_SECTIONS + REQUIRED_FIELDS:
         bodies = sections.get(name.lower(), []) if name in REQUIRED_SECTIONS + FIELD_OR_SECTION else []
         values = fields.get(name, [])
-        if len(values) > 1 or len({tuple(ln.strip() for ln, _ in b if ln.strip()) for b in bodies}) > 1:
+        if len(values) > 1 or len({tuple(ln.strip() for ln, _ in b if ln.strip()) for b in bodies}) > 1 or (
+                values and {section_value(b, name) for b in bodies if has_content(b)} - set(values)):
             ambiguous.append(name)
         elif not any(values) and not any(map(has_content, bodies)):
             missing.append(name)
@@ -829,10 +853,11 @@ def evaluate(st: State, slice_dir: str, repo: str, now: datetime) -> list[Refusa
         out += review_state(st, slice_dir, repo)
     elapsed, problems = time_state(st, slice_dir, now)
     out += problems
-    try:  # an unreadable diagnosis.md (dangling link, directory) is not a diagnosis: the trigger stays armed
+    try:  # an unreadable diagnosis.md (dangling link, directory) is refused and is not a diagnosis
         st.diagnosis_present = bool((read_text(os.path.join(slice_dir, "diagnosis.md")) or "").strip())
     except ValueError as exc:
         st.diagnosis_error = str(exc)
+        out.append(Refusal("DIAGNOSIS_UNREADABLE", str(exc)))
     extra_reviews = extra_minutes = 0
     try:
         record = read_record(os.path.join(slice_dir, "record.json"))

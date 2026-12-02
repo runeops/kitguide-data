@@ -1091,6 +1091,20 @@ class PacketCompleteness(GuardTestCase):
         self.assertIncomplete(self.packet().replace("Do the thing.\n", "```\n```\n"), "Goal")
         self.assertIncomplete(self.packet().replace("writer w effort high; reviewer r effort high", ""), "Models")
 
+    def test_subsection_heading_is_not_content(self):
+        payload = self.assertIncomplete(self.packet().replace("Do the thing.\n", "### Notes\n"), "Goal")
+        self.assertEqual(payload["state"]["packet_missing"], ["Goal"])
+        self.write_raw(self.packet().replace("Do the thing.\n", "### Notes\nDo the thing.\n"))
+        self.assertOk(phase="write")
+
+    def test_field_and_section_must_agree(self):
+        self.write_raw(self.packet().replace("- Models: writer w effort high; reviewer r effort high\n",
+                                             "- Models: writer A\n") + "\n## Models\nwriter B\n")
+        payload = self.assertRefused("PACKET_AMBIGUOUS", phase="write")
+        self.assertEqual(payload["state"]["packet_ambiguous"], ["Models"])
+        self.write_raw(self.packet() + "\n## Models\n- writer w effort high; reviewer r effort high\n")
+        self.assertOk(phase="write")
+
     def test_goalpost_is_not_goal(self):
         for heading in ("## Goalpost", "## Goals", "## Goal post", "## The Goal", "##Goal", "## Goal.", "- Goal:"):
             with self.subTest(heading=heading):
@@ -1344,10 +1358,22 @@ class InputHardening(GuardTestCase):
                 self.replace("diagnosis.md", make)
                 payload = self.assertRefused("DIAGNOSE_REQUIRED", phase="fixup", exit_code=3)
                 self.assertFalse(payload["state"]["diagnosis_present"])
-                self.assertIn("diagnosis.md exists but is unreadable", payload["refusals"][0]["detail"])
+                self.assertIn("DIAGNOSIS_UNREADABLE", codes(payload))
+                self.assertTrue(all("diagnosis.md exists but is unreadable" in r["detail"]
+                                    for r in payload["refusals"]))
                 shutil.rmtree(os.path.join(self.f.dir, "diagnosis.md"), ignore_errors=True)
                 with contextlib.suppress(FileNotFoundError):
                     os.remove(os.path.join(self.f.dir, "diagnosis.md"))
+
+    def test_unreadable_diagnosis_is_refused_when_not_due(self):
+        self.replace("diagnosis.md", lambda p: os.symlink(os.path.join(self.tmp, "nowhere"), p))
+        for phase in ("write", "review", "fixup"):
+            with self.subTest(phase=phase):
+                payload = self.assertRefused("DIAGNOSIS_UNREADABLE", phase=phase)
+                self.assertEqual(codes(payload), ["DIAGNOSIS_UNREADABLE"])
+                self.assertEqual(payload["state"]["request_changes"], 0)
+        os.remove(os.path.join(self.f.dir, "diagnosis.md"))
+        self.assertOk(phase="fixup")  # missing is "no diagnosis", not a refusal
 
     def test_input_symlink_into_the_repo_writes_nothing(self):
         for name in ("packet.md", "record.json", "invocations.txt", "diagnosis.md", "review-1.txt", "reveiw-2.txt"):
