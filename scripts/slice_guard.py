@@ -16,11 +16,13 @@ Refusal codes (exit 2; each check's docstring has the details):
   REPO_UNREADABLE          git rev-parse cannot read --repo; nothing evaluated or written
   SLICE_DIR_IN_REPO        slice dir inside the repo worktree or its git dir; nothing written
   REVIEW_UNPARSEABLE       review-*.txt badly named, duplicate N, unreadable, unbound or no verdict
+                           (any review* file but *.log is a review file: a near-miss name is refused)
   RECORD_UNREADABLE        record.json missing, unreadable, not a strict JSON object
   RECORD_REVIEW_MISMATCH   review_findings not a list, a null/malformed entry, a verbatim
                            entry that disagrees with its review file, or entries != files
-  INVOCATIONS_UNPARSEABLE  invocations.txt unreadable, malformed write start, or one after --now
-  WRITE_START_MISSING      review/fixup with no write start
+  INVOCATIONS_UNPARSEABLE  invocations.txt unreadable, malformed or near-miss write start
+                           (`write-start`, `Write  Start`, ...), or one after --now
+  WRITE_START_MISSING      no write start in review/fixup, or in write once a review/fixup is logged
   OVERRIDE_INVALID         churn_override present but malformed (no approved_by: ignored)
 """
 from __future__ import annotations
@@ -51,14 +53,23 @@ DIAGNOSE_PHASES = ("write", "fixup")
 APPROVE, REQUEST_CHANGES = "Approve", "Request changes"
 VERDICTS = {"approve": APPROVE, "request changes": REQUEST_CHANGES}
 SHA = re.compile(r"[0-9a-fA-F]{7,40}")
+# Key tokens are found loosely (`_NEAR`: any case, any punctuation in between; each
+# strict form is a case of its `_NEAR`) and then must match strictly, so a near-miss
+# spelling is refused, never silently ignored.
+P = r"[^0-9A-Za-z]*"  # a run of anything but ASCII letters and digits
 REVIEW_NAME = re.compile(r"review-(\d{1,6})\.txt")
-REVIEWED_LINE = re.compile(r"^\s*reviewed\s*:(.*)$", re.I | re.M)
+REVIEW_NAME_NEAR = re.compile(r"reviews?(?![a-z])", re.I)  # .match; *.log names are ignored
+REVIEWED_LINE = re.compile(r"\s*reviewed\s*:(.*)", re.I)
+REVIEWED_NEAR = re.compile(rf"{P}(?:reviewed{P}:|review(?:ed)?{P}[0-9a-fA-F]{{7,40}}\s*\.\.)", re.I)
 REVIEWED_RANGE = re.compile(r"([0-9a-fA-F]{7,40})\.\.([0-9a-fA-F]{7,40})")
-VERDICT_LINE = re.compile(r"^[\s>*_#-]*verdict[\s*_]*:(.*)$", re.I | re.M)
-# Any line that starts like a write start must match WRITE_START in full.
-WRITE_START_LINE = re.compile(r"^\s*write\s+start", re.I)
+VERDICT_LINE = re.compile(r"[\s>*_#-]*verdict[\s*_]*:(.*)", re.I)
+VERDICT_NEAR = re.compile(rf"{P}(?:(?:final|overall){P})?verdict", re.I)
+# Surrounding markdown emphasis and one trailing `.` only; the words must match exactly.
+VERDICT_TEXT = re.compile(r"[\s*_]*(.*?)[\s*_]*\.?[\s*_]*", re.S)
 WRITE_START = re.compile(r"write start (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})"
                          r"(?: CST| CDT)?(?: HEAD=[0-9a-fA-F]{7,40})?")
+WRITE_START_NEAR = re.compile(rf"{P}writer?{P}start", re.I)
+AFTER_WRITE_NEAR = re.compile(rf"{P}(?:review|fix{P}up)", re.I)  # a review/fixup was logged
 UNSAFE_TO_WRITE = frozenset({"REPO_UNREADABLE", "SLICE_DIR_IN_REPO"})
 
 
@@ -147,37 +158,46 @@ def read_text(path: str) -> str | None:
 
 
 def normal_verdict(value) -> str | None:
-    """Approve / Request changes, tolerating `**`, `_`, a trailing `.` and case."""
+    """Approve / Request changes in any case, tolerating surrounding `*`/`_` emphasis and
+    whitespace and one trailing `.`; inner characters must match (`App_rove` is no verdict)."""
     if not isinstance(value, str):
         return None
-    return VERDICTS.get(value.replace("*", "").replace("_", "").strip().rstrip(".").strip().lower())
+    return VERDICTS.get(VERDICT_TEXT.fullmatch(value).group(1).lower())
 
 
 def parse_review(repo: str, path: str) -> tuple[Review, list[str]]:
-    """Bind a review file to its `reviewed: <base>..<candidate>` and read its last verdict."""
+    """Bind a review file to its `reviewed: <base>..<candidate>` and read its last verdict.
+    A near-miss `reviewed` line (`**Reviewed:**`, `reviewed a..b`) unbinds the file; a
+    near-miss last verdict line (`Verdict - Approve`, `Final verdict: ...`) is no verdict."""
     review, problems = Review(file=os.path.basename(path)), []
     try:
-        text = read_text(path) or ""
+        lines = (read_text(path) or "").splitlines()
     except ValueError as exc:
         return review, [str(exc)]
-    ranges = {line.strip() for line in REVIEWED_LINE.findall(text)}
+    reviewed = [ln for ln in lines if REVIEWED_NEAR.match(ln)]
+    near = [ln.strip() for ln in reviewed if not REVIEWED_LINE.fullmatch(ln)]
+    ranges = {REVIEWED_LINE.fullmatch(ln).group(1).strip() for ln in reviewed if not near}
     m = REVIEWED_RANGE.fullmatch(ranges.pop()) if len(ranges) == 1 else None
     base, cand = (resolve(repo, m.group(1)), resolve(repo, m.group(2))) if m else (None, None)
     if base and cand:
         review.base_sha, review.candidate_sha = base, cand
     else:
-        problems.append("needs exactly one 'reviewed: <base>..<candidate>' line naming two commits in --repo")
-    verdicts = VERDICT_LINE.findall(text)
-    review.verdict = normal_verdict(verdicts[-1]) if verdicts else None
+        problems.append("needs exactly one 'reviewed: <base>..<candidate>' line naming two commits in --repo"
+                        + (f"; near-miss {near[0]!r}" if near else ""))
+    verdicts = [ln for ln in lines if VERDICT_NEAR.match(ln)]
+    m = VERDICT_LINE.fullmatch(verdicts[-1]) if verdicts else None
+    review.verdict = normal_verdict(m.group(1)) if m else None
     if review.verdict is None:
-        problems.append("last 'Verdict:' line is not Approve or Request changes (counted as Request changes)")
+        problems.append("last 'Verdict:' line is not 'Verdict: Approve|Request changes' (counted as Request changes)"
+                        + (f": {verdicts[-1].strip()!r}" if verdicts else ""))
     return review, problems
 
 
 def review_state(st: State, slice_dir: str, repo: str) -> list[Refusal]:
-    # Case-insensitive, so `Review-3.TXT` is counted (and refused), never skipped.
+    # Every review* name but *.log (any case) is a review file, so `Review-3.TXT`,
+    # `review_3.txt` or `review3.md` is counted (and refused), never skipped.
     names = sorted(n for n in os.listdir(slice_dir)
-                   if n.lower().startswith("review-") and n.lower().endswith(".txt"))
+                   if REVIEW_NAME_NEAR.match(n) and not n.lower().endswith(".log"))
     out, numbers = [], {}
     for name in names:
         m = REVIEW_NAME.fullmatch(name)
@@ -194,14 +214,16 @@ def review_state(st: State, slice_dir: str, repo: str) -> list[Refusal]:
     return out
 
 
-def read_write_start(path: str) -> datetime | None:
-    """The first `write start` line of invocations.txt as a UTC instant; None if the file
-    is absent or has no such line. ValueError if the file is unreadable or ANY write-start
-    line is malformed. Wall time is America/Chicago; an ambiguous fall-back time is read
-    as its earlier instant (fold=0), so elapsed is never under-counted."""
-    first = None
+def read_write_start(path: str) -> tuple[datetime | None, bool]:
+    """(first `write start` of invocations.txt as a UTC instant or None, whether any
+    review/fixup line is logged). ValueError if the file is unreadable or ANY line that
+    starts like a write start (`write-start`, `writestart`, `Write  Start`, ...) is not
+    exactly one. Wall time is America/Chicago; an ambiguous fall-back time is read as its
+    earlier instant (fold=0), so elapsed is never under-counted."""
+    first, after_write = None, False
     for n, line in enumerate((read_text(path) or "").splitlines(), 1):
-        if not WRITE_START_LINE.match(line):
+        after_write = after_write or bool(AFTER_WRITE_NEAR.match(line))
+        if not WRITE_START_NEAR.match(line):
             continue
         m = WRITE_START.fullmatch(line.strip())
         try:
@@ -212,19 +234,20 @@ def read_write_start(path: str) -> datetime | None:
             raise ValueError(f"line {n} {line.strip()!r} is not "
                              "'write start YYYY-MM-DD HH:MM:SS[ CST|CDT][ HEAD=<hex>]'")
         first = first or instant.astimezone(UTC)
-    return first
+    return first, after_write
 
 
 def time_state(st: State, slice_dir: str, now: datetime) -> tuple[float | None, list[Refusal]]:
     """Elapsed real minutes (both instants in UTC), unrounded: 89.98 is not 90."""
     try:
-        start = read_write_start(os.path.join(slice_dir, "invocations.txt"))
+        start, after_write = read_write_start(os.path.join(slice_dir, "invocations.txt"))
     except ValueError as exc:
         return None, [Refusal("INVOCATIONS_UNPARSEABLE", f"invocations.txt: {exc}")]
     if start is None:
-        if st.phase == "write":
+        if st.phase == "write" and not after_write:
             return None, []  # not started yet: elapsed unknown, not a stop
-        return None, [Refusal("WRITE_START_MISSING", "no 'write start' line in invocations.txt; "
+        why = "" if st.phase != "write" else " but a review/fixup is logged, so a write already ran"
+        return None, [Refusal("WRITE_START_MISSING", f"no 'write start' line in invocations.txt{why}; "
                                                      "the 90-minute limit cannot be checked")]
     st.write_start = start.astimezone(CT).isoformat()
     elapsed = (now - start).total_seconds() / 60

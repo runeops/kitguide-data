@@ -173,12 +173,20 @@ class GreenPath(GuardTestCase):
 
 class Reviews(GuardTestCase):
     def test_bad_names_and_duplicate_numbers(self):
-        for names in (["review-abc.txt"], ["Review-1.TXT"], ["review-1.txt", "review-01.txt"]):
+        near_misses = ("review_1.txt", "review1.txt", "review 1.txt", "reviews-1.txt", "review-1.md",
+                       "review-1.txt.bak", "review.txt", "REVIEW-1.txt")
+        for names in (["review-abc.txt"], ["Review-1.TXT"], ["review-1.txt", "review-01.txt"],
+                      *([n] for n in near_misses)):
             with self.subTest(names=names):
                 self.setUp()
                 for name in names:
                     self.f.review(name, verdict="Approve")
                 self.assertRefused("REVIEW_UNPARSEABLE")
+
+    def test_logs_and_other_names_are_ignored(self):
+        for name in ("review-1.log", "review-1-sweep.log", "Review-2.LOG", "reviewer-prompt.md", "preview-1.txt"):
+            self.f.write(name, "Verdict: Request changes\n")
+        self.assertOk()
 
     def test_unbound_review_files(self):
         bad = {
@@ -188,6 +196,11 @@ class Reviews(GuardTestCase):
             "two ranges": f"reviewed: {self.f.base}..{self.f.cand}\nreviewed: {self.f.cand}..{self.f.base}\n"
                           "Verdict: Approve\n",
         }
+        valid = f"reviewed: {self.f.base}..{self.f.cand}\n"
+        for near in (f"**Reviewed:** {self.f.cand}..{self.f.base}", f"reviewed {self.f.cand}..{self.f.base}",
+                     f"Reviewed - {self.f.cand}..{self.f.base}", f"review: {self.f.cand}..{self.f.base}",
+                     f"- reviewed: {self.f.base}..{self.f.cand}", f"Reviewed_: {self.f.base}..{self.f.cand}"):
+            bad[f"near-miss {near!r}"] = valid + near + "\nVerdict: Approve\n"
         for why, text in bad.items():
             with self.subTest(why):
                 self.f.review(1, text=text, record=False)
@@ -211,6 +224,42 @@ class Reviews(GuardTestCase):
         payload = self.assertRefused("REVIEW_UNPARSEABLE", phase="fixup", exit_code=3)
         self.assertIn("DIAGNOSE_REQUIRED", codes(payload))
         self.assertEqual(payload["state"]["file_request_changes"], 3)
+
+    def test_near_miss_verdicts_are_no_verdict(self):
+        """KG-02a review 1 F2: `App_rove` normalised to Approve. Inner characters must match."""
+        for n, verdict in enumerate(("App_rove", "Request_changes", "Re*quest changes", "Appr**ove",
+                                     "Approve..", "Request  changes", "Approved", "_Approve_ x"), 1):
+            self.f.review(n, text=f"reviewed: {self.f.base}..{self.f.cand}\nVerdict: {verdict}\n", record=False)
+            self.f.record["review_findings"].append({"verdict": "Request changes", "candidate_sha": self.f.cand})
+        self.f.save_record()
+        payload = self.assertRefused("REVIEW_UNPARSEABLE", phase="write", exit_code=4)
+        self.assertEqual(payload["state"]["file_request_changes"], 8)
+        self.assertEqual(codes(payload).count("REVIEW_UNPARSEABLE"), 8)
+
+    def test_emphasis_around_verdicts_is_tolerated(self):
+        for n, verdict in enumerate(("**Approve**", "_Request changes_.", "**Approve.**", " __approve__ "), 1):
+            self.f.review(n, text=f"reviewed: {self.f.base}..{self.f.cand}\n**Verdict:** {verdict}\n", record=False)
+            self.f.record["review_findings"].append({"verbatim": f"review-{n}.txt", "verdict": verdict,
+                                                     "candidate_sha": self.f.cand})
+        self.f.save_record()
+        st = self.assertOk()
+        self.assertEqual([r["verdict"] for r in st["reviews"]], ["Approve", "Request changes", "Approve", "Approve"])
+
+    def test_near_miss_last_verdict_line_is_no_verdict(self):
+        for near in ("Verdict - Request changes", "**Verdict** Request changes", "Final verdict: Request changes",
+                     "Verdict Request changes", "VERDICTS: Request changes"):
+            with self.subTest(near=near):
+                self.f.review(1, text=f"reviewed: {self.f.base}..{self.f.cand}\nVerdict: Approve\n{near}\n",
+                              record=False)
+                self.f.record["review_findings"] = [{"verdict": "Approve", "candidate_sha": self.f.cand}]
+                self.f.save_record()
+                payload = self.assertRefused("REVIEW_UNPARSEABLE")
+                self.assertEqual(payload["state"]["request_changes"], 1)
+
+    def test_prose_is_not_a_key_line(self):
+        self.f.review(1, verdict="Approve", text=f"Reviewed the supplied diff.\nReview was read-only.\n"
+                      f"reviewed: {self.f.base}..{self.f.cand}\nThe verdict parser is fine.\nVerdict: Approve\n")
+        self.assertOk()
 
     def test_last_verdict_line_wins(self):
         self.f.review(1, text=f"reviewed: {self.f.base}..{self.f.cand}\nVerdict: Approve\n\nVerdict: Request changes\n",
@@ -250,6 +299,8 @@ class Record(GuardTestCase):
             None, 1, "Approve", [], {},
             {"verdict": None, "candidate_sha": cand}, {"verdict": 1, "candidate_sha": cand},
             {"verdict": "Maybe", "candidate_sha": cand}, {"verdict": "Approve"},
+            {"verdict": "App_rove", "candidate_sha": cand}, {"verdict": "Request_changes", "candidate_sha": cand},
+            {"verdict": "Re*quest changes", "candidate_sha": cand}, dict(good, verdict="App_rove"),
             {"verdict": "Approve", "candidate_sha": None}, {"verdict": "Approve", "candidate_sha": 123},
             {"verdict": "Approve", "candidate_sha": "not-a-sha"},
             dict(good, verbatim=None), dict(good, verbatim=1), dict(good, verbatim="review-9.txt"),
@@ -304,11 +355,38 @@ class Time(GuardTestCase):
         for line in ("write start garbage", "write start 2026-12-01 20:00:00 pst", "write start 2026-12-01 20:00:00 UTC",
                      "write start 2026-13-01 20:00:00", "Write Start 2026-12-01 20:00:00",
                      "write start 2026-12-01 20:00:00 CST HEAD=xyz", "write start 2026-12-01 20:00:00 extra",
-                     "write  start 2026-12-01 20:00:00", "write start 2026-12-01T20:00:00"):
+                     "write  start 2026-12-01 20:00:00", "write start 2026-12-01T20:00:00",
+                     "write start 2026-12-01 20:00:00 cst", "write start 2026-12-01 20:00:00 CST head=8c05afa",
+                     "write start 2026-12-01 20:00:00 CST HEAD:8c05afa", "write start 2026-12-01 20:00:00 CDT CST"):
             for phase in ("write", "review"):
                 with self.subTest(line=line, phase=phase):
                     self.f.write("invocations.txt", WRITE_START + line + "\n")
                     self.assertRefused("INVOCATIONS_UNPARSEABLE", phase=phase)
+
+    def test_near_miss_write_start_is_refused_not_ignored(self):
+        """KG-02a review 1 F1: `write-start ...` was ignored, so the 90-minute clock vanished."""
+        for line in ("write-start 2026-12-01 18:00:00", "write_start 2026-12-01 18:00:00",
+                     "writestart 2026-12-01 18:00:00", "Write  Start 2026-12-01 18:00:00",
+                     "WRITE START 2026-12-01 18:00:00", "- write start 2026-12-01 18:00:00",
+                     "writer start 2026-12-01 18:00:00", "write: start 2026-12-01 18:00:00"):
+            for phase in sg.PHASES:
+                with self.subTest(line=line, phase=phase):
+                    self.f.write("invocations.txt", "preflight ok\n" + line + "\n")
+                    payload = self.assertRefused("INVOCATIONS_UNPARSEABLE", phase=phase)
+                    self.assertIn(repr(line), payload["refusals"][0]["detail"])
+
+    def test_other_write_lines_are_not_write_starts(self):
+        self.f.write("invocations.txt", WRITE_START + "write exit=0 20:20:00 HEAD=bf3df82\n"
+                     "writer pass1 begin\nrewrite start 2026-12-01 18:00:00\n")
+        self.assertEqual(self.assertOk()["elapsed_minutes"], 30.0)
+
+    def test_write_phase_after_a_review_needs_a_write_start(self):
+        for logged in ("review 1 bf3df82 start 2026-12-01 20:30:00 CST", "fixup1 start 2026-12-01 20:30:00 CST",
+                       "Fix-up 2 start", "review 1 verdict: Request changes"):
+            with self.subTest(logged=logged):
+                self.f.write("invocations.txt", f"preflight ok\n{logged}\n")
+                payload = self.assertRefused("WRITE_START_MISSING", phase="write")
+                self.assertIn("a write already ran", payload["refusals"][0]["detail"])
 
     def test_accepted_write_start_forms(self):
         for line in ("write start 2026-12-01 20:00:00", "write start 2026-12-01 20:00:00 CST",
