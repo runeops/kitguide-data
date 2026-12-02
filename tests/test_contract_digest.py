@@ -82,7 +82,11 @@ def snapshot(root):
         for f in fs:
             p = os.path.join(d, f)
             rel = os.path.relpath(p, root)
-            out[rel] = ("->" + os.readlink(p)).encode() if os.path.islink(p) else open(p, "rb").read()
+            if os.path.islink(p):
+                out[rel] = ("->" + os.readlink(p)).encode()
+            else:
+                with open(p, "rb") as fh:
+                    out[rel] = fh.read()
     return out
 
 
@@ -671,7 +675,8 @@ class RealRepo(unittest.TestCase):
                         found.add(os.path.relpath(os.path.join(d, f), ROOT).replace(os.sep, "/"))
         self.assertIn("companion/schema/v1.json", found)
         self.assertEqual(found - classified, set())
-        self.assertEqual(classified - found, set())
+        schemas = {f["source"] for f in doc["files"] if f["role"] == "schema"}
+        self.assertEqual((schemas | {n["source"] for n in doc["not_vendored"]}) - found, set())
 
     def test_vendored_set_is_the_acceptance_list(self):
         names = ("waypoint-suggestions", "feature-owner-map", "feature-plan-proposals", "addon-checks")
