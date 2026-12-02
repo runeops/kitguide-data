@@ -1,6 +1,6 @@
 # Coach/data lane: MODULE.md (planning copy; additive only)
 
-> Updated 2026-12-02 to track `docs/KITGUIDE.md` v0.7 (D-015 amended; Lead is manager). Additive: `KITGUIDE.md` wins every conflict. Daily ops, roster and report format stay in `WAYPOINT.md`. Planning copy in `runeops/kitguide-data` at `docs/lanes/coach/`; after G0, lives in this tree (KITGUIDE §10).
+> Updated 2026-12-02 to track `docs/KITGUIDE.md` v0.8 (D-015 amended; Lead is manager). Additive: `KITGUIDE.md` wins every conflict. Daily ops, roster and report format stay in `WAYPOINT.md`. Planning copy in `runeops/kitguide-data` at `docs/lanes/coach/`; after G0, lives in this tree (KITGUIDE §10).
 
 ## 1. Scope and ownership (D-020)
 
@@ -43,7 +43,7 @@ Test first: a failing test is committed before the code. The full suite passes i
 
 KITGUIDE §7 covers the packet, SHA-bound review, pings, the D-015 churn rule (no review-pass cap; stop and ask Nathan only for High or security findings, a hard-rule change, a release, or spend over budget) and serial landing.
 
-Per Kitguide Lead, 2026-12-01: Nathan standing rule — Opus 5.5 high writes, gpt-6-sol high reviews the exact `base..candidate` SHA. OPEN-7 stays open only for anything beyond that pairing. This lane's trunk is `build/integration` in `runeops/kitguide-data`. The app trunk is `build/windows-first` in `runeops/kitguide-app`. Per Kitguide Lead, 2026-12-01: Nathan standing rule — a slice auto-lands fast-forward only (never force-push) once the SHA-bound gpt-6-sol review approves, the full suite passes, and CI is green. CI runs on one PR per slice into the trunk, because a slice-branch push alone triggers no CI. Kitguide Lead is the only one who fast-forwards the trunk. On 2026-12-02 1:55 AM CT Nathan made Kitguide Lead the manager of the App, Hub and Coach lane bots: Lead rulings stand as his within the hard rules; only merges to main and releases stay with Nathan.
+Per Kitguide Lead, 2026-12-01: Nathan standing rule — Opus 5.5 high writes, gpt-6-sol high reviews the exact `base..candidate` SHA. OPEN-7 stays open only for anything beyond that pairing. This lane's trunk is `build/integration` in `runeops/kitguide-data`. The app trunk is `build/windows-first` in `runeops/kitguide-app`. When this lane opens a PR in `runeops/kitguide-app`, the branch prefix is `lane/coach/` (`lanes.toml`). Per Kitguide Lead, 2026-12-01: Nathan standing rule — a slice auto-lands fast-forward only (never force-push) once the SHA-bound gpt-6-sol review approves, the full suite passes, and CI is green. CI runs on one PR per slice into the trunk, because a slice-branch push alone triggers no CI. Kitguide Lead is the only one who fast-forwards the trunk. On 2026-12-02 1:55 AM CT Nathan made Kitguide Lead the manager of the App, Hub and Coach lane bots: Lead rulings stand as his within the hard rules; only merges to main and releases stay with Nathan.
 
 **Escalation:** on a 3rd request-changes, a 2nd failed fix, or a recurring CI failure, bring in Fable (`claude --model fable`) and Astra (`codex -m gpt-6.2-astra`) at high effort, post the exact prompts in chat, run them without waiting, and verify their claims.
 

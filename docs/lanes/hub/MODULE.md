@@ -1,6 +1,6 @@
 # Hub MODULE.md (planning copy; additive only)
 
-> Against `docs/KITGUIDE.md` v0.7 (D-015 amended; rename/G0 start gate waived 2026-12-02 1:56 AM CT). **Additive only:** may add rules to KITGUIDE, never relax or override it. KITGUIDE wins conflicts (D-021); on a conflict, stop and report. Planning copy in `runeops/kitguide-data` at `docs/lanes/hub/`; after G0, lives in `runeops/kitguide-hub`. **ruling** = per Kitguide Lead ruling 2026-12-01 23:52 CT. Cites: **KG** = `docs/KITGUIDE.md`; **GH** = `2026-11-30-guild-hub/`.
+> Against `docs/KITGUIDE.md` v0.8 (D-015 amended; rename/G0 start gate waived 2026-12-02 1:56 AM CT). **Additive only:** may add rules to KITGUIDE, never relax or override it. KITGUIDE wins conflicts (D-021); on a conflict, stop and report. Planning copy in `runeops/kitguide-data` at `docs/lanes/hub/`; after G0, lives in `runeops/kitguide-hub`. **ruling** = per Kitguide Lead ruling 2026-12-01 23:52 CT. Cites: **KG** = `docs/KITGUIDE.md`; **GH** = `2026-11-30-guild-hub/`.
 
 ## 1. Owns (D-020; OPEN-4 settled 2026-12-01)
 
