@@ -1,0 +1,34 @@
+{
+  "format": "kitguide-vendor-set",
+  "version": 1,
+  "description": "Official vendored contract set (coach MODULE §2.1) and its pinned digest. See docs/contract-digest.md. Change only in a paired contract slice; re-pin with scripts/contract_digest.py update.",
+  "digest": "sha256:ee03e5e3ac8ab3917d199367c090dba410abbe3b1701df03d97e6c932ac98ecc",
+  "files": [
+    {"source": "contract/v1/waypoint-suggestions.schema.json", "vendor": "waypoint-suggestions.schema.json", "role": "schema"},
+    {"source": "contract/v1/feature-owner-map.schema.json", "vendor": "feature-owner-map.schema.json", "role": "schema"},
+    {"source": "contract/v1/feature-plan-proposals.schema.json", "vendor": "feature-plan-proposals.schema.json", "role": "schema"},
+    {"source": "contract/v1/addon-checks.schema.json", "vendor": "addon-checks.schema.json", "role": "schema"},
+    {"source": "contract/v1/examples/waypoint-suggestions.json", "vendor": "examples/waypoint-suggestions.json", "role": "example"},
+    {"source": "contract/v1/examples/feature-owner-map.json", "vendor": "examples/feature-owner-map.json", "role": "example"},
+    {"source": "contract/v1/examples/feature-plan-proposals.json", "vendor": "examples/feature-plan-proposals.json", "role": "example"},
+    {"source": "contract/v1/examples/addon-checks.json", "vendor": "examples/addon-checks.json", "role": "example"},
+    {"source": "companion/schema/v2.json", "vendor": "companion/schema/v2.json", "role": "schema"},
+    {"source": "companion/schema/v3.json", "vendor": "companion/schema/v3.json", "role": "schema"}
+  ],
+  "not_vendored": [
+    {"source": "companion/schema/v1.json", "reason": "Superseded companion latest.json schema (schema_version 1); the App reads v2 and v3."},
+    {"source": "contract/v1/addon-integrations.schema.json", "reason": "Box-internal addon integration report; not an App exchange format."},
+    {"source": "contract/v1/ah-prices.schema.json", "reason": "Box-internal auction price cache; not an App exchange format."},
+    {"source": "contract/v1/daily-snapshot.schema.json", "reason": "Superseded daily-snapshot (v1), kept for reference; box-internal."},
+    {"source": "contract/v1/inventory.schema.json", "reason": "Box-internal inventory report; not an App exchange format."},
+    {"source": "contract/v1/raid-readiness.schema.json", "reason": "Box-internal raid-readiness report for the daily report."},
+    {"source": "contract/v1/source-health-config.schema.json", "reason": "Box config schema; not an App exchange format."},
+    {"source": "contract/v1/source-health-pc.schema.json", "reason": "PC collector digest read by the box; not an App exchange format."},
+    {"source": "contract/v1/source-health.schema.json", "reason": "Box-internal source-health summary for the daily report."},
+    {"source": "contract/v1/tracked-characters.schema.json", "reason": "Box config schema for the daily snapshot roster."},
+    {"source": "contract/v1/tracked-items.schema.json", "reason": "Box config schema for the daily snapshot item list."},
+    {"source": "contract/v2/daily-snapshot.schema.json", "reason": "Superseded daily-snapshot (v2), kept for reference; box-internal."},
+    {"source": "contract/v3/daily-snapshot.schema.json", "reason": "Superseded daily-snapshot (v3), kept for reference; box-internal."},
+    {"source": "contract/v4/daily-snapshot.schema.json", "reason": "Current daily-snapshot (v4); box-internal, not vendored. Vendoring it needs a paired contract slice, reader first."}
+  ]
+}
