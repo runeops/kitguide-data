@@ -71,7 +71,7 @@ Copied from WAYPOINT.md and Nathan's standing rules. A slice that breaks one is 
 
 **Stack (decided 2026-11-23 to 11-25):** thin Tauri 2 Rust host; TypeScript + Vite + React UI; frozen Python engine sidecar (`addonwell-engine.exe`) over JSON-lines. Deterministic logic lives in the Python engine. Rust only for a measured hot spot. UI: see §4.1.
 
-**Hub (D-011, D-012):** Cloudflare Workers + D1, $0. Auth: Discord `identify` + officer invite + per-device key (not separately locked). Also `role_connections.write` for linked roles, and the bot's minimum permissions (D-025). The Hub stores raw Discord IDs under the §6 Discord ID rule. The bot lives in this planned repo under `discord/`. Hub v0 only after G0, three named volunteers, and a forget-me test with the 7-day recovery window disclosed. No fixed date.
+**Hub (D-011, D-012):** Cloudflare Workers + D1, $0. Auth: Discord `identify` + officer invite + per-device key (Lead ruling 1, 2026-12-02). Also `role_connections.write` for linked roles, and the bot's minimum permissions (D-025). The Hub stores raw Discord IDs under the §6 Discord ID rule. The bot lives in private `runeops/kitguide-hub` under `discord/`. Hub v0 only after G0, three named volunteers, and a forget-me test with the 7-day recovery window disclosed. No fixed date.
 
 **Coach:** conversational coaching stays Nathan's, on the box. Guildmates get model-free Today cards, computed locally once D-023 lands. No guild facts enter a model transcript or a build prompt.
 
