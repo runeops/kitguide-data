@@ -103,9 +103,9 @@ Pack install is an open G1 criterion the lead is taking to Nathan; this rehearsa
 
 ## Nathan items, as choices
 
-Settled items removed from this list (**ruling**): landing is standing (not a choice); OPEN-4 repo shape; tenant meaning; consent-page scope (informational + OAuth callback, no data browsing); no coach export; no pack storage in G1 (the pack-install G1 clause is with the lead); Time Travel is disclosed and a forget log with restore-then-replay is required (the restore *policy* remains below).
+Settled items removed from this list (**ruling**, plus 2026-12-02 1:56 AM CT): landing is standing (not a choice); OPEN-4 repo shape; tenant meaning; consent-page scope (informational + OAuth callback, no data browsing); no coach export; no pack storage in G1 (the pack-install G1 clause is with the lead); Time Travel is disclosed and a forget log with restore-then-replay is required (the restore *policy* remains below); create private `runeops/kitguide-hub` now (Nathan's 1:56 AM CT card; this lane may create it).
 
-1. Create `runeops/kitguide-hub` (when): now / at H-00. Visibility: private (counts against the $12 pool, DP) / public (not verified free).
+1. Settled 2026-12-02 1:56 AM CT: create `runeops/kitguide-hub` now, private. This lane may create it. (CI cost / the $12 pool figure is from DP and not re-verified; not a start blocker.)
 2. Cloudflare account + both D1s + secrets + every deploy: Nathan only. When: H-11 only.
 3. Discord application registration (client id/secret): Nathan only. When: H-11.
 4. Auth for v0: A) Discord `identify` + invite + device key (KG §4, recommended by merge) / B) Cloudflare Access service token per member (neutral Fable's v0 pick, lost 3-1 in merge).
@@ -125,13 +125,13 @@ Settled items removed from this list (**ruling**): landing is standing (not a ch
 - **Q12. Pack storage.** None in G1. Pack install remains an open G1 criterion the lead is taking to Nathan.
 - **Q14. Coach export.** Follow KITGUIDE: no coach-export endpoint.
 - **Q17. Landing.** Standing, not per slice (Nathan rule as relayed by Kitguide Lead). Auto-land fast-forward on the integration branch once review, full suite and CI are green. Only `main` and releases need Nathan. Plan on `build/main-candidate` until Nathan names the branch.
-- **OPEN-4 wording.** Settled as own repo `runeops/kitguide-hub`, no `hub/` folder in kitguide-app. KITGUIDE v0.6 §5 and §10 now record that, and place the Discord bot under `discord/` in kitguide-hub.
+- **OPEN-4 wording.** Settled as own repo `runeops/kitguide-hub`, no `hub/` folder in kitguide-app. KITGUIDE §5 and §10 record that, and place the Discord bot under `discord/` in kitguide-hub.
+- **Q5. Repo visibility.** Private, per Nathan's 2026-12-02 1:56 AM CT card (create private `runeops/kitguide-hub` now). The $12 pool / CI cost figure is from DP and not re-verified; it is not a start blocker.
 
 **Still open**
 - **Q1. KITGUIDE in a second repo.** AGENTS.draft says "read `docs/KITGUIDE.md`" at each repo root. KITGUIDE now lives in `runeops/kitguide-data` at `docs/KITGUIDE.md` (KG §10, landed 2026-12-02). A hub or app repo still needs a pinned read-only copy or a pointer; D-021 does not yet say how a copy stays in step.
 - **Q2. Where `guildhub-*` is the source of truth** is unstated. KG §6 names `runeops/kitguide-data/contract/` for exchange formats only. I assumed this repo (`formats/guildhub/`), vendored by the app, and not in the Waypoint contract folder.
 - **Q3. tokens.css is in the app repo** (`tools/desktop/src/tokens.css`, module-app.stub) and KG §4.1 says extract a shared package only when a second consumer exists. The hub page is that consumer. I assume a vendored copy with a digest (Nathan item 8).
-- **Q5. Repo visibility and CI cost** unstated; the $12 pool is from DP, not re-verified.
 - **Q7. Retention** differs between runs (30 days vs 24 h); KG is silent. Nathan item 6.
 - **Q9. Auth is "not separately locked"** (KG §4), while neutral Fable picked Access service tokens and swapped Fable puts admin routes behind Cloudflare Access (free for 50 users, per GH). Admin and officer approval has no designed path without Access. Nathan item 4.
 - **Q10. Kill-switch signing key** is unspecified. D-018 says the updater key is offline with Nathan; reuse or a second key is open. An offline-signed config means every kill needs Nathan. Server-side freeze (no signature) covers the emergency. Nathan item 5.
