@@ -10,7 +10,7 @@ The project reference is [docs/KITGUIDE.md](docs/KITGUIDE.md). It wins conflicts
 
 ## Layout
 
-- `docs/KITGUIDE.md` — the whole-project reference; wins conflicts with other docs
+- `docs/KITGUIDE.md` — the whole-project reference; wins conflicts with other docs. Supporting detail: `docs/kitguide/APPENDIX.md`
 - `WAYPOINT.md` — coach and data operations: hard rules, data sources, report format
 - `scripts/blizzard_pull.py` — daily Blizzard Profile API pull; default targets are the roster in `config/tracked_characters.json` (`--tracked-characters PATH`) plus `owner='guildmate'` rows, and a DB run seeds missing roster characters (T-005). A 404 (under level 10 or hidden) is expected, not a failure
 - `waypoint/import_snapshot.py` — T-005: `python3 -m waypoint.import_snapshot --date YYYY-MM-DD` appends `snapshots/<date>.json` (v3) to `waypoint.db` as `pc-snapshot` rows (taken_at = latest `sources[].modified_ct`, else `<date> 00:00:00`; insert-only, skips rows already imported and warns if the file changed) after seeding missing roster characters from `config/tracked_characters.json` (`waypoint/roster.py`), all in one transaction
