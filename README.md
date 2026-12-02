@@ -2,15 +2,16 @@
 
 Part of [Kitguide](https://github.com/runeops/kitguide).
 
-This is Kitguide's data layer. It extracts read-only values from addon SavedVariables and the Blizzard API, writes snapshots and companion `latest.json`, and holds `contract/v1`. The app, the coach, and later the hub read from this layer rather than parsing SavedVariables a second time. Advice and tracking only; it never plays the game.
+This is Kitguide's data layer, the shared engine under the Windows addon manager, the coach, news, and the guild hub. It extracts read-only values from addon SavedVariables and the Blizzard API, writes snapshots and companion `latest.json`, and holds the shared contracts under `contract/` (exchange formats stay in `contract/v1/`). The App bundles this same pinned parser and runs it locally; no module ships a second implementation. Advice and tracking only: it never plays the game, and it never writes to a WoW folder.
 
 End result: one data layer feeds every Kitguide module.
 
-The working agreement for any agent (Claude Code, Codex, or otherwise) is in [WAYPOINT.md](WAYPOINT.md). Read that first.
+The project reference is [docs/KITGUIDE.md](docs/KITGUIDE.md). It wins conflicts with other docs. The working agreement for coach and data operations (Claude Code, Codex, or otherwise) is in [WAYPOINT.md](WAYPOINT.md).
 
 ## Layout
 
-- `WAYPOINT.md` — model-agnostic spec, hard rules, data sources, report format
+- `docs/KITGUIDE.md` — the whole-project reference; wins conflicts with other docs
+- `WAYPOINT.md` — coach and data operations: hard rules, data sources, report format
 - `scripts/blizzard_pull.py` — daily Blizzard Profile API pull; default targets are the roster in `config/tracked_characters.json` (`--tracked-characters PATH`) plus `owner='guildmate'` rows, and a DB run seeds missing roster characters (T-005). A 404 (under level 10 or hidden) is expected, not a failure
 - `waypoint/import_snapshot.py` — T-005: `python3 -m waypoint.import_snapshot --date YYYY-MM-DD` appends `snapshots/<date>.json` (v3) to `waypoint.db` as `pc-snapshot` rows (taken_at = latest `sources[].modified_ct`, else `<date> 00:00:00`; insert-only, skips rows already imported and warns if the file changed) after seeding missing roster characters from `config/tracked_characters.json` (`waypoint/roster.py`), all in one transaction
 - `scripts/write_snapshots.py` — one-shot SavedVariables snapshot import (23 Nov 2026); not a general tool
