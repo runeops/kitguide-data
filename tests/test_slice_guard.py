@@ -1,5 +1,6 @@
-"""KG-02a: scripts/slice_guard.py (D-015 churn guard core). Temp git repos and slice
-folders only; no network, never reads runs/ or another worktree."""
+"""KG-02a (D-015 churn guard core) and KG-02b (state vs git, push gate) tests for
+scripts/slice_guard.py. Temp git repos and slice folders only; no network, never reads
+runs/ or another worktree."""
 import contextlib
 import io
 import json
@@ -24,7 +25,8 @@ OVERRIDE = {"approved_by": "Nathan", "approved_at": "2026-12-01T20:10:00-06:00",
 
 
 class Fixture:
-    """A temp git repo (base + one candidate commit) and a slice folder outside it."""
+    """A temp git repo (base + one candidate commit) and a slice folder outside it, with a
+    packet naming the base and a record whose candidate_sha follows HEAD."""
 
     def __init__(self, tmp):
         self.repo = os.path.join(tmp, "repo")
@@ -34,8 +36,9 @@ class Fixture:
         self.git("init", "-q", "-b", "main")
         self.base = self.commit("base")
         self.cand = self.commit("work")
-        self.record = {"slice_id": "T-1", "base_sha": self.base, "review_findings": []}
+        self.record = {"slice_id": "T-1", "base_sha": self.base, "candidate_sha": self.cand, "review_findings": []}
         self.save_record()
+        self.write("packet.md", f"# Packet T-1\n\n- Base SHA: {self.base} (= main)\n")
         self.write("invocations.txt", "preflight ok\n" + WRITE_START)
 
     def git(self, *args):
@@ -49,7 +52,11 @@ class Fixture:
             fh.write(name + "\n")
         self.git("add", "-A")
         self.git("commit", "-q", "-m", name)
-        return self.git("rev-parse", "HEAD")
+        head = self.git("rev-parse", "HEAD")
+        if hasattr(self, "record"):  # the orchestrator records each new candidate
+            self.record["candidate_sha"] = head
+            self.save_record()
+        return head
 
     def write(self, name, text):
         with open(os.path.join(self.dir, name), "w", encoding="utf-8") as fh:
@@ -69,8 +76,8 @@ class Fixture:
             self.save_record()
         return name
 
-    def run(self, phase="review", now=NOW, slice_dir=None, repo=None):
-        argv = ["check", "--slice-dir", slice_dir or self.dir, "--repo", repo or self.repo,
+    def run(self, phase="review", now=NOW, slice_dir=None, repo=None, command="check"):
+        argv = [command, "--slice-dir", slice_dir or self.dir, "--repo", repo or self.repo,
                 "--phase", phase, "--json"] + (["--now", now] if now else [])
         out = io.StringIO()
         with redirect_stdout(out):
@@ -164,7 +171,7 @@ class GreenPath(GuardTestCase):
         self.assertEqual(json.loads(proc.stdout)["verdict"], "ok")
 
     def test_bad_cli_arguments_exit_2(self):
-        for argv in (["--phase", "push"], ["--phase", "write", "--now", "2026-12-01T20:00:00"],
+        for argv in (["--phase", "land"], [], ["--phase", "write", "--now", "2026-12-01T20:00:00"],
                      ["--phase", "write", "--now", "yesterday"]):
             with self.subTest(argv=argv), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
                 sg.main(["check", "--slice-dir", self.f.dir, "--repo", self.f.repo, *argv])
@@ -173,8 +180,7 @@ class GreenPath(GuardTestCase):
 
 class Reviews(GuardTestCase):
     def test_bad_names_and_duplicate_numbers(self):
-        # Only review-*.txt names are review files; other misnamed files (`reveiw-4.txt`,
-        # `review_1.txt`) are a state-vs-record check deferred to KG-02b.
+        # Other misnamed files (`reveiw-4.txt`, `review_1.txt`) are KG-02b: MisnamedReviewFiles.
         for names in (["review-abc.txt"], ["review-1-extra.txt"], ["review-.txt"], ["review-1.txt", "review-01.txt"]):
             with self.subTest(names=names):
                 self.setUp()
@@ -443,6 +449,9 @@ class Time(GuardTestCase):
                  "fixup12 committed 824de24 20:16:00 (by hand)", "review 2 824de24 start 2026-12-01 20:17:00 (no zone)",
                  "", "   "]
         self.f.write("invocations.txt", "\n".join(lines) + "\n")
+        self.f.review(1, verdict="Approve")  # so the push phase is green too (KG-02b)
+        self.f.record["tested_sha"] = self.f.cand
+        self.f.save_record()
         for phase in sg.PHASES:
             with self.subTest(phase=phase):
                 self.assertEqual(self.assertOk(phase=phase)["elapsed_minutes"], 30.0)
@@ -652,6 +661,366 @@ class Outputs(GuardTestCase):
         code, payload = self.f.run(repo=not_repo)
         self.assertEqual((code, codes(payload)), (2, ["REPO_UNREADABLE"]))
         self.assertFalse(os.path.exists(os.path.join(self.f.dir, "guard-state.json")))
+
+
+# --- KG-02b: state vs git ----------------------------------------------------
+
+class PushGuardTestCase(GuardTestCase):
+    def setUp(self):
+        super().setUp()
+        self.f.review(1, verdict="Approve")
+        self.f.record.update(reviewed_sha=self.f.cand, tested_sha=self.f.cand)
+        self.f.save_record()
+
+    def side_branch_commit(self):
+        """A commit that is not in HEAD's history (HEAD is left where it was)."""
+        head = self.f.git("rev-parse", "HEAD")
+        self.f.git("checkout", "-q", "-b", "side", self.f.base)
+        side = self.f.commit("side")
+        self.f.git("checkout", "-q", "main")
+        self.f.record["candidate_sha"] = head
+        self.f.save_record()
+        return side
+
+
+class GitState(PushGuardTestCase):
+    def test_green_push_and_computed_state(self):
+        st = self.assertOk(phase="push")
+        self.assertEqual((st["head_sha"], st["branch"], st["dirty"], st["base_sha"], st["base_is_ancestor"],
+                          st["commits_since_base"], st["last_verdict"], st["approve_on_head"]),
+                         (self.f.cand, "main", False, self.f.base, True, 1, "Approve", True))
+        self.assertTrue(st["reviews"][0]["range_ok"])
+
+    def test_push_with_diagnosis_after_three_request_changes(self):
+        for n in range(2, 5):
+            self.f.review(n)
+        self.f.review(5, verdict="Approve")
+        self.f.write("diagnosis.md", "Root cause: ...\n")
+        st = self.assertOk(phase="push")
+        self.assertEqual((st["request_changes"], st["hard_stop_due"]), (3, False))
+
+    def test_detached_head_and_short_shas(self):
+        self.f.git("checkout", "-q", "--detach")
+        self.f.write("packet.md", f"- **Base SHA:** `{self.f.base[:7]}` (short)\n")
+        self.f.record.update(base_sha=self.f.base, candidate_sha=self.f.cand[:8], tested_sha=self.f.cand[:9],
+                             reviewed_sha=self.f.cand[:10])
+        self.f.save_record()
+        st = self.assertOk(phase="push")
+        self.assertIsNone(st["branch"])
+        self.assertEqual(st["base_sha"], self.f.base)
+        self.f.write("packet.md", f"- Base SHA: {self.f.base}\n")  # full packet, short record
+        self.f.record["base_sha"] = self.f.base[:7]
+        self.f.save_record()
+        self.assertOk(phase="push")
+
+    def test_state_command_writes_nothing(self):
+        self.f.write("invocations.txt", "write start 2026-12-01 18:00:00\n")  # 150 min: hard stop
+        code, payload = self.f.run(phase="push", command="state")
+        self.assertEqual((code, payload["verdict"]), (4, "hard_stop"))
+        self.assertEqual(sorted(n for n in os.listdir(self.f.dir) if n.endswith(".json")), ["record.json"])
+        self.f.write("invocations.txt", WRITE_START)
+        proc = subprocess.run([sys.executable, "-B", os.path.join(ROOT, "scripts", "slice_guard.py"), "state",
+                               "--slice-dir", self.f.dir, "--repo", self.f.repo, "--phase", "push", "--now", NOW],
+                              capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn(f"head {self.f.cand}  branch main  dirty False", proc.stdout)
+        self.assertIn("approve on head True", proc.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.f.dir, "guard-state.json")))
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+            sg.main(["state", "--slice-dir", self.f.dir, "--repo", self.f.repo])
+        self.assertEqual(caught.exception.code, 2)
+
+    def test_git_status_failure_is_repo_unreadable_in_every_phase(self):
+        with open(os.path.join(self.f.repo, ".git", "index"), "w", encoding="utf-8") as fh:
+            fh.write("garbage\n")  # rev-parse still works; `git status` exits 128
+        for phase in sg.PHASES:
+            with self.subTest(phase=phase):
+                code, payload = self.f.run(phase=phase)
+                self.assertEqual((code, codes(payload)), (2, ["REPO_UNREADABLE"]))
+                self.assertIn("git status", payload["refusals"][0]["detail"])
+                self.assertIsNone(payload["state"]["dirty"])
+                self.assertFalse(os.path.exists(os.path.join(self.f.dir, "guard-state.json")))
+
+    def test_repo_without_head_is_repo_unreadable(self):
+        empty = os.path.join(self.tmp, "empty")
+        subprocess.run(["git", "init", "-q", empty], check=True)
+        code, payload = self.f.run(phase="write", repo=empty)
+        self.assertEqual((code, codes(payload)), (2, ["REPO_UNREADABLE"]))
+
+    def test_failing_merge_base_and_rev_list_raise(self):
+        missing = "1" * 40
+        with self.assertRaises(sg.GitError):
+            sg.is_ancestor(self.f.repo, missing, self.f.cand)
+        with self.assertRaises(sg.GitError):
+            sg.commit_count(self.f.repo, f"{missing}..{self.f.cand}")
+        self.assertFalse(sg.is_ancestor(self.f.repo, self.f.cand, self.f.base))  # exit 1 is an answer
+        self.assertIsNone(sg.resolve(self.f.repo, missing))  # rev-parse exit 1 is an answer
+
+    def test_only_read_only_git_verbs_run(self):
+        for verb in ("push", "fetch", "commit", "checkout", "reset", "log", "config", "-c", ""):
+            with self.subTest(verb=verb), self.assertRaises(ValueError):
+                sg.git(self.f.repo, verb)
+        self.assertEqual(sg.READ_ONLY_GIT, {"rev-parse", "merge-base", "status", "rev-list", "cat-file"})
+        self.assertEqual(sg.git(self.f.repo, "cat-file", "-t", self.f.cand), (0, "commit"))
+
+
+class Packet(PushGuardTestCase):
+    def test_no_packet(self):
+        os.remove(os.path.join(self.f.dir, "packet.md"))
+        for phase in sg.PHASES:
+            with self.subTest(phase=phase):
+                self.assertRefused("NO_PACKET", phase=phase)
+        os.mkdir(os.path.join(self.f.dir, "packet.md"))  # there but unreadable
+        self.assertRefused("NO_PACKET", phase="write")
+
+    def test_base_unresolved(self):
+        for text in ("# Packet\n", "- Base SHA:\n", "- Base SHA: main\n", "- Base SHA: see below\n",
+                     f"- Base SHA: (was {self.f.base})\n", f"- Base SHA: {self.f.base}x\n",
+                     f"- Base SHA: {'0' * 40}\n", f"- Base SHA: {self.f.base[:6]}\n",
+                     f"- Base SHA: {self.f.base}\n- Base SHA: {self.f.cand}\n"):
+            with self.subTest(text=text):
+                self.f.write("packet.md", text)
+                payload = self.assertRefused("BASE_UNRESOLVED", phase="write")
+                self.assertIsNone(payload["state"]["base_sha"])
+                self.assertRefused("PUSH_NOT_APPROVED", phase="push")
+
+    def test_same_base_given_twice_is_one_value(self):
+        self.f.write("packet.md", f"- Base SHA: {self.f.base}\nnotes\n- Base SHA: {self.f.base}\n")
+        self.assertOk(phase="push")
+
+    def test_base_not_ancestor(self):
+        side = self.side_branch_commit()
+        self.f.write("packet.md", f"- Base SHA: {side}\n")
+        self.f.record["base_sha"] = side
+        self.f.save_record()
+        payload = self.assertRefused("BASE_NOT_ANCESTOR", phase="write")
+        self.assertIs(payload["state"]["base_is_ancestor"], False)
+        self.assertIsNone(payload["state"]["commits_since_base"])
+
+
+class RecordShas(PushGuardTestCase):
+    def test_record_base_mismatch(self):
+        for value in (self.f.cand, None, "", "main", "0" * 40, 1):
+            with self.subTest(value=value):
+                self.f.record["base_sha"] = value
+                self.f.save_record()
+                self.assertRefused("RECORD_BASE_MISMATCH", phase="write")
+        del self.f.record["base_sha"]  # absent is not compared
+        self.f.save_record()
+        self.assertOk(phase="push")
+
+    def test_record_candidate_mismatch(self):
+        for value in (self.f.base, None, "", self.f.cand + "0", "HEAD", "main"):
+            for phase in ("review", "fixup", "push"):
+                with self.subTest(value=value, phase=phase):
+                    self.f.record["candidate_sha"] = value
+                    self.f.save_record()
+                    self.assertRefused("RECORD_CANDIDATE_MISMATCH", phase=phase)
+        del self.f.record["candidate_sha"]
+        self.f.save_record()
+        self.assertRefused("RECORD_CANDIDATE_MISMATCH", phase="review")
+        self.assertOk(phase="write")  # not compared before there is a candidate
+
+    def test_reviewed_sha_of_an_unapproved_candidate(self):
+        self.f.cand = self.f.commit("fixup1")
+        self.f.review(2)  # Request changes of base..new HEAD
+        self.f.record["reviewed_sha"] = self.f.cand
+        self.f.save_record()
+        payload = self.assertRefused("RECORD_REVIEWED_UNAPPROVED", phase="fixup")
+        self.assertEqual(codes(payload), ["RECORD_REVIEWED_UNAPPROVED"])
+
+    def test_reviewed_sha_values(self):
+        first = self.f.cand
+        self.f.cand = self.f.commit("fixup1")
+        self.f.review(2, verdict="Approve")
+        for value in ("", 0, False, [], "main", self.f.base, "0" * 40):
+            with self.subTest(value=value):
+                self.f.record["reviewed_sha"] = value
+                self.f.save_record()
+                self.assertRefused("RECORD_REVIEWED_UNAPPROVED", phase="review")
+        for value in (None, first, first[:7], self.f.cand):  # an earlier approved candidate is still approved
+            with self.subTest(value=value):
+                self.f.record["reviewed_sha"] = value
+                self.f.save_record()
+                self.assertOk(phase="review")
+
+    def test_reviewed_sha_approved_under_another_base_is_unapproved(self):
+        self.f.write("packet.md", f"- Base SHA: {self.f.cand}\n")  # restarted from the candidate
+        self.f.record["base_sha"] = self.f.cand
+        self.f.save_record()
+        self.assertRefused("RECORD_REVIEWED_UNAPPROVED", phase="review")
+
+
+class ReviewBinding(PushGuardTestCase):
+    def test_head_dot_dot_head_is_an_empty_range(self):
+        self.f.review(2, verdict="Approve", text=f"reviewed: {self.f.cand}..{self.f.cand}\nVerdict: Approve\n")
+        payload = self.assertRefused("REVIEW_UNPARSEABLE", phase="push")
+        self.assertIn("is empty (base == candidate)", payload["refusals"][0]["detail"])
+        self.assertIn("PUSH_NOT_APPROVED", codes(payload))
+        self.assertFalse(payload["state"]["reviews"][1]["range_ok"])
+
+    def test_base_dot_dot_base_when_head_is_the_base(self):
+        self.f.git("reset", "-q", "--hard", self.f.base)  # nothing committed yet: HEAD == packet base
+        self.f.record = {"base_sha": self.f.base, "candidate_sha": self.f.base, "tested_sha": self.f.base,
+                         "review_findings": []}
+        for name in os.listdir(self.f.dir):
+            if name.startswith("review-"):
+                os.remove(os.path.join(self.f.dir, name))
+        self.f.review(1, verdict="Approve", candidate=self.f.base)
+        self.f.record["reviewed_sha"] = self.f.base
+        self.f.save_record()
+        payload = self.assertRefused("PUSH_NOT_APPROVED", phase="push")
+        self.assertTrue({"REVIEW_UNPARSEABLE", "RECORD_REVIEWED_UNAPPROVED"} <= set(codes(payload)))
+        self.assertEqual(payload["state"]["commits_since_base"], 0)
+
+    def test_base_not_ancestor_of_candidate(self):
+        self.f.review(2, verdict="Approve", text=f"reviewed: {self.f.cand}..{self.f.base}\nVerdict: Approve\n",
+                      candidate=self.f.base)
+        payload = self.assertRefused("REVIEW_UNPARSEABLE", phase="review")
+        self.assertIn("not an ancestor of candidate", payload["refusals"][0]["detail"])
+
+    def test_history_rewritten(self):
+        self.f.cand = self.f.commit("fixup1")
+        self.f.review(2)
+        rewritten = self.f.cand
+        self.f.git("reset", "-q", "--hard", "HEAD~1")
+        self.f.cand = self.f.commit("fixup1-amended")
+        self.f.review(3, verdict="Approve")
+        self.f.record.update(reviewed_sha=self.f.cand, tested_sha=self.f.cand)
+        self.f.save_record()
+        for phase in sg.PHASES:
+            with self.subTest(phase=phase):
+                payload = self.assertRefused("HISTORY_REWRITTEN", phase=phase)
+                self.assertEqual(codes(payload), ["HISTORY_REWRITTEN"])
+                self.assertIn(rewritten, payload["refusals"][0]["detail"])
+
+    def test_candidate_off_history_under_another_base_is_not_a_rewrite(self):
+        """A previous generation (another base) is history, not a rewrite of this one."""
+        side = self.side_branch_commit()
+        self.f.review(2, candidate=side, text=f"reviewed: {self.f.base}..{side}\nVerdict: Request changes\n")
+        new_base = self.f.cand
+        self.f.write("packet.md", f"- Base SHA: {new_base}\n")  # restarted from the approved candidate
+        self.f.cand = self.f.commit("next")
+        self.f.review(3, verdict="Approve", text=f"reviewed: {new_base}..{self.f.cand}\nVerdict: Approve\n")
+        self.f.record.update(base_sha=new_base, reviewed_sha=self.f.cand, tested_sha=self.f.cand)
+        self.f.save_record()
+        st = self.assertOk(phase="push")
+        self.assertEqual((st["approve_on_head"], st["commits_since_base"]), (True, 1))
+
+    def test_approve_of_another_base_cannot_approve_head(self):
+        self.f.cand = self.f.commit("fixup1")
+        self.f.review(2, verdict="Approve",
+                      text=f"reviewed: {self.f.record['review_findings'][0]['candidate_sha']}..{self.f.cand}\n"
+                           "Verdict: Approve\n")
+        self.f.record["tested_sha"] = self.f.cand
+        self.f.save_record()
+        payload = self.assertRefused("PUSH_NOT_APPROVED", phase="push")
+        self.assertEqual(codes(payload), ["PUSH_NOT_APPROVED"])
+        self.assertFalse(payload["state"]["approve_on_head"])
+
+    def test_last_review_is_by_number_not_by_name(self):
+        for n in range(2, 10):
+            self.f.review(n, verdict="Approve")
+        self.f.review(10)  # review-10 sorts before review-2 by name; it is the last by N
+        payload = self.assertRefused("PUSH_NOT_APPROVED", phase="push")
+        self.assertEqual(payload["state"]["last_verdict"], "Request changes")
+        self.assertEqual(payload["state"]["reviews"][-1]["file"], "review-10.txt")
+
+
+class MisnamedReviewFiles(PushGuardTestCase):
+    def test_misnamed_review_files_are_refused(self):
+        for name in ("reveiw-4.txt", "review_4.txt", "review-abc1234.txt", "Review-2.txt", "REVIEW-2.TXT",
+                     "review-2.TXT", "review4.txt", "reviews.txt", "review.txt", "rewiev-2.txt", "reviw-2.txt",
+                     "review-9-sweep.txt", "review-2.txt.txt"):
+            with self.subTest(name=name):
+                self.setUp()
+                self.f.review(name, verdict="Approve")
+                payload = self.assertRefused("REVIEW_UNPARSEABLE", phase="push")
+                self.assertIn(f"{name}: not named review-<N>.txt", payload["refusals"][0]["detail"])
+                self.assertIn("PUSH_NOT_APPROVED", codes(payload))  # order unknown: nothing is "last"
+
+    def test_other_files_are_not_review_files(self):
+        self.assertFalse(sg.is_review_file("invocations.txt"))
+        for name in ("review-4.log", "reveiw-4.log", "review_4.LOG", "preview-1.txt", "writer-write.txt", "writer-fixup3.txt", "reviewer-prompt.md", "readme.txt", "result.txt",
+                     "scale-f5df3bf.txt", "timing-receipt-aba38f4.txt", "notes.txt", "rerun.txt"):
+            self.f.write(name, "Verdict: Request changes\n")
+        self.assertOk(phase="push")
+
+    def test_misnamed_file_counts_toward_d015(self):
+        for n in range(2, 6):
+            self.f.review(n)
+        self.f.review("reveiw-6.txt")  # the fifth Request changes
+        payload = self.assertRefused("HARD_STOP", phase="review", exit_code=4)
+        self.assertIn("REVIEW_UNPARSEABLE", codes(payload))
+        self.assertEqual(payload["state"]["file_request_changes"], 5)
+
+
+class PushGate(PushGuardTestCase):
+    def test_dirty_tree(self):
+        cases = {"untracked": ("new.txt", None), "modified": ("base.txt", None), "staged": ("base.txt", "add")}
+        for why, (name, git_verb) in cases.items():
+            with self.subTest(why=why):
+                self.setUp()
+                with open(os.path.join(self.f.repo, name), "a", encoding="utf-8") as fh:
+                    fh.write("change\n")
+                if git_verb:
+                    self.f.git(git_verb, name)
+                payload = self.assertRefused("DIRTY_TREE", phase="push")
+                self.assertEqual(codes(payload), ["DIRTY_TREE"])
+                self.assertTrue(payload["state"]["dirty"])
+                self.assertOk(phase="review")  # only push needs a clean tree
+
+    def test_untracked_file_in_a_new_directory(self):
+        os.makedirs(os.path.join(self.f.repo, "a", "b"))
+        with open(os.path.join(self.f.repo, "a", "b", "c.txt"), "w", encoding="utf-8") as fh:
+            fh.write("x\n")
+        self.assertRefused("DIRTY_TREE", phase="push")
+
+    def test_push_not_approved(self):
+        os.remove(os.path.join(self.f.dir, "review-1.txt"))
+        self.f.record.update(review_findings=[], reviewed_sha=None)
+        self.f.save_record()
+        payload = self.assertRefused("PUSH_NOT_APPROVED", phase="push")  # no review at all
+        self.assertIn("no review", payload["refusals"][0]["detail"])
+        self.f.review(1, verdict="Approve")
+        self.f.review(2)  # last is Request changes
+        self.assertRefused("PUSH_NOT_APPROVED", phase="push")
+
+    def test_approve_of_an_older_candidate(self):
+        self.f.cand = self.f.commit("fixup1")  # HEAD moved after the Approve
+        self.f.record["tested_sha"] = self.f.cand
+        self.f.save_record()
+        payload = self.assertRefused("PUSH_NOT_APPROVED", phase="push")
+        self.assertEqual(codes(payload), ["PUSH_NOT_APPROVED"])
+
+    def test_tested_sha_mismatch(self):
+        for value in (None, "", self.f.base, "main", "0" * 40, 7):
+            with self.subTest(value=value):
+                self.f.record["tested_sha"] = value
+                self.f.save_record()
+                payload = self.assertRefused("TESTED_SHA_MISMATCH", phase="push")
+                self.assertEqual(codes(payload), ["TESTED_SHA_MISMATCH"])
+                self.assertOk(phase="review")
+        del self.f.record["tested_sha"]
+        self.f.save_record()
+        self.assertRefused("TESTED_SHA_MISMATCH", phase="push")
+
+    def test_push_needs_a_write_start(self):
+        self.f.write("invocations.txt", "preflight ok\n")
+        payload = self.assertRefused("WRITE_START_MISSING", phase="push")
+        self.assertEqual(codes(payload), ["WRITE_START_MISSING"])
+
+    def test_push_hard_stop_and_no_diagnose_gate(self):
+        for n in range(2, 5):
+            self.f.review(n)
+        self.f.review(5, verdict="Approve")
+        self.assertOk(phase="push")  # 3 Request changes, no diagnosis: diagnose gates write/fixup only
+        self.assertRefused("HARD_STOP", phase="push", now="2026-12-01T21:30:00-06:00", exit_code=4)
+
+    def test_unreadable_record_still_refuses_push(self):
+        self.f.write("record.json", "{")
+        payload = self.assertRefused("TESTED_SHA_MISMATCH", phase="push")
+        self.assertIn("RECORD_UNREADABLE", codes(payload))
 
 
 if __name__ == "__main__":

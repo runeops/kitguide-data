@@ -1,40 +1,59 @@
 #!/usr/bin/env python3
-"""KG-02a slice guard core: enforce D-015 (the churn budget) from a slice's own files,
-so an orchestrator cannot keep a churning slice going on self-report.
+"""Slice guard. KG-02a: enforce D-015 (the churn budget) from a slice's own files, so an
+orchestrator cannot keep a churning slice going on self-report. KG-02b: compute the
+slice's git state, compare record.json SHAs and the last review with it, and gate pushes.
 
-    python3 scripts/slice_guard.py check --slice-dir DIR --repo WORKTREE
-        --phase write|review|fixup [--now ISO-with-offset] [--json]
+    python3 scripts/slice_guard.py check|state --slice-dir DIR --repo WORKTREE
+        --phase write|review|fixup|push [--now ISO-with-offset] [--json]
 
-D-015: 3 Request changes and no non-empty diagnosis.md -> diagnose (write/fixup); 5
-Request changes or 90 minutes since write start -> hard stop (every phase), limits
-raised only by an approved record.json churn_override. Fail closed: input the guard
-cannot read exactly is a coded refusal, never "absent". git is only asked `rev-parse`.
-Writes only guard-state.json and hard-stop-card.json in the slice dir. Stdlib only.
+`check` writes guard-state.json (and hard-stop-card.json on a hard stop) in the slice
+dir; `state` evaluates exactly the same and writes nothing. D-015: 3 Request changes and
+no non-empty diagnosis.md -> diagnose (write/fixup); 5 Request changes or 90 minutes since
+write start -> hard stop (every phase), limits raised only by an approved record.json
+churn_override. Fail closed: input the guard cannot read exactly is a coded refusal,
+never "absent". Record SHAs are only compared with SHAs computed from git, never used as
+truth. git is only asked READ_ONLY_GIT verbs. Stdlib only, Python >= 3.11, no network.
 
 Exit codes: 0 ok, 2 refused, 3 DIAGNOSE_REQUIRED, 4 HARD_STOP (hard stop wins).
 Refusal codes (exit 2; each check's docstring has the details):
-  REPO_UNREADABLE          git rev-parse cannot read --repo; nothing evaluated or written
+  REPO_UNREADABLE          a git query the state depends on failed (any nonzero exit except
+                           rev-parse 1 = unknown SHA and merge-base 1 = not an ancestor), or
+                           --repo has no HEAD commit; every phase, nothing evaluated or written
   SLICE_DIR_IN_REPO        slice dir inside the repo worktree or its git dir; nothing written
-  REVIEW_UNPARSEABLE       a review-*.txt not named review-<N>.txt, duplicate N, unreadable, or
-                           not exactly header-first / verdict-last (see parse_review). Files
-                           not named review-*.txt (`reveiw-4.txt`, `review_4.txt`) are NOT
-                           detected here; that is a state-vs-record check (KG-02b).
+  NO_PACKET                packet.md missing or unreadable
+  BASE_UNRESOLVED          packet.md has no single `Base SHA:` field value starting with a 7-40
+                           hex SHA that names exactly one commit in --repo
+  BASE_NOT_ANCESTOR        the packet base is not an ancestor of (or equal to) HEAD
+  REVIEW_UNPARSEABLE       a review file not named review-<N>.txt (any `.txt` whose leading
+                           letters are `review...` in any case, or a near typo such as `reveiw`),
+                           a duplicate N, unreadable, not exactly header-first / verdict-last
+                           (see parse_review), or a reviewed range that is empty
+                           (base == candidate) or whose base is not an ancestor of its candidate
+  HISTORY_REWRITTEN        a review of <packet base>..<candidate> whose candidate is neither
+                           HEAD nor an ancestor of HEAD
   RECORD_UNREADABLE        record.json missing, unreadable, not a strict JSON object
   RECORD_REVIEW_MISMATCH   review_findings not a list, a null/malformed entry, a candidate_sha
                            that is no commit in --repo, a verbatim entry that disagrees with
                            its review file, or entries != files
+  RECORD_BASE_MISMATCH     record base_sha present but not the packet base commit
+  RECORD_CANDIDATE_MISMATCH  review/fixup/push: record candidate_sha missing, null or not HEAD
+  RECORD_REVIEWED_UNAPPROVED record reviewed_sha present and not null, but no Approve review
+                           of exactly <packet base>..<reviewed_sha>
   INVOCATIONS_UNPARSEABLE  invocations.txt unreadable, a non-empty line that fits no
                            INVOCATION_LINES grammar, a date that is no real America/Chicago
                            time or has the wrong CST/CDT label, or a write start after --now
-  WRITE_START_MISSING      no write start in review/fixup, or in write once a review file
+  WRITE_START_MISSING      no write start in review/fixup/push, or in write once a review file
                            exists or any line but `preflight ...` / `# ...` is logged
   OVERRIDE_INVALID         churn_override present but malformed (no approved_by: ignored)
+  DIRTY_TREE               push: `git status --porcelain --untracked-files=all` is not empty
+  PUSH_NOT_APPROVED        push: the last review by N is not Approve of exactly
+                           <packet base>..HEAD (a review of any other base never approves HEAD)
+  TESTED_SHA_MISMATCH      push: record tested_sha missing, null, or not HEAD
 """
 from __future__ import annotations
 
 import argparse
 import contextlib
-import fnmatch
 import json
 import os
 import re
@@ -47,7 +66,9 @@ from zoneinfo import ZoneInfo
 
 CT = ZoneInfo("America/Chicago")
 UTC = timezone.utc
-PHASES = ("write", "review", "fixup")
+PHASES = ("write", "review", "fixup", "push")
+CANDIDATE_PHASES = ("review", "fixup", "push")  # record candidate_sha must be HEAD
+READ_ONLY_GIT = frozenset({"rev-parse", "merge-base", "status", "rev-list", "cat-file"})
 EXIT_OK, EXIT_REFUSED, EXIT_DIAGNOSE, EXIT_HARD_STOP = 0, 2, 3, 4
 
 # D-015 churn budget.
@@ -62,7 +83,11 @@ VERDICTS = {"approve": APPROVE, "request changes": REQUEST_CHANGES}
 # the guard reads must fullmatch an exact grammar or it is refused.
 H = r"[0-9a-fA-F]{7,40}"
 SHA = re.compile(H)
-REVIEW_NAME = re.compile(r"review-(\d{1,6})\.txt")      # among names matching review-*.txt
+REVIEW_NAME = re.compile(r"review-(\d{1,6})\.txt")      # the only valid review file name
+# packet.md `Base SHA:` field (`- Base SHA: <sha> (note)`, `**Base SHA:** <sha>`); the
+# value must start with the SHA.
+BASE_FIELD = re.compile(r"[\s*-]*\**base sha\**\s*:\**\s*(.*?)\s*", re.I)
+BASE_VALUE = re.compile(rf"[`*]*({H})(?![0-9A-Za-z])")
 REVIEWED_HEADER = re.compile(rf"reviewed: ({H})\.\.({H})")
 REVIEWED_ANY = re.compile(r"\s*reviewed\s*:.*", re.I)  # no second header, not even a copy
 # Verdict: Approve | Request changes, any case; balanced **, __ or _ around the label, the
@@ -102,6 +127,7 @@ class Review:
     base_sha: str | None = None
     candidate_sha: str | None = None
     verdict: str | None = None
+    range_ok: bool = False    # base..candidate resolved, non-empty, base an ancestor of candidate
 
 
 @dataclass
@@ -109,6 +135,14 @@ class State:
     slice: str
     phase: str
     now: str
+    head_sha: str | None = None          # every SHA below is computed from git, never from record.json
+    branch: str | None = None            # None when HEAD is detached
+    dirty: bool | None = None            # untracked files count
+    base_sha: str | None = None          # packet Base SHA, resolved to a full commit
+    base_is_ancestor: bool | None = None
+    commits_since_base: int | None = None
+    last_verdict: str | None = None      # of the last review by N
+    approve_on_head: bool = False        # last review is Approve of exactly <packet base>..HEAD
     reviews: list[Review] = field(default_factory=list)
     file_request_changes: int = 0
     record_request_changes: int = 0
@@ -124,35 +158,65 @@ class State:
 
 
 class GitError(Exception):
-    """git rev-parse could not answer; becomes REPO_UNREADABLE."""
+    """A git query the state depends on failed; becomes REPO_UNREADABLE."""
 
 
-def rev_parse(repo: str, *args: str, answers: tuple[int, ...] = (0,)) -> tuple[int, str]:
+def git(repo: str, verb: str, *args: str, answers: tuple[int, ...] = (0,)) -> tuple[int, str]:
+    """(exit code, stripped stdout) of one read-only git query. A verb outside
+    READ_ONLY_GIT is a programming error (ValueError), never run. An exit code outside
+    `answers` (or git not running at all) is a GitError, never a "no"."""
+    if verb not in READ_ONLY_GIT:
+        raise ValueError(f"slice_guard only runs read-only git verbs {sorted(READ_ONLY_GIT)}, not {verb!r}")
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["GIT_OPTIONAL_LOCKS"] = "0"  # `git status` must not refresh the index
     try:
-        proc = subprocess.run(["git", "-C", repo, "rev-parse", *args],
-                              capture_output=True, text=True, env=env)
+        proc = subprocess.run(["git", "-C", repo, verb, *args], capture_output=True, text=True, env=env)
     except OSError as exc:
         raise GitError(f"git could not run: {exc}") from exc
     if proc.returncode not in answers:
-        raise GitError(f"git rev-parse {' '.join(args)} failed in {repo} (exit {proc.returncode})")
+        raise GitError(f"git {verb} {' '.join(args)} failed in {repo} (exit {proc.returncode})")
     return proc.returncode, proc.stdout.strip()
 
 
 def resolve(repo: str, sha) -> str | None:
-    """Full commit SHA for a hex SHA string, else None. The answer must start with the
-    given hex, so a branch or tag named like a SHA never stands in for a commit."""
+    """Full commit SHA for a hex SHA string, else None (also when a short SHA is
+    ambiguous: rev-parse exit 1). The answer must start with the given hex, so a branch
+    or tag named like a SHA never stands in for a commit."""
     if not isinstance(sha, str) or not SHA.fullmatch(sha):
         return None
     sha = sha.lower()
-    rc, out = rev_parse(repo, "--verify", "--quiet", f"{sha}^{{commit}}", answers=(0, 1))
+    rc, out = git(repo, "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}", answers=(0, 1))
     return out if rc == 0 and out.startswith(sha) else None
+
+
+def is_ancestor(repo: str, ancestor: str, descendant: str) -> bool:
+    """True if ancestor is descendant or in its history (merge-base exit 0), False on
+    exit 1; any other exit is a GitError, never "not an ancestor"."""
+    return git(repo, "merge-base", "--is-ancestor", ancestor, descendant, answers=(0, 1))[0] == 0
+
+
+def commit_count(repo: str, rev_range: str) -> int:
+    out = git(repo, "rev-list", "--count", rev_range)[1]
+    if not out.isdigit():
+        raise GitError(f"git rev-list --count {rev_range} printed {out!r}")
+    return int(out)
+
+
+def git_state(st: State, repo: str) -> None:
+    """HEAD, branch and dirty, all from git. No HEAD commit, or any failing query, is a
+    GitError: a failed `git status` is never "clean"."""
+    st.head_sha = git(repo, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")[1]
+    if not re.fullmatch(r"[0-9a-f]{40}", st.head_sha):
+        raise GitError(f"git rev-parse HEAD printed {st.head_sha!r} in {repo}")
+    branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD")[1]
+    st.branch = None if branch == "HEAD" else branch
+    st.dirty = bool(git(repo, "status", "--porcelain", "--untracked-files=all")[1])
 
 
 def repo_roots(repo: str) -> set[str]:
     """Real paths of the worktree and its git dirs: the guard must never write there."""
-    out = rev_parse(repo, "--path-format=absolute", "--show-toplevel",
-                    "--absolute-git-dir", "--git-common-dir")[1].splitlines()
+    out = git(repo, "rev-parse", "--path-format=absolute", "--show-toplevel",
+              "--absolute-git-dir", "--git-common-dir")[1].splitlines()
     if len(out) != 3 or not all(out):
         raise GitError(f"git rev-parse did not name the worktree and git dirs of {repo}")
     return {os.path.realpath(repo), *map(os.path.realpath, out)}
@@ -210,8 +274,74 @@ def parse_review(repo: str, path: str) -> tuple[Review, list[str]]:
     return review, problems
 
 
+def packet_state(st: State, slice_dir: str, repo: str) -> list[Refusal]:
+    """The packet's Base SHA, resolved in --repo and checked against HEAD. Only the
+    `Base SHA:` field is read here; section and worksheet checks are KG-02c."""
+    try:
+        text = read_text(os.path.join(slice_dir, "packet.md"))
+    except ValueError as exc:
+        return [Refusal("NO_PACKET", str(exc))]
+    if text is None:
+        return [Refusal("NO_PACKET", f"no packet.md in {slice_dir}")]
+    values = sorted({m[1] for m in map(BASE_FIELD.fullmatch, text.splitlines()) if m})
+    sha = BASE_VALUE.match(values[0]) if len(values) == 1 else None
+    st.base_sha = resolve(repo, sha[1]) if sha else None
+    if st.base_sha is None:
+        why = ("has no `Base SHA:` field" if not values else
+               f"gives `Base SHA:` {len(values)} different ways {values}" if len(values) > 1 else
+               f"Base SHA {values[0]!r} does not start with a hex SHA naming exactly one commit in --repo")
+        return [Refusal("BASE_UNRESOLVED", f"packet.md {why}")]
+    st.base_is_ancestor = is_ancestor(repo, st.base_sha, st.head_sha)
+    if not st.base_is_ancestor:
+        return [Refusal("BASE_NOT_ANCESTOR", f"packet base {st.base_sha} is not an ancestor of HEAD {st.head_sha}")]
+    st.commits_since_base = commit_count(repo, f"{st.base_sha}..{st.head_sha}")
+    return []
+
+
+def typo_distance(a: str, b: str) -> int:
+    """Edits (insert, delete, substitute, swap two neighbours) turning a into b."""
+    prev2, prev = [], list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+            if i > 1 and j > 1 and ca == b[j - 2] and a[i - 2] == cb:
+                cur[j] = min(cur[j], prev2[j - 2] + 1)
+        prev2, prev = prev, cur
+    return prev[-1]
+
+
+def is_review_file(name: str) -> bool:
+    """A `.txt` (any case) whose leading letters start with `review` (any case) or are a
+    near typo of it beginning with `r` (`reveiw`, `rewiev`, `reviw`). Only review-<N>.txt
+    is a valid name; the others are refused, never skipped. `.log` files and `preview-*`
+    are not review files."""
+    low = name.lower()
+    word = re.match(r"[a-z]*", low)[0]
+    return low.endswith(".txt") and (word.startswith("review") or (
+        word[:1] == "r" and typo_distance(word, "review") <= 2))
+
+
+def review_order(name: str) -> tuple:
+    m = REVIEW_NAME.fullmatch(name)
+    return (0, int(m[1]), name) if m else (1, 0, name)
+
+
+def range_problem(repo: str, base: str, candidate: str) -> str | None:
+    """Why base..candidate reviewed nothing reviewable, or None."""
+    if base == candidate:
+        return f"range {base[:12]}..{candidate[:12]} is empty (base == candidate)"
+    if not is_ancestor(repo, base, candidate):
+        return f"base {base[:12]} is not an ancestor of candidate {candidate[:12]}"
+    return None
+
+
 def review_state(st: State, slice_dir: str, repo: str) -> list[Refusal]:
-    names = sorted(n for n in os.listdir(slice_dir) if fnmatch.fnmatchcase(n, "review-*.txt"))
+    """Reviews in order of N. Every reviewed range must be non-empty and forward; a
+    review of the packet base whose candidate left HEAD's history is HISTORY_REWRITTEN.
+    approve_on_head only if every name is a unique review-<N>.txt (else "last" is
+    unknown) and the last is Approve of exactly <packet base>..HEAD."""
+    names = sorted((n for n in os.listdir(slice_dir) if is_review_file(n)), key=review_order)
     out, numbers = [], {}
     for name in names:
         m = REVIEW_NAME.fullmatch(name)
@@ -224,7 +354,20 @@ def review_state(st: State, slice_dir: str, repo: str) -> list[Refusal]:
         review, problems = parse_review(repo, os.path.join(slice_dir, name))
         st.reviews.append(review)
         out += [Refusal("REVIEW_UNPARSEABLE", f"{name}: {p}") for p in problems]
+        if review.base_sha and review.candidate_sha:
+            problem = range_problem(repo, review.base_sha, review.candidate_sha)
+            review.range_ok = problem is None
+            out += [Refusal("REVIEW_UNPARSEABLE", f"{name}: {problem}")] if problem else []
+            if review.base_sha == st.base_sha and not is_ancestor(repo, review.candidate_sha, st.head_sha):
+                out.append(Refusal("HISTORY_REWRITTEN", f"{name}: candidate {review.candidate_sha} of the packet "
+                                                        f"base is neither HEAD nor an ancestor of HEAD"))
     st.file_request_changes = sum(r.verdict != APPROVE for r in st.reviews)
+    if st.reviews:
+        last = st.reviews[-1]
+        st.last_verdict = last.verdict
+        st.approve_on_head = (len(numbers) == len(names) and last.verdict == APPROVE and last.range_ok
+                              and st.base_sha is not None and last.base_sha == st.base_sha
+                              and last.candidate_sha == st.head_sha)
     return out
 
 
@@ -399,6 +542,43 @@ def bind_record_reviews(st: State, record: dict, repo: str) -> list[Refusal]:
     return out
 
 
+def compare_record(st: State, record: dict, repo: str) -> list[Refusal]:
+    """record.json SHAs, each resolved and compared with a SHA computed from git. A key
+    that is present but null, empty or not a commit is a mismatch, never "unset" (except
+    reviewed_sha null, which means not yet reviewed)."""
+    out = []
+    if st.base_sha and "base_sha" in record and resolve(repo, record["base_sha"]) != st.base_sha:
+        out.append(Refusal("RECORD_BASE_MISMATCH",
+                           f"record base_sha {record['base_sha']!r} is not the packet base {st.base_sha}"))
+    if st.phase in CANDIDATE_PHASES and resolve(repo, record.get("candidate_sha")) != st.head_sha:
+        out.append(Refusal("RECORD_CANDIDATE_MISMATCH",
+                           f"record candidate_sha {record.get('candidate_sha')!r} is not HEAD {st.head_sha}"))
+    reviewed = record.get("reviewed_sha")
+    if reviewed is not None:
+        approved = {r.candidate_sha for r in st.reviews
+                    if r.verdict == APPROVE and r.range_ok and st.base_sha and r.base_sha == st.base_sha}
+        if resolve(repo, reviewed) not in approved:
+            out.append(Refusal("RECORD_REVIEWED_UNAPPROVED", f"record reviewed_sha {reviewed!r} has no Approve "
+                                                             f"review of {st.base_sha}..{reviewed}"))
+    return out
+
+
+def push_gate(st: State, record: dict | None, repo: str) -> list[Refusal]:
+    """--phase push: clean tree, Approve of exactly <packet base>..HEAD, tested_sha == HEAD."""
+    out = []
+    if st.dirty:
+        out.append(Refusal("DIRTY_TREE", "worktree has modified, staged or untracked files"))
+    if not st.approve_on_head:
+        last = st.reviews[-1] if st.reviews else None
+        what = f"{last.file}: {last.verdict} of {last.base_sha}..{last.candidate_sha}" if last else "no review"
+        out.append(Refusal("PUSH_NOT_APPROVED", f"last review ({what}) is not Approve of exactly "
+                                                f"{st.base_sha}..{st.head_sha}"))
+    tested = record.get("tested_sha") if record is not None else None
+    if resolve(repo, tested) != st.head_sha:
+        out.append(Refusal("TESTED_SHA_MISMATCH", f"record tested_sha {tested!r} is not HEAD {st.head_sha}"))
+    return out
+
+
 def churn_gate(st: State, elapsed: float | None, extra_reviews: int, extra_minutes: int) -> list[Refusal]:
     """D-015. An approved override raises the hard-stop limits; it never resets counts."""
     st.request_changes = max(st.file_request_changes, st.record_request_changes)
@@ -425,6 +605,8 @@ def evaluate(st: State, slice_dir: str, repo: str, now: datetime) -> list[Refusa
     inside = [root for root in sorted(repo_roots(repo)) if is_within(slice_dir, root)]
     out = [Refusal("SLICE_DIR_IN_REPO", f"slice dir {slice_dir} is inside {inside[0]}; nothing written")] \
         if inside else []
+    git_state(st, repo)
+    out += packet_state(st, slice_dir, repo)
     if os.path.isdir(slice_dir):
         out += review_state(st, slice_dir, repo)
     elapsed, problems = time_state(st, slice_dir, now)
@@ -437,11 +619,15 @@ def evaluate(st: State, slice_dir: str, repo: str, now: datetime) -> list[Refusa
     try:
         record = read_record(os.path.join(slice_dir, "record.json"))
     except ValueError as exc:
+        record = None
         out.append(Refusal("RECORD_UNREADABLE", str(exc)))
     else:
         extra_reviews, extra_minutes, st.override, problem = read_override(record)
         out += [problem] if problem else []
         out += bind_record_reviews(st, record, repo)
+        out += compare_record(st, record, repo)
+    if st.phase == "push":
+        out += push_gate(st, record, repo)
     return out + churn_gate(st, elapsed, extra_reviews, extra_minutes)
 
 
@@ -502,12 +688,16 @@ def render_text(st: State, refusals: list[Refusal], verdict: str, code: int) -> 
     head = (f"slice {st.slice}  phase {st.phase}  verdict {verdict} (exit {code})  request changes "
             f"{st.request_changes}/{st.request_changes_limit}  elapsed {st.elapsed_minutes}/{st.minutes_limit} min  "
             f"diagnosis {st.diagnosis_present}  override {st.override}")
-    return "\n".join([head] + [f"{r.code}: {r.detail}" for r in refusals])
+    git_line = (f"head {st.head_sha}  branch {st.branch or '(detached)'}  dirty {st.dirty}  base {st.base_sha}  "
+                f"ancestor {st.base_is_ancestor}  commits since base {st.commits_since_base}  "
+                f"last verdict {st.last_verdict}  approve on head {st.approve_on_head}")
+    return "\n".join([head, git_line] + [f"{r.code}: {r.detail}" for r in refusals])
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="KG-02a slice guard: enforce D-015 from the slice's files.")
-    parser.add_argument("command", choices=("check",))
+    parser = argparse.ArgumentParser(description="Slice guard: D-015 churn budget, slice state vs git, push gate.")
+    parser.add_argument("command", choices=("check", "state"),
+                        help="check writes guard-state.json (and the hard-stop card); state writes nothing")
     parser.add_argument("--slice-dir", required=True)
     parser.add_argument("--repo", required=True)
     parser.add_argument("--phase", required=True, choices=PHASES)
@@ -523,7 +713,7 @@ def main(argv: list[str] | None = None) -> int:
         refusals = [Refusal("REPO_UNREADABLE", str(exc))]
     verdict, code = verdict_for(refusals)
     payload = {"state": asdict(st), "refusals": [asdict(r) for r in refusals], "verdict": verdict}
-    if os.path.isdir(slice_dir) and not UNSAFE_TO_WRITE & {r.code for r in refusals}:
+    if args.command == "check" and os.path.isdir(slice_dir) and not UNSAFE_TO_WRITE & {r.code for r in refusals}:
         write_json(os.path.join(slice_dir, "guard-state.json"), payload)
         if code == EXIT_HARD_STOP:
             write_json(os.path.join(slice_dir, "hard-stop-card.json"), hard_stop_card(st))
