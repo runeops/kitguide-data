@@ -12,7 +12,8 @@ read-only git verbs (never the working tree). Checked side: the reference, or --
 (files at their `vendor` paths). Digest: sha256 of b"kitguide-contract-digest v1\\n" plus
 "<vendor>\\t<sha256 of raw bytes>\\n" per entry sorted by vendor; nothing is normalised.
 Exit 0 ok, 1 drift, 2 refused (fail closed; unreadable is never absent or empty).
-Stdlib only, Python >= 3.11, no network. Details: docs/contract-digest.md.
+Stdlib only, Python >= 3.11. The script opens no network connection; git runs with
+GIT_NO_LAZY_FETCH=1 (see docs/contract-digest.md for older git). Details: docs/contract-digest.md.
 """
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import unicodedata
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MANIFEST = "contract/vendor-set.json"
@@ -38,6 +40,9 @@ DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 PIN = re.compile(r'("digest"\s*:\s*")(sha256:[0-9a-f]{64})(")')
 READ_ONLY_GIT = frozenset({"rev-parse", "ls-tree", "cat-file"})
 REGULAR_MODES = ("100644", "100755")
+# `git ls-tree -l` record: mode, type, object id, size (padded; '-' for a tree), tab, name
+LS_TREE_RECORD = re.compile(r"([0-7]{6}) (blob|tree|commit) ([0-9a-f]{40}|[0-9a-f]{64}) +(-|[0-9]+)\t(.+)",
+                            re.DOTALL)
 EXIT_OK, EXIT_DRIFT, EXIT_REFUSED = 0, 1, 2
 OPEN_FLAGS = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | \
     getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
@@ -51,14 +56,49 @@ class GitFailed(Refused):
     """A git command ran and exited non-zero."""
 
 
+class OutputFailed(Exception):
+    """The report could not be written to stdout (closed, full, broken pipe): exit 2."""
+
+
 def why(exc: BaseException) -> str:
     return (exc.strerror if isinstance(exc, OSError) else None) or str(exc) or type(exc).__name__
 
 
+SEPARATORS = "".join(sorted({"/", os.sep, os.altsep or "/"}))
+
+
+def dotdot_problem(path: str) -> str | None:
+    """Why a path argument is refused, or None. A '..' segment is never collapsed textually
+    (`absent/..` is not '.', and `link/..` is the link target's parent for the OS)."""
+    if ".." in re.split(f"[{re.escape(SEPARATORS)}]", path):
+        return "has a '..' segment (refused, never collapsed; give the path without '..')"
+    return None
+
+
+def directory_spelling(path: str) -> str:
+    """path without trailing separators and trailing '/.' segments, nothing else: `link/` and
+    `link/.` would make lstat follow the link. Sound because the result must itself be a
+    directory (check_dir); nothing in the middle of the path is touched (the OS resolves it)."""
+    while True:
+        for sep in SEPARATORS:
+            if len(path) > 1 and path.endswith(sep):
+                path = path[:-1]
+                break
+            if len(path) > 2 and path.endswith(sep + "."):
+                path = path[:-2]
+                break
+        else:
+            return path
+
+
 def check_dir(path: str, what: str) -> str:
-    """path (normalised) if it is itself a directory that can be listed: lstat, never followed,
-    so a symlink is refused. What lies above it is the caller's responsibility."""
-    path = os.path.normpath(path)  # "link/" and "link/." would make lstat follow the link
+    """path (trailing '/' and '/.' removed, otherwise as given) if it is itself a directory that
+    can be listed: lstat, never followed, so a symlink is refused; a '..' segment is refused.
+    What lies above it is the caller's responsibility."""
+    problem = dotdot_problem(path)
+    if problem:
+        raise Refused(f"{what} {path!r} {problem}")
+    path = directory_spelling(path)
     try:
         st = os.lstat(path)
     except FileNotFoundError as exc:
@@ -89,6 +129,11 @@ def digest_of(pairs: list[tuple[str, str]]) -> str:
 
 def read_file(path: str, what: str) -> bytes:
     """Bytes of one regular file of at most MAX_BYTES; Refused for anything else."""
+    return read_file_stat(path, what)[0]
+
+
+def read_file_stat(path: str, what: str) -> tuple[bytes, os.stat_result]:
+    """read_file, plus the fstat of the file that was read (its identity for update)."""
     try:
         st = os.lstat(path)
         if stat.S_ISLNK(st.st_mode):
@@ -98,25 +143,31 @@ def read_file(path: str, what: str) -> bytes:
         if st.st_size > MAX_BYTES:
             raise Refused(f"{what} is over 1 MiB")
         with open(os.open(path, OPEN_FLAGS), "rb") as fh:
-            if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+            st = os.fstat(fh.fileno())
+            if not stat.S_ISREG(st.st_mode):
                 raise Refused(f"{what} is not a regular file")
             data = fh.read(MAX_BYTES + 1)
     except (OSError, ValueError) as exc:
         raise Refused(f"{what} is unreadable: {why(exc)}") from exc
     if len(data) > MAX_BYTES:
         raise Refused(f"{what} is over 1 MiB")
-    return data
+    return data, st
+
+
+def identity(st: os.stat_result) -> tuple[int, int, int, int]:
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
 
 
 def name_problem(value: str) -> str | None:
     """Why a path or file name cannot appear in a digest line or a report, or None. A control
-    character (tab, newline, ...) would make the digest lines ambiguous or forge report lines."""
+    character (C0, DEL, C1 such as U+0085) or a Unicode line or paragraph separator (U+2028,
+    U+2029) would make the digest lines ambiguous or forge report lines."""
     try:
         value.encode("utf-8")
     except UnicodeEncodeError:
         return "is not valid UTF-8"
-    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in value):
-        return "has a control character"
+    if any(c == "\x7f" or unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in value):
+        return "has a control character (or a Unicode line or paragraph separator)"
     return None
 
 
@@ -192,7 +243,10 @@ def git(repo: str, verb: str, *args: str) -> bytes:
     if verb not in READ_ONLY_GIT:
         raise ValueError(f"contract_digest only runs read-only git verbs {sorted(READ_ONLY_GIT)}, not {verb!r}")
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env.update(GIT_OPTIONAL_LOCKS="0", GIT_LITERAL_PATHSPECS="1", GIT_NO_REPLACE_OBJECTS="1")
+    # No lock files, literal paths, no replace refs, never a lazy fetch from a promisor remote
+    # (partial clone: git >= 2.44 honours GIT_NO_LAZY_FETCH), never a credential prompt.
+    env.update(GIT_OPTIONAL_LOCKS="0", GIT_LITERAL_PATHSPECS="1", GIT_NO_REPLACE_OBJECTS="1",
+               GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0")
     try:
         proc = subprocess.run(["git", "-C", repo, verb, *args], capture_output=True, env=env)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
@@ -210,29 +264,39 @@ class GitTree:
         if not rev or rev.startswith("-") or "\0" in rev:
             raise Refused(f"unknown rev {rev!r}")
         try:
-            self.sha = git(repo, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}").decode().strip()
-        except (GitFailed, UnicodeDecodeError) as exc:
+            out = git(repo, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}")
+        except GitFailed as exc:
             raise Refused(f"unknown rev {rev!r} in {repo!r}") from exc
-        if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", self.sha):
-            raise Refused(f"unknown rev {rev!r}: git printed {self.sha!r}")
+        if not re.fullmatch(rb"[0-9a-f]{40}\n|[0-9a-f]{64}\n", out):  # exactly one id and a newline
+            raise Refused(f"unknown rev {rev!r}: git rev-parse printed {out[:200]!r}")
+        self.sha = out[:-1].decode("ascii")
         self.repo, self.label = repo, f"rev {self.sha}"
 
     def _ls(self, path: str, recursive: bool = False) -> list[tuple[str, ...]]:
-        """(mode, type, oid, size, name) rows of `git ls-tree -l [-r] <sha> -- path`."""
-        try:
-            out = git(self.repo, "ls-tree", "-z", "-l", *(["-r"] if recursive else []), "--full-tree",
-                      self.sha, "--", path)
-            rows = []
-            for rec in filter(None, out.decode("utf-8").split("\0")):
-                meta, name = rec.split("\t", 1)
-                mode, kind, oid, size = meta.split()
-                rows.append((mode, kind, oid, size, name))
-        except (UnicodeDecodeError, ValueError) as exc:
-            raise Refused(f"{self.label}: cannot list {path}: {exc}") from exc
-        for row in rows:
-            problem = name_problem(row[4])
+        """(mode, type, oid, size, name) rows of `git ls-tree -l [-r] <sha> -- path`. Strict:
+        complete NUL-terminated records only, each well formed and naming path (or, with -r, a
+        path under it), no name twice; anything else (truncated, reshaped output) is Refused."""
+        out = git(self.repo, "ls-tree", "-z", "-l", *(["-r"] if recursive else []), "--full-tree",
+                  self.sha, "--", path)
+        if out and not out.endswith(b"\0"):
+            raise Refused(f"{self.label}: cannot list {path}: git ls-tree output is truncated (no final NUL)")
+        rows, names = [], set()
+        for rec in out[:-1].split(b"\0") if out else []:
+            try:
+                m = LS_TREE_RECORD.fullmatch(rec.decode("utf-8"))
+            except UnicodeDecodeError as exc:
+                raise Refused(f"{self.label}: cannot list {path}: {exc}") from exc
+            if not m:
+                raise Refused(f"{self.label}: cannot list {path}: malformed git ls-tree record {rec[:200]!r}")
+            name = m.group(5)
+            problem = name_problem(name)
             if problem:
-                raise Refused(f"{self.label} {row[4]!r}: the name {problem}")
+                raise Refused(f"{self.label} {name!r}: the name {problem}")
+            if name in names or not (name == path or recursive and name.startswith(path + "/")):
+                raise Refused(f"{self.label}: cannot list {path}: git ls-tree printed an unexpected "
+                              f"entry {name!r}")
+            names.add(name)
+            rows.append(m.groups())
         return rows
 
     def _check_parents(self, rel: str) -> None:
@@ -264,6 +328,9 @@ class GitTree:
         data = git(self.repo, "cat-file", "blob", oid)
         if len(data) != int(size):
             raise Refused(f"{self.label} {rel}: blob size changed while reading")
+        algo = hashlib.sha1 if len(oid) == 40 else hashlib.sha256  # the repo's object format
+        if algo(b"blob %d\0" % len(data) + data).hexdigest() != oid:
+            raise Refused(f"{self.label} {rel}: git cat-file output does not match object id {oid}")
         return data
 
     def files(self, top: str) -> list[str]:
@@ -366,7 +433,7 @@ def evaluate(a: argparse.Namespace) -> tuple[dict, dict, bytes, str | None]:
     else:
         ref = DirTree(a.source_root if a.source_root is not None else ROOT, "source")
         if a.manifest is not None:  # itself not a symlink (read_file); its parent is checked like a root
-            mpath = os.path.normpath(a.manifest)
+            mpath = a.manifest  # as given, never normalised: `file/.` stays a path the OS refuses
             check_dir(os.path.dirname(mpath) or os.curdir, "manifest directory")
             raw = read_file(mpath, "manifest")
         else:  # under the source root: same guarded lookup as every other file (no symlinked parent)
@@ -377,36 +444,45 @@ def evaluate(a: argparse.Namespace) -> tuple[dict, dict, bytes, str | None]:
     doc = parse_manifest(raw, "manifest")
     vendor = DirTree(a.vendor_root, "vendor") if a.vendor_root is not None else None
     rows, problems, pairs = [], [], []
+    present: dict[str, bool] = {}  # reference path -> it was read (True) or absent (False)
+    vendor_present: dict[str, bool] = {}
     for f in sorted(doc["files"], key=lambda f: f["vendor"].encode()):
         want = ref.read(f["source"])
+        present[f["source"]] = want is not None
         got = vendor.read(f["vendor"]) if vendor else want
+        if vendor:
+            vendor_present[f["vendor"]] = got is not None
         row = {"vendor": f["vendor"], "source": f["source"], "role": f["role"], "status": "ok", "side": None,
                "sha256": sha256(got) if got is not None else None, "hint": None,
                "expected": sha256(want) if vendor and want is not None else None}
         if got is None or want is None:
-            row.update(status="MISSING", side="vendor" if got is None and vendor else "source")
-            problems.append(("MISSING", f"{row['side']} file for {f['vendor']} ({f['source']}) not found"))
+            side = "both" if got is None and want is None and vendor else "source" if want is None else "vendor"
+            row.update(status="MISSING", side=side)
+            what = "source and vendor files" if side == "both" else f"{side} file"
+            problems.append(("MISSING", f"{what} for {f['vendor']} ({f['source']}) not found"))
         elif got != want:
             row.update(status="MISMATCH", hint="only CRLF vs LF line endings differ; copy byte for byte, "
                        "never normalise" if crlf_only(got, want) else None)
             problems.append(("MISMATCH", f"{f['vendor']}: expected {row['expected']} actual {row['sha256']}"
                              + (f" ({row['hint']})" if row["hint"] else "")))
-        if got is not None:
+        if got is not None and want is not None:  # both sides read: only then does it count
             pairs.append((f["vendor"], row["sha256"]))
         rows.append(row)
-    complete = len(pairs) == len(rows)
+    complete = len(pairs) == len(rows)  # every file read on every side, else no digest at all
     digest = digest_of(pairs) if complete else None
     extra, unclassified, nv_missing = [], [], []
     if vendor:
         listed = {f["vendor"] for f in doc["files"]}
         # The --manifest file itself is not EXTRA: matched by its path only, never by inode, so a
         # hard link to it elsewhere under the vendor root is still EXTRA.
-        try:
-            skip = os.path.normcase(os.path.realpath(mpath)) if a.manifest is not None else None
-            vroot = os.path.realpath(vendor.root)
+        try:  # strict: an lstat error anywhere on the way is raised, never swallowed by the stdlib
+            skip = os.path.normcase(os.path.realpath(mpath, strict=True)) if a.manifest is not None else None
+            vroot = os.path.realpath(vendor.root, strict=True)
         except (OSError, ValueError) as exc:
             raise Refused(f"cannot resolve the manifest or vendor root path: {why(exc)}") from exc
-        for p in vendor.files():
+        listing = vendor.files()
+        reconcile("vendor", vendor_present, set(listing))
+        for p in listing:
             if p in listed or os.path.normcase(os.path.join(vroot, *p.split("/"))) == skip:
                 continue
             if vendor.read(p) is None:  # same guards as a listed file: symlink, size, readable
@@ -416,13 +492,20 @@ def evaluate(a: argparse.Namespace) -> tuple[dict, dict, bytes, str | None]:
             problems += [("EXTRA", f"{p} is under the vendor root but not in the manifest") for p in extra]
     else:
         known = {f["source"] for f in doc["files"]} | {n["source"] for n in doc["not_vendored"]}
-        unclassified = sorted(p for top, suffix in SCAN for p in ref.files(top)
+        listing = {top: ref.files(top) for top, _ in SCAN}
+        unclassified = sorted(p for top, suffix in SCAN for p in listing[top]
                               if p.endswith(suffix) and p not in known)
         for p in unclassified:  # read like a listed file: unreadable, oversize, ... refuse, never drift
             if ref.read(p) is None:
-                raise Refused(f"{ref.label} {p} disappeared while it was being checked")
+                raise Refused(f"{ref.label} {p} disappeared while it was being checked (changed)")
         # Guarded read, like a listed file: only a truly absent entry is drift; anything else refuses.
-        nv_missing = sorted(n["source"] for n in doc["not_vendored"] if ref.read(n["source"]) is None)
+        for n in doc["not_vendored"]:
+            present[n["source"]] = ref.read(n["source"]) is not None
+        nv_missing = sorted(n["source"] for n in doc["not_vendored"] if not present[n["source"]])
+        # Every manifest path under a scanned top must agree with that top's listing.
+        listed_paths = {p for paths in listing.values() for p in paths}
+        reconcile(ref.label, {p: ok for p, ok in present.items()
+                              if any(p.startswith(top + "/") for top, _ in SCAN)}, listed_paths)
         problems += [("UNCLASSIFIED", f"{p} is in neither files nor not_vendored") for p in unclassified]
         problems += [("NOT_VENDORED_MISSING", f"not_vendored {p} does not exist") for p in nv_missing]
     if a.command == "check" and digest is not None:  # --digest overrides the pin (Acceptance 3)
@@ -439,11 +522,22 @@ def evaluate(a: argparse.Namespace) -> tuple[dict, dict, bytes, str | None]:
     return payload, doc, raw, mpath
 
 
+def reconcile(label: str, present: dict[str, bool], listing: set[str]) -> None:
+    """Refused unless every path read (True) is in the directory listing and every path found
+    absent (False) is not: otherwise the tree changed between the read and the listing."""
+    odd = sorted(p for p, ok in present.items() if ok != (p in listing))
+    if odd:
+        raise Refused(f"{label} changed while it was being checked: {odd} read and listing disagree "
+                      "(added or removed meanwhile, or a name that differs only in case)")
+
+
 def write_pin(path: str, raw: bytes, doc: dict, digest: str) -> None:
     """Replace only the digest value in the manifest text, then os.replace a temp file onto it.
     path is the manifest path evaluate() read; its directory is checked again (directory, not a
-    symlink) and the manifest re-read right before the write. Any failure is Refused with the
-    manifest untouched and the temp file removed (or named, if even that fails)."""
+    symlink) and the manifest re-read right before the write. The identity of the file re-read
+    (device, inode, size, mtime) is compared again immediately before os.replace; a change
+    refuses. Any failure is Refused with the manifest untouched and the temp file removed (or
+    named, if even that fails)."""
     text = raw.decode("utf-8")
     hits = list(PIN.finditer(text))
     if len(hits) != 1 or hits[0].group(2) != doc["digest"]:
@@ -452,10 +546,11 @@ def write_pin(path: str, raw: bytes, doc: dict, digest: str) -> None:
     if parse_manifest(new.encode("utf-8"), "rewritten manifest") != {**doc, "digest": digest}:
         raise Refused("manifest: rewriting the digest would change something else")
     parent = check_dir(os.path.dirname(path) or os.curdir, "manifest directory")
-    if read_file(path, "manifest") != raw:
+    current, st = read_file_stat(path, "manifest")
+    if current != raw:
         raise Refused("manifest changed while it was being updated; nothing written")
+    seen, mode = identity(st), stat.S_IMODE(st.st_mode)
     try:
-        mode = stat.S_IMODE(os.lstat(path).st_mode)
         fd, tmp = tempfile.mkstemp(dir=parent, prefix=".vendor-set.")
     except (OSError, ValueError) as exc:
         raise Refused(f"manifest: cannot prepare the update: {why(exc)}; nothing written") from exc
@@ -468,6 +563,8 @@ def write_pin(path: str, raw: bytes, doc: dict, digest: str) -> None:
                 os.fchmod(fh.fileno(), mode)
         if not hasattr(os, "fchmod"):
             os.chmod(tmp, mode)
+        if identity(os.lstat(path)) != seen:  # last check; the race window left is documented
+            raise Refused("manifest changed while it was being updated; nothing written")
         os.replace(tmp, path)
     except BaseException as exc:
         left = None
@@ -477,10 +574,12 @@ def write_pin(path: str, raw: bytes, doc: dict, digest: str) -> None:
             pass
         except OSError:
             left = tmp
+        note = f"; could not remove temp file {left}" if left else ""
+        if isinstance(exc, Refused):
+            raise Refused(f"{exc}{note}") from exc
         if not isinstance(exc, (OSError, ValueError)):
             raise
-        raise Refused(f"manifest: update failed: {why(exc)}; manifest left unchanged"
-                      + (f"; could not remove temp file {left}" if left else "")) from exc
+        raise Refused(f"manifest: update failed: {why(exc)}; manifest left unchanged{note}") from exc
 
 
 def flag_conflict(a: argparse.Namespace) -> str | None:
@@ -521,39 +620,76 @@ def render(p: dict) -> str:
     return "\n".join(lines)
 
 
+class Once(argparse.Action):
+    """Store an option; giving it twice is a usage error (exit 2). argparse would keep only the
+    last value, so a bad first value (`--digest garbage --digest <pin>`) would never be seen."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        given = vars(namespace).setdefault("_given", set())
+        if self.dest in given:
+            raise argparse.ArgumentError(self, "given more than once")
+        given.add(self.dest)
+        setattr(namespace, self.dest, True if self.nargs == 0 else values)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Digest guard for the vendored contract set (KGD-C1).")
     parser.add_argument("command", choices=("compute", "check", "update"))
-    parser.add_argument("--source-root", help="reference tree (default: this repo)")
-    parser.add_argument("--rev", help="reference commit of --repo instead of a tree")
-    parser.add_argument("--repo", help="git repo for --rev (default: this repo)")
-    parser.add_argument("--vendor-root", help="check the files at their vendor paths under DIR")
-    parser.add_argument("--manifest", help=f"manifest file (default: <source-root>/{MANIFEST})")
-    parser.add_argument("--digest", help="check: expected digest sha256:<64 hex> instead of the pin")
-    parser.add_argument("--strict", action="store_true", help="EXTRA files under --vendor-root are drift")
-    parser.add_argument("--json", action="store_true")
+    for flag, text in (("--source-root", "reference tree (default: this repo)"),
+                       ("--rev", "reference commit of --repo instead of a tree"),
+                       ("--repo", "git repo for --rev (default: this repo)"),
+                       ("--vendor-root", "check the files at their vendor paths under DIR"),
+                       ("--manifest", f"manifest file (default: <source-root>/{MANIFEST})"),
+                       ("--digest", "check: expected digest sha256:<64 hex> instead of the pin")):
+        parser.add_argument(flag, action=Once, help=text)
+    parser.add_argument("--strict", action=Once, nargs=0, default=False,
+                        help="EXTRA files under --vendor-root are drift")
+    parser.add_argument("--json", action=Once, nargs=0, default=False)
     try:
         a = parser.parse_args(argv)
     except SystemExit as exc:  # usage errors are refusals (argparse already exits 2)
         return exc.code if isinstance(exc.code, int) else EXIT_REFUSED
     try:
         return execute(a)
+    except OutputFailed as exc:  # stdout is gone: never retried there, stderr says so
+        return say_refused(f"cannot write the report to stdout: {exc}")
     except Refused as exc:
         return refuse(a, str(exc))
     except Exception as exc:  # last resort: never a traceback, never exit 0/1 (KeyboardInterrupt passes)
         return refuse(a, f"internal error: {type(exc).__name__}: {why(exc)}")
 
 
-def refuse(a: argparse.Namespace, msg: str) -> int:
-    """Report a refusal (exit 2). If stdout is gone, stderr still says so; the exit stays 2."""
+def emit(text: str) -> None:
+    """Write text and a newline to stdout and flush now, so a full disk, closed stdout or broken
+    pipe is seen here (exit 2), not at interpreter shutdown (exit 120) or never (stdout None)."""
+    out = sys.stdout
+    if out is None:
+        raise OutputFailed("stdout is closed")
+    try:
+        out.write(text + "\n")
+        out.flush()
+    except (OSError, ValueError) as exc:
+        raise OutputFailed(why(exc)) from exc
+
+
+def say_refused(msg: str) -> int:
+    """The refusal line on stderr; if even stderr fails, the exit code still says 2."""
     with contextlib.suppress(Exception):
-        if a.json:
-            print(json.dumps({"command": a.command, "error": msg, "exit": EXIT_REFUSED,
-                              "result": "refused"}, indent=2, sort_keys=True))
-            return EXIT_REFUSED
-    with contextlib.suppress(Exception):
-        print(f"REFUSED (exit 2): {msg}", file=sys.stderr)
+        print(f"REFUSED (exit 2): {msg}", file=sys.stderr, flush=True)
     return EXIT_REFUSED
+
+
+def refuse(a: argparse.Namespace, msg: str) -> int:
+    """Report a refusal (exit 2): JSON on stdout with --json, else stderr. If the JSON cannot be
+    written, stderr says so with the refusal; the exit stays 2."""
+    if a.json:
+        try:
+            emit(json.dumps({"command": a.command, "error": msg, "exit": EXIT_REFUSED,
+                             "result": "refused"}, indent=2, sort_keys=True))
+            return EXIT_REFUSED
+        except OutputFailed as exc:
+            msg = f"{msg} (and the JSON report could not be written to stdout: {exc})"
+    return say_refused(msg)
 
 
 VALUE_FLAGS = ("source_root", "vendor_root", "repo", "manifest", "rev", "digest")
@@ -569,10 +705,18 @@ def blank_flag(a: argparse.Namespace) -> str | None:
     return None
 
 
+PATH_FLAGS = ("source_root", "vendor_root", "repo", "manifest")
+
+
 def execute(a: argparse.Namespace) -> int:
     blank = blank_flag(a)
     if blank:
         raise Refused(f"{blank} must not be empty")
+    for name in PATH_FLAGS:  # used as given (never normalised), so '..' is refused up front
+        value = getattr(a, name)
+        problem = dotdot_problem(value) if value is not None else None
+        if problem:
+            raise Refused(f"--{name.replace('_', '-')} {value!r} {problem}")
     conflict = flag_conflict(a)
     if conflict:
         raise Refused(f"conflicting flags: {conflict}")
@@ -582,13 +726,41 @@ def execute(a: argparse.Namespace) -> int:
     code = EXIT_DRIFT if payload["problems"] else EXIT_OK
     if a.command == "update":
         payload["updated"] = False
-        if code == EXIT_OK and payload["digest"] != doc["digest"]:
+        # Only with every file read on both sides (digest not None) and nothing else wrong.
+        if code == EXIT_OK and payload["digest"] is not None and payload["digest"] != doc["digest"]:
             write_pin(mpath, raw, doc, payload["digest"])
             payload.update(updated=True, pinned=payload["digest"])
     payload.update(result="drift" if code else "ok", exit=code)
-    print(json.dumps(payload, indent=2, sort_keys=True) if a.json else render(payload))
+    try:
+        emit(json.dumps(payload, indent=2, sort_keys=True) if a.json else render(payload))
+    except OutputFailed as exc:
+        if payload.get("updated"):
+            raise OutputFailed(f"{exc}; note: the manifest digest was updated to {payload['digest']} "
+                               f"before the report failed") from exc
+        raise
+    return code
+
+
+def drop_unwritten_output(code: int) -> int:
+    """After main: a report that could not be written may still sit in the stdout buffer, and
+    the interpreter's shutdown flush would fail again and exit 120. Point the descriptor at
+    os.devnull so the leftover bytes drain harmlessly; main already reported the failure (exit
+    2). Process-level, so only for the command line, never for main() called in-process."""
+    for stream in (sys.stdout, sys.stderr):
+        if stream is None:
+            continue
+        try:
+            stream.flush()
+        except (OSError, ValueError):
+            code = code or EXIT_REFUSED
+            with contextlib.suppress(OSError, ValueError):
+                devnull = os.open(os.devnull, os.O_WRONLY)
+                try:
+                    os.dup2(devnull, stream.fileno())
+                finally:
+                    os.close(devnull)
     return code
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(drop_unwritten_output(main()))
