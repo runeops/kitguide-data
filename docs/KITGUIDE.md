@@ -106,7 +106,7 @@ Keep the handwritten dark-gold CSS. Do not rewrite the desktop app or a hub page
 
 ## 6. Data contracts
 
-- Source of truth: `runeops/kitguide-data/contract/` (v1 exchange formats; the daily-snapshot schema is at v3 in the local clone, and origin has v4). The app vendors them under `contract/waypoint-v1/` with fixtures.
+- Source of truth: `runeops/kitguide-data/contract/` (v1 exchange formats). The current daily-snapshot contract is v4 (`contract/v4/daily-snapshot.schema.json`, `DAILY_VERSION` 4); v3 is kept for reference. The app vendors exchange formats under `contract/waypoint-v1/` with fixtures.
 - Rule: a contract change is a **paired change**. Pin both repos' SHAs and the fixture digest, prove old and new compatibility, ship the reader first with the new producer disabled, and turn it on only after both land (Astra).
 - Exchange formats keep "no guildmate data". Hub formats (`guildhub-*`) are a separate family, and importers refuse the other family (Fable neutral, RC-G; proposed).
 - Shared values carry `source`, `observed_at` and confidence. Unknown is null with a reason, never 0.
@@ -177,4 +177,4 @@ If a gate fails, stop expanding and keep what works.
 
 ## Sources consolidated
 
-WAYPOINT.md; waypoint `docs/roadmap.md` (Nov 30 snapshot); `contract/v3/README.md`; Addonwell README, master list and desktop stack at `f18c294`; `windows.yml`; 2026-11-30 unified-vision and guild-hub runs; 2026-11-27 slice-churn RCA; memory facts 2026-11-23 to 2026-12-01; UI evaluation (Nov 26) and recheck (Dec 1) in this draft folder; 2026-12-02 cohesion review (`verified.md`).
+WAYPOINT.md; waypoint `docs/roadmap.md` (Nov 30 snapshot); `contract/v4/README.md` (current daily-snapshot; v3 kept for reference); Addonwell README, master list and desktop stack at `f18c294`; `windows.yml`; 2026-11-30 unified-vision and guild-hub runs; 2026-11-27 slice-churn RCA; memory facts 2026-11-23 to 2026-12-01; UI evaluation (Nov 26) and recheck (Dec 1) in this draft folder; 2026-12-02 cohesion review (`verified.md`).
