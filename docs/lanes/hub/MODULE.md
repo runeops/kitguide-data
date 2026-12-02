@@ -1,10 +1,10 @@
 # Hub MODULE.md (planning copy; additive only)
 
-> Against `docs/KITGUIDE.md` v0.6 (amendments D-022–D-026 Accepted 2026-12-02). **Additive only:** may add rules to KITGUIDE, never relax or override it. KITGUIDE wins conflicts (D-021); on a conflict, stop and report. Planning copy in `runeops/kitguide-data` at `docs/lanes/hub/`; after G0, lives in `runeops/kitguide-hub`. **ruling** = per Kitguide Lead ruling 2026-12-01 23:52 CT. Cites: **KG** = `docs/KITGUIDE.md`; **GH** = `2026-11-30-guild-hub/`.
+> Against `docs/KITGUIDE.md` v0.6 (amendments D-022–D-027 Accepted 2026-12-02). **Additive only:** may add rules to KITGUIDE, never relax or override it. KITGUIDE wins conflicts (D-021); on a conflict, stop and report. Planning copy in `runeops/kitguide-data` at `docs/lanes/hub/`; after G0, lives in `runeops/kitguide-hub`. **ruling** = per Kitguide Lead ruling 2026-12-01 23:52 CT. Cites: **KG** = `docs/KITGUIDE.md`; **GH** = `2026-11-30-guild-hub/`.
 
 ## 1. Owns (D-020; OPEN-4 settled 2026-12-01)
 
-`runeops/kitguide-hub` (not created; no `hub/` folder in `runeops/kitguide-app` — **ruling** #8; KITGUIDE §5, §10) owns Worker + D1 (enroll, upload, read, forget, signed kill switch), the informational consent/privacy page and OAuth callback (**ruling** #3; the hub web page does not browse member or guild data), the Discord bot under `discord/` (not its own repo; D-025), and the `guildhub-*` family and field catalog. Writes only there. Guild tab, Gate, device-key storage and kill-switch verification are App-lane. A `guildhub-*` change is paired and sequential, reader first, both SHAs and the fixture digest pinned (KG §5, §6). No pack storage or coach-export endpoint in G1 (**ruling** #5, #4). D-025 is the approved rule change for Discord identity and opt-in contact (KG §3.5); raw SavedVariables still never leave the player machine.
+`runeops/kitguide-hub` (not created; no `hub/` folder in `runeops/kitguide-app` — **ruling** #8; KITGUIDE §5, §10) owns Worker + D1 (enroll, upload, read, forget, signed kill switch), the informational consent/privacy page and OAuth callback (**ruling** #3; the hub web page does not browse member or guild data), the Discord bot under `discord/` (not its own repo; D-025), and the `guildhub-*` family and field catalog. Writes only there. Guild tab, Gate, device-key storage and kill-switch verification are App-lane. A `guildhub-*` change is paired and sequential, reader first, both SHAs and the fixture digest pinned (KG §5, §6). No pack storage or coach-export endpoint in G1 (**ruling** #5, #4). D-025 is the approved rule change for Discord identity and opt-in contact (KG §3.5). D-027 lets the Hub store a consented last-sync of installed addon name and version, with sync age, to fill in offline members of the in-game version check; forget removes it. Raw SavedVariables still never leave the player machine.
 
 ## 2. Rules this lane adds
 
@@ -25,6 +25,7 @@
 15. No real guild data in transcripts, build prompts, fixtures or tests (KG §4, §3.4). Follow KITGUIDE: no coach-export endpoint (**ruling** #4).
 16. Budget is $0 (D-011, G1). Stay on Workers Free and D1 Free. Bindings: D1 only, until Nathan approves another. A slice that needs a paid plan is a hard-stop card.
 17. Hub pages use a vendored `tokens.css` as the only palette, plus Segoe UI and Georgia; no Tailwind, shadcn or CDN assets; new colors become named tokens first (KG §4.1). Render data as text, never HTML. No third-party scripts, fonts or analytics. The hub web page is informational plus the OAuth callback and does not browse member or guild data (**ruling** #3). The live guild board is a Discord channel post the bot edits, not a hub data-browsing page.
+18. Guild version check (D-027): the Hub may store only consented addon name and version from an App sync, with `observed_at` / sync age, and serve them to fill in offline guildmates. Never a raw SavedVariables payload, and never a version without its age. Forget deletes these rows. In-game `/kit versions` traffic stays in the game (hidden GUILD addon messages) and does not transit the Hub.
 
 ## 3. Process (pointers to KG §7)
 

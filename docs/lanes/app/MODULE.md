@@ -1,6 +1,6 @@
 # App MODULE.md (planning copy; additive only)
 
-> Additive only (D-021). Read `docs/KITGUIDE.md` first; it wins every conflict. If anything here conflicts, stop and report; do not pick. Builds on `module-app.stub.md`; the stub's UI-library list is not repeated. Planning copy in `runeops/kitguide-data` at `docs/lanes/app/`; after G0, lives in `runeops/kitguide-app`. Tracks KITGUIDE v0.6 (amendments Accepted 2026-12-02).
+> Additive only (D-021). Read `docs/KITGUIDE.md` first; it wins every conflict. If anything here conflicts, stop and report; do not pick. Builds on `module-app.stub.md`; the stub's UI-library list is not repeated. Planning copy in `runeops/kitguide-data` at `docs/lanes/app/`; after G0, lives in `runeops/kitguide-app`. Tracks KITGUIDE v0.6 (amendments D-022–D-027 Accepted 2026-12-02).
 
 ## 1. Owns
 Windows app: manager, updater, Today, News UI, Guild tab UI, installer, Gate and logbook rails, Windows CI. Provisional paths (rewritten by the rename slice): `tools/desktop/` (React UI in `src/`, Rust host in `src-tauri/`), `tools/portable_steward/`, `tools/desktop_bridge.py`, `tools/build_windows.ps1`, `.github/workflows/`, and app-side tests for those trees. Not owned: Worker/D1 (Hub), SavedVariables parser and `contract/` (Coach/data). The Guild tab talks to the hub only through the hub contract, and only through the Gate.
@@ -38,4 +38,4 @@ D-015 applies (diagnose at the 3rd "Request changes"; hard stop at the 5th or 90
 - Anything a hub, share file, news feed or model supplies is rendered as text and never becomes a path, URL, command or install.
 
 ## 8. Reminders specific to this lane
-KITGUIDE §3 binds every slice. This lane is most exposed to rules 1–4 and 7. The app never writes addon, SavedVariables or WTF content, and never opens `Config.wtf`.
+KITGUIDE §3 binds every slice. This lane is most exposed to rules 1–4 and 7. The app never writes addon, SavedVariables or WTF content, and never opens `Config.wtf`. D-027: the in-game version check lives in the Kitguide addon (installed only on the user's click). The App may, with consent, upload installed addon name and version so the Hub can fill in offline guildmates, each value with sync age; forget removes it. The App still has no path that sends those versions itself over the internet from the addon.
