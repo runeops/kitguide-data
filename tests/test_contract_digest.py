@@ -649,6 +649,324 @@ class Update(Base):
         self.assertTrue(os.path.islink(m))
 
 
+NOT_ROOT = unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads any file")
+
+
+def lock(test, path):
+    """chmod path to 0 for the rest of the test (restored before the temp tree is removed)."""
+    os.chmod(path, 0)
+    test.addCleanup(os.chmod, path, stat.S_IRWXU)
+
+
+class FailingScandir:
+    """A scandir iterator that fails on its first entry (an I/O error mid-listing)."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return None
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        raise OSError(5, "Input/output error")
+
+    def close(self):
+        pass
+
+
+class ListingFailsClosed(Base):
+    """Review finding 1: a directory that cannot be listed is refused (exit 2), never empty."""
+
+    def scandir_failing_at(self, target, how):
+        real = os.scandir
+        target = os.path.normpath(target)
+
+        def fake(path=".", *a, **kw):
+            if os.path.normpath(os.fspath(path)) == target:
+                if how == "open":
+                    raise PermissionError(13, "Permission denied", os.fspath(path))
+                return FailingScandir()
+            return real(path, *a, **kw)
+        return mock.patch.object(os, "scandir", fake)
+
+    @NOT_ROOT
+    def test_unreadable_contract_subtree_is_refused(self):
+        write(self.src, "contract/v9/new.schema.json", b"{}")
+        lock(self, os.path.join(self.src, "contract", "v9"))
+        self.assertRefused(("check",) + self.src_args(), "contract/v9")
+        self.assertRefused(("compute",) + self.src_args(), "contract/v9")
+
+    @NOT_ROOT
+    def test_unreadable_companion_schema_dir_is_refused(self):
+        write(self.src, "companion/schema/old/v0.json", b"{}")
+        lock(self, os.path.join(self.src, "companion", "schema", "old"))
+        self.assertRefused(("check",) + self.src_args(), "companion/schema/old")
+
+    def test_scandir_failure_is_refused(self):
+        write(self.src, "contract/v9/new.schema.json", b"{}")
+        for how in ("open", "iterate"):
+            with self.subTest(how=how), self.scandir_failing_at(os.path.join(self.src, "contract", "v9"), how):
+                self.assertRefused(("check",) + self.src_args(), "contract/v9")
+
+    def test_vendor_scandir_failure_is_refused_with_or_without_strict(self):
+        vendor = self.vendor_copy()
+        write(vendor, "hidden/extra.json", b"{}")
+        for how in ("open", "iterate"):
+            for strict in ((), ("--strict",)):
+                with self.subTest(how=how, strict=strict), \
+                        self.scandir_failing_at(os.path.join(vendor, "hidden"), how):
+                    self.assertRefused(("check",) + self.src_args("--vendor-root", vendor, *strict), "hidden")
+
+    @NOT_ROOT
+    def test_unreadable_vendor_subtree_is_refused(self):
+        vendor = self.vendor_copy()
+        write(vendor, "hidden/extra.json", b"{}")
+        lock(self, os.path.join(vendor, "hidden"))
+        for strict in ((), ("--strict",)):
+            with self.subTest(strict=strict):
+                self.assertRefused(("check",) + self.src_args("--vendor-root", vendor, *strict), "hidden")
+
+    def test_symlinked_directory_under_scan_root_is_refused(self):
+        outside = os.path.join(self.tmp, "outside")
+        write(outside, "new.schema.json", b"{}")
+        os.symlink(outside, os.path.join(self.src, "contract", "v9"))
+        self.assertRefused(("check",) + self.src_args(), "symlink")
+
+    def test_symlinked_scan_root_is_refused(self):
+        real = os.path.join(self.tmp, "real-companion")
+        shutil.move(os.path.join(self.src, "companion"), real)
+        os.symlink(real, os.path.join(self.src, "companion"))
+        self.assertRefused(("check",) + self.src_args(), "symlink")
+
+    def test_symlinked_manifest_parent_is_refused(self):
+        real = os.path.join(self.tmp, "real-contract")
+        shutil.move(os.path.join(self.src, "contract"), real)
+        os.symlink(real, os.path.join(self.src, "contract"))
+        self.assertRefused(("check",) + self.src_args(), "vendor-set.json")
+
+    def test_non_utf8_or_control_names_are_refused(self):
+        vendor = self.vendor_copy()
+        for name in (b"bad\xff.json", b"line\nbreak.json"):
+            with self.subTest(name=name):
+                path = os.path.join(os.fsencode(vendor), name)
+                with open(path, "wb") as fh:
+                    fh.write(b"{}")
+                self.assertRefused(("check",) + self.src_args("--vendor-root", vendor))
+                os.remove(path)
+        self.assertEqual(run("check", *self.src_args("--vendor-root", vendor))[0], 0)
+
+    def test_absent_scan_root_is_empty_not_refused(self):
+        shutil.rmtree(os.path.join(self.src, "companion"))
+        code, p, _, _ = run("check", *self.src_args())
+        self.assertEqual(code, 1)  # the vendored companion schema is MISSING, nothing refused
+        self.assertIn("MISSING", self.problems(p))
+
+
+class NotVendoredGuarded(Base):
+    """Review finding 2: not_vendored entries go through the same guarded reader as files."""
+
+    def setUp(self):
+        super().setUp()
+        self.nv = "contract/v0/old.schema.json"  # alone in its directory
+        write(self.src, self.nv, b"{}\n")
+        write_manifest(self.src, manifest_doc(self.expected_digest(), FILES, {**NOT_VENDORED, self.nv: b""}))
+        self.path = os.path.join(self.src, *self.nv.split("/"))
+        self.assertEqual(run("check", *self.src_args())[0], 0)
+
+    def test_truly_absent_is_drift(self):
+        os.remove(self.path)
+        code, p, _, _ = run("check", *self.src_args())
+        self.assertEqual((code, p["not_vendored_missing"]), (1, [self.nv]))
+
+    def test_symlink_is_refused(self):
+        os.replace(self.path, self.path + ".real")
+        os.symlink("old.schema.json.real", self.path)
+        self.assertRefused(("check",) + self.src_args(), "symlink")
+
+    def test_dangling_symlink_is_refused(self):
+        os.remove(self.path)
+        os.symlink("nowhere.json", self.path)
+        self.assertRefused(("check",) + self.src_args(), "symlink")
+
+    def test_symlinked_parent_is_refused(self):
+        real = os.path.join(self.tmp, "real-v0")
+        shutil.move(os.path.dirname(self.path), real)
+        os.symlink(real, os.path.dirname(self.path))
+        self.assertRefused(("check",) + self.src_args(), "symlink")
+
+    def test_directory_is_refused(self):
+        os.remove(self.path)
+        os.mkdir(self.path)
+        self.assertRefused(("check",) + self.src_args(), "regular")
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "no FIFOs")
+    def test_fifo_is_refused(self):
+        os.remove(self.path)
+        os.mkfifo(self.path)
+        self.assertRefused(("check",) + self.src_args(), "regular")
+
+    def test_oversize_is_refused(self):
+        write(self.src, self.nv, b"x" * (cd.MAX_BYTES + 1))
+        self.assertRefused(("check",) + self.src_args(), "MiB")
+
+    @NOT_ROOT
+    def test_unreadable_is_refused(self):
+        lock(self, self.path)
+        self.assertRefused(("check",) + self.src_args(), "old.schema.json")
+
+
+class ExtrasValidated(Base):
+    """Review finding 3: every EXTRA file under a vendor root is validated like a listed file."""
+
+    def setUp(self):
+        super().setUp()
+        self.vendor = self.vendor_copy()
+        self.extra = os.path.join(self.vendor, "examples", "extra.json")
+
+    def refused_both_ways(self, needle):
+        for strict in ((), ("--strict",)):
+            with self.subTest(strict=strict):
+                self.assertRefused(("check",) + self.src_args("--vendor-root", self.vendor, *strict), needle)
+
+    def test_extra_symlink(self):
+        write(self.tmp, "outside.json", b"{}")
+        os.symlink(os.path.join(self.tmp, "outside.json"), self.extra)
+        self.refused_both_ways("symlink")
+
+    def test_extra_dangling_symlink(self):
+        os.symlink("nowhere.json", self.extra)
+        self.refused_both_ways("symlink")
+
+    def test_extra_symlinked_directory(self):
+        os.makedirs(os.path.join(self.tmp, "outside-dir"))
+        os.symlink(os.path.join(self.tmp, "outside-dir"), os.path.join(self.vendor, "more"))
+        self.refused_both_ways("symlink")
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "no FIFOs")
+    def test_extra_fifo(self):
+        os.mkfifo(self.extra)
+        self.refused_both_ways("regular")
+
+    def test_extra_oversize(self):
+        write(self.vendor, "examples/extra.json", b"x" * (cd.MAX_BYTES + 1))
+        self.refused_both_ways("MiB")
+
+    @NOT_ROOT
+    def test_extra_unreadable(self):
+        write(self.vendor, "examples/extra.json", b"{}")
+        lock(self, self.extra)
+        self.refused_both_ways("extra.json")
+
+    def test_valid_extra_is_still_only_reported(self):
+        write(self.vendor, "examples/extra.json", b"x" * cd.MAX_BYTES)
+        code, p, _, _ = run("check", *self.src_args("--vendor-root", self.vendor))
+        self.assertEqual((code, p["extra"]), (0, ["examples/extra.json"]))
+
+
+class ManifestExclusionByPath(Base):
+    """Review finding 4: only the --manifest path itself is skipped, never another link to it."""
+
+    def setUp(self):
+        super().setUp()
+        self.vendor = self.vendor_copy()
+
+    def test_hard_link_to_external_manifest_is_extra(self):
+        m = os.path.join(self.src, *MANIFEST.split("/"))
+        os.link(m, os.path.join(self.vendor, "linked-manifest.json"))
+        code, p, _, _ = run("check", *self.src_args("--vendor-root", self.vendor, "--manifest", m, "--strict"))
+        self.assertEqual((code, p["extra"]), (1, ["linked-manifest.json"]))
+        self.assertIn("EXTRA", self.problems(p))
+
+    def test_hard_link_to_manifest_inside_vendor_root_is_extra(self):
+        m = os.path.join(self.vendor, "vendor-set.json")
+        shutil.copy(os.path.join(self.src, *MANIFEST.split("/")), m)
+        os.link(m, os.path.join(self.vendor, "examples", "second-name.json"))
+        code, p, _, _ = run("check", *self.src_args("--vendor-root", self.vendor, "--manifest", m, "--strict"))
+        self.assertEqual((code, p["extra"]), (1, ["examples/second-name.json"]))
+
+    def test_manifest_given_by_another_spelling_is_still_skipped(self):
+        m = os.path.join(self.vendor, "vendor-set.json")
+        shutil.copy(os.path.join(self.src, *MANIFEST.split("/")), m)
+        spelled = os.path.join(self.vendor, "examples", "..", "vendor-set.json")
+        code, p, _, _ = run("check", *self.src_args("--vendor-root", self.vendor, "--manifest", spelled, "--strict"))
+        self.assertEqual((code, p["extra"]), (0, []))
+
+
+class RevModeGuarded(Base):
+    """The same fail-closed rules for a commit: symlinks (also as parents or under a scan root)
+    and a symlinked not_vendored entry are refused, never absent or ignored."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = self.src
+        git(self.repo, "init", "-q", "-b", "main")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "contract")
+
+    def commit(self, msg):
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", msg)
+
+    def rev(self):
+        return run("check", "--rev", "HEAD", "--repo", self.repo)
+
+    def test_not_vendored_absent_is_drift(self):
+        git(self.repo, "rm", "-q", "contract/v1/beta.schema.json")
+        git(self.repo, "commit", "-q", "-m", "drop")
+        code, p, _, _ = self.rev()
+        self.assertEqual((code, p["not_vendored_missing"]), (1, ["contract/v1/beta.schema.json"]))
+
+    def test_not_vendored_symlink_is_refused(self):
+        p = os.path.join(self.repo, "contract", "v1", "beta.schema.json")
+        os.remove(p)
+        os.symlink("alpha.schema.json", p)
+        self.commit("symlink")
+        self.assertRefused(("check", "--rev", "HEAD", "--repo", self.repo), "symlink")
+
+    def test_symlinked_parent_is_refused_not_missing(self):
+        real = os.path.join(self.repo, "contract", "v1", "examples-real")
+        shutil.move(os.path.join(self.repo, "contract", "v1", "examples"), real)
+        os.symlink("examples-real", os.path.join(self.repo, "contract", "v1", "examples"))
+        self.commit("symlinked parent")
+        self.assertRefused(("check", "--rev", "HEAD", "--repo", self.repo), "symlink")
+
+    def test_symlinked_directory_under_scan_root_is_refused(self):
+        os.symlink("v1", os.path.join(self.repo, "contract", "v9"))
+        self.commit("symlinked dir")
+        self.assertRefused(("check", "--rev", "HEAD", "--repo", self.repo), "symlink")
+
+    def test_symlinked_scan_root_is_refused(self):
+        os.makedirs(os.path.join(self.repo, "elsewhere"))
+        shutil.move(os.path.join(self.repo, "companion"), os.path.join(self.repo, "elsewhere", "companion"))
+        os.symlink(os.path.join("elsewhere", "companion"), os.path.join(self.repo, "companion"))
+        self.commit("symlinked companion")
+        self.assertRefused(("check", "--rev", "HEAD", "--repo", self.repo), "symlink")
+
+
+class PathCharacters(Base):
+    """Manifest paths with control characters or lone surrogates would make the digest lines
+    ambiguous or crash the encoder: refused."""
+
+    def test_control_characters_and_surrogates_refused(self):
+        for path in ("a\tb.json", "a\nb.json", "a\x7fb.json", "a\x1bb.json", "\ud800.json"):
+            for field in ("source", "vendor"):
+                with self.subTest(field=field, path=path):
+                    doc = manifest_doc(self.expected_digest())
+                    doc["files"][0][field] = path
+                    write_manifest(self.src, doc)
+                    self.assertRefused(("check",) + self.src_args())
+
+    def test_digest_line_injection_is_impossible(self):
+        h = sha(FILES["contract/v1/alpha.schema.json"][2])
+        doc = manifest_doc(self.expected_digest())
+        doc["files"][0]["vendor"] = f"a\t{h}\nb"
+        write_manifest(self.src, doc)
+        self.assertRefused(("check",) + self.src_args())
+
+
 class RealRepo(unittest.TestCase):
     """The committed manifest: pinned digest == computed at HEAD, every schema classified,
     and the vendored set is exactly the KGD-C1 acceptance list."""
