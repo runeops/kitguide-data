@@ -127,7 +127,7 @@ class GreenPath(GuardTestCase):
         self.f.review(1, text=f"reviewed: {self.f.base[:7]}..{self.f.cand[:9]}\n**Verdict:** Request changes\n",
                       record=False)
         self.f.review(2, text=f"reviewed: {self.f.base}..{self.f.cand}\nVerdict: Approve.\n", record=False)
-        self.f.review(3, text=f"Reviewed: {self.f.base}..{self.f.cand}\n> verdict: request CHANGES\n", record=False)
+        self.f.review(3, text=f"reviewed: {self.f.base}..{self.f.cand}\n> verdict: request CHANGES\n", record=False)
         self.f.write("review-4.log", "Verdict: Request changes\n")  # .log is ignored
         self.f.record["review_findings"] = [
             {"verbatim": f"review-{n}.txt", "verdict": v, "candidate_sha": self.f.cand}
@@ -173,10 +173,9 @@ class GreenPath(GuardTestCase):
 
 class Reviews(GuardTestCase):
     def test_bad_names_and_duplicate_numbers(self):
-        near_misses = ("review_1.txt", "review1.txt", "review 1.txt", "reviews-1.txt", "review-1.md",
-                       "review-1.txt.bak", "review.txt", "REVIEW-1.txt")
-        for names in (["review-abc.txt"], ["Review-1.TXT"], ["review-1.txt", "review-01.txt"],
-                      *([n] for n in near_misses)):
+        # Only review-*.txt names are review files; other misnamed files (`reveiw-4.txt`,
+        # `review_1.txt`) are a state-vs-record check deferred to KG-02b.
+        for names in (["review-abc.txt"], ["review-1-extra.txt"], ["review-.txt"], ["review-1.txt", "review-01.txt"]):
             with self.subTest(names=names):
                 self.setUp()
                 for name in names:
@@ -189,18 +188,20 @@ class Reviews(GuardTestCase):
         self.assertOk()
 
     def test_unbound_review_files(self):
+        valid = f"reviewed: {self.f.base}..{self.f.cand}"
         bad = {
             "no reviewed line": "Verdict: Approve\n",
             "unknown sha": f"reviewed: {self.f.base}..{'0' * 40}\nVerdict: Approve\n",
             "not a range": f"reviewed: {self.f.cand}\nVerdict: Approve\n",
-            "two ranges": f"reviewed: {self.f.base}..{self.f.cand}\nreviewed: {self.f.cand}..{self.f.base}\n"
-                          "Verdict: Approve\n",
+            "header not first": f"Summary\n{valid}\nVerdict: Approve\n",
+            "two ranges": f"{valid}\nreviewed: {self.f.cand}..{self.f.base}\nVerdict: Approve\n",
+            "duplicate identical header": f"{valid}\n{valid}\nVerdict: Approve\n",  # Astra 3.4
+            "second header any case": f"{valid}\n  REVIEWED : later\nVerdict: Approve\n",
         }
-        valid = f"reviewed: {self.f.base}..{self.f.cand}\n"
-        for near in (f"**Reviewed:** {self.f.cand}..{self.f.base}", f"reviewed {self.f.cand}..{self.f.base}",
-                     f"Reviewed - {self.f.cand}..{self.f.base}", f"review: {self.f.cand}..{self.f.base}",
-                     f"- reviewed: {self.f.base}..{self.f.cand}", f"Reviewed_: {self.f.base}..{self.f.cand}"):
-            bad[f"near-miss {near!r}"] = valid + near + "\nVerdict: Approve\n"
+        for first in (f"**Reviewed:** {self.f.base}..{self.f.cand}", f"reviewed {self.f.base}..{self.f.cand}",
+                      f"Reviewed: {self.f.base}..{self.f.cand}", f"review: {self.f.base}..{self.f.cand}",
+                      f"- {valid}", f"reviewed:  {self.f.base}..{self.f.cand}", f"Range {valid}"):
+            bad[f"inexact first line {first!r}"] = first + "\nVerdict: Approve\n"
         for why, text in bad.items():
             with self.subTest(why):
                 self.f.review(1, text=text, record=False)
@@ -237,13 +238,28 @@ class Reviews(GuardTestCase):
         self.assertEqual(codes(payload).count("REVIEW_UNPARSEABLE"), 8)
 
     def test_emphasis_around_verdicts_is_tolerated(self):
-        for n, verdict in enumerate(("**Approve**", "_Request changes_.", "**Approve.**", " __approve__ "), 1):
-            self.f.review(n, text=f"reviewed: {self.f.base}..{self.f.cand}\n**Verdict:** {verdict}\n", record=False)
+        footers = ("**Verdict:** **Approve**", "**Verdict:** _Request changes_.", "**Verdict:** **Approve.**",
+                   "  **Verdict:** __approve__  ", "**Verdict**: Approve", "**Verdict: Request changes.**",
+                   "**Verdict: Approve**.", "> _Verdict_: Approve", "__VERDICT: REQUEST CHANGES__")
+        for n, footer in enumerate(footers, 1):
+            self.f.review(n, text=f"reviewed: {self.f.base}..{self.f.cand}\n{footer}\n", record=False)
+            verdict = "Request changes" if "request" in footer.lower() else "**Approve.**"
             self.f.record["review_findings"].append({"verbatim": f"review-{n}.txt", "verdict": verdict,
                                                      "candidate_sha": self.f.cand})
         self.f.save_record()
         st = self.assertOk()
-        self.assertEqual([r["verdict"] for r in st["reviews"]], ["Approve", "Request changes", "Approve", "Approve"])
+        self.assertEqual([r["verdict"] for r in st["reviews"]],
+                         ["Request changes" if "request" in f.lower() else "Approve" for f in footers])
+
+    def test_unbalanced_or_extra_footer_marks_are_no_verdict(self):
+        for n, footer in enumerate(("**Verdict:** Approve**", "**Verdict: Approve", "_Verdict:_ _Approve",
+                                    "**Verdict:** **Approve.**.", "> > Verdict: Approve", "Verdict:Approve",
+                                    "Verdict:  Approve", "# Verdict: Approve", "- Verdict: Approve"), 1):
+            self.f.review(n, text=f"reviewed: {self.f.base}..{self.f.cand}\n{footer}\n", record=False)
+            self.f.record["review_findings"].append({"verdict": "Approve", "candidate_sha": self.f.cand})
+        self.f.save_record()
+        payload = self.assertRefused("REVIEW_UNPARSEABLE", phase="write", exit_code=4)
+        self.assertEqual(payload["state"]["file_request_changes"], 9)
 
     def test_near_miss_last_verdict_line_is_no_verdict(self):
         for near in ("Verdict - Request changes", "**Verdict** Request changes", "Final verdict: Request changes",
@@ -256,19 +272,28 @@ class Reviews(GuardTestCase):
                 payload = self.assertRefused("REVIEW_UNPARSEABLE")
                 self.assertEqual(payload["state"]["request_changes"], 1)
 
-    def test_prose_is_not_a_key_line(self):
-        self.f.review(1, verdict="Approve", text=f"Reviewed the supplied diff.\nReview was read-only.\n"
-                      f"reviewed: {self.f.base}..{self.f.cand}\nThe verdict parser is fine.\nVerdict: Approve\n")
+    def test_body_prose_is_not_interpreted(self):
+        """Findings may quote verdicts and headers; only the first and last lines are read."""
+        self.f.review(1, verdict="Approve", text=f"reviewed: {self.f.base}..{self.f.cand}\n"
+                      "- Reviewed the supplied diff; the verdict parser is fine.\n"
+                      "- It ignored `Review verdict: Request changes` before; **Reviewed:** a..b is prose.\n"
+                      "Review verdict: Request changes\nVerdict - Request changes\n\nVerdict: Approve\n")
         self.assertOk()
 
-    def test_last_verdict_line_wins(self):
-        self.f.review(1, text=f"reviewed: {self.f.base}..{self.f.cand}\nVerdict: Approve\n\nVerdict: Request changes\n",
-                      record=False)
-        self.f.record["review_findings"] = [{"verbatim": "review-1.txt", "verdict": "Approve",
-                                             "candidate_sha": self.f.cand}]
-        self.f.save_record()
-        payload = self.assertRefused("RECORD_REVIEW_MISMATCH")
-        self.assertEqual(payload["state"]["request_changes"], 1)
+    def test_verdict_must_be_the_only_and_last_line(self):
+        """KG-02a review 3 F2: `Review verdict: Request changes` after `Verdict: Approve` kept the Approve."""
+        base = f"reviewed: {self.f.base}..{self.f.cand}\n"
+        for tail in ("Verdict: Approve\nReview verdict: Request changes\n",
+                     "Verdict: Approve\n\nVerdict: Request changes\n",
+                     "Verdict: Approve\nVerdict: Approve\n",
+                     "Verdict: Approve\nThanks for the quick fix.\n"):
+            with self.subTest(tail=tail):
+                self.f.review(1, text=base + tail, record=False)
+                self.f.record["review_findings"] = [{"verbatim": "review-1.txt", "verdict": "Approve",
+                                                     "candidate_sha": self.f.cand}]
+                self.f.save_record()
+                payload = self.assertRefused("REVIEW_UNPARSEABLE")
+                self.assertEqual(payload["state"]["request_changes"], 1)
 
 
 class Record(GuardTestCase):
@@ -303,6 +328,9 @@ class Record(GuardTestCase):
             {"verdict": "Re*quest changes", "candidate_sha": cand}, dict(good, verdict="App_rove"),
             {"verdict": "Approve", "candidate_sha": None}, {"verdict": "Approve", "candidate_sha": 123},
             {"verdict": "Approve", "candidate_sha": "not-a-sha"},
+            {"verdict": "Approve", "candidate_sha": "0000000"}, {"verdict": "Approve", "candidate_sha": "0" * 40},
+            {"verdict": " Approve", "candidate_sha": cand}, {"verdict": "**Approve", "candidate_sha": cand},
+            {"verdict": "Approve..", "candidate_sha": cand}, {"verdict": "approve\n", "candidate_sha": cand},
             dict(good, verbatim=None), dict(good, verbatim=1), dict(good, verbatim="review-9.txt"),
             dict(good, verdict="Request changes"), dict(good, candidate_sha=self.f.base),
         ]
@@ -341,6 +369,26 @@ class Record(GuardTestCase):
         st = payload["state"]
         self.assertEqual((st["file_request_changes"], st["record_request_changes"], st["request_changes"]), (4, 5, 5))
 
+    def test_unresolvable_candidate_without_verbatim(self):
+        """Fable 3.4: a hex candidate_sha that names no commit was accepted."""
+        self.f.review(1, verdict="Approve", record=False)
+        self.f.record["review_findings"] = [{"verdict": "Approve", "candidate_sha": "0000000"}]
+        self.f.save_record()
+        payload = self.assertRefused("RECORD_REVIEW_MISMATCH", phase="write")
+        self.assertIn("'0000000'", payload["refusals"][0]["detail"])
+
+    def test_malformed_entry_request_changes_still_count(self):
+        """Astra 3.3: a Request changes entry with a null candidate was not counted."""
+        for n in range(1, 6):
+            self.f.review(n, verdict="Approve", record=False)
+            self.f.record["review_findings"].append({"verdict": "Request changes",
+                                                     "candidate_sha": self.f.cand if n < 5 else None})
+        self.f.save_record()
+        self.f.write("diagnosis.md", "why\n")
+        payload = self.assertRefused("HARD_STOP", exit_code=4)
+        self.assertIn("RECORD_REVIEW_MISMATCH", codes(payload))
+        self.assertEqual(payload["state"]["record_request_changes"], 5)
+
     def test_record_entries_without_verbatim_still_count(self):
         for n in range(1, 4):
             self.f.review(n, verdict="Approve", record=False)
@@ -363,12 +411,18 @@ class Time(GuardTestCase):
                     self.f.write("invocations.txt", WRITE_START + line + "\n")
                     self.assertRefused("INVOCATIONS_UNPARSEABLE", phase=phase)
 
-    def test_near_miss_write_start_is_refused_not_ignored(self):
-        """KG-02a review 1 F1: `write-start ...` was ignored, so the 90-minute clock vanished."""
+    def test_unknown_lines_are_refused_not_ignored(self):
+        """KG-02a reviews 1 and 3: `write-start ...` and `writing start ...` were ignored, so the
+        90-minute clock vanished. Every line must fit a whitelisted grammar."""
         for line in ("write-start 2026-12-01 18:00:00", "write_start 2026-12-01 18:00:00",
                      "writestart 2026-12-01 18:00:00", "Write  Start 2026-12-01 18:00:00",
                      "WRITE START 2026-12-01 18:00:00", "- write start 2026-12-01 18:00:00",
-                     "writer start 2026-12-01 18:00:00", "write: start 2026-12-01 18:00:00"):
+                     "writer start 2026-12-01 18:00:00", "write: start 2026-12-01 18:00:00",
+                     "writing start 2026-12-01 18:00:00", "wrte start 2026-12-01 18:00:00",
+                     "1. write start 2026-12-01 18:00:00", " write start 2026-12-01 18:00:00",
+                     "writer pass1 begin", "Fix-up 2 start", "fixup1 exit=0", "review 1 verdict: Request changes",
+                     "#no space note", "preflight", "fixup1 start 2026-12-01 18:00:00 CST (unclosed",
+                     "write exit=0 24:00:00", "write committed bf3df82 20:00"):
             for phase in sg.PHASES:
                 with self.subTest(line=line, phase=phase):
                     self.f.write("invocations.txt", "preflight ok\n" + line + "\n")
@@ -377,13 +431,54 @@ class Time(GuardTestCase):
 
     def test_other_write_lines_are_not_write_starts(self):
         self.f.write("invocations.txt", WRITE_START + "write exit=0 20:20:00 HEAD=bf3df82\n"
-                     "writer pass1 begin\nrewrite start 2026-12-01 18:00:00\n")
+                     "fixup1 start 2026-12-01 18:00:00 CST\n# write start 2026-12-01 18:00:00\n")
         self.assertEqual(self.assertOk()["elapsed_minutes"], 30.0)
+
+    def test_every_whitelisted_line_form_is_accepted(self):
+        lines = ["preflight ok", "preflight 2026-12-01 19:59:00 CST packet ok", "# orchestrator note (any text)",
+                 WRITE_START.strip(), "write exit=0 20:10:00 HEAD=bf3df82", "write committed bf3df82 20:10:05",
+                 "write committed bf3df82", "review 1 bf3df82 start 2026-12-01 20:11:00 CST",
+                 "review 1 exit=0 20:13:00 (wrapper interrupted; files copied by orchestrator)",
+                 "fixup1 start 2026-12-01 20:14:00 CST HEAD=bf3df82 (resumed)", "fixup1 exit=130 20:15:00 (killed)",
+                 "fixup12 committed 824de24 20:16:00 (by hand)", "review 2 824de24 start 2026-12-01 20:17:00 (no zone)",
+                 "", "   "]
+        self.f.write("invocations.txt", "\n".join(lines) + "\n")
+        for phase in sg.PHASES:
+            with self.subTest(phase=phase):
+                self.assertEqual(self.assertOk(phase=phase)["elapsed_minutes"], 30.0)
+
+    def test_zone_label_must_match_the_instant(self):
+        """Fable 3.2: `CDT` in December was read as CST, under-counting elapsed by 60 minutes."""
+        for line in ("write start 2026-12-01 20:00:00 CDT", "write start 2026-07-01 20:00:00 CST",
+                     "write start 2026-03-08 02:30:00", "write start 2026-03-08 02:30:00 CST",
+                     "write start 2026-02-30 20:00:00",
+                     "review 1 bf3df82 start 2026-12-01 20:10:00 CDT", "preflight 2026-12-01 19:00:00 CDT ok"):
+            with self.subTest(line=line):
+                self.f.write("invocations.txt", WRITE_START + line + "\n")
+                payload = self.assertRefused("INVOCATIONS_UNPARSEABLE", phase="write")
+                self.assertIn("line 2", payload["refusals"][0]["detail"])
+
+    def test_fall_back_hour_label_picks_the_pass(self):
+        # 01:30 occurs twice on 2026-11-01: CDT (06:30Z) then CST (07:30Z). Unlabelled is the earlier.
+        for label, minutes in ((" CDT", 90.0), (" CST", 30.0), ("", 90.0)):
+            with self.subTest(label=label):
+                self.f.write("invocations.txt", f"write start 2026-11-01 01:30:00{label}\n")
+                code, payload = self.f.run(now="2026-11-01T02:00:00-06:00")
+                self.assertEqual((code, payload["state"]["elapsed_minutes"]), (4 if minutes >= 90 else 0, minutes))
+
+    def test_bad_line_does_not_hide_the_hard_stop(self):
+        """Astra 3.2: a valid start 90 minutes ago plus a garbage line gave exit 2, not 4."""
+        self.f.write("invocations.txt", WRITE_START + "write start garbage\n")
+        for phase in sg.PHASES:
+            with self.subTest(phase=phase):
+                payload = self.assertRefused("HARD_STOP", phase=phase, now="2026-12-01T21:30:00-06:00", exit_code=4)
+                self.assertIn("INVOCATIONS_UNPARSEABLE", codes(payload))
+                self.assertEqual(payload["state"]["elapsed_minutes"], 90.0)
 
     def test_write_phase_after_a_review_needs_a_write_start(self):
         for logged in ("review 1 bf3df82 start 2026-12-01 20:30:00 CST", "fixup1 start 2026-12-01 20:30:00 CST",
-                       "Fix-up 2 start", "review 1 verdict: Request changes",
-                       "write exit=0 23:35:56 HEAD=bf3df82", "write committed bf3df82", "fixup1 exit=0"):
+                       "review 1 exit=0 20:32:00", "fixup2 committed 824de24 20:40:00 (note)",
+                       "write exit=0 23:35:56 HEAD=bf3df82", "write committed bf3df82", "fixup1 exit=0 20:40:00"):
             with self.subTest(logged=logged):
                 self.f.write("invocations.txt", f"preflight ok\n{logged}\n")
                 payload = self.assertRefused("WRITE_START_MISSING", phase="write")
@@ -393,6 +488,13 @@ class Time(GuardTestCase):
         """KG-02a review 2 F1: `write exit=0` alone ran the write phase with no clock."""
         self.f.write("invocations.txt", "write exit=0 23:35:56 HEAD=bf3df82\n")
         self.assertRefused("WRITE_START_MISSING", phase="write")
+
+    def test_review_file_without_invocations_in_write_phase(self):
+        """Astra 3.1 / Fable 3.1: a review file proves work began, so write needs a clock."""
+        os.remove(os.path.join(self.f.dir, "invocations.txt"))
+        self.f.review(1, verdict="Approve")
+        payload = self.assertRefused("WRITE_START_MISSING", phase="write")
+        self.assertIn("a write already ran", payload["refusals"][0]["detail"])
 
     def test_accepted_write_start_forms(self):
         for line in ("write start 2026-12-01 20:00:00", "write start 2026-12-01 20:00:00 CST",

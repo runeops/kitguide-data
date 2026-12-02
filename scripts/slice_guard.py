@@ -15,21 +15,26 @@ Exit codes: 0 ok, 2 refused, 3 DIAGNOSE_REQUIRED, 4 HARD_STOP (hard stop wins).
 Refusal codes (exit 2; each check's docstring has the details):
   REPO_UNREADABLE          git rev-parse cannot read --repo; nothing evaluated or written
   SLICE_DIR_IN_REPO        slice dir inside the repo worktree or its git dir; nothing written
-  REVIEW_UNPARSEABLE       review-*.txt badly named, duplicate N, unreadable, unbound or no verdict
-                           (any review* file but *.log is a review file: a near-miss name is refused)
+  REVIEW_UNPARSEABLE       a review-*.txt not named review-<N>.txt, duplicate N, unreadable, or
+                           not exactly header-first / verdict-last (see parse_review). Files
+                           not named review-*.txt (`reveiw-4.txt`, `review_4.txt`) are NOT
+                           detected here; that is a state-vs-record check (KG-02b).
   RECORD_UNREADABLE        record.json missing, unreadable, not a strict JSON object
-  RECORD_REVIEW_MISMATCH   review_findings not a list, a null/malformed entry, a verbatim
-                           entry that disagrees with its review file, or entries != files
-  INVOCATIONS_UNPARSEABLE  invocations.txt unreadable, malformed or near-miss write start
-                           (`write-start`, `Write  Start`, ...), or one after --now
-  WRITE_START_MISSING      no write start in review/fixup, or in write once any write/review/fixup
-                           line (`write exit=0 ...`, `fixup1 start`) is logged
+  RECORD_REVIEW_MISMATCH   review_findings not a list, a null/malformed entry, a candidate_sha
+                           that is no commit in --repo, a verbatim entry that disagrees with
+                           its review file, or entries != files
+  INVOCATIONS_UNPARSEABLE  invocations.txt unreadable, a non-empty line that fits no
+                           INVOCATION_LINES grammar, a date that is no real America/Chicago
+                           time or has the wrong CST/CDT label, or a write start after --now
+  WRITE_START_MISSING      no write start in review/fixup, or in write once a review file
+                           exists or any line but `preflight ...` / `# ...` is logged
   OVERRIDE_INVALID         churn_override present but malformed (no approved_by: ignored)
 """
 from __future__ import annotations
 
 import argparse
 import contextlib
+import fnmatch
 import json
 import os
 import re
@@ -53,25 +58,35 @@ DIAGNOSE_PHASES = ("write", "fixup")
 
 APPROVE, REQUEST_CHANGES = "Approve", "Request changes"
 VERDICTS = {"approve": APPROVE, "request changes": REQUEST_CHANGES}
-SHA = re.compile(r"[0-9a-fA-F]{7,40}")
-# Key tokens are found loosely (`_NEAR`: any case, any punctuation in between; each
-# strict form is a case of its `_NEAR`) and then must match strictly, so a near-miss
-# spelling is refused, never silently ignored.
-P = r"[^0-9A-Za-z]*"  # a run of anything but ASCII letters and digits
-REVIEW_NAME = re.compile(r"review-(\d{1,6})\.txt")
-REVIEW_NAME_NEAR = re.compile(r"reviews?(?![a-z])", re.I)  # .match; *.log names are ignored
-REVIEWED_LINE = re.compile(r"\s*reviewed\s*:(.*)", re.I)
-REVIEWED_NEAR = re.compile(rf"{P}(?:reviewed{P}:|review(?:ed)?{P}[0-9a-fA-F]{{7,40}}\s*\.\.)", re.I)
-REVIEWED_RANGE = re.compile(r"([0-9a-fA-F]{7,40})\.\.([0-9a-fA-F]{7,40})")
-VERDICT_LINE = re.compile(r"[\s>*_#-]*verdict[\s*_]*:(.*)", re.I)
-VERDICT_NEAR = re.compile(rf"{P}(?:(?:final|overall){P})?verdict", re.I)
-# Surrounding markdown emphasis and one trailing `.` only; the words must match exactly.
-VERDICT_TEXT = re.compile(r"[\s*_]*(.*?)[\s*_]*\.?[\s*_]*", re.S)
-WRITE_START = re.compile(r"write start (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})"
-                         r"(?: CST| CDT)?(?: HEAD=[0-9a-fA-F]{7,40})?")
-WRITE_START_NEAR = re.compile(rf"{P}writer?{P}start", re.I)
-# Any logged review, fixup or `write ...` line (`write exit=0 ...`) proves a write already ran.
-AFTER_WRITE_NEAR = re.compile(rf"{P}(?:review|fix{P}up|write(?![a-z]))", re.I)
+# Whitelists, not "looks-like" matching: our own scripts write these files, so every line
+# the guard reads must fullmatch an exact grammar or it is refused.
+H = r"[0-9a-fA-F]{7,40}"
+SHA = re.compile(H)
+REVIEW_NAME = re.compile(r"review-(\d{1,6})\.txt")      # among names matching review-*.txt
+REVIEWED_HEADER = re.compile(rf"reviewed: ({H})\.\.({H})")
+REVIEWED_ANY = re.compile(r"\s*reviewed\s*:.*", re.I)  # no second header, not even a copy
+# Verdict: Approve | Request changes, any case; balanced **, __ or _ around the label, the
+# value and/or the whole line; an optional leading `> `; at most one `.` (after the value).
+EMPH, ONE_DOT = r"\*\*|__|_", r"(?!.*\..*\.)"
+VALUE = rf"(?P<v>{EMPH})?(?P<verdict>approve|request changes)\.?(?(v)(?P=v))\.?"
+VERDICT_VALUE = re.compile(ONE_DOT + VALUE, re.I)  # record.json entry verdicts
+VERDICT_LINE = re.compile(rf"{ONE_DOT}(?:> )?(?P<w>{EMPH})?(?P<l>{EMPH})?verdict(?P<c>:)?(?(l)(?P=l))(?(c)|:)"
+                          rf" {VALUE}(?(w)(?P=w))\.?", re.I)
+# invocations.txt: D is a Chicago wall time with an optional CST|CDT label (checked by
+# chicago_instant), T a time of day, N an optional ` (note)`. `# ...` lines are notes.
+D = r"(?P<d>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})(?: (?P<z>CST|CDT))?"
+T, N, HEAD = r" (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d", r"(?: \(.*\))?", rf"(?: HEAD={H})?"
+INVOCATION_LINES = {kind: re.compile(grammar) for kind, grammar in {
+    "write start": rf"write start {D}{HEAD}",
+    "fixup start": rf"fixup\d+ start {D}{HEAD}{N}",
+    "writer exit": rf"(?:write|fixup\d+) exit=\d+{T}{HEAD}{N}",
+    "writer committed": rf"(?:write|fixup\d+) committed {H}(?:{T})?{N}",
+    "review start": rf"review \d+ {H} start {D}{N}",
+    "review exit": rf"review \d+ exit=\d+{T}{N}",
+    "preflight": rf"preflight ok|preflight {D}(?: .*)?",
+    "note": r"# .*",
+}.items()}
+NOT_A_WRITE = ("preflight", "note")  # every other line proves a write already ran
 UNSAFE_TO_WRITE = frozenset({"REPO_UNREADABLE", "SLICE_DIR_IN_REPO"})
 
 
@@ -159,47 +174,44 @@ def read_text(path: str) -> str | None:
         raise ValueError(f"{os.path.basename(path)} exists but is unreadable: {exc}") from exc
 
 
-def normal_verdict(value) -> str | None:
-    """Approve / Request changes in any case, tolerating surrounding `*`/`_` emphasis and
-    whitespace and one trailing `.`; inner characters must match (`App_rove` is no verdict)."""
-    if not isinstance(value, str):
-        return None
-    return VERDICTS.get(VERDICT_TEXT.fullmatch(value).group(1).lower())
+def record_verdict(value) -> str | None:
+    """A record.json verdict string: exactly the VERDICT_VALUE grammar, else None."""
+    m = VERDICT_VALUE.fullmatch(value) if isinstance(value, str) else None
+    return VERDICTS[m["verdict"].lower()] if m else None
 
 
 def parse_review(repo: str, path: str) -> tuple[Review, list[str]]:
-    """Bind a review file to its `reviewed: <base>..<candidate>` and read its last verdict.
-    A near-miss `reviewed` line (`**Reviewed:**`, `reviewed a..b`) unbinds the file; a
-    near-miss last verdict line (`Verdict - Approve`, `Final verdict: ...`) is no verdict."""
+    """Exact grammars by position; other body prose is never interpreted. The first
+    non-empty line must be `reviewed: <base>..<candidate>` naming two commits in --repo,
+    and no other line may be a `reviewed:` line. The last non-empty line must be the
+    VERDICT_LINE footer, and no other line may fit that grammar. Without exactly one
+    footer, the file counts as Request changes."""
     review, problems = Review(file=os.path.basename(path)), []
     try:
-        lines = (read_text(path) or "").splitlines()
+        lines = [ln.strip() for ln in (read_text(path) or "").splitlines() if ln.strip()]
     except ValueError as exc:
         return review, [str(exc)]
-    reviewed = [ln for ln in lines if REVIEWED_NEAR.match(ln)]
-    near = [ln.strip() for ln in reviewed if not REVIEWED_LINE.fullmatch(ln)]
-    ranges = {REVIEWED_LINE.fullmatch(ln).group(1).strip() for ln in reviewed if not near}
-    m = REVIEWED_RANGE.fullmatch(ranges.pop()) if len(ranges) == 1 else None
-    base, cand = (resolve(repo, m.group(1)), resolve(repo, m.group(2))) if m else (None, None)
-    if base and cand:
+    m = REVIEWED_HEADER.fullmatch(lines[0]) if lines else None
+    base, cand = (resolve(repo, m[1]), resolve(repo, m[2])) if m else (None, None)
+    extra = [ln for ln in lines[1:] if REVIEWED_ANY.fullmatch(ln)]
+    if base and cand and not extra:
         review.base_sha, review.candidate_sha = base, cand
     else:
-        problems.append("needs exactly one 'reviewed: <base>..<candidate>' line naming two commits in --repo"
-                        + (f"; near-miss {near[0]!r}" if near else ""))
-    verdicts = [ln for ln in lines if VERDICT_NEAR.match(ln)]
-    m = VERDICT_LINE.fullmatch(verdicts[-1]) if verdicts else None
-    review.verdict = normal_verdict(m.group(1)) if m else None
-    if review.verdict is None:
-        problems.append("last 'Verdict:' line is not 'Verdict: Approve|Request changes' (counted as Request changes)"
-                        + (f": {verdicts[-1].strip()!r}" if verdicts else ""))
+        problems.append("the first line must be the only 'reviewed: <base>..<candidate>' line, naming two "
+                        "commits in --repo" + (f"; also {extra[0]!r}" if extra else ""))
+    footer = VERDICT_LINE.fullmatch(lines[-1]) if lines else None
+    others = [ln for ln in lines[:-1] if VERDICT_LINE.fullmatch(ln)]
+    if footer and not others:
+        review.verdict = VERDICTS[footer["verdict"].lower()]
+    else:
+        last = f"; last line {lines[-1]!r}" if lines and not footer else ""
+        problems.append("the last line must be the only 'Verdict: Approve|Request changes' line (counted as "
+                        "Request changes)" + last + (f"; also {others[0]!r}" if others else ""))
     return review, problems
 
 
 def review_state(st: State, slice_dir: str, repo: str) -> list[Refusal]:
-    # Every review* name but *.log (any case) is a review file, so `Review-3.TXT`,
-    # `review_3.txt` or `review3.md` is counted (and refused), never skipped.
-    names = sorted(n for n in os.listdir(slice_dir)
-                   if REVIEW_NAME_NEAR.match(n) and not n.lower().endswith(".log"))
+    names = sorted(n for n in os.listdir(slice_dir) if fnmatch.fnmatchcase(n, "review-*.txt"))
     out, numbers = [], {}
     for name in names:
         m = REVIEW_NAME.fullmatch(name)
@@ -216,47 +228,63 @@ def review_state(st: State, slice_dir: str, repo: str) -> list[Refusal]:
     return out
 
 
-def read_write_start(path: str) -> tuple[datetime | None, bool]:
-    """(first `write start` of invocations.txt as a UTC instant or None, whether any
-    review/fixup/`write ...` line is logged). ValueError if the file is unreadable or ANY line that
-    starts like a write start (`write-start`, `writestart`, `Write  Start`, ...) is not
-    exactly one. Wall time is America/Chicago; an ambiguous fall-back time is read as its
-    earlier instant (fold=0), so elapsed is never under-counted."""
-    first, after_write = None, False
+def chicago_instant(wall: str, label: str | None) -> datetime:
+    """UTC instant of an America/Chicago wall time. Unlabelled, a repeated fall-back time
+    is its earlier instant (elapsed is never under-counted); labelled, the label must be that
+    instant's real one (CDT = first pass, CST = second). ValueError for an impossible date,
+    a time skipped by spring-forward, or a wrong label (`CDT` in December)."""
+    naive = datetime.strptime(wall, "%Y-%m-%d %H:%M:%S")
+    for fold in (0, 1):
+        local = naive.replace(tzinfo=CT, fold=fold)
+        if local.astimezone(UTC).astimezone(CT).replace(tzinfo=None) == naive and label in (None, local.tzname()):
+            return local.astimezone(UTC)
+    raise ValueError(f"{wall} {label or ''} is not a real America/Chicago time (with that label)")
+
+
+def read_invocations(path: str) -> tuple[datetime | None, bool, list[str]]:
+    """(first valid `write start` as a UTC instant, whether a write ran, problems). Every
+    non-empty line must fullmatch one INVOCATION_LINES grammar with a real Chicago time;
+    each other line is one problem, and the remaining lines still count (a bad line never
+    hides the clock). ValueError only if the file is there but unreadable."""
+    first, wrote, problems = None, False, []
     for n, line in enumerate((read_text(path) or "").splitlines(), 1):
-        after_write = after_write or bool(AFTER_WRITE_NEAR.match(line))
-        if not WRITE_START_NEAR.match(line):
+        if not line.strip():
             continue
-        m = WRITE_START.fullmatch(line.strip())
+        kind = next((k for k, grammar in INVOCATION_LINES.items() if grammar.fullmatch(line)), None)
+        if kind is None:
+            problems.append(f"line {n} {line!r} fits no invocation line grammar")
+            continue
+        wrote = wrote or kind not in NOT_A_WRITE
+        fields = INVOCATION_LINES[kind].fullmatch(line).groupdict()
         try:
-            instant = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").replace(tzinfo=CT) if m else None
-        except ValueError:
-            instant = None
-        if instant is None:
-            raise ValueError(f"line {n} {line.strip()!r} is not "
-                             "'write start YYYY-MM-DD HH:MM:SS[ CST|CDT][ HEAD=<hex>]'")
-        first = first or instant.astimezone(UTC)
-    return first, after_write
+            instant = chicago_instant(fields["d"], fields["z"]) if fields.get("d") else None
+        except ValueError as exc:
+            problems.append(f"line {n} {line!r}: {exc}")
+            continue
+        if kind == "write start" and first is None:
+            first = instant
+    return first, wrote, problems
 
 
 def time_state(st: State, slice_dir: str, now: datetime) -> tuple[float | None, list[Refusal]]:
     """Elapsed real minutes (both instants in UTC), unrounded: 89.98 is not 90."""
     try:
-        start, after_write = read_write_start(os.path.join(slice_dir, "invocations.txt"))
+        start, wrote, problems = read_invocations(os.path.join(slice_dir, "invocations.txt"))
     except ValueError as exc:
         return None, [Refusal("INVOCATIONS_UNPARSEABLE", f"invocations.txt: {exc}")]
+    out = [Refusal("INVOCATIONS_UNPARSEABLE", f"invocations.txt {p}") for p in problems]
     if start is None:
-        if st.phase == "write" and not after_write:
-            return None, []  # not started yet: elapsed unknown, not a stop
-        why = "" if st.phase != "write" else " but a write/review/fixup is logged, so a write already ran"
-        return None, [Refusal("WRITE_START_MISSING", f"no 'write start' line in invocations.txt{why}; "
-                                                     "the 90-minute limit cannot be checked")]
+        if st.phase == "write" and not wrote and not st.reviews:
+            return None, out  # not started yet: elapsed unknown, not a stop
+        why = "" if st.phase != "write" else ", but a review file or a logged line shows a write already ran"
+        return None, out + [Refusal("WRITE_START_MISSING", f"no valid 'write start' line in invocations.txt{why}; "
+                                                           "the 90-minute limit cannot be checked")]
     st.write_start = start.astimezone(CT).isoformat()
     elapsed = (now - start).total_seconds() / 60
     if elapsed < 0:
-        return None, [Refusal("INVOCATIONS_UNPARSEABLE", f"write start {st.write_start} is after now {st.now}")]
+        return None, out + [Refusal("INVOCATIONS_UNPARSEABLE", f"write start {st.write_start} is after now {st.now}")]
     st.elapsed_minutes = round(elapsed, 1)
-    return elapsed, []
+    return elapsed, out
 
 
 def _no_duplicate_keys(pairs: list) -> dict:
@@ -327,10 +355,11 @@ def json_type(value) -> str:
 
 
 def bind_record_reviews(st: State, record: dict, repo: str) -> list[Refusal]:
-    """Every review_findings entry must be an object with a string verdict (Approve or
-    Request changes) and a hex string candidate_sha; null, non-object and malformed
-    entries are refused, never skipped. An entry with `verbatim` must name a review file
-    (each file once) whose parsed verdict and candidate it matches. D-015 counts the
+    """Every review_findings entry must be an object with a VERDICT_VALUE verdict and a
+    candidate_sha naming a commit in --repo; null, non-object and malformed entries are
+    refused, never skipped, and a parsed Request changes counts even in a malformed entry.
+    An entry with `verbatim` must name a review file (each file once) whose parsed verdict
+    and candidate it matches. D-015 counts the
     larger of the file and record Request changes, so neither an overwritten review file
     nor an edited record can lower it."""
     if "review_findings" not in record:
@@ -344,13 +373,14 @@ def bind_record_reviews(st: State, record: dict, repo: str) -> list[Refusal]:
         if not isinstance(entry, dict):
             out.append(Refusal("RECORD_REVIEW_MISMATCH", f"{where} must be an object, not {json_type(entry)}"))
             continue
-        verdict, cand = normal_verdict(entry.get("verdict")), entry.get("candidate_sha")
-        if verdict is None or not (isinstance(cand, str) and SHA.fullmatch(cand)):
-            out.append(Refusal("RECORD_REVIEW_MISMATCH",
-                               f"{where} needs a string verdict (Approve|Request changes) and a hex string "
-                               f"candidate_sha, has {entry.get('verdict')!r} @ {cand!r}"))
-            continue
+        verdict, cand = record_verdict(entry.get("verdict")), entry.get("candidate_sha")
         st.record_request_changes += verdict == REQUEST_CHANGES
+        commit = resolve(repo, cand)
+        if verdict is None or commit is None:
+            out.append(Refusal("RECORD_REVIEW_MISMATCH",
+                               f"{where} needs a verdict (Approve|Request changes) and a candidate_sha naming a "
+                               f"commit in --repo, has {entry.get('verdict')!r} @ {cand!r}"))
+            continue
         if "verbatim" not in entry:
             continue
         name = entry["verbatim"]
@@ -360,8 +390,7 @@ def bind_record_reviews(st: State, record: dict, repo: str) -> list[Refusal]:
                                f"{where} verbatim {name!r} names no review-*.txt file, or one already bound"))
             continue
         bound.add(name)
-        if review.candidate_sha is None or verdict != review.verdict \
-                or resolve(repo, cand) != review.candidate_sha:
+        if review.candidate_sha is None or verdict != review.verdict or commit != review.candidate_sha:
             out.append(Refusal("RECORD_REVIEW_MISMATCH", f"{where} {verdict!r} @ {cand} != {name}: "
                                                          f"{review.verdict!r} @ {review.candidate_sha}"))
     if len(findings) != len(st.reviews):
