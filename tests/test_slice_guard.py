@@ -382,11 +382,17 @@ class Time(GuardTestCase):
 
     def test_write_phase_after_a_review_needs_a_write_start(self):
         for logged in ("review 1 bf3df82 start 2026-12-01 20:30:00 CST", "fixup1 start 2026-12-01 20:30:00 CST",
-                       "Fix-up 2 start", "review 1 verdict: Request changes"):
+                       "Fix-up 2 start", "review 1 verdict: Request changes",
+                       "write exit=0 23:35:56 HEAD=bf3df82", "write committed bf3df82", "fixup1 exit=0"):
             with self.subTest(logged=logged):
                 self.f.write("invocations.txt", f"preflight ok\n{logged}\n")
                 payload = self.assertRefused("WRITE_START_MISSING", phase="write")
                 self.assertIn("a write already ran", payload["refusals"][0]["detail"])
+
+    def test_write_exit_alone_needs_a_write_start(self):
+        """KG-02a review 2 F1: `write exit=0` alone ran the write phase with no clock."""
+        self.f.write("invocations.txt", "write exit=0 23:35:56 HEAD=bf3df82\n")
+        self.assertRefused("WRITE_START_MISSING", phase="write")
 
     def test_accepted_write_start_forms(self):
         for line in ("write start 2026-12-01 20:00:00", "write start 2026-12-01 20:00:00 CST",

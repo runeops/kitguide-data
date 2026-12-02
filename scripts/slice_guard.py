@@ -22,7 +22,8 @@ Refusal codes (exit 2; each check's docstring has the details):
                            entry that disagrees with its review file, or entries != files
   INVOCATIONS_UNPARSEABLE  invocations.txt unreadable, malformed or near-miss write start
                            (`write-start`, `Write  Start`, ...), or one after --now
-  WRITE_START_MISSING      no write start in review/fixup, or in write once a review/fixup is logged
+  WRITE_START_MISSING      no write start in review/fixup, or in write once any write/review/fixup
+                           line (`write exit=0 ...`, `fixup1 start`) is logged
   OVERRIDE_INVALID         churn_override present but malformed (no approved_by: ignored)
 """
 from __future__ import annotations
@@ -69,7 +70,8 @@ VERDICT_TEXT = re.compile(r"[\s*_]*(.*?)[\s*_]*\.?[\s*_]*", re.S)
 WRITE_START = re.compile(r"write start (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})"
                          r"(?: CST| CDT)?(?: HEAD=[0-9a-fA-F]{7,40})?")
 WRITE_START_NEAR = re.compile(rf"{P}writer?{P}start", re.I)
-AFTER_WRITE_NEAR = re.compile(rf"{P}(?:review|fix{P}up)", re.I)  # a review/fixup was logged
+# Any logged review, fixup or `write ...` line (`write exit=0 ...`) proves a write already ran.
+AFTER_WRITE_NEAR = re.compile(rf"{P}(?:review|fix{P}up|write(?![a-z]))", re.I)
 UNSAFE_TO_WRITE = frozenset({"REPO_UNREADABLE", "SLICE_DIR_IN_REPO"})
 
 
@@ -216,7 +218,7 @@ def review_state(st: State, slice_dir: str, repo: str) -> list[Refusal]:
 
 def read_write_start(path: str) -> tuple[datetime | None, bool]:
     """(first `write start` of invocations.txt as a UTC instant or None, whether any
-    review/fixup line is logged). ValueError if the file is unreadable or ANY line that
+    review/fixup/`write ...` line is logged). ValueError if the file is unreadable or ANY line that
     starts like a write start (`write-start`, `writestart`, `Write  Start`, ...) is not
     exactly one. Wall time is America/Chicago; an ambiguous fall-back time is read as its
     earlier instant (fold=0), so elapsed is never under-counted."""
@@ -246,7 +248,7 @@ def time_state(st: State, slice_dir: str, now: datetime) -> tuple[float | None, 
     if start is None:
         if st.phase == "write" and not after_write:
             return None, []  # not started yet: elapsed unknown, not a stop
-        why = "" if st.phase != "write" else " but a review/fixup is logged, so a write already ran"
+        why = "" if st.phase != "write" else " but a write/review/fixup is logged, so a write already ran"
         return None, [Refusal("WRITE_START_MISSING", f"no 'write start' line in invocations.txt{why}; "
                                                      "the 90-minute limit cannot be checked")]
     st.write_start = start.astimezone(CT).isoformat()
@@ -388,6 +390,9 @@ def churn_gate(st: State, elapsed: float | None, extra_reviews: int, extra_minut
 
 
 def evaluate(st: State, slice_dir: str, repo: str, now: datetime) -> list[Refusal]:
+    """All checks. The guard never writes inside the --repo worktree or its git dirs
+    (SLICE_DIR_IN_REPO); slice dirs elsewhere (including untracked folders of other
+    checkouts) are allowed."""
     inside = [root for root in sorted(repo_roots(repo)) if is_within(slice_dir, root)]
     out = [Refusal("SLICE_DIR_IN_REPO", f"slice dir {slice_dir} is inside {inside[0]}; nothing written")] \
         if inside else []
