@@ -35,7 +35,15 @@ jobs:
   unittest-windows:
     runs-on: windows-latest
     timeout-minutes: 15
+    # Python UTF-8 mode, as on Linux/macOS (Windows defaults to cp1252). Tests
+    # that open files without encoding= are recorded as C7a2 follow-ups, not
+    # fixed here.
+    env:
+      PYTHONUTF8: "1"
     steps:
+      # Byte-exact LF checkout, like Linux (the runner defaults to
+      # core.autocrlf=true), so digest/hash guards compare the real bytes.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
