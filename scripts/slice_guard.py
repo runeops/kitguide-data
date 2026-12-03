@@ -229,7 +229,9 @@ def git(repo: str, verb: str, *args: str, answers: tuple[int, ...] = (0,)) -> tu
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env["GIT_OPTIONAL_LOCKS"] = "0"  # `git status` must not refresh the index
     try:
-        proc = subprocess.run(["git", "-C", repo, verb, *args], capture_output=True, text=True, env=env)
+        # git prints paths as UTF-8 (also on Windows, whatever the console code page is)
+        proc = subprocess.run(["git", "-C", repo, verb, *args], capture_output=True, text=True, encoding="utf-8",
+                              env=env)
     except OSError as exc:
         raise GitError(f"git could not run: {exc}") from exc
     if proc.returncode not in answers:
@@ -285,15 +287,27 @@ def is_within(path: str, root: str) -> bool:
     return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
 
 
+# Open flags for read_text, each only where the platform has it (looked up per call).
+# POSIX: O_NONBLOCK (a FIFO is opened without waiting for a writer, then refused by the
+# fstat check) and O_CLOEXEC. Windows has neither, and no FIFOs in the file system (a named
+# pipe or NUL reached through a link fails the same fstat check): O_NOINHERIT, and O_BINARY
+# so the CRT neither translates CRLF nor ends the text at Ctrl-Z, and the decoded text is
+# the file's bytes, as on POSIX.
+READ_FLAGS = ("O_NONBLOCK", "O_CLOEXEC", "O_NOINHERIT", "O_BINARY")
+
+
 def read_text(path: str) -> str | None:
     """None only if nothing is at the path (not even a dangling symlink); ValueError if
     something is there but is not a readable regular file of UTF-8 text (a dangling
     symlink, a directory, a FIFO or device, no permission). O_NONBLOCK: a FIFO is refused,
-    never waited on."""
+    never waited on. See READ_FLAGS for Windows."""
     if not os.path.lexists(path):
         return None
+    flags = os.O_RDONLY
+    for name in READ_FLAGS:
+        flags |= getattr(os, name, 0)
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        fd = os.open(path, flags)
         try:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 raise OSError("not a regular file")
@@ -951,11 +965,14 @@ def verdict_for(refusals: list[Refusal]) -> tuple[str, int]:
 
 def write_json(path: str, doc: dict) -> None:
     """Write a new temp file in the same dir, then os.replace it onto `path`, so a link
-    at `path` is replaced, never written through. The temp file is removed on failure."""
+    at `path` is replaced, never written through. The temp file is removed on failure.
+    LF on every platform. Mode 0644 where os.fchmod exists (not CPython < 3.13 on Windows,
+    whose only mode bit is the read-only flag, which mkstemp's file does not have)."""
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=f".{os.path.basename(path)}.")
     try:
-        with open(fd, "w", encoding="utf-8") as fh:
-            os.fchmod(fh.fileno(), 0o644)
+        with open(fd, "w", encoding="utf-8", newline="\n") as fh:
+            if hasattr(os, "fchmod"):
+                os.fchmod(fh.fileno(), 0o644)
             json.dump(doc, fh, indent=2)
             fh.write("\n")
         os.replace(tmp, path)
