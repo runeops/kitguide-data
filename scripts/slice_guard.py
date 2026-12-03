@@ -24,7 +24,7 @@ truth. git is only asked READ_ONLY_GIT verbs. Stdlib only, Python >= 3.11, no ne
 Exit codes: 0 ok (warnings do not change this), 2 refused, 3 DIAGNOSE_REQUIRED or
 FABLE_ASTRA_REQUIRED. Exit 4 is unused (the old D-015 hard stop was removed).
 Refusal codes (each check's docstring has the details; process gates listed here
-exit 3, everything else exit 2):
+exit 3, everything else exit 2; GUARD_STATE_UNWRITABLE is exit 2 even with a process gate):
   REPO_UNREADABLE          a git query the state depends on failed (any nonzero exit except
                            rev-parse 1 = unknown SHA and merge-base 1 = not an ancestor),
                            --repo has no HEAD commit, or the real path of --repo or one of its
@@ -87,8 +87,11 @@ exit 3, everything else exit 2):
   GUARD_STATE_UNWRITABLE   check: guard-state.json could not be written (the slice dir missing or
                            not a directory, the temp file refused or no usable temp name after
                            TEMP_NAME_ATTEMPTS, a write or os.replace failing); the payload is still
-                           printed with this refusal, nothing is partly written, the temp file is
-                           removed (or named here if it cannot be); never raised by `state`
+                           printed with this refusal and every other one, nothing is partly
+                           written, the temp file is removed (or named here if it cannot be);
+                           exit 2 even if FABLE_ASTRA_REQUIRED or DIAGNOSE_REQUIRED is also due
+                           (a state the guard could not record is never a process gate); never
+                           raised by `state`
 Not a refusal yet: KITGUIDE_MISMATCH (see kitguide_pin; lands once KITGUIDE.md is committed).
 Deferred: older free-form invocations.txt dialects (`commit ...`, `pc gate ...`,
 `review N verdict: ...`) are still INVOCATIONS_UNPARSEABLE, like every unknown line.
@@ -1009,8 +1012,12 @@ def evaluate(st: State, slice_dir: str, repo: str, now: datetime) -> list[Refusa
 
 
 def verdict_for(refusals: list[Refusal]) -> tuple[str, int]:
-    """Process gates (Fable+Astra, then diagnose) beat other refusals. Warnings never refuse."""
+    """GUARD_STATE_UNWRITABLE first: a state the guard could not record is exit 2, never a
+    process gate. Then the process gates (Fable+Astra, then diagnose) beat other refusals.
+    Warnings never refuse."""
     codes = {r.code for r in refusals}
+    if "GUARD_STATE_UNWRITABLE" in codes:
+        return "refused", EXIT_REFUSED
     if "FABLE_ASTRA_REQUIRED" in codes:
         return "fable_astra_required", EXIT_DIAGNOSE
     if "DIAGNOSE_REQUIRED" in codes:
@@ -1141,7 +1148,7 @@ def main(argv: list[str] | None = None) -> int:
     payload = {"state": asdict(st), "refusals": [asdict(r) for r in refusals], "verdict": verdict}
     if args.command == "check" and not UNSAFE_TO_WRITE & {r.code for r in refusals}:
         unwritable = write_guard_state(slice_dir, payload)
-        if unwritable is not None:  # printed, never silently green; nothing (partial) was written
+        if unwritable is not None:  # printed, never silently green; nothing (partial) was written; exit 2
             refusals.append(unwritable)
             verdict, code = verdict_for(refusals)
             payload = {"state": asdict(st), "refusals": [asdict(r) for r in refusals], "verdict": verdict}
