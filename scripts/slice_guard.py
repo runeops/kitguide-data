@@ -84,6 +84,11 @@ exit 3, everything else exit 2):
                            <packet base>..HEAD (a review of any other base never approves HEAD);
                            legacy names: not every review of HEAD is such an Approve
   TESTED_SHA_MISMATCH      push: record tested_sha missing, null, or not HEAD
+  GUARD_STATE_UNWRITABLE   check: guard-state.json could not be written (the slice dir missing or
+                           not a directory, the temp file refused or no usable temp name after
+                           TEMP_NAME_ATTEMPTS, a write or os.replace failing); the payload is still
+                           printed with this refusal, nothing is partly written, the temp file is
+                           removed (or named here if it cannot be); never raised by `state`
 Not a refusal yet: KITGUIDE_MISMATCH (see kitguide_pin; lands once KITGUIDE.md is committed).
 Deferred: older free-form invocations.txt dialects (`commit ...`, `pc gate ...`,
 `review N verdict: ...`) are still INVOCATIONS_UNPARSEABLE, like every unknown line.
@@ -91,14 +96,13 @@ Deferred: older free-form invocations.txt dialects (`commit ...`, `pc gate ...`,
 from __future__ import annotations
 
 import argparse
-import contextlib
+import errno
 import json
 import os
 import re
 import stat
 import subprocess
 import sys
-import tempfile
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
@@ -1014,12 +1018,44 @@ def verdict_for(refusals: list[Refusal]) -> tuple[str, int]:
     return ("refused", EXIT_REFUSED) if refusals else ("ok", EXIT_OK)
 
 
+TEMP_NAME_ATTEMPTS = 16  # tempfile.mkstemp would try tempfile.TMP_MAX (>= 10000) names; see make_temp_file
+TEMP_OPEN_FLAGS = (os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NOINHERIT", 0)
+                   | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
+
+
+def make_temp_file(directory: str, prefix: str = "", suffix: str = "") -> tuple[int, str]:
+    """(fd, absolute path) of a new empty file in `directory`, as tempfile.mkstemp gives
+    (mode 0600 on POSIX, not inherited, binary; prefix and suffix kept), but trying at most
+    TEMP_NAME_ATTEMPTS random names. As in mkstemp, a name that exists is retried, and so is
+    a PermissionError on Windows while the directory exists and os.access calls it writable
+    (the name may be a directory or a file being deleted). os.access ignores ACLs, so in a
+    directory whose ACL denies creating files mkstemp tries tempfile.TMP_MAX names; here the
+    bound ends it with FileExistsError naming the directory. Every other error is raised at
+    once. The same function is in scripts/contract_digest.py, scripts/slice_guard.py and
+    waypoint/raid_readiness.py (self-contained files); tests/test_bounded_temp.py keeps the
+    three copies identical."""
+    for _ in range(TEMP_NAME_ATTEMPTS):
+        path = os.path.abspath(os.path.join(directory, f"{prefix}{os.urandom(6).hex()}{suffix}"))
+        try:
+            return os.open(path, TEMP_OPEN_FLAGS, 0o600), path
+        except FileExistsError:
+            continue
+        except PermissionError:
+            if os.name == "nt" and os.path.isdir(directory) and os.access(directory, os.W_OK):
+                continue
+            raise
+    raise FileExistsError(errno.EEXIST, f"no usable temporary file name after {TEMP_NAME_ATTEMPTS} attempts: "
+                                        f"{directory} may not be writable")
+
+
 def write_json(path: str, doc: dict) -> None:
-    """Write a new temp file in the same dir, then os.replace it onto `path`, so a link
-    at `path` is replaced, never written through. The temp file is removed on failure.
-    LF on every platform. Mode 0644 where os.fchmod exists (not CPython < 3.13 on Windows,
-    whose only mode bit is the read-only flag, which mkstemp's file does not have)."""
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=f".{os.path.basename(path)}.")
+    """Write a new temp file in the same dir (make_temp_file: a bounded number of names), then
+    os.replace it onto `path`, so a link at `path` is replaced, never written through, and
+    `path` is never partly written. The temp file is removed on failure; if even that fails,
+    a note naming it is added to the exception. LF on every platform. Mode 0644 where
+    os.fchmod exists (not CPython < 3.13 on Windows, whose only mode bit is the read-only
+    flag, which the temp file does not have)."""
+    fd, tmp = make_temp_file(os.path.dirname(path), prefix=f".{os.path.basename(path)}.")
     try:
         with open(fd, "w", encoding="utf-8", newline="\n") as fh:
             if hasattr(os, "fchmod"):
@@ -1027,10 +1063,30 @@ def write_json(path: str, doc: dict) -> None:
             json.dump(doc, fh, indent=2)
             fh.write("\n")
         os.replace(tmp, path)
-    except BaseException:
-        with contextlib.suppress(FileNotFoundError):
+    except BaseException as exc:
+        try:
             os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+        except OSError as cleanup:
+            exc.add_note(f"the temp file {tmp} could not be removed ({os_error_text(cleanup)})")
         raise
+
+
+def write_guard_state(slice_dir: str, payload: dict) -> Refusal | None:
+    """`check` only: write guard-state.json, or the GUARD_STATE_UNWRITABLE refusal saying why
+    it was not written (any OSError: the slice dir missing or unwritable, the temp file refused
+    or no name left, a write or os.replace failing)."""
+    path = os.path.join(slice_dir, "guard-state.json")
+    if not os.path.isdir(slice_dir):
+        return Refusal("GUARD_STATE_UNWRITABLE", f"{path} not written: the slice dir is not a directory")
+    try:
+        write_json(path, payload)
+    except OSError as exc:
+        notes = "".join(f"; {note}" for note in getattr(exc, "__notes__", ()))
+        return Refusal("GUARD_STATE_UNWRITABLE", f"{path} not written ({os_error_text(exc)}){notes}; "
+                                                 "any earlier guard-state.json is left as it was")
+    return None
 
 
 def parse_now(value: str) -> datetime:
@@ -1083,8 +1139,12 @@ def main(argv: list[str] | None = None) -> int:
             refusals = [Refusal("REPO_UNREADABLE", str(exc))]
     verdict, code = verdict_for(refusals)
     payload = {"state": asdict(st), "refusals": [asdict(r) for r in refusals], "verdict": verdict}
-    if args.command == "check" and not UNSAFE_TO_WRITE & {r.code for r in refusals} and os.path.isdir(slice_dir):
-        write_json(os.path.join(slice_dir, "guard-state.json"), payload)
+    if args.command == "check" and not UNSAFE_TO_WRITE & {r.code for r in refusals}:
+        unwritable = write_guard_state(slice_dir, payload)
+        if unwritable is not None:  # printed, never silently green; nothing (partial) was written
+            refusals.append(unwritable)
+            verdict, code = verdict_for(refusals)
+            payload = {"state": asdict(st), "refusals": [asdict(r) for r in refusals], "verdict": verdict}
     print(json.dumps(payload, indent=2) if args.json else render_text(st, refusals, verdict, code))
     return code
 

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -26,7 +27,6 @@ import re
 import stat
 import subprocess
 import sys
-import tempfile
 import unicodedata
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -531,6 +531,36 @@ def reconcile(label: str, present: dict[str, bool], listing: set[str]) -> None:
                       "(added or removed meanwhile, or a name that differs only in case)")
 
 
+TEMP_NAME_ATTEMPTS = 16  # tempfile.mkstemp would try tempfile.TMP_MAX (>= 10000) names; see make_temp_file
+TEMP_OPEN_FLAGS = (os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NOINHERIT", 0)
+                   | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
+
+
+def make_temp_file(directory: str, prefix: str = "", suffix: str = "") -> tuple[int, str]:
+    """(fd, absolute path) of a new empty file in `directory`, as tempfile.mkstemp gives
+    (mode 0600 on POSIX, not inherited, binary; prefix and suffix kept), but trying at most
+    TEMP_NAME_ATTEMPTS random names. As in mkstemp, a name that exists is retried, and so is
+    a PermissionError on Windows while the directory exists and os.access calls it writable
+    (the name may be a directory or a file being deleted). os.access ignores ACLs, so in a
+    directory whose ACL denies creating files mkstemp tries tempfile.TMP_MAX names; here the
+    bound ends it with FileExistsError naming the directory. Every other error is raised at
+    once. The same function is in scripts/contract_digest.py, scripts/slice_guard.py and
+    waypoint/raid_readiness.py (self-contained files); tests/test_bounded_temp.py keeps the
+    three copies identical."""
+    for _ in range(TEMP_NAME_ATTEMPTS):
+        path = os.path.abspath(os.path.join(directory, f"{prefix}{os.urandom(6).hex()}{suffix}"))
+        try:
+            return os.open(path, TEMP_OPEN_FLAGS, 0o600), path
+        except FileExistsError:
+            continue
+        except PermissionError:
+            if os.name == "nt" and os.path.isdir(directory) and os.access(directory, os.W_OK):
+                continue
+            raise
+    raise FileExistsError(errno.EEXIST, f"no usable temporary file name after {TEMP_NAME_ATTEMPTS} attempts: "
+                                        f"{directory} may not be writable")
+
+
 def write_pin(path: str, raw: bytes, doc: dict, digest: str) -> None:
     """Replace only the digest value in the manifest text, then os.replace a temp file onto it.
     path is the manifest path evaluate() read; its directory is checked again (directory, not a
@@ -551,7 +581,7 @@ def write_pin(path: str, raw: bytes, doc: dict, digest: str) -> None:
         raise Refused("manifest changed while it was being updated; nothing written")
     seen, mode = identity(st), stat.S_IMODE(st.st_mode)
     try:
-        fd, tmp = tempfile.mkstemp(dir=parent, prefix=".vendor-set.")
+        fd, tmp = make_temp_file(parent, prefix=".vendor-set.")  # bounded: a denied directory is refused
     except (OSError, ValueError) as exc:
         raise Refused(f"manifest: cannot prepare the update: {why(exc)}; nothing written") from exc
     try:

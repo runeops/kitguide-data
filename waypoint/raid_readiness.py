@@ -34,11 +34,14 @@ it lists only Addonwell-managed addons). The newest definite answer wins.
 Raid-module coverage is always ``unknown``: presence is not coverage.
 
 Malformed input (a bad snapshot, inventory, list or collection, a missing
---history folder or explicit --db) exits 2 and writes nothing.
+--history folder or explicit --db) exits 2 and writes nothing. So does an --out
+the report cannot be written to (not a folder, not writable, no usable temp file
+name after TEMP_NAME_ATTEMPTS tries): exit 2, a FAILED line, no traceback.
 """
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -46,7 +49,6 @@ import pathlib
 import re
 import sqlite3
 import sys
-import tempfile
 from datetime import date as _date
 from urllib.parse import urlsplit
 
@@ -646,6 +648,36 @@ def dumps(doc):
     return json.dumps(doc, indent=1, sort_keys=True, ensure_ascii=False) + "\n"
 
 
+TEMP_NAME_ATTEMPTS = 16  # tempfile.mkstemp would try tempfile.TMP_MAX (>= 10000) names; see make_temp_file
+TEMP_OPEN_FLAGS = (os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NOINHERIT", 0)
+                   | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
+
+
+def make_temp_file(directory: str, prefix: str = "", suffix: str = "") -> tuple[int, str]:
+    """(fd, absolute path) of a new empty file in `directory`, as tempfile.mkstemp gives
+    (mode 0600 on POSIX, not inherited, binary; prefix and suffix kept), but trying at most
+    TEMP_NAME_ATTEMPTS random names. As in mkstemp, a name that exists is retried, and so is
+    a PermissionError on Windows while the directory exists and os.access calls it writable
+    (the name may be a directory or a file being deleted). os.access ignores ACLs, so in a
+    directory whose ACL denies creating files mkstemp tries tempfile.TMP_MAX names; here the
+    bound ends it with FileExistsError naming the directory. Every other error is raised at
+    once. The same function is in scripts/contract_digest.py, scripts/slice_guard.py and
+    waypoint/raid_readiness.py (self-contained files); tests/test_bounded_temp.py keeps the
+    three copies identical."""
+    for _ in range(TEMP_NAME_ATTEMPTS):
+        path = os.path.abspath(os.path.join(directory, f"{prefix}{os.urandom(6).hex()}{suffix}"))
+        try:
+            return os.open(path, TEMP_OPEN_FLAGS, 0o600), path
+        except FileExistsError:
+            continue
+        except PermissionError:
+            if os.name == "nt" and os.path.isdir(directory) and os.access(directory, os.W_OK):
+                continue
+            raise
+    raise FileExistsError(errno.EEXIST, f"no usable temporary file name after {TEMP_NAME_ATTEMPTS} attempts: "
+                                        f"{directory} may not be writable")
+
+
 def write(doc, out_dir):
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, f"{doc['date']}.json")
@@ -654,7 +686,7 @@ def write(doc, out_dir):
         with open(path, encoding="utf-8") as fh:
             if fh.read() == data:
                 return path, False
-    fd, tmp = tempfile.mkstemp(dir=out_dir, prefix=f".{doc['date']}.", suffix=".tmp")
+    fd, tmp = make_temp_file(out_dir, prefix=f".{doc['date']}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(data)
@@ -711,7 +743,12 @@ def main(argv=None):
     elif args.stdout:
         sys.stdout.write(dumps(doc))
     if not args.stdout:
-        path, changed = write(doc, args.out)
+        try:
+            path, changed = write(doc, args.out)
+        except OSError as exc:  # --out unwritable, not a folder, no usable temp name, a failed write
+            print(f"raid_readiness: FAILED, nothing written: cannot write the report to --out: {str(exc)[:400]}",
+                  file=sys.stderr)
+            return 2
         print(f"raid_readiness: {path} ({'written' if changed else 'unchanged'}; {len(doc['characters'])} characters)",
               file=sys.stderr if args.print_lines else sys.stdout)
     return 0

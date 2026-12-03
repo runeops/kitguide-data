@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 sys.path.insert(0, HERE)
 
 import contract_digest as cd  # noqa: E402
-from _winperm import cap_tempfile_retries, deny_read, deny_write  # noqa: E402
+from _winperm import deny_read, deny_write  # noqa: E402
 from _tempfail import refuse_creating  # noqa: E402
 
 MANIFEST = "contract/vendor-set.json"
@@ -1425,8 +1425,9 @@ class UpdateFailsClosed(Base):
     @NOT_ROOT
     def test_read_only_directory(self):
         deny_write(self, self.dir, stat.S_IRUSR | stat.S_IXUSR, stat.S_IRWXU)
-        with cap_tempfile_retries():  # Windows: mkstemp would try tempfile.TMP_MAX names (see _winperm)
-            self.assertRefused(("update",) + self.src_args())
+        # Windows: the deny ACE makes the temp-name loop retry; cd.make_temp_file stops after
+        # TEMP_NAME_ATTEMPTS names (tempfile.mkstemp would try tempfile.TMP_MAX of them)
+        self.assertRefused(("update",) + self.src_args())
         self.assertUntouched()
 
     def test_temp_names_exhausted_is_bounded(self):
