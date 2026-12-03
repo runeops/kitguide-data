@@ -13,6 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 from _symlinks import needs_symlinks  # noqa: E402  (D-010: skip only where symlinks cannot be made)
+from _winperm import deny_read  # noqa: E402  (chmod on POSIX, an icacls deny ACE on Windows)
 from waypoint.addon_integrations import (
     DEFAULT_PLANNED, FORMAT, VERSION, build, dumps, is_retired, lines, load_doc,
     money, parse_char_key, pc_main, scrub, write,
@@ -317,16 +318,17 @@ class Inputs(unittest.TestCase):
         self.assertIn("duplicate_character_folder", [w["code"] for w in doc["warnings"]])
 
     def test_unreadable_account_file_is_a_warning(self):
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            self.skipTest("running as a user that can read mode-0 files")
         root = self.copy_tree("Questie.lua", "ForeverLevelingBiS.lua", chars=False)
         path = os.path.join(root, "SavedVariables", "ForeverLevelingBiS.lua")
-        os.chmod(path, 0)
-        unreadable = not os.access(path, os.R_OK)
+        # POSIX chmod 0; Windows a deny ACE (RD), where chmod cannot (and os.access ignores ACLs);
+        # asserts open() is refused. Restored before tearDown removes the tree.
+        restore = deny_read(self, path, posix_mode=0, posix_restore=0o644)
         try:
             doc = _build(root)
         finally:
-            os.chmod(path, 0o644)
-        if not unreadable:
-            self.skipTest("running as a user that can read mode-0 files")
+            restore()
         self.assertEqual(by_slug(doc)["testa-shaman"]["questie"]["status"], "ok")
         self.assertTrue(any("flb" in w["code"] or "unreadable" in w["code"] for w in doc["warnings"]))
 

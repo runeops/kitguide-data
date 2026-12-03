@@ -3,8 +3,11 @@
 Synthetic fixtures only (tests/fixtures/toc/, invented addon names); every variant that needs
 odd bytes (CRLF, BOM, CR, invalid UTF-8, NUL, oversize) or odd files (symlinks, FIFOs,
 unreadable entries) is built in a temp dir here. No network, never waypoint.db. Where Windows
-cannot build a case (control characters in names, chmod-style unreadability) it is simulated with a
-patch, or the test is skipped with the reason.
+cannot build a case (control characters in names) it is simulated with a patch, or the test is
+skipped with the reason. Unreadable files and unlistable folders are real on Windows too (an icacls
+deny ACE, tests/_winperm.deny_read), with the patched variants kept as *_simulated; a FIFO there is
+a symlink to a named pipe (tests/_symlinks.make_fifo), used only where the code under test follows
+the path (an lstat-based refusal sees a symlink, so those tests stay POSIX-only).
 """
 import contextlib
 import errno
@@ -31,7 +34,8 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 sys.path.insert(0, HERE)
 
-from _symlinks import require_symlinks  # noqa: E402  (D-010: skip only where symlinks cannot be made)
+from _symlinks import make_fifo, require_symlinks  # noqa: E402  (D-010: skip only where symlinks cannot be made)
+from _winperm import deny_read  # noqa: E402  (chmod on POSIX, an icacls deny ACE on Windows)
 from waypoint import schema_check  # noqa: E402
 from waypoint import toc_reader as tr  # noqa: E402
 from waypoint.lua_sv import FORBIDDEN_NAMES  # noqa: E402
@@ -789,10 +793,10 @@ class Selection(Base):
         self.assertRefused("addon", folder, says="differ only by case")
 
     def test_non_toc_entries_never_inspected(self):
-        if not hasattr(os, "mkfifo"):
-            self.skipTest("no FIFOs here")
         folder = self.addon("Foo", {"Foo.toc": "## Title: t\n"})
-        os.mkfifo(os.path.join(folder, "pipe.lua"))
+        pipe = os.path.join(folder, "pipe.lua")
+        make_fifo(self, pipe)  # POSIX: a FIFO; Windows: a symlink to a named pipe (tests/_symlinks)
+        self.assertTrue(stat.S_ISFIFO(os.stat(pipe).st_mode), "precondition: pipe.lua is a FIFO or named pipe")
         os.mkdir(os.path.join(folder, "Libs"))
         self.assertEqual(tr.read_addon_folder(folder)["status"], "ok")
 
@@ -941,13 +945,12 @@ class ReadTocFile(Base):
             self.assertEqual(self.assertOk("file", p)["addons"][0]["toc"]["file"], name)
             os.remove(p)
 
-    @unittest.skipIf(os.name == "nt", "chmod cannot make a file unreadable on Windows (see the simulated test)")
     def test_unreadable_refused(self):
         if IS_ROOT:
             self.skipTest("root reads everything")
         p = write(os.path.join(self.tmp, "A", "A.toc"), b"## Title: a\n")
-        os.chmod(p, 0)
-        self.addCleanup(os.chmod, p, 0o644)
+        # POSIX chmod 0; Windows a deny ACE (RD), where chmod cannot; asserts open() is refused
+        deny_read(self, p, posix_mode=0, posix_restore=0o644)
         self.assertRefused("file", p, says="cannot read")
         self.assertRefused("addon", os.path.dirname(p))
         self.assertRefused("scan", self.tmp)
@@ -1568,17 +1571,17 @@ class Refusals(Base):
         os.mkdir(os.path.join(self.tmp, "Z9999"))
         self.assertRefused("scan", self.tmp, says="limit 2000")
 
-    @unittest.skipIf(os.name == "nt", "chmod cannot make a directory unlistable on Windows (see the simulated test)")
     def test_unreadable_dirs(self):
         if IS_ROOT:
             self.skipTest("root lists everything")
         scan = os.path.join(self.tmp, "AddOns")
         folder = self.addon("Foo", {"Foo.toc": "## Title: t\n"}, parent=scan)
-        os.chmod(folder, 0)
+        # POSIX chmod 0; Windows a deny ACE (RD: list), where chmod cannot; asserts the listing is refused
+        restore = deny_read(self, folder, posix_mode=0, posix_restore=0o755)
         self.assertRefused("scan", scan, says="cannot be listed")
         self.assertRefused("addon", folder, says="cannot be listed")
-        os.chmod(folder, 0o755)
-        os.chmod(scan, 0)
+        restore()
+        deny_read(self, scan, posix_mode=0, posix_restore=0o755)
         self.assertRefused("scan", scan, says="cannot be listed")
 
     def test_unreadable_dirs_simulated(self):  # every OS, root included: the listing is denied

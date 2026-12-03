@@ -38,9 +38,22 @@ def _icacls(path, *args):
     subprocess.run(["icacls", os.fspath(path), *args], check=True, capture_output=True)
 
 
+def _restore_once(test, func, *args):
+    """Register func(*args) as a cleanup and return it as a restore the test may call
+    earlier; whichever runs first does it, the other does nothing."""
+    done = []
+
+    def restore():
+        if not done:
+            done.append(True)
+            func(*args)
+    test.addCleanup(restore)
+    return restore
+
+
 def _deny(test, path, rights):
     _icacls(path, "/deny", f"{EVERYONE}:({rights})")
-    test.addCleanup(_icacls, path, "/remove:d", EVERYONE)
+    return _restore_once(test, _icacls, path, "/remove:d", EVERYONE)
 
 
 def deny_read(test, path, posix_mode=0, posix_restore=stat.S_IRWXU):
@@ -49,34 +62,36 @@ def deny_read(test, path, posix_mode=0, posix_restore=stat.S_IRWXU):
     S_IXUSR keeps a directory searchable, as on Windows, where only listing is denied).
     Windows: deny Everyone RD (a file: read data; a directory: list), never the generic R
     (READ_CONTROL, SYNCHRONIZE): with R denied on a file, the cleanup's `icacls /remove:d`
-    exited 5 on the runner."""
+    exited 5 on the runner. Returns a restore the test may call to lift the denial before
+    it ends (the cleanup then does nothing)."""
     is_dir = os.path.isdir(path)
     if WINDOWS:
-        _deny(test, path, "RD")
+        restore = _deny(test, path, "RD")
     else:
         os.chmod(path, posix_mode)
-        test.addCleanup(os.chmod, path, posix_restore)
+        restore = _restore_once(test, os.chmod, path, posix_restore)
     with test.assertRaises(PermissionError, msg=f"precondition: {path} is still readable"):
         if is_dir:
             os.listdir(path)
         else:
             open(path, "rb").close()
+    return restore
 
 
 def deny_write(test, directory, posix_mode=stat.S_IRUSR | stat.S_IXUSR, posix_restore=stat.S_IRWXU):
     """No new file can be created in `directory` (it can still be listed and its files
     read). POSIX: os.chmod(directory, posix_mode) (r-x), restored by a cleanup. Windows:
     deny Everyone WD,AD (add file, add subdirectory) on the directory itself (not
-    inherited by the files in it)."""
+    inherited by the files in it). Returns a restore, as deny_read does."""
     if WINDOWS:
-        _deny(test, directory, "WD,AD")
+        restore = _deny(test, directory, "WD,AD")
     else:
         os.chmod(directory, posix_mode)
-        test.addCleanup(os.chmod, directory, posix_restore)
+        restore = _restore_once(test, os.chmod, directory, posix_restore)
     probe = os.path.join(directory, ".deny-write-probe")
     try:
         open(probe, "xb").close()
     except PermissionError:
-        return
+        return restore
     os.remove(probe)
     test.fail(f"precondition: a file could still be created in {directory}")
