@@ -108,10 +108,13 @@ class Probe(unittest.TestCase):
 
     def test_probe_leaves_nothing_behind(self):
         import tempfile
-        before = set(os.listdir(tempfile.gettempdir()))
+
+        def probes():  # only the probe's own temp dirs: the temp dir may be shared (CI runners)
+            return {n for n in os.listdir(tempfile.gettempdir()) if n.startswith("symlink-probe-")}
+        before = probes()
         _symlinks.can_symlink.cache_clear()
         _symlinks.can_symlink()
-        self.assertEqual(set(os.listdir(tempfile.gettempdir())), before)
+        self.assertEqual(probes(), before)
 
 
 class Skipping(unittest.TestCase):
