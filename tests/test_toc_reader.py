@@ -1,8 +1,10 @@
-"""KGD-C7a1 tests for waypoint/toc_reader.py (addon TOC reader, core facts) and scripts/toc_reader.py.
+"""KGD-C7a1/C7a2 tests for waypoint/toc_reader.py (addon TOC reader) and scripts/toc_reader.py.
 
 Synthetic fixtures only (tests/fixtures/toc/, invented addon names); every variant that needs
 odd bytes (CRLF, BOM, CR, invalid UTF-8, NUL, oversize) or odd files (symlinks, FIFOs,
-unreadable entries) is built in a temp dir here. No network, never waypoint.db.
+unreadable entries) is built in a temp dir here. No network, never waypoint.db. Where Windows
+cannot build a case (control characters in names, chmod-style unreadability) it is simulated with a
+patch, or the test is skipped with the reason.
 """
 import contextlib
 import errno
@@ -40,6 +42,7 @@ SCHEMA_SOURCE = "contract/v1/addon-toc.schema.json"
 BASE_DIGEST = "sha256:ee03e5e3ac8ab3917d199367c090dba410abbe3b1701df03d97e6c932ac98ecc"  # pinned at 8251624
 FIXED_MTIME = 1764504000  # every fixture file gets this mtime before the golden scan
 FIXED_MTIME_UTC = "2025-11-30T12:00:00Z"
+OLD_NS = FIXED_MTIME * 10 ** 9  # a directory mtime set before a change, so the change always moves it
 MIB = 1 << 20
 IDENTITY = {"X-Curse-Project-ID": "x_curse_project_id", "X-Wago-ID": "x_wago_id", "X-Website": "x_website",
             "X-GitHub": "x_github", "X-GitHub-Repo": "x_github_repo", "Website": "website", "URL": "url"}
@@ -135,9 +138,9 @@ class StatProxy:
 class EntryProxy:
     """An os.DirEntry whose stat() can fail or report other attributes."""
 
-    def __init__(self, real, exc=None, **over):
+    def __init__(self, real, exc=None, name=None, **over):
         self._real, self._exc, self._over = real, exc, over
-        self.name, self.path = real.name, real.path
+        self.name, self.path = name or real.name, real.path
 
     def stat(self, follow_symlinks=True):
         if self._exc is not None:
@@ -177,18 +180,116 @@ def scandir_patch(transform):
     return mock.patch("os.scandir", side_effect=fake)
 
 
-def lstat_nth(path, nth, **over):
-    """Patch os.lstat: the nth call (1-based) for `path` reports `over` (callables get the real value)."""
+def lstat_nth(path, nth, onward=False, **over):
+    """Patch os.lstat: the nth call (1-based) for `path`, and with onward every later one too, reports
+    `over` (callables get the real value)."""
     real, calls = os.lstat, []
 
     def fake(q, *a, **k):
         st = real(q, *a, **k)
         if os.fspath(q) == path:
             calls.append(q)
-            if len(calls) == nth:
+            if len(calls) == nth or (onward and len(calls) > nth):
                 return StatProxy(st, **{n: v(getattr(st, n)) if callable(v) else v for n, v in over.items()})
         return st
     return mock.patch("os.lstat", side_effect=fake)
+
+
+def listed_as(name, **over):
+    """Patch os.scandir: the listed entry `name` reports `over` from its stat() (callables get the real value)."""
+    def transform(path, entries):
+        out = []
+        for e in entries:
+            if e.name == name:
+                st = e.stat(follow_symlinks=False)
+                e = EntryProxy(e, **{n: v(getattr(st, n)) if callable(v) else v for n, v in over.items()})
+            out.append(e)
+        return FakeScandir(out)
+    return scandir_patch(transform)
+
+
+def denied(name, target):
+    """Patch os.<name> (scandir or open): `target` raises PermissionError, as an unreadable entry would."""
+    real = getattr(os, name)
+
+    def fake(q=".", *a, **k):
+        if os.fspath(q) == target:
+            raise PermissionError(errno.EACCES, "Permission denied")
+        return real(q, *a, **k)
+    return mock.patch(f"os.{name}", side_effect=fake)
+
+
+@contextlib.contextmanager
+def odd_dir(path):
+    """Directory `path`, made for real where the OS allows its name. Windows refuses a name with a
+    control character below 0x20 (WinError 123): there a stand-in directory is made, and os.lstat of
+    `path` and the parent's listing report it under `path`'s name, so the reader's own name rule is
+    still what refuses it. Yields the directory that really holds the files."""
+    try:
+        os.makedirs(path)
+    except OSError:
+        if os.name != "nt":
+            raise
+    else:
+        yield path
+        return
+    parent, name = os.path.split(path)
+    stand_in = os.path.join(parent, "StandIn")
+    os.makedirs(stand_in)
+    real_lstat = os.lstat
+    rename = lambda p, es: FakeScandir([EntryProxy(e, name=name) if e.name == "StandIn" else e for e in es])
+    with mock.patch("os.lstat", side_effect=lambda q, *a, **k: real_lstat(stand_in if os.fspath(q) == path else q,
+                                                                           *a, **k)), scandir_patch(rename):
+        yield stand_in
+
+
+def after_listing(target, action):
+    """Patch tr._list_dir: right after directory `target` is listed, action() runs (a change made
+    between the reader's first look at the directory and its recheck)."""
+    real = tr._list_dir
+
+    def fake(path, what):
+        entries = real(path, what)
+        if os.fspath(path) == target:
+            action()
+        return entries
+    return mock.patch.object(tr, "_list_dir", side_effect=fake)
+
+
+def before_nth_lstat(path, nth, action):
+    """Patch os.lstat: action() runs right before the nth lstat (1-based) of `path`."""
+    real, calls = os.lstat, []
+
+    def fake(q, *a, **k):
+        if os.fspath(q) == path:
+            calls.append(q)
+            if len(calls) == nth:
+                action()
+        return real(q, *a, **k)
+    return mock.patch("os.lstat", side_effect=fake)
+
+
+CHANGES = ("add", "remove", "rename", "mtime", "replaced", "symlink")
+
+
+def change_dir(kind, d):
+    """Change directory d (which holds a.txt) the way `kind` says."""
+    if kind == "add":
+        write(os.path.join(d, "new.txt"), b"x")
+    elif kind == "remove":
+        os.remove(os.path.join(d, "a.txt"))
+    elif kind == "rename":
+        os.rename(os.path.join(d, "a.txt"), os.path.join(d, "b.txt"))
+    elif kind == "mtime":
+        os.utime(d, ns=(OLD_NS + 10 ** 9, OLD_NS + 10 ** 9))
+    elif kind == "replaced":  # another directory, same name, entries and mtime: only the identity differs
+        st = os.lstat(d)
+        os.rename(d, d + "-old")
+        shutil.copytree(d + "-old", d)
+        os.utime(d, ns=(st.st_atime_ns, st.st_mtime_ns))
+    elif kind == "symlink":
+        os.rename(d, d + "-old")
+        os.symlink(d + "-old", d, target_is_directory=True)
 
 
 class Base(unittest.TestCase):
@@ -826,6 +927,7 @@ class ReadTocFile(Base):
             self.assertEqual(self.assertOk("file", p)["addons"][0]["toc"]["file"], name)
             os.remove(p)
 
+    @unittest.skipIf(os.name == "nt", "chmod cannot make a file unreadable on Windows (see the simulated test)")
     def test_unreadable_refused(self):
         if IS_ROOT:
             self.skipTest("root reads everything")
@@ -835,6 +937,13 @@ class ReadTocFile(Base):
         self.assertRefused("file", p, says="cannot read")
         self.assertRefused("addon", os.path.dirname(p))
         self.assertRefused("scan", self.tmp)
+
+    def test_unreadable_refused_simulated(self):  # every OS, root included: the open is denied
+        p = write(os.path.join(self.tmp, "A", "A.toc"), b"## Title: a\n")
+        with denied("open", p):
+            self.assertRefused("file", p, says="A.toc: cannot read: Permission denied")
+            self.assertRefused("addon", os.path.dirname(p), says="A.toc: cannot read: Permission denied")
+            self.assertRefused("scan", self.tmp, says="A.toc: cannot read: Permission denied")
 
     def test_bad_bytes_refused_in_every_mode(self):
         for i, data in enumerate((b"## Title: \xff\n", b"## Title: a\x00\n")):
@@ -881,9 +990,10 @@ class HolderFolder(Base):
                     self.assertRefused("file", arg, says="reparse")
 
     def test_folder_name_rule_applies_in_file_mode(self):
-        for name in ("Bad\nName", "Del\x7fName", "Sep\u2028Name", "C1\x85Name", "Foo..Bar"):
-            with self.subTest(name=name):
-                p = write(os.path.join(self.tmp, name, "A.toc"), b"## Title: t\n")
+        for i, name in enumerate(("Bad\nName", "Del\x7fName", "Sep\u2028Name", "C1\x85Name", "Foo..Bar")):
+            with self.subTest(name=name), odd_dir(os.path.join(self.tmp, str(i), name)) as real:
+                write(os.path.join(real, "A.toc"), b"## Title: t\n")
+                p = os.path.join(self.tmp, str(i), name, "A.toc")
                 opened, patch = open_spy()
                 with patch:
                     with self.assertRaisesRegex(tr.TocError, "the folder holding A.toc: its name"):
@@ -979,6 +1089,128 @@ class ChangeDuringRead(Base):
         self.assertEqual(tr.read_file_record(self.path)["toc"]["mtime_utc"], FIXED_MTIME_UTC)
 
 
+class DirectoryChange(Base):
+    """(C7a2) An addon folder, the scan directory or (file mode) the folder holding the TOC whose
+    identity or mtime changed between the first check and the end of its listing and reads, or that
+    became a link, refuses. Each case changes a real directory at that point."""
+
+    def setUp(self):
+        super().setUp()
+        probe = os.path.join(self.tmp, "probe")
+        try:
+            os.symlink(self.tmp, probe, target_is_directory=True)
+            os.remove(probe) if os.name != "nt" else os.rmdir(probe)
+            self.links = True
+        except (OSError, NotImplementedError, AttributeError):
+            self.links = False
+
+    def make(self, folder, files):
+        """parent/folder (a fresh parent) holding files and a.txt, its mtime set back to OLD_NS."""
+        d = self.addon(folder, {**files, "a.txt": "x"}, parent=tempfile.mkdtemp(dir=self.tmp))
+        os.utime(d, ns=(OLD_NS, OLD_NS))
+        return d
+
+    def cases(self):
+        return [k for k in CHANGES if k != "symlink" or self.links]
+
+    def test_addon_folder(self):
+        for files in ({}, {"Foo.toc": "## Title: t\n"}):
+            folder = self.make("Foo", files)
+            with after_listing(folder, lambda: None):
+                self.assertOk("addon", folder)
+            for kind in self.cases():
+                with self.subTest(kind=kind, toc=bool(files)):
+                    folder = self.make("Foo", files)
+                    with after_listing(folder, lambda: change_dir(kind, folder)):
+                        err = self.assertRefused("addon", folder)
+                    self.assertRegex(err, "changed while it was being read" if kind != "symlink" or not files
+                                     else "changed while it was being read|symlink")
+        folder = self.make("Foo", {})
+        with after_listing(folder, lambda: change_dir("add", folder)):
+            with self.assertRaisesRegex(tr.TocError, "addon folder Foo: changed while it was being read"):
+                tr.read_addon_folder(folder)
+
+    def test_scan_dir(self):
+        scan = self.make("AddOns", {})
+        self.addon("Foo", {"Foo.toc": "## Title: t\n"}, parent=scan)
+        os.utime(scan, ns=(OLD_NS, OLD_NS))
+        with after_listing(scan, lambda: None):
+            self.assertEqual(self.assertOk("scan", scan)["skipped_entries"], 1)
+        for kind in self.cases():
+            with self.subTest(kind=kind):
+                scan = self.make("AddOns", {})
+                self.addon("Foo", {"Foo.toc": "## Title: t\n"}, parent=scan)
+                os.utime(scan, ns=(OLD_NS, OLD_NS))
+                with after_listing(scan, lambda: change_dir(kind, scan)):
+                    err = self.assertRefused("scan", scan, says="changed while it was being read")
+                if kind not in ("replaced",):  # a replaced scan dir is caught at its first copied folder
+                    self.assertIn("scan directory: changed while it was being read", err)
+
+    def test_folder_holding_the_toc_in_file_mode(self):
+        for kind in self.cases():
+            with self.subTest(kind=kind):
+                holder = self.make("Foo", {"Foo.toc": "## Title: t\n"})
+                toc = os.path.join(holder, "Foo.toc")
+                with before_nth_lstat(toc, 2, lambda: change_dir(kind, holder)):  # after the read
+                    self.assertRefused("file", toc, says="changed while it was being read")
+        holder = self.make("Foo", {"Foo.toc": "## Title: t\n"})
+        with before_nth_lstat(holder, 2, lambda: change_dir("add", holder)):  # the holder's recheck
+            with self.assertRaisesRegex(tr.TocError, "the folder holding Foo.toc: changed while it was being read"):
+                tr.read_file_record(os.path.join(holder, "Foo.toc"))
+
+    def test_identity_compared_where_the_platform_has_it(self):
+        """Every lstat of the directory after its first reports another inode, device or mtime, or a
+        reparse point: refused. An inode of 0 (a platform without one) is not compared."""
+        folder = self.addon("Foo", {"Foo.toc": "## Title: t\n"})
+        modes = {"addon": (folder, folder), "file": (os.path.join(folder, "Foo.toc"), folder), "scan": (self.tmp, self.tmp)}
+        for over, says in (({"st_ino": lambda v: v + 1}, "changed while it was being read"),
+                           ({"st_dev": lambda v: v + 1}, "changed while it was being read"),
+                           ({"st_mtime_ns": lambda v: v + 1}, "changed while it was being read"),
+                           ({"st_file_attributes": 0x400}, ""), ({"st_ino": 0}, None)):
+            for mode, (arg, directory) in modes.items():
+                with self.subTest(over=sorted(over), mode=mode), lstat_nth(directory, 2, onward=True, **over):
+                    if says is None:
+                        self.assertOk(mode, arg)
+                    else:
+                        self.assertRefused(mode, arg, says=says)
+
+
+class ListingIdentity(Base):
+    """(C7a2) The identity a listing reported for an entry (an addon folder in a scan, a candidate TOC
+    in a folder) must equal the later lstat's; a device or inode of 0 on either side is not compared."""
+
+    def setUp(self):
+        super().setUp()
+        self.folder = self.addon("Foo", {"Foo.toc": "## Title: t\n"})
+        self.toc = os.path.join(self.folder, "Foo.toc")
+
+    def test_listed_identity_differs(self):
+        for over in ({"st_ino": lambda v: v + 1}, {"st_dev": lambda v: v + 1}):
+            with self.subTest(over=sorted(over)):
+                with listed_as("Foo", **over):
+                    self.assertRefused("scan", self.tmp, says="addon folder Foo: changed while it was being read")
+                with listed_as("Foo.toc", **over):
+                    self.assertRefused("addon", self.folder, says="Foo.toc: changed while it was being read")
+                    self.assertRefused("scan", self.tmp, says="Foo.toc: changed while it was being read")
+
+    def test_later_lstat_differs(self):
+        with lstat_nth(self.folder, 1, st_ino=lambda v: v + 1):
+            self.assertRefused("scan", self.tmp, says="addon folder Foo: changed while it was being read")
+
+    def test_zero_is_not_compared(self):
+        """Windows DirEntry.stat() reports st_ino and st_dev 0; a platform may report 0 everywhere."""
+        want = self.assertOk("scan", self.tmp)
+        for over in ({"st_ino": 0}, {"st_ino": 0, "st_dev": 0}):
+            for name in ("Foo", "Foo.toc"):
+                with self.subTest(over=sorted(over), name=name), listed_as(name, **over):
+                    self.assertEqual(self.assertOk("scan", self.tmp), want)
+        with listed_as("Foo", st_ino=0), lstat_nth(self.folder, 1, onward=True, st_ino=0):  # 0 on both sides
+            self.assertEqual(self.assertOk("scan", self.tmp), want)
+        with listed_as("Foo.toc", st_ino=0), lstat_nth(self.toc, 1, onward=True, st_ino=0):
+            self.assertEqual(self.assertOk("scan", self.tmp), want)
+            self.assertEqual(self.assertOk("file", self.toc)["addons"][0]["toc"]["file"], "Foo.toc")
+
+
 # ---------------------------------------------------------------------- modes and output
 
 class Modes(Base):
@@ -1039,6 +1271,22 @@ class Modes(Base):
         with open(SCRIPT, encoding="utf-8") as fh:
             source = fh.read()
         self.assertLess(source.index("sys.dont_write_bytecode = True"), source.index("from waypoint"))
+
+    def test_fresh_checkout_gets_no_pycache(self):
+        """(C7a2) Run without -B from a fresh copy of the checkout: no __pycache__ anywhere."""
+        root = os.path.join(self.tmp, "repo")
+        shutil.copytree(os.path.join(ROOT, "waypoint"), os.path.join(root, "waypoint"),
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(os.path.join(ROOT, "contract"), os.path.join(root, "contract"))
+        os.makedirs(os.path.join(root, "scripts"))
+        script = shutil.copy2(SCRIPT, os.path.join(root, "scripts"))
+        folder = self.addon("Foo", {"Foo.toc": "## Title: t\n"})
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX")}
+        for argv, want in ((["bogus"], 2), (["addon", folder], 0)):
+            proc = subprocess.run([sys.executable, script, *argv], capture_output=True, env=env)
+            self.assertEqual(proc.returncode, want, proc.stderr)
+        caches = [os.path.relpath(d, root) for d, dirs, _ in os.walk(root) if "__pycache__" in dirs]
+        self.assertEqual(caches, [])
 
 
 class Golden(Base):
@@ -1214,11 +1462,10 @@ class Refusals(Base):
         if os.sep == "/":
             bad.append("Back\\Slash")
         for i, name in enumerate(bad):
-            with self.subTest(name=name):
-                scan = os.path.join(self.tmp, f"scan-{i}")
-                os.makedirs(os.path.join(scan, name))
-                self.assertRefused("scan", scan)
-                self.assertRefused("addon", os.path.join(scan, name))
+            scan = os.path.join(self.tmp, f"scan-{i}")
+            with self.subTest(name=name), odd_dir(os.path.join(scan, name)):
+                self.assertRefused("scan", scan, says="the name")
+                self.assertRefused("addon", os.path.join(scan, name), says="the name")
 
     def test_name_problem(self):
         for name in ("", ".", "..", "a/b", "a\\b", "x..y", "a\x00b", "a\nb", "\udcff", "a\x9fb", "a\u2029"):
@@ -1240,6 +1487,7 @@ class Refusals(Base):
         os.mkdir(os.path.join(self.tmp, "Z9999"))
         self.assertRefused("scan", self.tmp, says="limit 2000")
 
+    @unittest.skipIf(os.name == "nt", "chmod cannot make a directory unlistable on Windows (see the simulated test)")
     def test_unreadable_dirs(self):
         if IS_ROOT:
             self.skipTest("root lists everything")
@@ -1251,6 +1499,15 @@ class Refusals(Base):
         os.chmod(folder, 0o755)
         os.chmod(scan, 0)
         self.assertRefused("scan", scan, says="cannot be listed")
+
+    def test_unreadable_dirs_simulated(self):  # every OS, root included: the listing is denied
+        scan = os.path.join(self.tmp, "AddOns")
+        folder = self.addon("Foo", {"Foo.toc": "## Title: t\n"}, parent=scan)
+        with denied("scandir", folder):
+            self.assertRefused("scan", scan, says="Foo: cannot be listed: Permission denied")
+            self.assertRefused("addon", folder, says="Foo: cannot be listed: Permission denied")
+        with denied("scandir", scan):
+            self.assertRefused("scan", scan, says="scan directory: cannot be listed: Permission denied")
 
     def test_mid_listing_error(self):
         for i in range(3):
@@ -1272,15 +1529,15 @@ class Refusals(Base):
     def test_all_problems_collected(self):
         good = self.addon("Good", {"Good.toc": "## Title: t\n"})
         self.addon("BadBytes", {"BadBytes.toc": b"\xff"})
-        self.addon("Nul", {"Nul.toc": b"a\x00"})
-        os.mkdir(os.path.join(self.tmp, "Bad\nName"))
-        with self.assertRaises(tr.TocError) as ctx:
-            tr.scan_addons_dir(self.tmp)
+        self.addon("NulByte", {"NulByte.toc": b"a\x00"})  # not "Nul": a reserved device name on Windows
+        with odd_dir(os.path.join(self.tmp, "Bad\nName")):
+            with self.assertRaises(tr.TocError) as ctx:
+                tr.scan_addons_dir(self.tmp)
+            err = self.assertRefused("scan", self.tmp)
         text = "\n".join(ctx.exception.problems)
-        for needle in ("BadBytes", "Nul", "Bad\\nName"):
+        for needle in ("BadBytes", "NulByte", "Bad\\nName"):
             self.assertIn(needle, text)
         self.assertNotIn("Good", text)
-        err = self.assertRefused("scan", self.tmp)
         self.assertIn("BadBytes", err)
         self.assertTrue(os.path.isdir(good))
 
@@ -1538,6 +1795,83 @@ class StdoutOnlyTheDocument(Base):
             self.assertNotIn("print(", fh.read())
 
 
+class CliShutdownFlush(Base):
+    """(C7a2) cli(): a stdout or stderr flush that fails at interpreter shutdown never turns exit 2 into
+    120, never hides a stdout failure behind exit 0, and never writes the document a second time."""
+
+    class FailingFlush:
+        def __init__(self, fd):
+            self.fd = fd
+
+        def fileno(self):
+            if self.fd is None:
+                raise io.UnsupportedOperation("fileno")
+            return self.fd
+
+        def write(self, s):
+            return len(s)
+
+        def flush(self):
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    def test_failed_flush_in_process(self):
+        sink = os.path.join(self.tmp, "sink")
+        for failing in ("stdout", "stderr"):
+            for decided in (0, 2):
+                with self.subTest(failing=failing, decided=decided):
+                    fd = os.open(sink, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+                    try:
+                        streams = {"stdout": io.StringIO(), "stderr": io.StringIO()}
+                        streams[failing] = self.FailingFlush(fd)
+                        with mock.patch.object(tr, "main", return_value=decided), \
+                                mock.patch.object(sys, "stdout", streams["stdout"]), \
+                                mock.patch.object(sys, "stderr", streams["stderr"]):
+                            code = tr.cli()
+                        os.write(fd, b"late")  # the descriptor now points at os.devnull, not the sink
+                    finally:
+                        os.close(fd)
+                    self.assertEqual(code, 2 if failing == "stdout" else decided)
+                    self.assertEqual(os.path.getsize(sink), 0)
+                    if failing == "stdout" and decided == 0:
+                        self.assertIn("REFUSED (exit 2): cannot write to stdout", streams["stderr"].getvalue())
+        for decided in (0, 2):  # no descriptor to redirect: still no crash
+            with mock.patch.object(tr, "main", return_value=decided), \
+                    mock.patch.object(sys, "stdout", self.FailingFlush(None)), mock.patch.object(sys, "stderr", None):
+                self.assertEqual(tr.cli(), 2)
+
+    def script(self, argv, stdout, stderr):
+        return subprocess.run([sys.executable, "-B", SCRIPT, *argv], stdout=stdout, stderr=stderr).returncode
+
+    @unittest.skipUnless(os.path.exists("/dev/full"), "needs /dev/full (every write fails with ENOSPC)")
+    def test_full_device_in_a_real_process(self):
+        folder = self.addon("Foo", {"Foo.toc": "## Title: t\n"})
+        want = run("addon", folder)[1].encode()
+        out_path = os.path.join(self.tmp, "out.json")
+        with open("/dev/full", "wb") as full:
+            self.assertEqual(self.script(["bogus"], subprocess.DEVNULL, full), 2)  # was 120
+            self.assertEqual(self.script(["addon", folder], full, subprocess.DEVNULL), 2)
+            self.assertEqual(self.script(["addon", folder], full, full), 2)
+            with open(out_path, "wb") as out:
+                self.assertEqual(self.script(["addon", folder], out, full), 0)
+        with open(out_path, "rb") as fh:
+            self.assertEqual(fh.read(), want, "the document once, whole")
+
+    @unittest.skipUnless(os.name == "posix" and os.path.exists("/dev/full"),
+                         "a pipe without a reader (EPIPE) and /dev/full are POSIX")
+    def test_closed_pipe_in_a_real_process(self):
+        folder = self.addon("Foo", {"Foo.toc": "## Title: t\n"})
+        r, w = os.pipe()
+        os.close(r)
+        try:
+            with open("/dev/full", "wb") as full:
+                for argv in (["addon", folder], ["bogus"]):
+                    for stderr in (subprocess.DEVNULL, full):
+                        with self.subTest(argv=argv[0], stderr=stderr):
+                            self.assertEqual(self.script(argv, w, stderr), 2)
+        finally:
+            os.close(w)
+
+
 # ---------------------------------------------------------------------- contract, schema, docs
 
 def schema_nodes(node, path="$"):
@@ -1687,6 +2021,15 @@ class Docs(unittest.TestCase):
             text = fh.read()
         self.assertIn("[GUESS]", text)
         self.assertIn("never mapped", text)
+
+    def test_c7a2_limits_replaced_by_what_is_verified(self):
+        with open(os.path.join(ROOT, "docs", "toc-reader.md"), encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertLessEqual(len(text.splitlines()), 150)
+        self.assertNotIn("Deferred to C7a2", text)
+        for needle in ("changed while it was being read", "os.devnull", "__pycache__", "windows-latest",
+                       "OneDrive"):
+            self.assertIn(needle, text)
 
     def test_fixtures_have_no_paths_or_ids(self):
         pattern = re.compile(r"\b[A-Za-z]:[\\/]|/home/|/workspace|/Users/|\\Users\\|WTF[\\/]Account", re.I)
