@@ -11,7 +11,9 @@ that creates the same condition (make_fifo, device_symlink, hold_unreadable)."""
 import contextlib
 import io
 import json
+import ntpath
 import os
+import posixpath
 import shutil
 import stat
 import subprocess
@@ -67,10 +69,21 @@ def without_os(*names):
 
 
 def device_symlink(path):
-    """A symlink to the null character device: /dev/null on POSIX, \\\\.\\NUL on Windows
-    (os.devnull is the bare name "nul" there, which a symlink resolves next to itself,
-    not to the device)."""
+    """POSIX: a symlink to the null character device /dev/null. Windows cannot make a
+    symlink to a device (measured on the runner: a symlink to \\\\.\\NUL, \\\\?\\GLOBALROOT\\Device\\Null
+    or \\??\\NUL is a reparse point that os.stat and open refuse, OSError 22 / WinError 4392),
+    so there it is what that attempt really leaves: a present but unopenable symlink. The
+    device itself is read in Portability.test_read_text_refuses_a_character_device."""
     os.symlink("\\\\.\\NUL" if WINDOWS else os.devnull, path)
+
+
+def stat_fails(path):
+    """True if os.stat (which follows links) cannot open what is at path."""
+    try:
+        os.stat(path)
+    except OSError:
+        return True
+    return False
 
 
 def make_fifo(test, path):
@@ -1505,11 +1518,13 @@ class InputHardening(GuardTestCase):
         makers = {"dangling symlink": lambda p: os.symlink(os.path.join(self.tmp, "nowhere"), p),
                   "directory": os.mkdir, "fifo": lambda p: make_fifo(self, p),
                   "symlink to a device": device_symlink}
-        # The condition really exists (on Windows too: a named pipe is S_IFIFO, NUL S_IFCHR).
+        # The condition really exists (on Windows too: a named pipe is S_IFIFO; a symlink to a
+        # device cannot be made there, see device_symlink: present but unopenable instead).
         is_condition = {"dangling symlink": lambda p: os.path.lexists(p) and not os.path.exists(p),
                         "directory": lambda p: stat.S_ISDIR(os.stat(p).st_mode),
                         "fifo": lambda p: stat.S_ISFIFO(os.stat(p).st_mode),
-                        "symlink to a device": lambda p: os.path.islink(p) and stat.S_ISCHR(os.stat(p).st_mode)}
+                        "symlink to a device": (lambda p: os.path.lexists(p) and stat_fails(p)) if WINDOWS else
+                        (lambda p: os.path.islink(p) and stat.S_ISCHR(os.stat(p).st_mode))}
         for how, make in makers.items():
             for name, code in self.CODES.items():
                 with self.subTest(how=how, name=name):
@@ -1756,6 +1771,105 @@ class Portability(GuardTestCase):
                 payload = json.loads(proc.stdout)
                 self.assertEqual(payload["verdict"], verdict, payload["refusals"])
                 self.assertEqual("SLICE_DIR_IN_REPO" in codes(payload), verdict == "refused")
+
+    def test_read_text_refuses_a_character_device(self):
+        """The null device itself (/dev/null; NUL on Windows): it is there and opens, but it is
+        not a regular file, so it is refused like a FIFO, with or without the POSIX flags."""
+        self.assertTrue(os.path.lexists(os.devnull))
+        self.assertTrue(stat.S_ISCHR(os.stat(os.devnull).st_mode))
+        for names in ((), ("O_NONBLOCK", "O_CLOEXEC")):
+            with self.subTest(without=names), without_os(*names), \
+                    self.assertRaisesRegex(ValueError, "exists but is unreadable"):
+                sg.read_text(os.devnull)
+
+    def test_git_output_is_decoded_like_file_names(self):
+        """git prints paths as bytes. They are decoded like os.listdir decodes names: UTF-8 on
+        Windows (git prints UTF-8 there); on POSIX the file system encoding with
+        surrogateescape, so bytes that are not UTF-8 never raise and still name the same path
+        (os.fsencode gives the bytes back). Review 1 finding 1."""
+        raw = "C:/Users/dépôt/repo\n".encode("utf-8") if WINDOWS else b"/tmp/d\xe9p\xf4t/repo\n"
+        done = subprocess.CompletedProcess(["git"], 0, stdout=raw, stderr=b"")
+        with mock.patch.object(sg.subprocess, "run", return_value=done):
+            rc, out = sg.git(self.f.repo, "rev-parse", "--show-toplevel")
+        self.assertEqual((rc, out), (0, os.fsdecode(raw.strip())))
+        self.assertEqual(os.fsencode(out), raw.strip())
+
+    def test_repo_path_that_is_not_utf8(self):
+        """POSIX: a repo path whose bytes are not UTF-8 (made under a Latin-1 locale, say) is a
+        path like any other: a slice dir inside it is SLICE_DIR_IN_REPO, one outside is ok, and
+        the guard never crashes on git's output. Windows names are UTF-16 and cannot hold such
+        bytes; there the closest real name is used (non-ASCII, which git prints as UTF-8)."""
+        f = Fixture(os.path.join(self.tmp, "dépôt" if WINDOWS else os.fsdecode(b"d\xe9p\xf4t")))
+        inside = os.path.join(f.repo, "slices", "T-1")
+        shutil.copytree(f.dir, inside)
+        for slice_dir, verdict in ((inside, "refused"), (f.dir, "ok")):
+            with self.subTest(slice_dir=slice_dir):
+                code, payload = f.run(phase="write", slice_dir=slice_dir, command="state")
+                self.assertEqual(payload["verdict"], verdict, payload["refusals"])
+                self.assertEqual("SLICE_DIR_IN_REPO" in codes(payload), verdict == "refused")
+
+    def test_dangling_link_spelled_differently_is_still_in_the_repo(self):
+        """Windows (run 47196392627): realpath of a dangling symlink keeps the 8.3 short name of
+        the temp dir (C:\\Users\\RUNNER~1\\...), realpath of the existing repo expands it
+        (C:\\Users\\runneradmin\\...), so a dangling link into the worktree was not seen as
+        inside it and was read as absent: the guard failed open. Simulated on every platform:
+        realpath spells a path that does not exist through another name (a symlink) of the
+        same directory. The link must still be INPUT_SYMLINK_IN_REPO."""
+        real_realpath = os.path.realpath
+        for name, code in (("packet.md", "NO_PACKET"), ("record.json", "RECORD_UNREADABLE")):
+            with self.subTest(name=name):
+                self.setUp()
+                real_tmp, real_repo = real_realpath(self.tmp), real_realpath(self.f.repo)
+                short = os.path.join(self.tmp, "short")  # another name of the temp dir
+                os.symlink(real_tmp, short, target_is_directory=True)
+
+                def short_for_missing(path, *args, **kwargs):
+                    out = real_realpath(path, *args, **kwargs)
+                    if not os.path.exists(out) and out.startswith(real_tmp + os.sep):
+                        out = short + out[len(real_tmp):]
+                    return out
+
+                link = os.path.join(self.f.dir, name)
+                os.remove(link)
+                os.symlink(os.path.join(self.f.repo, "planted-" + name), link)
+                with mock.patch.object(os.path, "realpath", short_for_missing):
+                    # the condition exists: the link's realpath is not spelled under the repo's
+                    self.assertFalse(os.path.realpath(link).startswith(real_repo + os.sep))
+                    exit_code, payload = self.f.run(phase="write")
+                self.assertIn("INPUT_SYMLINK_IN_REPO", codes(payload))
+                self.assertIn(code, codes(payload))  # still unreadable, never absent
+                self.assertEqual(exit_code, 2)
+                self.assertFalse(os.path.exists(os.path.join(self.f.dir, "guard-state.json")))
+
+    def test_real_path_resolves_the_part_that_exists(self):
+        """real_path: the deepest existing ancestor through realpath, the missing rest appended.
+        On POSIX that is exactly os.path.realpath; on every platform the result is inside the
+        realpath of the directory it is under, however the input was spelled."""
+        real_tmp = sg.real_path(self.tmp)
+        dangling = os.path.join(self.tmp, "dangling")
+        os.symlink(os.path.join(self.f.repo, "nowhere", "deeper.md"), dangling)
+        loop = os.path.join(self.tmp, "loop")
+        os.symlink(loop, loop)
+        for path in (self.f.repo, os.path.join(self.f.dir, "packet.md"), dangling, loop,
+                     os.path.join(self.tmp, "missing", "a", "b.md"), os.path.join(self.f.repo, ".", "x", "..", "y")):
+            with self.subTest(path=path):
+                self.assertTrue(sg.is_within(sg.real_path(path), real_tmp))
+                if not WINDOWS:
+                    self.assertEqual(sg.real_path(path), os.path.realpath(path))
+        self.assertTrue(sg.is_within(sg.real_path(dangling), sg.real_path(self.f.repo)))
+
+    def test_is_within_compares_as_the_platform_does(self):
+        """Windows paths are compared case-insensitively and with either separator
+        (os.path.normcase); POSIX paths exactly, as before."""
+        with mock.patch.object(os, "path", ntpath), mock.patch.object(os, "sep", "\\"):
+            self.assertTrue(sg.is_within(r"C:\Users\RunnerAdmin\T\repo\x.md", r"c:\users\runneradmin\t\repo"))
+            self.assertTrue(sg.is_within("C:/Users/a/repo", "C:\\Users\\a\\Repo\\"))
+            self.assertFalse(sg.is_within(r"C:\Users\a\repo2\x.md", r"C:\Users\a\repo"))
+        with mock.patch.object(os, "path", posixpath), mock.patch.object(os, "sep", "/"):
+            self.assertTrue(sg.is_within("/t/repo/x.md", "/t/repo"))
+            self.assertTrue(sg.is_within("/t/repo", "/t/repo/"))
+            self.assertFalse(sg.is_within("/t/Repo/x.md", "/t/repo"))
+            self.assertFalse(sg.is_within("/t/repo2/x.md", "/t/repo"))
 
     def test_rmtree_removes_read_only_files(self):
         """Test cleanup: git's read-only .git/objects files (and any read-only file) go, on

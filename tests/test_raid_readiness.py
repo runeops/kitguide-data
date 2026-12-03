@@ -8,6 +8,7 @@ import io
 import json
 import os
 import sqlite3
+import sys
 import tempfile
 import unittest
 
@@ -16,6 +17,8 @@ from waypoint import raid_readiness as rr
 from waypoint.schema_check import errors_for, load_schema
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from _winperm import deny_read  # noqa: E402  (chmod 0 on POSIX, a deny ACE on Windows)
 ROOT = os.path.dirname(HERE)
 FIX = os.path.join(HERE, "fixtures", "raid_readiness")
 LIST_NEW = os.path.join(FIX, "addons-installed-2026-11-26.txt")
@@ -668,8 +671,7 @@ class PaceReview(Base):
 
     @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads any folder")
     def test_unreadable_history_folder_exits_2(self):
-        os.chmod(self.hist, 0)
-        self.addCleanup(os.chmod, self.hist, 0o755)
+        deny_read(self, self.hist, 0, 0o755)
         with self.assertRaises(rr.RaidReadinessError):
             self.build()
 
