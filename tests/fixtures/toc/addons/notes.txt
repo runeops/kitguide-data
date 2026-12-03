@@ -1,0 +1,1 @@
+A plain file next to the addon folders: counted in skipped_entries, never read.

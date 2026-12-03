@@ -1,0 +1,26 @@
+## Interface: 11507
+## Interface-Vanilla: 11508, 11509
+## Title: |cff33ff99Example|r Bars |TInterface\Icons\Example:16|t||Pro
+## Title-deDE: Beispielleisten
+## Notes: Action bars für Tests
+## Author: Example Author
+## Version: 2.4.1
+## Dependencies: ExampleLib, ExampleCore
+## RequiredDeps: ExampleCore, ExampleExtra
+## OptionalDeps: ExampleSkins,, ExampleFonts
+## SavedVariables: ExampleBarsDB
+## SavedVariablesPerCharacter: ExampleBarsCharDB, ExampleBarsLayout
+## LoadOnDemand: 0
+## AllowLoadGameType: Mainline, standard
+## X-Website: https://example.invalid/bars
+## X-Curse-Project-ID: example-curse-id
+## x-wago-id: example-wago-id
+## X-Category: Action Bars
+## IconTexture: Interface\Icons\Example
+
+# Files
+Libs\ExampleLib.lua
+Core.lua
+
+Bars.lua
+## DefaultState: enabled

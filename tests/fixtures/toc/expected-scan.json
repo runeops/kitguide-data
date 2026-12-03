@@ -1,0 +1,337 @@
+{
+  "addons": [
+    {
+      "fields": {
+        "allow_load_game_type": [],
+        "author": null,
+        "exclude_load_game_type": [],
+        "interface": null,
+        "interface_by_flavor": {},
+        "load_on_demand": null,
+        "notes": "",
+        "optional_deps": [],
+        "required_deps": [],
+        "saved_variables": [],
+        "saved_variables_per_character": [],
+        "title": "alpha panel",
+        "url": null,
+        "version": null,
+        "website": null,
+        "x_curse_project_id": null,
+        "x_github": null,
+        "x_github_repo": null,
+        "x_wago_id": null,
+        "x_website": null
+      },
+      "folder": "alphaPanel",
+      "issues": [],
+      "status": "ok",
+      "toc": {
+        "candidates": [
+          "alphaPanel.toc"
+        ],
+        "file": "alphaPanel.toc",
+        "mtime_utc": "2025-11-30T12:00:00Z",
+        "selected_by": "plain",
+        "sha256": "ab5bf1071035b96bf109130195123e8e062394b242af4e033b2d8e2d106e5cfc",
+        "size_bytes": 42
+      }
+    },
+    {
+      "fields": {
+        "allow_load_game_type": [
+          "mainline",
+          "standard"
+        ],
+        "author": "Example Author",
+        "exclude_load_game_type": [],
+        "interface": [
+          11507
+        ],
+        "interface_by_flavor": {
+          "vanilla": [
+            11508,
+            11509
+          ]
+        },
+        "load_on_demand": false,
+        "notes": "Action bars f\u00fcr Tests",
+        "optional_deps": [
+          "ExampleSkins",
+          "ExampleFonts"
+        ],
+        "required_deps": [
+          "ExampleLib",
+          "ExampleCore",
+          "ExampleExtra"
+        ],
+        "saved_variables": [
+          "ExampleBarsDB"
+        ],
+        "saved_variables_per_character": [
+          "ExampleBarsCharDB",
+          "ExampleBarsLayout"
+        ],
+        "title": "|cff33ff99Example|r Bars |TInterface\\Icons\\Example:16|t||Pro",
+        "url": null,
+        "version": "2.4.1",
+        "website": null,
+        "x_curse_project_id": "example-curse-id",
+        "x_github": null,
+        "x_github_repo": null,
+        "x_wago_id": "example-wago-id",
+        "x_website": "https://example.invalid/bars"
+      },
+      "folder": "ExampleBars",
+      "issues": [],
+      "status": "ok",
+      "toc": {
+        "candidates": [
+          "ExampleBars.toc",
+          "ExampleBars_Mainline.toc",
+          "ExampleBars_Vanilla.toc"
+        ],
+        "file": "ExampleBars_Mainline.toc",
+        "mtime_utc": "2025-11-30T12:00:00Z",
+        "selected_by": "mainline",
+        "sha256": "b702c664b8e4704fd2fa2a80476611d474117454f41164f1e423acdc21072f0d",
+        "size_bytes": 777
+      }
+    },
+    {
+      "fields": {
+        "allow_load_game_type": [],
+        "author": null,
+        "exclude_load_game_type": [],
+        "interface": [
+          11507
+        ],
+        "interface_by_flavor": {},
+        "load_on_demand": true,
+        "notes": null,
+        "optional_deps": [],
+        "required_deps": [],
+        "saved_variables": [],
+        "saved_variables_per_character": [],
+        "title": "Example Camelot",
+        "url": null,
+        "version": null,
+        "website": null,
+        "x_curse_project_id": null,
+        "x_github": null,
+        "x_github_repo": null,
+        "x_wago_id": null,
+        "x_website": null
+      },
+      "folder": "ExampleCamelot",
+      "issues": [],
+      "status": "ok",
+      "toc": {
+        "candidates": [
+          "ExampleCamelot_Camelot.toc",
+          "ExampleCamelot_Forever.toc"
+        ],
+        "file": "ExampleCamelot_Camelot.toc",
+        "mtime_utc": "2025-11-30T12:00:00Z",
+        "selected_by": "camelot",
+        "sha256": "9434a3329db0da3d4f75d7f7ccc22bcd120fa1f6250af6a73b61efa02c427e49",
+        "size_bytes": 77
+      }
+    },
+    {
+      "fields": {
+        "allow_load_game_type": [],
+        "author": "Example Author",
+        "exclude_load_game_type": [],
+        "interface": [
+          11507
+        ],
+        "interface_by_flavor": {},
+        "load_on_demand": null,
+        "notes": null,
+        "optional_deps": [],
+        "required_deps": [],
+        "saved_variables": [],
+        "saved_variables_per_character": [],
+        "title": "Example Forever",
+        "url": null,
+        "version": null,
+        "website": null,
+        "x_curse_project_id": null,
+        "x_github": null,
+        "x_github_repo": null,
+        "x_wago_id": null,
+        "x_website": null
+      },
+      "folder": "ExampleForever",
+      "issues": [],
+      "status": "ok",
+      "toc": {
+        "candidates": [
+          "ExampleForever.toc",
+          "exampleforever_FOREVER.toc"
+        ],
+        "file": "exampleforever_FOREVER.toc",
+        "mtime_utc": "2025-11-30T12:00:00Z",
+        "selected_by": "forever",
+        "sha256": "a21c62697e5562005a98ad8af1a876b1cffc1168d02797b2c1459703a816f2de",
+        "size_bytes": 84
+      }
+    },
+    {
+      "fields": {
+        "allow_load_game_type": [],
+        "author": null,
+        "exclude_load_game_type": null,
+        "interface": null,
+        "interface_by_flavor": {
+          "mainline": null
+        },
+        "load_on_demand": null,
+        "notes": "Notes for the issues fixture",
+        "optional_deps": [
+          "ExampleSkins"
+        ],
+        "required_deps": null,
+        "saved_variables": [],
+        "saved_variables_per_character": [],
+        "title": null,
+        "url": null,
+        "version": null,
+        "website": null,
+        "x_curse_project_id": null,
+        "x_github": null,
+        "x_github_repo": null,
+        "x_wago_id": null,
+        "x_website": null
+      },
+      "folder": "ExampleIssues",
+      "issues": [
+        {
+          "code": "value_too_long",
+          "detail": "## Author value is 8193 characters (limit 8192)",
+          "field": "author"
+        },
+        {
+          "code": "invalid_value",
+          "detail": "## ExcludeLoadGameType items must be words [a-z0-9_] separated by commas",
+          "field": "exclude_load_game_type"
+        },
+        {
+          "code": "invalid_value",
+          "detail": "## Interface must be decimal numbers 1..99999999 separated by commas, spaces or tabs",
+          "field": "interface"
+        },
+        {
+          "code": "invalid_value",
+          "detail": "1 ## Interface-<Flavor> line(s) dropped: the flavor must be 1 to 32 ASCII letters, digits or '_'",
+          "field": "interface_by_flavor"
+        },
+        {
+          "code": "duplicate_field",
+          "detail": "## interface-mainline is declared 2 times",
+          "field": "interface_by_flavor.mainline"
+        },
+        {
+          "code": "invalid_value",
+          "detail": "## LoadOnDemand must be 1 or 0",
+          "field": "load_on_demand"
+        },
+        {
+          "code": "conditional_value",
+          "detail": "## Dependencies has an inline [Allow/ExcludeLoadGameType] condition (per-flavor resolution is not implemented)",
+          "field": "required_deps"
+        },
+        {
+          "code": "duplicate_field",
+          "detail": "## Title is declared 2 times",
+          "field": "title"
+        },
+        {
+          "code": "version_placeholder",
+          "detail": "Version has an unsubstituted @...@ packager token",
+          "field": "version"
+        }
+      ],
+      "status": "ok",
+      "toc": {
+        "candidates": [
+          "ExampleIssues.toc"
+        ],
+        "file": "ExampleIssues.toc",
+        "mtime_utc": "2025-11-30T12:00:00Z",
+        "selected_by": "plain",
+        "sha256": "5c920b72438bac5684a7bb6ea8873e206b3762706473e939d94b689e6f65f383",
+        "size_bytes": 8607
+      }
+    },
+    {
+      "fields": null,
+      "folder": "ExampleMismatch",
+      "issues": [],
+      "status": "no_selected_toc",
+      "toc": {
+        "candidates": [
+          "ExampleMismatch_TBC.toc",
+          "Other.toc"
+        ],
+        "file": null,
+        "mtime_utc": null,
+        "selected_by": null,
+        "sha256": null,
+        "size_bytes": null
+      }
+    },
+    {
+      "fields": null,
+      "folder": "ExampleNoToc",
+      "issues": [],
+      "status": "no_toc",
+      "toc": null
+    },
+    {
+      "fields": {
+        "allow_load_game_type": [],
+        "author": null,
+        "exclude_load_game_type": [],
+        "interface": [
+          11508
+        ],
+        "interface_by_flavor": {},
+        "load_on_demand": null,
+        "notes": null,
+        "optional_deps": [],
+        "required_deps": [],
+        "saved_variables": [],
+        "saved_variables_per_character": [],
+        "title": "Example Vanilla Only",
+        "url": null,
+        "version": null,
+        "website": null,
+        "x_curse_project_id": null,
+        "x_github": null,
+        "x_github_repo": null,
+        "x_wago_id": null,
+        "x_website": null
+      },
+      "folder": "ExampleVanillaOnly",
+      "issues": [],
+      "status": "ok",
+      "toc": {
+        "candidates": [
+          "ExampleVanillaOnly_Vanilla.toc"
+        ],
+        "file": "ExampleVanillaOnly_Vanilla.toc",
+        "mtime_utc": "2025-11-30T12:00:00Z",
+        "selected_by": "vanilla",
+        "sha256": "76b2d1cd35c22c3734403817c0e573e9893b5f05025dccac8d9e70abff93bd42",
+        "size_bytes": 63
+      }
+    }
+  ],
+  "format": "addon-toc",
+  "generated_by": "kitguide-data",
+  "mode": "scan",
+  "schema_version": 1,
+  "skipped_entries": 1
+}

@@ -1,0 +1,4 @@
+## Interface: 11507
+## Title: Example Forever
+## Author: Example Author
+Forever.lua

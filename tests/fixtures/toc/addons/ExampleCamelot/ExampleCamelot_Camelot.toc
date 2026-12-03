@@ -1,0 +1,4 @@
+## Interface: 11507
+## Title: Example Camelot
+## LoadOnDemand: 1
+Camelot.lua

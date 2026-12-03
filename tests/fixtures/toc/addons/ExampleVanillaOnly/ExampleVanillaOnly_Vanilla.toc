@@ -1,0 +1,3 @@
+## Interface: 11508
+## Title: Example Vanilla Only
+Vanilla.lua
