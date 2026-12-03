@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 sys.path.insert(0, HERE)
 
 import contract_digest as cd  # noqa: E402
-from _winperm import deny_read, deny_write  # noqa: E402
+from _winperm import cap_tempfile_retries, deny_read, deny_write  # noqa: E402
 
 MANIFEST = "contract/vendor-set.json"
 ZERO = "sha256:" + "0" * 64
@@ -1422,8 +1422,15 @@ class UpdateFailsClosed(Base):
     @NOT_ROOT
     def test_read_only_directory(self):
         deny_write(self, self.dir, stat.S_IRUSR | stat.S_IXUSR, stat.S_IRWXU)
-        self.assertRefused(("update",) + self.src_args())
+        with cap_tempfile_retries():  # Windows: mkstemp would try tempfile.TMP_MAX names (see _winperm)
+            self.assertRefused(("update",) + self.src_args())
         self.assertUntouched()
+
+    def test_mkstemp_finds_no_usable_name(self):
+        """What mkstemp raises on Windows in a directory where file creation is denied."""
+        self.refused_while_writing(mock.patch.object(cd.tempfile, "mkstemp", always_fail(
+            lambda: FileExistsError(errno.EEXIST, "No usable temporary file name found"))),
+            needle="cannot prepare the update: No usable temporary file name found; nothing written")
 
     def test_manifest_changed_after_it_was_read(self):
         concurrent = read(self.src, MANIFEST) + b"\n"

@@ -12,10 +12,22 @@ Measured on the windows-latest runner (Python 3.12):
 - `icacls DIR /deny *S-1-1-0:(RD)`: os.listdir raises PermissionError.
 - `icacls PATH /remove:d *S-1-1-0`: removes the deny ACE again.
 Every helper asserts its precondition, so a runner where the ACE does not take effect
-fails the test loudly instead of passing without testing anything."""
+fails the test loudly instead of passing without testing anything.
+
+cap_tempfile_retries(): on Windows, tempfile.mkstemp (and NamedTemporaryFile, mkdtemp) takes
+a PermissionError from os.open as a possible name collision while os.access(dir, W_OK) is
+true, and os.access ignores ACLs: in a directory deny_write denied, it tries
+tempfile.TMP_MAX names before FileExistsError (TMP_MAX is os.TMP_MAX, the C library's, where
+defined, else 10000; the windows-latest job was cancelled at its 15-minute timeout inside
+that loop). A test that makes the code under test create a temp file in a denied directory
+runs that call inside cap_tempfile_retries(), so the same FileExistsError comes after a few
+names."""
+import contextlib
 import os
 import stat
 import subprocess
+import tempfile
+from unittest import mock
 
 WINDOWS = os.name == "nt"
 EVERYONE = "*S-1-1-0"
@@ -65,3 +77,15 @@ def deny_write(test, directory, posix_mode=stat.S_IRUSR | stat.S_IXUSR, posix_re
         return
     os.remove(probe)
     test.fail(f"precondition: a file could still be created in {directory}")
+
+
+TEMPFILE_RETRIES = 8
+
+
+def cap_tempfile_retries(limit=TEMPFILE_RETRIES):
+    """Context manager: on Windows, tempfile.TMP_MAX is `limit` inside it (read by tempfile on
+    every call, restored on exit); elsewhere it does nothing (POSIX raises the PermissionError
+    at once). Only how many names are tried changes, not what is raised."""
+    if WINDOWS:
+        return mock.patch.object(tempfile, "TMP_MAX", limit)
+    return contextlib.nullcontext()
