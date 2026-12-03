@@ -5,7 +5,7 @@ No network (fake opener) and temp databases only, never the real waypoint.db.
 scanned_at is stored as America/Chicago local "YYYY-MM-DD HH:MM:SS", converted from the
 house as_of (UTC), matching the legacy ah_prices rows (e.g. '2026-11-23 01:25:11').
 """
-import copy, io, json, os, shutil, sqlite3, sys, tempfile, unittest
+import copy, gc, io, json, os, shutil, sqlite3, sys, tempfile, unittest
 from unittest import mock
 from contextlib import redirect_stderr, redirect_stdout
 
@@ -107,6 +107,10 @@ class Base(unittest.TestCase):
         self.out = os.path.join(self.tmp, "cache", "us-111-latest.json")
 
     def tearDown(self):
+        # A sqlite3 connection nobody closed (ah_prices._open_db leaves one when the database is
+        # locked) is freed only by the cycle collector (it and its statement cache refer to each
+        # other), and until then the file stays open, which Windows cannot delete.
+        gc.collect()
         shutil.rmtree(self.tmp)
 
     def main(self, *argv, opener=None):
@@ -274,8 +278,9 @@ class ScannedAt(Base):
 
 class DbSafety(Base):
     def test_uri_special_characters_in_path(self):
-        for name in ("a?b.db", "a#b.db", "a%20b.db", "we?ird#na%me.db"):
-            d = os.path.join(self.tmp, "dir#?%x")
+        q = "" if os.name == "nt" else "?"  # '?' is not allowed in a Windows file name; '#' and '%' are
+        for name in (f"a{q}b.db", "a#b.db", "a%20b.db", f"we{q}ird#na%me.db"):
+            d = os.path.join(self.tmp, f"dir#{q}%x")
             os.makedirs(d, exist_ok=True)
             path = os.path.join(d, name)
             shutil.copy(self.db, path)
@@ -283,7 +288,7 @@ class DbSafety(Base):
             self.assertEqual(ah_prices.append_db(load_p(), path), (2, 0), name)
             self.assertEqual(len([r for r in rows(path) if r[2] == "us-111"]), 2)
             self.assertEqual(set(os.listdir(d)) | set(os.listdir(self.tmp)), before, "no stray file created")
-            missing = os.path.join(d, "no?" + name)
+            missing = os.path.join(d, f"no{q}" + name)
             with self.assertRaises(ah_prices.PricesError):
                 ah_prices.append_db(load_p(), missing)
             self.assertFalse(os.path.exists(missing))

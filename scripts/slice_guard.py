@@ -26,8 +26,14 @@ FABLE_ASTRA_REQUIRED. Exit 4 is unused (the old D-015 hard stop was removed).
 Refusal codes (each check's docstring has the details; process gates listed here
 exit 3, everything else exit 2):
   REPO_UNREADABLE          a git query the state depends on failed (any nonzero exit except
-                           rev-parse 1 = unknown SHA and merge-base 1 = not an ancestor), or
-                           --repo has no HEAD commit; every phase, nothing evaluated or written
+                           rev-parse 1 = unknown SHA and merge-base 1 = not an ancestor),
+                           --repo has no HEAD commit, or the real path of --repo or one of its
+                           git dirs cannot be resolved; every phase, nothing evaluated or written
+  PATH_UNRESOLVABLE        the real path of the slice dir (nothing evaluated) or of an input
+                           the guard reads (see INPUT_SYMLINK_IN_REPO) cannot be resolved
+                           (os.path.realpath raised, e.g. Windows WinError 4392 on a link to a
+                           device), so whether it is inside the repo is unknown; every phase,
+                           nothing written
   SLICE_DIR_IN_REPO        slice dir inside the repo worktree or its git dir; nothing written
   INPUT_SYMLINK_IN_REPO    an input the guard reads (packet.md, record.json, invocations.txt,
                            diagnosis.md, Fable/Astra evidence files, review*.txt) is a symlink
@@ -160,7 +166,7 @@ INVOCATION_LINES = {kind: re.compile(grammar) for kind, grammar in {
     "note": r"# .*",
 }.items()}
 NOT_A_WRITE = ("preflight", "note")  # every other line proves a write already ran
-UNSAFE_TO_WRITE = frozenset({"REPO_UNREADABLE", "SLICE_DIR_IN_REPO", "INPUT_SYMLINK_IN_REPO"})
+UNSAFE_TO_WRITE = frozenset({"REPO_UNREADABLE", "PATH_UNRESOLVABLE", "SLICE_DIR_IN_REPO", "INPUT_SYMLINK_IN_REPO"})
 INPUT_FILES = ("packet.md", "record.json", "invocations.txt", "diagnosis.md") + FABLE_EVIDENCE + ASTRA_EVIDENCE  # plus review files
 
 
@@ -229,12 +235,16 @@ def git(repo: str, verb: str, *args: str, answers: tuple[int, ...] = (0,)) -> tu
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env["GIT_OPTIONAL_LOCKS"] = "0"  # `git status` must not refresh the index
     try:
-        proc = subprocess.run(["git", "-C", repo, verb, *args], capture_output=True, text=True, env=env)
+        proc = subprocess.run(["git", "-C", repo, verb, *args], capture_output=True, env=env)
     except OSError as exc:
         raise GitError(f"git could not run: {exc}") from exc
     if proc.returncode not in answers:
         raise GitError(f"git {verb} {' '.join(args)} failed in {repo} (exit {proc.returncode})")
-    return proc.returncode, proc.stdout.strip()
+    # git prints paths as the file system's bytes: decode them like os.listdir does. POSIX:
+    # the file system encoding with surrogateescape (never raises; os.fsencode gives the
+    # bytes back, so a path that is not UTF-8 still names itself). Windows: UTF-8, which is
+    # what git prints there whatever the console code page is.
+    return proc.returncode, os.fsdecode(proc.stdout).strip()
 
 
 def resolve(repo: str, sha) -> str | None:
@@ -278,22 +288,69 @@ def repo_roots(repo: str) -> set[str]:
               "--absolute-git-dir", "--git-common-dir")[1].splitlines()
     if len(out) != 3 or not all(out):
         raise GitError(f"git rev-parse did not name the worktree and git dirs of {repo}")
-    return {os.path.realpath(repo), *map(os.path.realpath, out)}
+    try:
+        return {real_path(repo), *map(real_path, out)}
+    except OSError as exc:
+        raise GitError(f"the real path of {repo} or one of its git dirs cannot be resolved "
+                       f"({os_error_text(exc)})") from exc
+
+
+def real_path(path: str) -> str:
+    """os.path.realpath, spelled the same whether or not the path exists: the deepest
+    existing ancestor goes through realpath, the missing rest is appended unchanged. On
+    POSIX this is exactly os.path.realpath (which already resolves every existing part).
+    Windows: realpath expands 8.3 short names (C:\\Users\\RUNNER~1) only on a path that
+    exists, so a dangling link's target would be spelled unlike the repo it points into.
+    Every path compared with the repo roots (is_within) goes through here. OSError if
+    realpath raises (Windows non-strict realpath re-raises errors outside a fixed list, e.g.
+    WinError 4392 on a symlink to a device): each caller refuses, never skips the check."""
+    real = os.path.realpath(path)
+    head, rest = real, []
+    while not os.path.exists(head):
+        parent, name = os.path.split(head)
+        if parent == head:  # nothing on the way exists (not even the drive or /)
+            return real
+        head = parent
+        if name:
+            rest.append(name)
+    return os.path.join(os.path.realpath(head), *reversed(rest))
+
+
+def os_error_text(exc: OSError) -> str:
+    """An OSError without the path it names: its class, errno (Windows: winerror) and
+    message. The refusal names the path itself, the way the other refusals do."""
+    number = getattr(exc, "winerror", None) or exc.errno
+    return " ".join(str(part) for part in (type(exc).__name__, number, exc.strerror) if part is not None)
 
 
 def is_within(path: str, root: str) -> bool:
+    """path is root or below it, compared as the platform compares names (os.path.normcase:
+    case-insensitive with either separator on Windows; unchanged on POSIX)."""
+    path, root = os.path.normcase(path), os.path.normcase(root)
     return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+
+
+# Open flags for read_text, each only where the platform has it (looked up per call).
+# POSIX: O_NONBLOCK (a FIFO is opened without waiting for a writer, then refused by the
+# fstat check) and O_CLOEXEC. Windows has neither, and no FIFOs in the file system (a named
+# pipe or NUL reached through a link fails the same fstat check): O_NOINHERIT, and O_BINARY
+# so the CRT neither translates CRLF nor ends the text at Ctrl-Z, and the decoded text is
+# the file's bytes, as on POSIX.
+READ_FLAGS = ("O_NONBLOCK", "O_CLOEXEC", "O_NOINHERIT", "O_BINARY")
 
 
 def read_text(path: str) -> str | None:
     """None only if nothing is at the path (not even a dangling symlink); ValueError if
     something is there but is not a readable regular file of UTF-8 text (a dangling
     symlink, a directory, a FIFO or device, no permission). O_NONBLOCK: a FIFO is refused,
-    never waited on."""
+    never waited on. See READ_FLAGS for Windows."""
     if not os.path.lexists(path):
         return None
+    flags = os.O_RDONLY
+    for name in READ_FLAGS:
+        flags |= getattr(os, name, 0)
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        fd = os.open(path, flags)
         try:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 raise OSError("not a regular file")
@@ -309,7 +366,9 @@ def read_text(path: str) -> str | None:
 
 def input_links(slice_dir: str, roots: set[str]) -> list[Refusal]:
     """INPUT_SYMLINK_IN_REPO for each input that is a symlink (dangling or not) whose real
-    path is inside the repo worktree or its git dirs. Symlinks elsewhere are read normally."""
+    path is inside the repo worktree or its git dirs. Symlinks elsewhere are read normally.
+    PATH_UNRESOLVABLE for each input whose real path cannot be resolved (it may point into
+    the repo); the other checks still read it, so an unreadable one is also refused there."""
     try:
         names = set(INPUT_FILES) | {n for n in os.listdir(slice_dir) if is_review_file(n)}
     except OSError:
@@ -317,7 +376,13 @@ def input_links(slice_dir: str, roots: set[str]) -> list[Refusal]:
     out = []
     for name in sorted(names):
         path = os.path.join(slice_dir, name)
-        real = os.path.realpath(path)
+        try:
+            real = real_path(path)
+        except OSError as exc:
+            out.append(Refusal("PATH_UNRESOLVABLE", f"{name}: its real path cannot be resolved "
+                                                    f"({os_error_text(exc)}), so it may be inside the repo; "
+                                                    "nothing written"))
+            continue
         inside = [root for root in sorted(roots) if is_within(real, root)]
         if os.path.islink(path) and inside:
             out.append(Refusal("INPUT_SYMLINK_IN_REPO", f"{name} is a symlink to {real}, inside {inside[0]}; "
@@ -951,11 +1016,14 @@ def verdict_for(refusals: list[Refusal]) -> tuple[str, int]:
 
 def write_json(path: str, doc: dict) -> None:
     """Write a new temp file in the same dir, then os.replace it onto `path`, so a link
-    at `path` is replaced, never written through. The temp file is removed on failure."""
+    at `path` is replaced, never written through. The temp file is removed on failure.
+    LF on every platform. Mode 0644 where os.fchmod exists (not CPython < 3.13 on Windows,
+    whose only mode bit is the read-only flag, which mkstemp's file does not have)."""
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=f".{os.path.basename(path)}.")
     try:
-        with open(fd, "w", encoding="utf-8") as fh:
-            os.fchmod(fh.fileno(), 0o644)
+        with open(fd, "w", encoding="utf-8", newline="\n") as fh:
+            if hasattr(os, "fchmod"):
+                os.fchmod(fh.fileno(), 0o644)
             json.dump(doc, fh, indent=2)
             fh.write("\n")
         os.replace(tmp, path)
@@ -999,15 +1067,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
-    slice_dir, now = os.path.realpath(args.slice_dir), args.now or datetime.now(UTC)
-    st = State(slice=os.path.basename(slice_dir), phase=args.phase, now=now.astimezone(CT).isoformat())
+    now = args.now or datetime.now(UTC)
     try:
-        refusals = evaluate(st, slice_dir, args.repo, now)
-    except GitError as exc:  # nothing the guard computed can be trusted; write nothing
-        refusals = [Refusal("REPO_UNREADABLE", str(exc))]
+        slice_dir = real_path(args.slice_dir)
+    except OSError as exc:  # unknown whether it is inside the repo: evaluate nothing, write nothing
+        slice_dir = None
+        refusals = [Refusal("PATH_UNRESOLVABLE", f"the real path of the slice dir {args.slice_dir} cannot be "
+                                                 f"resolved ({os_error_text(exc)}); nothing evaluated or written")]
+    st = State(slice=os.path.basename(slice_dir or os.path.normpath(args.slice_dir)), phase=args.phase,
+               now=now.astimezone(CT).isoformat())
+    if slice_dir is not None:
+        try:
+            refusals = evaluate(st, slice_dir, args.repo, now)
+        except GitError as exc:  # nothing the guard computed can be trusted; write nothing
+            refusals = [Refusal("REPO_UNREADABLE", str(exc))]
     verdict, code = verdict_for(refusals)
     payload = {"state": asdict(st), "refusals": [asdict(r) for r in refusals], "verdict": verdict}
-    if args.command == "check" and os.path.isdir(slice_dir) and not UNSAFE_TO_WRITE & {r.code for r in refusals}:
+    if args.command == "check" and not UNSAFE_TO_WRITE & {r.code for r in refusals} and os.path.isdir(slice_dir):
         write_json(os.path.join(slice_dir, "guard-state.json"), payload)
     print(json.dumps(payload, indent=2) if args.json else render_text(st, refusals, verdict, code))
     return code

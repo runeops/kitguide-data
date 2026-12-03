@@ -2,23 +2,120 @@
 completeness, legacy review names, restarts, input hardening) and KG-02d (amended D-015:
 no count/time hard stop, Fable+Astra at 3 Request changes; recurrence detection is out
 of this slice) tests for scripts/slice_guard.py. Temp git repos and slice folders only;
-no network, never reads runs/ or another worktree."""
+no network, never reads runs/ or another worktree.
+
+Portable to Windows: fixture files are written with newline="\n" (the same bytes as on
+POSIX), temp trees are removed with rmtree() (git writes .git/objects read-only, which
+Windows cannot unlink), and each POSIX-only refusal condition has a Windows equivalent
+that creates the same condition (make_fifo, device_symlink, hold_unreadable)."""
 import contextlib
 import io
 import json
+import ntpath
 import os
+import posixpath
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import slice_guard as sg  # noqa: E402
+
+WINDOWS = os.name == "nt"
+# Child Pythons print UTF-8 and the tests decode UTF-8, whatever the console code page is.
+CHILD_ENV = dict(os.environ, PYTHONIOENCODING="utf-8")
+
+
+def _writable_and_retry(func, path, exc):
+    """shutil.rmtree error hook: git writes .git/objects files read-only, and Windows
+    refuses to unlink a read-only file. Clear the read-only bit and retry once; anything
+    else (or a second failure) is raised."""
+    if isinstance(exc, tuple):  # onerror (Python 3.11) passes sys.exc_info()
+        exc = exc[1]
+    if func not in (os.unlink, os.remove, os.rmdir) or os.path.islink(path):
+        raise exc
+    os.chmod(path, stat.S_IREAD | stat.S_IWRITE | (stat.S_IEXEC if os.path.isdir(path) else 0))
+    func(path)
+
+
+def rmtree(path):
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=_writable_and_retry)
+    else:
+        shutil.rmtree(path, onerror=_writable_and_retry)
+
+
+@contextlib.contextmanager
+def without_os(*names):
+    """Run with these os attributes deleted, as on a platform that lacks them (Windows
+    has no O_NONBLOCK, O_CLOEXEC, mkfifo; CPython < 3.13 there has no fchmod)."""
+    saved = {name: getattr(os, name) for name in names if hasattr(os, name)}
+    for name in saved:
+        delattr(os, name)
+    try:
+        yield
+    finally:
+        for name, value in saved.items():
+            setattr(os, name, value)
+
+
+def device_symlink(path):
+    """POSIX: a symlink to the null character device /dev/null. Windows cannot make a
+    symlink to a device (measured on the runner: a symlink to \\\\.\\NUL, \\\\?\\GLOBALROOT\\Device\\Null
+    or \\??\\NUL is a reparse point that os.stat and open refuse, OSError 22 / WinError 4392),
+    so there it is what that attempt really leaves: a present but unopenable symlink. The
+    device itself is read in Portability.test_read_text_refuses_a_character_device."""
+    os.symlink("\\\\.\\NUL" if WINDOWS else os.devnull, path)
+
+
+def stat_fails(path):
+    """True if os.stat (which follows links) cannot open what is at path."""
+    try:
+        os.stat(path)
+    except OSError:
+        return True
+    return False
+
+
+def make_fifo(test, path):
+    """A non-regular file that a naive open+read waits on forever. POSIX: a FIFO with no
+    writer. Windows has no FIFOs in the file system: a symlink to a named pipe whose server
+    instances never write (and are never connected, so each open takes one instance; there
+    are enough for every open the guard and the precondition check make)."""
+    if not WINDOWS:
+        os.mkfifo(path)
+        return
+    import _winapi  # stdlib (Windows only); multiprocessing uses the same call
+    name = f"\\\\.\\pipe\\slice-guard-test-{os.getpid()}-{uuid.uuid4().hex}"
+    pipe_access_duplex, byte_wait_mode, unlimited = 0x3, 0x0, 255
+    for _ in range(32):
+        handle = _winapi.CreateNamedPipe(name, pipe_access_duplex, byte_wait_mode, unlimited, 4096, 4096, 0,
+                                         _winapi.NULL)
+        test.addCleanup(_winapi.CloseHandle, handle)
+    os.symlink(name, path)
+
+
+def hold_unreadable(test, path):
+    """The file stays a regular file, but this process cannot open it for reading. POSIX:
+    mode 000 (not as root). Windows, where chmod only sets the read-only flag: another
+    handle holds it open with no sharing, so every open for reading is a sharing violation
+    (PermissionError), as mode 000 is on POSIX. Closed by a cleanup before the tree goes."""
+    if not WINDOWS:
+        os.chmod(path, 0)
+        return
+    import _winapi
+    generic_read, no_sharing, open_existing, normal = 0x80000000, 0, 3, 0x80
+    handle = _winapi.CreateFile(path, generic_read, no_sharing, _winapi.NULL, open_existing, normal, _winapi.NULL)
+    test.addCleanup(_winapi.CloseHandle, handle)
 
 NOW = "2026-12-01T20:30:00-06:00"        # 30 min after the fixture's write start
 WRITE_START = "write start 2026-12-01 20:00:00 CST HEAD=8c05afa\n"
@@ -75,10 +172,11 @@ class Fixture:
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         cmd = ["git", "-C", self.repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
                "-c", "commit.gpgsign=false", *args]
-        return subprocess.run(cmd, check=True, capture_output=True, text=True, env=env).stdout.strip()
+        return subprocess.run(cmd, check=True, capture_output=True, text=True, encoding="utf-8",
+                              env=env).stdout.strip()
 
     def commit(self, name):
-        with open(os.path.join(self.repo, name + ".txt"), "w", encoding="utf-8") as fh:
+        with open(os.path.join(self.repo, name + ".txt"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write(name + "\n")
         self.git("add", "-A")
         self.git("commit", "-q", "-m", name)
@@ -89,7 +187,7 @@ class Fixture:
         return head
 
     def write(self, name, text):
-        with open(os.path.join(self.dir, name), "w", encoding="utf-8") as fh:
+        with open(os.path.join(self.dir, name), "w", encoding="utf-8", newline="\n") as fh:
             fh.write(text)
 
     def write_packet(self, head):
@@ -134,7 +232,7 @@ def warn_codes(payload_or_state):
 class GuardTestCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="slice-guard-")
-        self.addCleanup(shutil.rmtree, self.tmp)
+        self.addCleanup(rmtree, self.tmp)
         self.f = Fixture(self.tmp)
 
     def assertRefused(self, code_name, phase="review", exit_code=2, **kw):
@@ -206,10 +304,10 @@ class GreenPath(GuardTestCase):
         script = os.path.join(ROOT, "scripts", "slice_guard.py")
         base = [sys.executable, "-B", script, "check", "--slice-dir", self.f.dir, "--repo", self.f.repo,
                 "--phase", "write", "--now", NOW]
-        proc = subprocess.run(base, capture_output=True, text=True)
+        proc = subprocess.run(base, capture_output=True, text=True, encoding="utf-8", env=CHILD_ENV)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("verdict ok (exit 0)", proc.stdout)
-        proc = subprocess.run(base + ["--json"], capture_output=True, text=True)
+        proc = subprocess.run(base + ["--json"], capture_output=True, text=True, encoding="utf-8", env=CHILD_ENV)
         self.assertEqual(json.loads(proc.stdout)["verdict"], "ok")
 
     def test_bad_cli_arguments_exit_2(self):
@@ -728,10 +826,10 @@ class Outputs(GuardTestCase):
         self.f.write("invocations.txt", "write start 2026-12-01 18:00:00\n")  # 150 min: warning only
         st = self.assertOk(phase="write")
         self.assertIn("CHURN_TIME", warn_codes(st))
-        with open(target, encoding="utf-8") as fh:
+        with open(target, encoding="utf-8", newline="") as fh:
             self.assertEqual(fh.read(), "base\n")
         self.assertFalse(os.path.islink(os.path.join(self.f.dir, "guard-state.json")))
-        with open(os.path.join(self.f.dir, "hard-stop-card.json"), encoding="utf-8") as fh:
+        with open(os.path.join(self.f.dir, "hard-stop-card.json"), encoding="utf-8", newline="") as fh:
             self.assertEqual(fh.read(), "base\n")
         self.assertEqual(self.f.git("status", "--porcelain", "--untracked-files=all"), "")
 
@@ -803,7 +901,7 @@ class GitState(PushGuardTestCase):
         self.f.write("invocations.txt", WRITE_START)
         proc = subprocess.run([sys.executable, "-B", os.path.join(ROOT, "scripts", "slice_guard.py"), "state",
                                "--slice-dir", self.f.dir, "--repo", self.f.repo, "--phase", "push", "--now", NOW],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8", env=CHILD_ENV)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn(f"head {self.f.cand}  branch main  dirty False", proc.stdout)
         self.assertIn("approve on head True", proc.stdout)
@@ -813,7 +911,7 @@ class GitState(PushGuardTestCase):
         self.assertEqual(caught.exception.code, 2)
 
     def test_git_status_failure_is_repo_unreadable_in_every_phase(self):
-        with open(os.path.join(self.f.repo, ".git", "index"), "w", encoding="utf-8") as fh:
+        with open(os.path.join(self.f.repo, ".git", "index"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write("garbage\n")  # rev-parse still works; `git status` exits 128
         for phase in sg.PHASES:
             with self.subTest(phase=phase):
@@ -1045,7 +1143,7 @@ class PushGate(PushGuardTestCase):
         for why, (name, git_verb) in cases.items():
             with self.subTest(why=why):
                 self.setUp()
-                with open(os.path.join(self.f.repo, name), "a", encoding="utf-8") as fh:
+                with open(os.path.join(self.f.repo, name), "a", encoding="utf-8", newline="\n") as fh:
                     fh.write("change\n")
                 if git_verb:
                     self.f.git(git_verb, name)
@@ -1056,7 +1154,7 @@ class PushGate(PushGuardTestCase):
 
     def test_untracked_file_in_a_new_directory(self):
         os.makedirs(os.path.join(self.f.repo, "a", "b"))
-        with open(os.path.join(self.f.repo, "a", "b", "c.txt"), "w", encoding="utf-8") as fh:
+        with open(os.path.join(self.f.repo, "a", "b", "c.txt"), "w", encoding="utf-8", newline="\n") as fh:
             fh.write("x\n")
         self.assertRefused("DIRTY_TREE", phase="push")
 
@@ -1418,8 +1516,15 @@ class InputHardening(GuardTestCase):
 
     def test_present_but_unopenable_inputs_are_refused_not_absent(self):
         makers = {"dangling symlink": lambda p: os.symlink(os.path.join(self.tmp, "nowhere"), p),
-                  "directory": os.mkdir, "fifo": os.mkfifo,
-                  "symlink to a device": lambda p: os.symlink(os.devnull, p)}
+                  "directory": os.mkdir, "fifo": lambda p: make_fifo(self, p),
+                  "symlink to a device": device_symlink}
+        # The condition really exists (on Windows too: a named pipe is S_IFIFO; a symlink to a
+        # device cannot be made there, see device_symlink: present but unopenable instead).
+        is_condition = {"dangling symlink": lambda p: os.path.lexists(p) and not os.path.exists(p),
+                        "directory": lambda p: stat.S_ISDIR(os.stat(p).st_mode),
+                        "fifo": lambda p: stat.S_ISFIFO(os.stat(p).st_mode),
+                        "symlink to a device": (lambda p: os.path.lexists(p) and stat_fails(p)) if WINDOWS else
+                        (lambda p: os.path.islink(p) and stat.S_ISCHR(os.stat(p).st_mode))}
         for how, make in makers.items():
             for name, code in self.CODES.items():
                 with self.subTest(how=how, name=name):
@@ -1427,6 +1532,7 @@ class InputHardening(GuardTestCase):
                     if name.startswith("review-"):
                         self.f.review(1)
                     self.replace(name, make)
+                    self.assertTrue(is_condition[how](os.path.join(self.f.dir, name)), how)
                     payload = self.assertRefused(code, phase="write")
                     self.assertTrue(any("unreadable" in r["detail"] for r in payload["refusals"] if r["code"] == code))
 
@@ -1437,7 +1543,11 @@ class InputHardening(GuardTestCase):
                 self.setUp()
                 if name.startswith("review-"):
                     self.f.review(1)
-                os.chmod(os.path.join(self.f.dir, name), 0)
+                path = os.path.join(self.f.dir, name)
+                hold_unreadable(self, path)
+                self.assertTrue(os.path.isfile(path))
+                with self.assertRaises(PermissionError):  # this process really cannot read it
+                    open(path, "rb").close()
                 self.assertRefused(code, phase="write")
 
     def test_dangling_diagnosis_is_not_a_diagnosis(self):
@@ -1526,6 +1636,102 @@ class InputHardening(GuardTestCase):
         self.assertFalse(os.path.exists(os.path.join(inside, "guard-state.json")))
 
 
+class UnresolvablePaths(GuardTestCase):
+    """os.path.realpath may raise OSError (measured on the windows-latest runner: a symlink
+    to \\\\.\\NUL is a reparse point whose realpath raises WinError 4392, which non-strict
+    ntpath.realpath re-raises). Every real_path call site then refuses with a code and writes
+    nothing; it never crashes and never skips the check. Simulated here on every OS by making
+    realpath raise for one path."""
+
+    @contextlib.contextmanager
+    def realpath_fails(self, fails):
+        """os.path.realpath raises OSError for every path `fails(path)` is true for."""
+        real_realpath = os.path.realpath
+
+        def realpath(path, *args, **kwargs):
+            if fails(os.fspath(path)):
+                raise OSError(22, "The data present in the reparse point buffer is invalid", os.fspath(path))
+            return real_realpath(path, *args, **kwargs)
+        with mock.patch.object(os.path, "realpath", realpath):
+            yield
+
+    def run_quietly(self, phase="write"):
+        """(exit code, payload) of `check`, which writes guard-state.json unless it refuses
+        to; nothing may reach stderr (no traceback)."""
+        err = io.StringIO()
+        with redirect_stderr(err):
+            code, payload = self.f.run(phase=phase)
+        self.assertEqual(err.getvalue(), "")
+        return code, payload
+
+    def assertNothingWritten(self, before):
+        self.assertEqual(sorted(os.listdir(self.f.dir)), before)
+        self.assertFalse(os.path.lexists(os.path.join(self.f.dir, "guard-state.json")))
+
+    def test_unresolvable_input_is_refused_and_nothing_written(self):
+        for name in InputHardening.CODES:
+            with self.subTest(name=name):
+                self.setUp()
+                if name.startswith("review-"):
+                    self.f.review(1)
+                before = sorted(os.listdir(self.f.dir))
+                with self.realpath_fails(lambda p: os.path.basename(p) == name):
+                    code, payload = self.run_quietly()
+                self.assertEqual(code, 2, payload["refusals"])
+                self.assertEqual(payload["verdict"], "refused")
+                self.assertIn("PATH_UNRESOLVABLE", codes(payload))
+                self.assertIn("PATH_UNRESOLVABLE", sg.UNSAFE_TO_WRITE)
+                details = [r["detail"] for r in payload["refusals"] if r["code"] == "PATH_UNRESOLVABLE"]
+                self.assertEqual(len(details), 1, details)
+                self.assertTrue(details[0].startswith(name), details[0])  # names the input file
+                self.assertNotIn(self.f.dir, details[0])  # not the OS error's full path
+                self.assertNothingWritten(before)
+                # without the failure the same slice dir is accepted and written
+                self.assertNotIn("PATH_UNRESOLVABLE", codes(self.run_quietly()[1]))
+
+    def test_unresolvable_unreadable_input_is_also_refused_by_its_reader(self):
+        """The Windows symlink to a device: realpath raises and the file cannot be opened.
+        The link check refuses it, and the per-file read still refuses it with its own code."""
+        for name, code_name in InputHardening.CODES.items():
+            with self.subTest(name=name):
+                self.setUp()
+                if name.startswith("review-"):
+                    self.f.review(1)
+                path = os.path.join(self.f.dir, name)
+                os.remove(path)
+                os.symlink(os.path.join(self.tmp, "nowhere"), path)
+                before = sorted(os.listdir(self.f.dir))
+                with self.realpath_fails(lambda p: os.path.basename(p) == name):
+                    code, payload = self.run_quietly()
+                self.assertEqual(code, 2, payload["refusals"])
+                self.assertIn("PATH_UNRESOLVABLE", codes(payload))
+                self.assertIn(code_name, codes(payload))
+                self.assertTrue(any("unreadable" in r["detail"] for r in payload["refusals"] if r["code"] == code_name))
+                self.assertNothingWritten(before)
+
+    def test_unresolvable_repo_is_repo_unreadable_and_nothing_written(self):
+        repo = os.path.normcase(self.f.repo)
+        before = sorted(os.listdir(self.f.dir))
+        with self.realpath_fails(lambda p: os.path.normcase(p) == repo):
+            code, payload = self.run_quietly()
+        self.assertEqual(code, 2, payload["refusals"])
+        self.assertEqual(codes(payload), ["REPO_UNREADABLE"])
+        self.assertNothingWritten(before)
+
+    def test_unresolvable_slice_dir_evaluates_and_writes_nothing(self):
+        slice_dir = os.path.normcase(self.f.dir)
+        before = sorted(os.listdir(self.f.dir))
+        with self.realpath_fails(lambda p: os.path.normcase(p) == slice_dir), \
+                mock.patch.object(sg, "evaluate", side_effect=AssertionError("evaluated")) as evaluate:
+            code, payload = self.run_quietly()
+        evaluate.assert_not_called()
+        self.assertEqual(code, 2, payload["refusals"])
+        self.assertEqual((payload["verdict"], codes(payload)), ("refused", ["PATH_UNRESOLVABLE"]))
+        self.assertIsNone(payload["state"]["head_sha"])
+        self.assertEqual(payload["state"]["slice"], "slice")
+        self.assertNothingWritten(before)
+
+
 class ChicagoDst(GuardTestCase):
     """KG-02a's UTC subtraction and label check, on 2026's two America/Chicago transitions."""
 
@@ -1563,6 +1769,220 @@ class InvocationDialects(GuardTestCase):
             with self.subTest(line=line):
                 self.f.write("invocations.txt", WRITE_START + line + "\n")
                 self.assertRefused("INVOCATIONS_UNPARSEABLE", phase="review")
+
+
+class Portability(GuardTestCase):
+    """Windows portability, checked on every platform: no POSIX-only os attribute is
+    required, and the bytes read and written are the same everywhere."""
+
+    POSIX_ONLY = ("O_NONBLOCK", "O_CLOEXEC", "mkfifo", "fchmod")  # absent on Windows (fchmod: < 3.13)
+
+    def test_read_text_without_posix_open_flags(self):
+        """No O_NONBLOCK / O_CLOEXEC (Windows): a regular file is still read; a directory, a
+        device and a dangling symlink are still refused; nothing at the path is still None."""
+        regular = os.path.join(self.tmp, "regular.md")
+        with open(regular, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("text é\n")
+        directory = os.path.join(self.tmp, "a-directory")
+        os.mkdir(directory)
+        device = os.path.join(self.tmp, "device.md")
+        device_symlink(device)
+        dangling = os.path.join(self.tmp, "dangling.md")
+        os.symlink(os.path.join(self.tmp, "nowhere"), dangling)
+        with without_os("O_NONBLOCK", "O_CLOEXEC"):
+            self.assertFalse(hasattr(os, "O_NONBLOCK") or hasattr(os, "O_CLOEXEC"))
+            self.assertEqual(sg.read_text(regular), "text é\n")
+            self.assertIsNone(sg.read_text(os.path.join(self.tmp, "absent.md")))
+            for path in (directory, device, dangling):
+                with self.subTest(path=os.path.basename(path)), \
+                        self.assertRaisesRegex(ValueError, "exists but is unreadable"):
+                    sg.read_text(path)
+
+    def test_guard_runs_without_posix_only_os_functions(self):
+        """The whole check, its reads and its guard-state.json write, on an os without
+        O_NONBLOCK, O_CLOEXEC, mkfifo or fchmod, as with CPython 3.12 on Windows."""
+        self.f.review(1, verdict="Approve")
+        with without_os(*self.POSIX_ONLY):
+            st = self.assertOk(phase="review")
+            self.assertEqual([r["verdict"] for r in st["reviews"]], ["Approve"])
+            with open(os.path.join(self.f.dir, "guard-state.json"), encoding="utf-8") as fh:
+                self.assertEqual(json.load(fh)["verdict"], "ok")
+            os.remove(os.path.join(self.f.dir, "packet.md"))
+            os.mkdir(os.path.join(self.f.dir, "packet.md"))
+            payload = self.assertRefused("NO_PACKET", phase="write")
+            self.assertTrue(any("packet.md exists but is unreadable" in r["detail"] for r in payload["refusals"]))
+
+    def test_open_flags(self):
+        """POSIX: O_NONBLOCK (a FIFO is refused, never waited on) and O_CLOEXEC, as before.
+        Windows: O_BINARY (no CRT text-mode translation) and O_NOINHERIT."""
+        names = ("O_BINARY", "O_NOINHERIT") if WINDOWS else ("O_NONBLOCK", "O_CLOEXEC")
+        expected = os.O_RDONLY
+        for name in names:
+            expected |= getattr(os, name)
+        seen, real_open = [], os.open
+
+        def spy(path, flags, *args, **kwargs):
+            seen.append(flags)
+            return real_open(path, flags, *args, **kwargs)
+
+        with mock.patch.object(os, "open", spy):
+            self.assertIn("## Goal", sg.read_text(os.path.join(self.f.dir, "packet.md")))
+        self.assertEqual(seen, [expected])
+
+    def test_read_text_is_the_files_bytes(self):
+        """Decoded from the file's own bytes, as on POSIX: a Windows CRT text-mode fd would end
+        the text at Ctrl-Z (0x1a). Universal newlines (the text layer's) are unchanged."""
+        path = os.path.join(self.tmp, "ctrl-z.md")
+        with open(path, "wb") as fh:
+            fh.write(b"a\x1ab\r\nc\rd\n\xc3\xa9\n")
+        self.assertEqual(sg.read_text(path), "a\x1ab\nc\nd\né\n")
+
+    def test_guard_state_is_lf_utf8(self):
+        """guard-state.json is LF-only UTF-8 JSON on every platform (no CRLF on Windows);
+        on POSIX its mode is still 0644."""
+        self.assertOk(phase="write")
+        path = os.path.join(self.f.dir, "guard-state.json")
+        with open(path, "rb") as fh:
+            data = fh.read()
+        self.assertNotIn(b"\r", data)
+        self.assertTrue(data.endswith(b"}\n"))
+        self.assertEqual(json.loads(data.decode("utf-8"))["verdict"], "ok")
+        if not WINDOWS:  # Windows has no mode bits beyond the read-only flag
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o644)
+
+    def test_non_ascii_repo_path_outside_utf8_mode(self):
+        """git prints paths as UTF-8; the guard decodes them as UTF-8, not in the locale's code
+        page (cp1252 on Windows without UTF-8 mode), so a slice dir inside a repo whose path
+        is not ASCII is still caught, and an outside one still passes."""
+        f = Fixture(os.path.join(self.tmp, "dépôt"))
+        inside = os.path.join(f.repo, "slices", "T-1")
+        shutil.copytree(f.dir, inside)
+        script = os.path.join(ROOT, "scripts", "slice_guard.py")
+        env = dict(CHILD_ENV, PYTHONUTF8="0")
+        for slice_dir, verdict in ((inside, "refused"), (f.dir, "ok")):
+            with self.subTest(slice_dir=slice_dir):
+                proc = subprocess.run([sys.executable, "-B", script, "state", "--slice-dir", slice_dir, "--repo", f.repo,
+                                       "--phase", "write", "--now", NOW, "--json"],
+                                      capture_output=True, text=True, encoding="utf-8", env=env)
+                payload = json.loads(proc.stdout)
+                self.assertEqual(payload["verdict"], verdict, payload["refusals"])
+                self.assertEqual("SLICE_DIR_IN_REPO" in codes(payload), verdict == "refused")
+
+    def test_read_text_refuses_a_character_device(self):
+        """The null device itself (/dev/null; NUL on Windows): it is there and opens, but it is
+        not a regular file, so it is refused like a FIFO, with or without the POSIX flags."""
+        self.assertTrue(os.path.lexists(os.devnull))
+        self.assertTrue(stat.S_ISCHR(os.stat(os.devnull).st_mode))
+        for names in ((), ("O_NONBLOCK", "O_CLOEXEC")):
+            with self.subTest(without=names), without_os(*names), \
+                    self.assertRaisesRegex(ValueError, "exists but is unreadable"):
+                sg.read_text(os.devnull)
+
+    def test_git_output_is_decoded_like_file_names(self):
+        """git prints paths as bytes. They are decoded like os.listdir decodes names: UTF-8 on
+        Windows (git prints UTF-8 there); on POSIX the file system encoding with
+        surrogateescape, so bytes that are not UTF-8 never raise and still name the same path
+        (os.fsencode gives the bytes back). Review 1 finding 1."""
+        raw = "C:/Users/dépôt/repo\n".encode("utf-8") if WINDOWS else b"/tmp/d\xe9p\xf4t/repo\n"
+        done = subprocess.CompletedProcess(["git"], 0, stdout=raw, stderr=b"")
+        with mock.patch.object(sg.subprocess, "run", return_value=done):
+            rc, out = sg.git(self.f.repo, "rev-parse", "--show-toplevel")
+        self.assertEqual((rc, out), (0, os.fsdecode(raw.strip())))
+        self.assertEqual(os.fsencode(out), raw.strip())
+
+    def test_repo_path_that_is_not_utf8(self):
+        """POSIX: a repo path whose bytes are not UTF-8 (made under a Latin-1 locale, say) is a
+        path like any other: a slice dir inside it is SLICE_DIR_IN_REPO, one outside is ok, and
+        the guard never crashes on git's output. Windows names are UTF-16 and cannot hold such
+        bytes; there the closest real name is used (non-ASCII, which git prints as UTF-8)."""
+        f = Fixture(os.path.join(self.tmp, "dépôt" if WINDOWS else os.fsdecode(b"d\xe9p\xf4t")))
+        inside = os.path.join(f.repo, "slices", "T-1")
+        shutil.copytree(f.dir, inside)
+        for slice_dir, verdict in ((inside, "refused"), (f.dir, "ok")):
+            with self.subTest(slice_dir=slice_dir):
+                code, payload = f.run(phase="write", slice_dir=slice_dir, command="state")
+                self.assertEqual(payload["verdict"], verdict, payload["refusals"])
+                self.assertEqual("SLICE_DIR_IN_REPO" in codes(payload), verdict == "refused")
+
+    def test_dangling_link_spelled_differently_is_still_in_the_repo(self):
+        """Windows (run 47196392627): realpath of a dangling symlink keeps the 8.3 short name of
+        the temp dir (C:\\Users\\RUNNER~1\\...), realpath of the existing repo expands it
+        (C:\\Users\\runneradmin\\...), so a dangling link into the worktree was not seen as
+        inside it and was read as absent: the guard failed open. Simulated on every platform:
+        realpath spells a path that does not exist through another name (a symlink) of the
+        same directory. The link must still be INPUT_SYMLINK_IN_REPO."""
+        real_realpath = os.path.realpath
+        for name, code in (("packet.md", "NO_PACKET"), ("record.json", "RECORD_UNREADABLE")):
+            with self.subTest(name=name):
+                self.setUp()
+                real_tmp, real_repo = real_realpath(self.tmp), real_realpath(self.f.repo)
+                short = os.path.join(self.tmp, "short")  # another name of the temp dir
+                os.symlink(real_tmp, short, target_is_directory=True)
+
+                def short_for_missing(path, *args, **kwargs):
+                    out = real_realpath(path, *args, **kwargs)
+                    if not os.path.exists(out) and out.startswith(real_tmp + os.sep):
+                        out = short + out[len(real_tmp):]
+                    return out
+
+                link = os.path.join(self.f.dir, name)
+                os.remove(link)
+                os.symlink(os.path.join(self.f.repo, "planted-" + name), link)
+                with mock.patch.object(os.path, "realpath", short_for_missing):
+                    # the condition exists: the link's realpath is not spelled under the repo's
+                    self.assertFalse(os.path.realpath(link).startswith(real_repo + os.sep))
+                    exit_code, payload = self.f.run(phase="write")
+                self.assertIn("INPUT_SYMLINK_IN_REPO", codes(payload))
+                self.assertIn(code, codes(payload))  # still unreadable, never absent
+                self.assertEqual(exit_code, 2)
+                self.assertFalse(os.path.exists(os.path.join(self.f.dir, "guard-state.json")))
+
+    def test_real_path_resolves_the_part_that_exists(self):
+        """real_path: the deepest existing ancestor through realpath, the missing rest appended.
+        On POSIX that is exactly os.path.realpath; on every platform the result is inside the
+        realpath of the directory it is under, however the input was spelled."""
+        real_tmp = sg.real_path(self.tmp)
+        dangling = os.path.join(self.tmp, "dangling")
+        os.symlink(os.path.join(self.f.repo, "nowhere", "deeper.md"), dangling)
+        loop = os.path.join(self.tmp, "loop")
+        os.symlink(loop, loop)
+        for path in (self.f.repo, os.path.join(self.f.dir, "packet.md"), dangling, loop,
+                     os.path.join(self.tmp, "missing", "a", "b.md"), os.path.join(self.f.repo, ".", "x", "..", "y")):
+            with self.subTest(path=path):
+                self.assertTrue(sg.is_within(sg.real_path(path), real_tmp))
+                if not WINDOWS:
+                    self.assertEqual(sg.real_path(path), os.path.realpath(path))
+        self.assertTrue(sg.is_within(sg.real_path(dangling), sg.real_path(self.f.repo)))
+
+    def test_is_within_compares_as_the_platform_does(self):
+        """Windows paths are compared case-insensitively and with either separator
+        (os.path.normcase); POSIX paths exactly, as before."""
+        with mock.patch.object(os, "path", ntpath), mock.patch.object(os, "sep", "\\"):
+            self.assertTrue(sg.is_within(r"C:\Users\RunnerAdmin\T\repo\x.md", r"c:\users\runneradmin\t\repo"))
+            self.assertTrue(sg.is_within("C:/Users/a/repo/x.md", "C:\\Users\\a\\Repo\\"))
+            self.assertFalse(sg.is_within(r"C:\Users\a\repo2\x.md", r"C:\Users\a\repo"))
+        with mock.patch.object(os, "path", posixpath), mock.patch.object(os, "sep", "/"):
+            self.assertTrue(sg.is_within("/t/repo/x.md", "/t/repo"))
+            self.assertTrue(sg.is_within("/t/repo", "/t/repo"))
+            self.assertTrue(sg.is_within("/t/repo/x.md", "/"))
+            self.assertFalse(sg.is_within("/t/Repo/x.md", "/t/repo"))
+            self.assertFalse(sg.is_within("/t/repo2/x.md", "/t/repo"))
+
+    def test_rmtree_removes_read_only_files(self):
+        """Test cleanup: git's read-only .git/objects files (and any read-only file) go, on
+        Windows too, where a read-only file cannot be unlinked."""
+        objects = os.path.join(self.f.repo, ".git", "objects")
+        read_only = [os.path.join(d, n) for d, _, names in os.walk(objects) for n in names
+                     if not os.stat(os.path.join(d, n)).st_mode & stat.S_IWRITE]
+        self.assertTrue(read_only)  # the fixture's commits are there, read-only
+        other = os.path.join(self.tmp, "other")
+        os.mkdir(other)
+        with open(os.path.join(other, "read-only.txt"), "wb") as fh:
+            fh.write(b"x")
+        os.chmod(os.path.join(other, "read-only.txt"), stat.S_IREAD)
+        for tree in (self.f.repo, other):
+            rmtree(tree)
+            self.assertFalse(os.path.lexists(tree))
 
 
 if __name__ == "__main__":

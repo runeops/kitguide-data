@@ -35,18 +35,10 @@ jobs:
   unittest-windows:
     runs-on: windows-latest
     timeout-minutes: 15
-    # KNOWN FAILURES: this job reports without blocking. As of run 3 (1268
-    # tests, 693 failing) the remaining Windows failures are code/test
-    # portability problems, not environment setup:
-    #   - slice_guard      665  scripts/slice_guard.py opens with os.O_NONBLOCK
-    #                           (and os.O_CLOEXEC) unguarded; not on Windows
-    #   - contract_digest   15  digest check mismatch on Windows
-    #   - toc_reader         6  fix lands with C7a2
-    #   - blizzard_pull      4
-    #   - ah_leather         2
-    #   - raid_readiness     1
-    # Tracked in the Coach slice KGD-C7a2. The job stays visible and its log
-    # is the Windows signal. Remove continue-on-error once these are fixed.
+    # KNOWN FAILURES: this job reports without blocking. The only remaining
+    # Windows failures are six tests in tests/test_toc_reader.py, owned by the
+    # Coach slice C7a2. A follow-up rails slice removes continue-on-error (so
+    # this job gates like the Linux one) once the suite is green on Windows.
     continue-on-error: true
     # Python UTF-8 mode, as on Linux/macOS (Windows defaults to cp1252). Tests
     # that open files without encoding= are recorded as C7a2 follow-ups, not

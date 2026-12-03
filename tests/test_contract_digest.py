@@ -20,8 +20,10 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+sys.path.insert(0, HERE)
 
 import contract_digest as cd  # noqa: E402
+from _winperm import cap_tempfile_retries, deny_read, deny_write  # noqa: E402
 
 MANIFEST = "contract/vendor-set.json"
 ZERO = "sha256:" + "0" * 64
@@ -485,8 +487,7 @@ class Refusals(Base):
     @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads any file")
     def test_unreadable_file_is_refused_not_missing(self):
         p = os.path.join(self.src, "contract", "v1", "alpha.schema.json")
-        os.chmod(p, 0)
-        self.addCleanup(os.chmod, p, stat.S_IRUSR | stat.S_IWUSR)
+        deny_read(self, p, 0, stat.S_IRUSR | stat.S_IWUSR)
         self.assertRefused(("check",) + self.src_args())
 
     def test_bad_digest_argument(self):
@@ -662,9 +663,9 @@ NOT_ROOT = unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root r
 
 
 def lock(test, path):
-    """chmod path to 0 for the rest of the test (restored before the temp tree is removed)."""
-    os.chmod(path, 0)
-    test.addCleanup(os.chmod, path, stat.S_IRWXU)
+    """Unreadable for the rest of the test (restored before the temp tree is removed): chmod 0
+    on POSIX, a deny ACE on Windows (see _winperm)."""
+    deny_read(test, path, 0, stat.S_IRWXU)
 
 
 class FailingScandir:
@@ -758,11 +759,18 @@ class ListingFailsClosed(Base):
 
     def test_non_utf8_or_control_names_are_refused(self):
         vendor = self.vendor_copy()
-        for name in (b"bad\xff.json", b"line\nbreak.json"):
+        # Windows names are UTF-16 and may not hold a C0 control ([WinError 123]); bytes paths
+        # are decoded as UTF-8 there. The same two conditions are made with str names: an
+        # unpaired surrogate (what os.listdir gives on POSIX for the byte 0xff, surrogateescape)
+        # and U+0085 NEXT LINE (a C1 control line break, refused by the same rule as \n).
+        root, names = ((vendor, ("bad\udcff.json", "line\x85break.json")) if os.name == "nt" else
+                       (os.fsencode(vendor), (b"bad\xff.json", b"line\nbreak.json")))
+        for name in names:
             with self.subTest(name=name):
-                path = os.path.join(os.fsencode(vendor), name)
+                path = os.path.join(root, name)
                 with open(path, "wb") as fh:
                     fh.write(b"{}")
+                self.assertIn(name, os.listdir(root))  # the name really is on disk as written
                 self.assertRefused(("check",) + self.src_args("--vendor-root", vendor))
                 os.remove(path)
         self.assertEqual(run("check", *self.src_args("--vendor-root", vendor))[0], 0)
@@ -1113,8 +1121,7 @@ class RootsGuarded(Base):
 
     @NOT_ROOT
     def test_root_without_read_permission_is_refused(self):
-        os.chmod(self.src, stat.S_IXUSR)  # searchable but not listable
-        self.addCleanup(os.chmod, self.src, stat.S_IRWXU)
+        deny_read(self, self.src, stat.S_IXUSR, stat.S_IRWXU)  # searchable but not listable
         self.assertRefused(("check",) + self.src_args(), "source")
 
     def test_nul_in_any_path_argument_is_refused(self):
@@ -1414,10 +1421,16 @@ class UpdateFailsClosed(Base):
 
     @NOT_ROOT
     def test_read_only_directory(self):
-        os.chmod(self.dir, stat.S_IRUSR | stat.S_IXUSR)
-        self.addCleanup(os.chmod, self.dir, stat.S_IRWXU)
-        self.assertRefused(("update",) + self.src_args())
+        deny_write(self, self.dir, stat.S_IRUSR | stat.S_IXUSR, stat.S_IRWXU)
+        with cap_tempfile_retries():  # Windows: mkstemp would try tempfile.TMP_MAX names (see _winperm)
+            self.assertRefused(("update",) + self.src_args())
         self.assertUntouched()
+
+    def test_mkstemp_finds_no_usable_name(self):
+        """What mkstemp raises on Windows in a directory where file creation is denied."""
+        self.refused_while_writing(mock.patch.object(cd.tempfile, "mkstemp", always_fail(
+            lambda: FileExistsError(errno.EEXIST, "No usable temporary file name found"))),
+            needle="cannot prepare the update: No usable temporary file name found; nothing written")
 
     def test_manifest_changed_after_it_was_read(self):
         concurrent = read(self.src, MANIFEST) + b"\n"
@@ -1804,10 +1817,33 @@ class RealpathStrict(Base):
     """Fixup 4 / finding 4: an lstat error inside os.path.realpath (stdlib) is a refusal; the
     default strict=False would swallow it and the check would pass."""
 
+    def eio_resolving(self, ancestor):
+        """realpath(strict=True) of a path below `ancestor` raises EIO. POSIX: lstat of the
+        ancestor fails (realpath lstats every component). Windows: realpath resolves a path
+        with one _getfinalpathname call (never lstat), so that call fails for every path at
+        or below the ancestor, as it would with an I/O error there."""
+        if os.name != "nt":
+            return mock.patch.object(os, "lstat", fail_for_path(os.lstat, ancestor))
+        import ntpath
+        real, top = ntpath._getfinalpathname, os.path.normcase(os.path.normpath(ancestor))
+
+        def fake(path, *a, **kw):
+            p = os.path.normcase(os.path.normpath(os.fsdecode(path)))
+            if p == top or p.startswith(top.rstrip(os.sep) + os.sep):
+                raise eio()
+            return real(path, *a, **kw)
+        return mock.patch.object(ntpath, "_getfinalpathname", fake)
+
+    def assertEioResolving(self, path):
+        """Precondition: inside eio_resolving, strict realpath of `path` really fails."""
+        with self.assertRaises(OSError):
+            os.path.realpath(path, strict=True)
+
     def test_eio_on_an_ancestor_of_the_vendor_root(self):
         vendor = self.vendor_copy()
         self.assertEqual(run("check", *self.src_args("--vendor-root", vendor))[0], 0)
-        with mock.patch.object(os, "lstat", fail_for_path(os.lstat, self.tmp)):
+        with self.eio_resolving(self.tmp):
+            self.assertEioResolving(vendor)
             self.assertRefused(("check",) + self.src_args("--vendor-root", vendor))
             self.assertRefused(("check",) + self.src_args("--vendor-root", vendor, "--strict"))
 
@@ -1817,7 +1853,8 @@ class RealpathStrict(Base):
         m = write(os.path.join(mparent, "m"), "vendor-set.json", read(self.src, MANIFEST))
         argv = ("check",) + self.src_args("--vendor-root", vendor, "--manifest", m)
         self.assertEqual(run(*argv)[0], 0)
-        with mock.patch.object(os, "lstat", fail_for_path(os.lstat, mparent)):
+        with self.eio_resolving(mparent):
+            self.assertEioResolving(m)
             self.assertRefused(argv)
 
 

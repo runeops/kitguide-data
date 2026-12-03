@@ -2,7 +2,7 @@
 
 Run: python3 -m unittest discover -s tests
 """
-import importlib.util, json, os, sqlite3, sys, tempfile, unittest
+import gc, importlib.util, json, os, sqlite3, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -41,6 +41,10 @@ class Tmp:
         return self
 
     def __exit__(self, *a):
+        # A sqlite3 connection nobody closed (blizzard_pull.main leaves one when it exits on an
+        # error) is freed only by the cycle collector (it and its statement cache refer to each
+        # other), and until then the file stays open, which Windows cannot delete.
+        gc.collect()
         import shutil; shutil.rmtree(self.d)
 
 
@@ -104,11 +108,14 @@ class BlizzardPull(unittest.TestCase):
 
     def test_last_login_is_central_time_regardless_of_tz(self):
         m = load()
+        # time.tzset is POSIX only: on Windows the process zone cannot be switched, and the same
+        # assertion runs in the runner's own zone (ms_to_ct uses ZoneInfo, tzdata installed).
+        tzset = getattr(__import__('time'), 'tzset', lambda: None)
         with mock.patch.dict(os.environ, {'TZ': 'UTC'}):
-            if hasattr(__import__('time'), 'tzset'): __import__('time').tzset()
+            tzset()
             # 2025-11-23 08:00 UTC == 02:00 CST
             self.assertEqual(m.ms_to_ct(1763884800000), '2025-11-23 02:00 CT')
-        __import__('time').tzset()
+        tzset()
 
     def test_condense_drops_detail_json_including_professions(self):
         m = load()
@@ -223,13 +230,15 @@ class BlizzardPull(unittest.TestCase):
             raw_dir = __import__('os').path.join(t.d, 'raw', 'blizzard-api', '2026-01-10', 'testg-guildmate')
             files = sorted(__import__('os').listdir(raw_dir))
             self.assertEqual(files, ['attunement.json', 'professions.json', 'profile.json'])
-            att = __import__('json').load(open(__import__('os').path.join(raw_dir, 'attunement.json')))
+            with open(__import__('os').path.join(raw_dir, 'attunement.json')) as fh:
+                att = __import__('json').load(fh)
             self.assertEqual([q['id'] for q in att['quests']], [4182, 4183])
             self.assertNotIn(99, [q['id'] for q in att['quests']])
             con = __import__('sqlite3').connect(t.db)
             row = con.execute("""SELECT s.level, s.ilvl, s.gear_json, s.talents_json, s.professions_json, s.extra_json
                                  FROM snapshots s JOIN characters c ON c.id=s.character_id
                                  WHERE c.owner='guildmate' AND s.source='blizzard-api'""").fetchone()
+            con.close()
             self.assertEqual(row[0], 47)
             self.assertEqual(row[1], 40)
             self.assertIsNone(row[2]); self.assertIsNone(row[3])
@@ -425,6 +434,9 @@ class LockedDatabase(unittest.TestCase):
             finally:
                 other.execute('ROLLBACK'); other.close()
             msg = cm.exception.code
+            # The exception's context (sqlite3's "locked" error) holds main()'s frames and its
+            # connection; drop it so Tmp's cleanup can close that connection.
+            del cm
             self.assertIsInstance(msg, str)  # a message, not exit 0 and not an OperationalError traceback
             self.assertIn('waypoint.db is locked', msg)
             self.assertIn('another blizzard_pull', msg)
