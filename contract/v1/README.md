@@ -24,7 +24,7 @@ No PC paths, no secrets, no guildmate data, and no Addonwell private `notes` in 
 | `waypoint-suggestions` | `waypoint-suggestions.schema.json` | Waypoint → Addonwell | Install candidates. Shown on Addonwell's Suggested addons list. Nothing is installed on import. |
 | `feature-owner-map` | `feature-owner-map.schema.json` | Addonwell → Waypoint (and companion) | Export of Addonwell's feature plan. Private notes are never exported. `alternatives` and `feeds_waypoint` are Waypoint annotations; Addonwell may display them and must not require them. |
 | `feature-plan-proposals` | `feature-plan-proposals.schema.json` | Waypoint → Addonwell | Draft-lane changes. Land in Addonwell's existing review / accept-selected / undo flow with `source: "waypoint"`. |
-| `addon-checks` | `addon-checks.schema.json` | Waypoint → all three | Deterministic checks (setting, presence, freshness, readiness, drift). Not generated in this first slice. |
+| `addon-checks` | `addon-checks.schema.json` | Waypoint → all three | Deterministic checks (setting, presence, freshness, readiness, drift). `presence` checks are written by `scripts/addon_checks.py` (KGD-C8, `docs/addon-checks.md`); the other kinds are not generated yet. |
 
 Examples live in `examples/`. The machine-readable seed of Nathan's plan (extracted from `addons.md`) is `seed/feature-catalog.json`.
 

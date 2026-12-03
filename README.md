@@ -24,6 +24,7 @@ The project reference is [docs/KITGUIDE.md](docs/KITGUIDE.md). It wins conflicts
 - `tests/` — offline unit tests for the scripts
 - `contract/v1/` — shared Kitguide App / companion JSON schemas, seed catalog, and examples
 - `scripts/addonwell_export.py` — builds Kitguide App plan proposals and install suggestions
+- `scripts/addon_checks.py` — writes one `addon-checks` v1 file: a `presence` check per catalog owner addon from an `addon-toc` scan and/or an Addonwell collection; unknown without evidence, never 0 (`docs/addon-checks.md`)
 - `exchange/outbox/` — generated exchange files (gitignored; examples are committed)
 - `waypoint/` — daily report data snapshot (`python3 -m waypoint.daily_snapshot`), data-only SavedVariables reader; schema `contract/v4/daily-snapshot.schema.json` (current, `DAILY_VERSION` 4; v3 kept for reference in `contract/v3/`); output `snapshots/<date>.json` (gitignored)
 - `waypoint/ah_prices.py`, `waypoint/ah_writs.py` — T-002 item 2: `python3 -m waypoint.ah_prices --out cache/ah/us-111-latest.json` (forever-ah.com /v1, us-111 only, ~1 req/s), then `daily_snapshot --prices <file>` ranks writs by copper per Commerce Authority rep offline; schema `contract/v1/ah-prices.schema.json`; `cache/` is gitignored
