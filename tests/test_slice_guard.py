@@ -837,11 +837,19 @@ class GuardStateUnwritable(GuardTestCase):
     write failing, the slice dir unwritable or missing): GUARD_STATE_UNWRITABLE, exit 2, the
     payload still printed with that refusal (never a silent green), no partial guard-state.json,
     no temp file left (or named in the refusal if it cannot be removed), never a traceback.
-    `state` writes nothing and is never refused for it."""
+    `state` writes nothing and is never refused for it. A state the guard could not record is
+    exit 2 even when a process gate (exit 3) is also due.
+
+    The refusal names paths as the guard resolves them (os.path.realpath of the slice dir), so
+    the expected strings are built from the realpath of the fixture dir, not its spelling as
+    created: on Windows the temp dir may be created through its 8.3 short name
+    (C:\\Users\\RUNNER~1\\...) that realpath expands (run 47221636948).
+    GuardStateUnwritableThroughAlias runs every test with that difference on any platform."""
 
     def setUp(self):
         super().setUp()
         self.state_path = os.path.join(self.f.dir, "guard-state.json")
+        self.real_state_path = os.path.join(os.path.realpath(self.f.dir), "guard-state.json")
         self.before = sorted(os.listdir(self.f.dir))
 
     def refused(self, phase="write", **kw):
@@ -856,7 +864,7 @@ class GuardStateUnwritable(GuardTestCase):
         patcher, attempts = refuse_creating(sg, lambda: PermissionError(13, "Permission denied"))
         with patcher:
             detail = self.refused()
-        self.assertIn(self.state_path, detail)
+        self.assertIn(self.real_state_path, detail)
         # Windows retries a PermissionError in an existing directory os.access calls writable
         self.assertIn("no usable temporary file name after 16 attempts" if WINDOWS else "Permission denied", detail)
         self.assertLessEqual(len(attempts), sg.TEMP_NAME_ATTEMPTS)
@@ -895,7 +903,7 @@ class GuardStateUnwritable(GuardTestCase):
         self.assertEqual((code, codes(payload)), (2, ["GUARD_STATE_UNWRITABLE"]))
         left = sorted(set(os.listdir(self.f.dir)) - set(self.before))
         self.assertEqual(len(left), 1)
-        self.assertIn(os.path.join(self.f.dir, left[0]), payload["refusals"][0]["detail"])
+        self.assertIn(os.path.join(os.path.realpath(self.f.dir), left[0]), payload["refusals"][0]["detail"])
         self.assertFalse(os.path.lexists(self.state_path))
 
     def test_refusals_already_there_are_kept(self):
@@ -908,6 +916,52 @@ class GuardStateUnwritable(GuardTestCase):
         self.assertIn("NO_PACKET", codes(payload))
         self.assertEqual(codes(payload)[-1], "GUARD_STATE_UNWRITABLE")
         self.assertEqual(sorted(os.listdir(self.f.dir)), self.before)
+
+    def three_request_changes(self):
+        """3 Request changes and no Fable/Astra evidence: FABLE_ASTRA_REQUIRED (exit 3) in
+        write and fixup."""
+        for n in range(1, 4):
+            self.f.review(n)
+        self.before = sorted(os.listdir(self.f.dir))
+
+    def test_process_gate_with_a_writable_slice_dir_is_still_exit_3(self):
+        self.three_request_changes()
+        for phase in ("write", "fixup"):
+            with self.subTest(phase=phase):
+                code, payload = self.f.run(phase=phase)
+                self.assertEqual((code, payload["verdict"], codes(payload)),
+                                 (3, "fable_astra_required", ["FABLE_ASTRA_REQUIRED"]))
+                self.assertTrue(os.path.isfile(self.state_path))
+                os.remove(self.state_path)
+
+    def test_unwritable_with_a_process_gate_due_is_exit_2(self):
+        """Review 1 finding: the process gate must not hide that nothing was recorded."""
+        self.three_request_changes()
+        patcher, _ = refuse_creating(sg, lambda: PermissionError(13, "Permission denied"))
+        for phase in ("write", "fixup"):
+            with self.subTest(phase=phase):
+                with patcher:
+                    code, payload = self.f.run(phase=phase)
+                self.assertEqual((code, payload["verdict"]), (2, "refused"), payload["refusals"])
+                self.assertEqual(codes(payload), ["FABLE_ASTRA_REQUIRED", "GUARD_STATE_UNWRITABLE"])
+                self.assertFalse(os.path.lexists(self.state_path))
+                self.assertEqual(sorted(os.listdir(self.f.dir)), self.before)
+                out = io.StringIO()
+                with patcher, redirect_stdout(out):
+                    code = sg.main(["check", "--slice-dir", self.f.dir, "--repo", self.f.repo, "--phase", phase,
+                                    "--now", NOW])
+                self.assertEqual(code, 2)
+                self.assertIn("verdict refused (exit 2)", out.getvalue())
+                self.assertIn("FABLE_ASTRA_REQUIRED: ", out.getvalue())
+                self.assertIn("GUARD_STATE_UNWRITABLE: ", out.getvalue())
+
+    def test_verdict_for_puts_an_unrecorded_state_before_the_process_gates(self):
+        unwritable = sg.Refusal("GUARD_STATE_UNWRITABLE", "x")
+        for gate in ("FABLE_ASTRA_REQUIRED", "DIAGNOSE_REQUIRED"):
+            with self.subTest(gate=gate):
+                self.assertEqual(sg.verdict_for([sg.Refusal(gate, "x"), unwritable]), ("refused", 2))
+                self.assertEqual(sg.verdict_for([unwritable, sg.Refusal(gate, "x")]), ("refused", 2))
+                self.assertEqual(sg.verdict_for([sg.Refusal(gate, "x")])[1], 3)
 
     def test_missing_slice_dir(self):
         missing = os.path.join(self.tmp, "no-such-slice")
@@ -948,6 +1002,31 @@ class GuardStateUnwritable(GuardTestCase):
         self.assertNotIn("Traceback", err)
         self.assertEqual(codes(json.loads(out)), ["GUARD_STATE_UNWRITABLE"])
         self.assertEqual(sorted(os.listdir(self.f.dir)), self.before)
+
+
+@needs_symlinks
+class GuardStateUnwritableThroughAlias(GuardStateUnwritable):
+    """Every GuardStateUnwritable test with the fixture reached through another name of its
+    temp dir (a directory symlink), so the spelling the test builds paths from differs from
+    os.path.realpath, as the 8.3 short name of the Windows temp dir does (C:\\Users\\RUNNER~1
+    vs C:\\Users\\runneradmin)."""
+
+    # The real-process test changes ACLs (icacls) on Windows; through a link that is unmeasured
+    # there, and it asserts no path text, so it runs once, in the base class.
+    test_unwritable_slice_dir_in_a_real_process = None
+
+    def setUp(self):
+        GuardTestCase.setUp(self)
+        holder = tempfile.mkdtemp(prefix="slice-guard-alias-")
+        self.addCleanup(rmtree, holder)
+        alias = os.path.join(holder, "alias")
+        os.symlink(self.tmp, alias, target_is_directory=True)
+        self.f.dir, self.f.repo = os.path.join(alias, "slice"), os.path.join(alias, "repo")
+        # precondition: the spelling differs from the real path, as on the Windows runner
+        self.assertNotEqual(os.path.realpath(self.f.dir), self.f.dir)
+        self.state_path = os.path.join(self.f.dir, "guard-state.json")
+        self.real_state_path = os.path.join(os.path.realpath(self.f.dir), "guard-state.json")
+        self.before = sorted(os.listdir(self.f.dir))
 
 
 # --- KG-02b: state vs git ----------------------------------------------------
