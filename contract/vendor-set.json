@@ -17,6 +17,7 @@
   ],
   "not_vendored": [
     {"source": "companion/schema/v1.json", "reason": "Superseded companion latest.json schema (schema_version 1); the App reads v2 and v3."},
+    {"source": "contract/v1/addon-toc.schema.json", "reason": "Box-side addon TOC reader output (KGD-C7a1); not in any bundle yet (the App can run it only after a later bundling slice, D-023). Vendoring it needs a paired contract slice, reader first."},
     {"source": "contract/v1/addon-integrations.schema.json", "reason": "Box-internal addon integration report; not an App exchange format."},
     {"source": "contract/v1/ah-prices.schema.json", "reason": "Box-internal auction price cache; not an App exchange format."},
     {"source": "contract/v1/daily-snapshot.schema.json", "reason": "Superseded daily-snapshot (v1), kept for reference; box-internal."},

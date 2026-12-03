@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://waypoint.local/contract/v1/addon-toc.schema.json",
+  "title": "addon-toc",
+  "description": "Facts read from WoW addon .toc files by waypoint/toc_reader.py (KGD-C7a1). Box-side output, not vendored; the reader is not in any bundle yet (D-023). Facts only: no compatibility verdicts; Interface numbers are echoed, never mapped to an expansion. Only fixed, recognised keys are read; no TOC-supplied key name is output. Not declared => null for scalars, [] for lists (interface: null). Text values are third-party publisher text, echoed verbatim. Patterns end in (?![\\s\\S]) (true end of string) so a trailing newline is rejected. Limits the stdlib validator cannot express (2000 addons, one record outside scan mode, flavor key shape) are enforced by the reader only. See docs/toc-reader.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "schema_version", "generated_by", "mode", "skipped_entries", "addons"],
+  "properties": {
+    "format": { "type": "string", "const": "addon-toc" },
+    "schema_version": { "type": "integer", "const": 1 },
+    "generated_by": { "type": "string", "const": "kitguide-data" },
+    "mode": { "type": "string", "enum": ["file", "addon", "scan"] },
+    "skipped_entries": { "type": ["integer", "null"], "minimum": 0 },
+    "addons": { "type": "array", "items": { "$ref": "#/$defs/addon" } }
+  },
+  "oneOf": [
+    { "properties": { "mode": { "type": "string", "const": "scan" }, "skipped_entries": { "type": "integer" } } },
+    { "properties": { "mode": { "type": "string", "enum": ["file", "addon"] }, "skipped_entries": { "type": "null" } } }
+  ],
+  "$defs": {
+    "folder": {
+      "description": "the reader's name rule: not empty or '.', no '..', no / or \\, no control (Cc), U+2028/U+2029 or lone surrogate",
+      "type": "string",
+      "pattern": "^(?!\\.(?![\\s\\S]))(?![\\s\\S]*\\.\\.)[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\ud800-\\udfff]+(?![\\s\\S])"
+    },
+    "toc_name": {
+      "description": "the same name rule, ending in .toc (any case) with at least one character before it",
+      "type": "string",
+      "pattern": "^(?![\\s\\S]*\\.\\.)[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\ud800-\\udfff]+\\.[Tt][Oo][Cc](?![\\s\\S])"
+    },
+    "candidates": { "type": "array", "items": { "$ref": "#/$defs/toc_name" } },
+    "issue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "code", "detail"],
+      "properties": {
+        "field": { "type": "string", "pattern": "^[a-z_]{1,40}(\\.[a-z0-9_]{1,32})?(?![\\s\\S])" },
+        "code": { "type": "string", "enum": ["conditional_value", "duplicate_field", "invalid_value", "value_too_long", "version_placeholder"] },
+        "detail": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "no_issues": { "type": "array", "items": { "type": "null", "enum": [] } },
+    "text": { "type": ["string", "null"], "maxLength": 8192 },
+    "text_list": { "type": ["array", "null"], "items": { "type": "string", "minLength": 1, "maxLength": 8192 } },
+    "word_list": { "type": ["array", "null"], "items": { "type": "string", "pattern": "^[a-z0-9_]+(?![\\s\\S])" } },
+    "interface_list": { "type": ["array", "null"], "items": { "type": "integer", "minimum": 1, "maximum": 99999999 } },
+    "fields": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title", "notes", "author", "version", "x_curse_project_id", "x_wago_id", "x_website", "x_github",
+        "x_github_repo", "website", "url", "interface", "interface_by_flavor", "required_deps", "optional_deps",
+        "saved_variables", "saved_variables_per_character", "load_on_demand", "allow_load_game_type",
+        "exclude_load_game_type"
+      ],
+      "properties": {
+        "title": { "$ref": "#/$defs/text" },
+        "notes": { "$ref": "#/$defs/text" },
+        "author": { "$ref": "#/$defs/text" },
+        "version": { "$ref": "#/$defs/text" },
+        "x_curse_project_id": { "$ref": "#/$defs/text" },
+        "x_wago_id": { "$ref": "#/$defs/text" },
+        "x_website": { "$ref": "#/$defs/text" },
+        "x_github": { "$ref": "#/$defs/text" },
+        "x_github_repo": { "$ref": "#/$defs/text" },
+        "website": { "$ref": "#/$defs/text" },
+        "url": { "$ref": "#/$defs/text" },
+        "interface": { "$ref": "#/$defs/interface_list" },
+        "interface_by_flavor": {
+          "description": "flavor ([a-z0-9_]{1,32}, from ## Interface-<Flavor>) -> numbers; null when that key has an issue",
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/interface_list" }
+        },
+        "required_deps": { "$ref": "#/$defs/text_list" },
+        "optional_deps": { "$ref": "#/$defs/text_list" },
+        "saved_variables": { "$ref": "#/$defs/text_list" },
+        "saved_variables_per_character": { "$ref": "#/$defs/text_list" },
+        "load_on_demand": { "type": ["boolean", "null"] },
+        "allow_load_game_type": { "$ref": "#/$defs/word_list" },
+        "exclude_load_game_type": { "$ref": "#/$defs/word_list" }
+      }
+    },
+    "toc": {
+      "description": "each status branch below adds the properties and additionalProperties false",
+      "type": "object",
+      "required": ["file", "selected_by", "candidates", "size_bytes", "sha256", "mtime_utc"]
+    },
+    "addon": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["folder", "status", "toc", "fields", "issues"],
+      "properties": {
+        "folder": { "$ref": "#/$defs/folder" },
+        "status": { "type": "string", "enum": ["ok", "no_toc", "no_selected_toc", "toc_too_large"] },
+        "toc": { "type": ["object", "null"] },
+        "fields": { "type": ["object", "null"] },
+        "issues": { "type": "array", "items": { "$ref": "#/$defs/issue" } }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "status": { "type": "string", "const": "ok" },
+            "toc": { "$ref": "#/$defs/toc", "additionalProperties": false, "properties": {
+              "file": { "$ref": "#/$defs/toc_name" },
+              "selected_by": { "type": "string", "enum": ["camelot", "forever", "mainline", "plain", "vanilla", "file"] },
+              "candidates": { "$ref": "#/$defs/candidates" },
+              "size_bytes": { "type": "integer", "minimum": 0, "maximum": 1048576 },
+              "sha256": { "type": "string", "maxLength": 64, "pattern": "^[0-9a-f]{64}(?![\\s\\S])" },
+              "mtime_utc": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z(?![\\s\\S])" } } },
+            "fields": { "$ref": "#/$defs/fields" }
+          }
+        },
+        {
+          "properties": {
+            "status": { "type": "string", "const": "no_toc" },
+            "toc": { "type": "null" }, "fields": { "type": "null" }, "issues": { "$ref": "#/$defs/no_issues" }
+          }
+        },
+        {
+          "properties": {
+            "status": { "type": "string", "const": "no_selected_toc" },
+            "toc": { "$ref": "#/$defs/toc", "additionalProperties": false, "properties": {
+              "file": { "type": "null" }, "selected_by": { "type": "null" }, "candidates": { "$ref": "#/$defs/candidates" },
+              "size_bytes": { "type": "null" }, "sha256": { "type": "null" }, "mtime_utc": { "type": "null" } } },
+            "fields": { "type": "null" }, "issues": { "$ref": "#/$defs/no_issues" }
+          }
+        },
+        {
+          "description": "a selected TOC over 1 MiB (by lstat) is not opened: its size is a fact, not a verdict",
+          "properties": {
+            "status": { "type": "string", "const": "toc_too_large" },
+            "toc": { "$ref": "#/$defs/toc", "additionalProperties": false, "properties": {
+              "file": { "$ref": "#/$defs/toc_name" },
+              "selected_by": { "type": "string", "enum": ["camelot", "forever", "mainline", "plain", "vanilla"] },
+              "candidates": { "$ref": "#/$defs/candidates" },
+              "size_bytes": { "type": "integer", "minimum": 1048577 },
+              "sha256": { "type": "null" }, "mtime_utc": { "type": "null" } } },
+            "fields": { "type": "null" }, "issues": { "$ref": "#/$defs/no_issues" }
+          }
+        }
+      ]
+    }
+  }
+}
