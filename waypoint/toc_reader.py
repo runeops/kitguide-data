@@ -329,6 +329,14 @@ def _read_toc_file(path: str, listed=None) -> tuple[str, bytes, dict]:
         raise TocError(f"{name!r}: {problem}")
     holder = f"the folder holding {name}"
     holder_path, holder_st = _check_dir(os.path.dirname(path) or os.curdir, holder)
+    folder, data, before = _then_recheck(lambda: _read_in_holder(path, name, holder, listed),
+                                         holder_path, holder_st, holder)
+    return folder, data, {"size_bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+                          "mtime_utc": _mtime_utc(before)}  # before == after: verified in _read_in_holder
+
+
+def _read_in_holder(path: str, name: str, holder: str, listed) -> tuple[str, bytes, os.stat_result]:
+    """_read_toc_file's checks and read once its holder folder was checked: (folder, bytes, fstat)."""
     folder = os.path.basename(os.path.dirname(_guarded(f"{holder}: cannot be named", os.path.abspath, path)))
     if problem := name_problem(folder):
         raise TocError(f"{holder}: its name {problem}")
@@ -354,9 +362,7 @@ def _read_toc_file(path: str, listed=None) -> tuple[str, bytes, dict]:
     if len(data) != before.st_size or _version(after) != _version(before) \
             or is_link(again) or not stat.S_ISREG(again.st_mode) or not _same_file(again, before):
         raise TocError(f"{name}: changed while it was being read")
-    _recheck_dir(holder_path, holder_st, holder)
-    return folder, data, {"size_bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
-                          "mtime_utc": _mtime_utc(before)}  # before == after: verified above
+    return folder, data, before
 
 
 def _separators(pathmod) -> str:
@@ -426,6 +432,21 @@ def _recheck_dir(path: str, before, what: str) -> None:
         raise TocError(f"{what}: changed while it was being read")
 
 
+def _then_recheck(read, path: str, before, what: str):
+    """read() of a directory checked by _check_dir, then its recheck, on success and on refusal alike:
+    a refusal keeps every problem read() found and the recheck adds its own."""
+    try:
+        result = read()
+    except TocError as exc:
+        try:
+            _recheck_dir(path, before, what)
+        except TocError as changed:
+            raise TocError(exc.problems + changed.problems) from exc
+        raise
+    _recheck_dir(path, before, what)
+    return result
+
+
 def _casefold_duplicates(names) -> list[list[str]]:
     groups: dict[str, list[str]] = {}
     for name in names:
@@ -443,9 +464,8 @@ def read_addon_folder(folder_path: str, *, listed=None) -> dict:
         raise TocError(f"addon folder {folder!r}: the name {problem}")
     if listed is not None and not _same_identity(listed, st):
         raise TocError(f"addon folder {folder}: changed while it was being read")
-    record = _addon_record(path, folder)
-    _recheck_dir(path, st, f"addon folder {folder}")  # the listing and the read came from this directory
-    return record
+    # the listing and the read came from this directory
+    return _then_recheck(lambda: _addon_record(path, folder), path, st, f"addon folder {folder}")
 
 
 def _addon_record(path: str, folder: str) -> dict:
@@ -505,6 +525,12 @@ def read_file_record(path: str) -> dict:
 def scan_addons_dir(addons_dir: str) -> dict:
     """The full scan document. TocError carrying every problem found in the whole directory."""
     path, scan_st = _check_dir(addons_dir, "scan directory")
+    records, skipped = _then_recheck(lambda: _scan_records(path), path, scan_st, "scan directory")
+    return build_document("scan", records, skipped)
+
+
+def _scan_records(path: str) -> tuple[list, int]:
+    """(records, skipped entries) of a checked scan directory; TocError carrying every problem found."""
     problems, folders, skipped = [], {}, 0
     for entry in _list_dir(path, "scan directory"):
         try:
@@ -534,8 +560,7 @@ def scan_addons_dir(addons_dir: str) -> dict:
                 problems += exc.problems
     if problems:
         raise TocError(problems)
-    _recheck_dir(path, scan_st, "scan directory")
-    return build_document("scan", records, skipped)
+    return records, skipped
 
 
 def build_document(mode: str, records: list, skipped: int | None = None) -> dict:
@@ -648,26 +673,44 @@ def main(argv: list[str] | None = None) -> int:
     return EXIT_OK
 
 
+def _drop(stream) -> None:
+    """After a failed flush: what the stream holds goes nowhere and the interpreter's shutdown flush
+    skips it. Each step stands alone (none needs a free descriptor but the first): the descriptor is
+    pointed at os.devnull if one can be opened; the raw layer, then the stream, is closed (a closed
+    raw layer makes the buffer report closed without writing; the std streams keep their descriptor,
+    closefd=False); a stream that still is not closed is taken out of sys."""
+    with contextlib.suppress(Exception):
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(devnull, stream.fileno())
+        finally:
+            os.close(devnull)
+    for layer in (getattr(getattr(stream, "buffer", None), "raw", None), stream):
+        with contextlib.suppress(Exception):
+            layer.close()
+    with contextlib.suppress(Exception):
+        if stream.closed is True:
+            return
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name, None) is stream:
+            setattr(sys, name, None)
+
+
 def cli() -> int:
     """main() for a process. A failed flush leaves bytes in the stream's buffer; the interpreter would
     flush them again at shutdown, fail and exit 120. So both streams are flushed here, and one that
-    fails is pointed at os.devnull: what was pending goes nowhere, never a second time to the sink. A
-    failed stdout flush turns exit 0 into 2; a failed stderr flush only loses diagnostics."""
+    fails is dropped (_drop): what was pending is never written a second time, and the exit code
+    stays. A failed stdout flush turns exit 0 into 2; a failed stderr flush only loses diagnostics."""
     code = main()
     for stream in (sys.stdout, sys.stderr):
         try:
             if stream is not None:
                 stream.flush()
-        except (OSError, ValueError):
+        except Exception:
             if stream is sys.stdout and code == EXIT_OK:
                 code = EXIT_REFUSED
                 say("REFUSED (exit 2): cannot write to stdout: the final flush failed")
-            with contextlib.suppress(OSError, ValueError, AttributeError):
-                devnull = os.open(os.devnull, os.O_WRONLY)
-                try:
-                    os.dup2(devnull, stream.fileno())
-                finally:
-                    os.close(devnull)
+            _drop(stream)
     return code
 
 

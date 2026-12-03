@@ -1201,7 +1201,10 @@ class DirectoryChange(Base):
         with after_listing(os.path.join(scan, "Foo"), lambda: change_dir("add", scan)):
             err = self.assertRefused("scan", scan, says="Foo/Foo_Mainline.toc: ")
         self.assertTrue(err.endswith("\n  scan directory: changed while it was being read\n"), err)
-        # the scan listing itself refused (an entry that cannot be stat'ed) and the directory changed
+        # an entry of the scan listing refused (it cannot be stat'ed) and the directory changed
+        scan = self.make("AddOns", {})
+        self.addon("Foo", {"Foo.toc": "## Title: t\n"}, parent=scan)
+        os.utime(scan, ns=(OLD_NS, OLD_NS))
         with after_listing(scan, lambda: change_dir("add", scan)), \
                 mock.patch.object(tr, "_entry_lstat", side_effect=tr.TocError("entry 'Foo': cannot stat: gone")):
             err = self.assertRefused("scan", scan, says="entry 'Foo': cannot stat: gone")
