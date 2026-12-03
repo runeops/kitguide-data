@@ -1171,6 +1171,70 @@ class DirectoryChange(Base):
             with self.assertRaisesRegex(tr.TocError, "the folder holding Foo.toc: changed while it was being read"):
                 tr.read_file_record(os.path.join(holder, "Foo.toc"))
 
+    def test_recheck_runs_when_the_read_already_refused(self):
+        """A directory that changed while it was read is named even when the read already found a
+        problem: the problems are collected, then the recheck adds its reason. An unchanged tree's
+        refusal is exactly the problems found, as before."""
+        bad = {"Foo.toc": "## Title: \udcff\n".encode("utf-8", "surrogateescape")}  # not UTF-8
+        stat_problem = {"a.txt": "x"}  # plus a directory named like a candidate: not a regular file
+        for files, problem in ((bad, "Foo/Foo.toc: not valid UTF-8"), (stat_problem, "Foo/Foo.toc: ")):
+            with self.subTest(problem=problem):
+                folder = self.make("Foo", files)
+                if files is stat_problem:
+                    os.mkdir(os.path.join(folder, "Foo.toc"))
+                    os.utime(folder, ns=(OLD_NS, OLD_NS))
+                unchanged = self.assertRefused("addon", folder, says=problem)
+                self.assertNotIn("changed while it was being read", unchanged)
+                with after_listing(folder, lambda: change_dir("add", folder)):
+                    err = self.assertRefused("addon", folder, says=problem)
+                self.assertIn("addon folder Foo: changed while it was being read", err)
+                self.assertEqual(err, unchanged.replace("1 problem(s)", "2 problem(s)").rstrip("\n")
+                                 + "\n  addon folder Foo: changed while it was being read\n")
+
+    def test_scan_recheck_runs_when_the_read_already_refused(self):
+        scan = self.make("AddOns", {})
+        self.addon("Foo", {"Foo.toc": "## Title: t\n"}, parent=scan)
+        os.mkdir(os.path.join(scan, "Foo", "Foo_Mainline.toc"))  # a candidate that is not a regular file
+        os.utime(scan, ns=(OLD_NS, OLD_NS))
+        unchanged = self.assertRefused("scan", scan, says="Foo/Foo_Mainline.toc: ")
+        self.assertNotIn("changed while it was being read", unchanged)
+        with after_listing(os.path.join(scan, "Foo"), lambda: change_dir("add", scan)):
+            err = self.assertRefused("scan", scan, says="Foo/Foo_Mainline.toc: ")
+        self.assertTrue(err.endswith("\n  scan directory: changed while it was being read\n"), err)
+        # the scan listing itself refused (an entry that cannot be stat'ed) and the directory changed
+        with after_listing(scan, lambda: change_dir("add", scan)), \
+                mock.patch.object(tr, "_entry_lstat", side_effect=tr.TocError("entry 'Foo': cannot stat: gone")):
+            err = self.assertRefused("scan", scan, says="entry 'Foo': cannot stat: gone")
+        self.assertIn("scan directory: changed while it was being read", err)
+
+    def test_listing_refused_and_directory_changed(self):
+        """A listing that fails (the directory was replaced mid-listing) still gets the recheck."""
+        for mode in ("addon", "scan"):
+            with self.subTest(mode=mode):
+                d = self.make("Foo", {})
+                real = tr._list_dir
+
+                def failing(path, what, d=d):
+                    if os.fspath(path) == d:
+                        change_dir("add", d)
+                        raise tr.TocError(f"{what}: cannot be listed: Input/output error")
+                    return real(path, what)
+                with mock.patch.object(tr, "_list_dir", side_effect=failing):
+                    err = self.assertRefused(mode, d, says="cannot be listed: Input/output error")
+                what = "addon folder Foo" if mode == "addon" else "scan directory"
+                self.assertIn(f"{what}: changed while it was being read", err)
+
+    def test_file_mode_holder_recheck_runs_when_the_read_already_refused(self):
+        holder = self.make("Foo", {"Foo.toc": "## Title: t\n"})
+        toc = os.path.join(holder, "Foo.toc")
+
+        def both():
+            write(toc, b"## Title: longer now\n")
+            change_dir("add", holder)
+        with before_nth_lstat(toc, 2, both):  # after the read: the file and its folder changed
+            err = self.assertRefused("file", toc, says="Foo.toc: changed while it was being read")
+        self.assertIn("the folder holding Foo.toc: changed while it was being read", err)
+
     def test_identity_compared_where_the_platform_has_it(self):
         """Every lstat of the directory after its first reports another inode, device or mtime, or a
         reparse point: refused. An inode of 0 (a platform without one) is not compared."""
@@ -1851,6 +1915,88 @@ class CliShutdownFlush(Base):
             with mock.patch.object(tr, "main", return_value=decided), \
                     mock.patch.object(sys, "stdout", self.FailingFlush(None)), mock.patch.object(sys, "stderr", None):
                 self.assertEqual(tr.cli(), 2)
+
+    class FullRaw(io.RawIOBase):
+        """A raw sink whose every write fails (ENOSPC); counts the attempts."""
+        writes = 0
+
+        def writable(self):
+            return True
+
+        def write(self, b):
+            self.writes += 1
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    def test_no_descriptor_left_for_devnull(self):
+        """os.open(os.devnull) fails too (EMFILE: no descriptor left). The failing stream must still be
+        one the interpreter's shutdown flush skips (closed, or no longer sys.stdout/sys.stderr), so the
+        exit code is never 120; what was pending is dropped, never written again."""
+        emfile = OSError(errno.EMFILE, "Too many open files")
+        for failing in ("stdout", "stderr"):
+            for decided in (0, 2):
+                with self.subTest(failing=failing, decided=decided):
+                    raw = self.FullRaw()
+                    stream = io.TextIOWrapper(io.BufferedWriter(raw), encoding="utf-8")
+                    stream.write("pending")  # left in the buffer by a failed flush
+                    streams = {"stdout": io.StringIO(), "stderr": io.StringIO(), failing: stream}
+                    with mock.patch.object(tr, "main", return_value=decided), \
+                            mock.patch("os.open", side_effect=emfile), \
+                            mock.patch.object(sys, "stdout", streams["stdout"]), \
+                            mock.patch.object(sys, "stderr", streams["stderr"]):
+                        code = tr.cli()
+                        left = getattr(sys, failing)
+                        self.assertTrue(left is None or left.closed, "the shutdown flush would fail: 120")
+                    self.assertEqual(code, 2 if failing == "stdout" else decided)
+                    self.assertEqual(raw.writes, 1, "the failed flush only: nothing written again")
+        for decided in (0, 2):  # neither a descriptor nor a close(): the stream is taken out of sys
+            with mock.patch.object(tr, "main", return_value=decided), mock.patch("os.open", side_effect=emfile), \
+                    mock.patch.object(sys, "stdout", self.FailingFlush(1)), mock.patch.object(sys, "stderr", None):
+                self.assertEqual(tr.cli(), 2)
+                self.assertIsNone(sys.stdout)
+
+    EXHAUSTED = "\n".join((
+        "import os, resource, sys",
+        "sys.dont_write_bytecode = True",
+        "sys.path.insert(0, sys.argv[1])",
+        "from waypoint import toc_reader as tr",
+        "pending, sys.argv[1:] = sys.argv[2], sys.argv[3:]",
+        "real_main, held = tr.main, []",
+        "def main():",
+        "    code = real_main()",
+        "    if pending:",
+        "        getattr(sys, pending).write('pending')  # left in the stream's buffer",
+        "    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)",
+        "    resource.setrlimit(resource.RLIMIT_NOFILE, (min(soft, 256), hard))",
+        "    try:",
+        "        while True:",
+        "            held.append(os.dup(0))  # every descriptor taken: os.open(os.devnull) fails EMFILE",
+        "    except OSError:",
+        "        pass",
+        "    return code",
+        "tr.main = main",
+        "sys.exit(tr.cli())"))
+
+    @unittest.skipUnless(os.name == "posix" and os.path.exists("/dev/full"),
+                         "RLIMIT_NOFILE (resource) and /dev/full are POSIX")
+    def test_no_descriptor_left_in_a_real_process(self):
+        folder = self.addon("Foo", {"Foo.toc": "## Title: t\n"})
+        want = run("addon", folder)[1].encode()
+        out_path = os.path.join(self.tmp, "out.json")
+
+        def script(pending, argv, stdout, stderr):
+            return subprocess.run([sys.executable, "-B", "-c", self.EXHAUSTED, ROOT, pending, *argv],
+                                  stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr).returncode
+        with open("/dev/full", "wb") as full:
+            for pending, argv, stdout, stderr in (("", ["bogus"], subprocess.DEVNULL, full),  # was 120
+                                                  ("", ["addon", folder], full, full),
+                                                  ("stdout", ["addon", folder], full, subprocess.DEVNULL),
+                                                  ("stdout", ["bogus"], full, full)):
+                with self.subTest(pending=pending, argv=argv[0], stdout=stdout, stderr=stderr):
+                    self.assertEqual(script(pending, argv, stdout, stderr), 2)
+            with open(out_path, "wb") as out:
+                self.assertEqual(script("stderr", ["addon", folder], out, full), 0)
+        with open(out_path, "rb") as fh:
+            self.assertEqual(fh.read(), want, "the document once, whole")
 
     def script(self, argv, stdout, stderr):
         return subprocess.run([sys.executable, "-B", SCRIPT, *argv], stdout=stdout, stderr=stderr).returncode
