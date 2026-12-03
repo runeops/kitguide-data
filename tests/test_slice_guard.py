@@ -7,7 +7,10 @@ no network, never reads runs/ or another worktree.
 Portable to Windows: fixture files are written with newline="\n" (the same bytes as on
 POSIX), temp trees are removed with rmtree() (git writes .git/objects read-only, which
 Windows cannot unlink), and each POSIX-only refusal condition has a Windows equivalent
-that creates the same condition (make_fifo, device_symlink, hold_unreadable)."""
+that creates the same condition (make_fifo from tests/_symlinks, device_symlink,
+hold_unreadable). Every test that creates a symlink is guarded by tests/_symlinks
+(needs_symlinks / require_symlinks): skipped with the D-010 reason only where symlinks
+cannot be created (an unprivileged Windows account)."""
 import contextlib
 import io
 import json
@@ -20,7 +23,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-import uuid
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
@@ -31,6 +33,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 sys.path.insert(0, HERE)
 
 import slice_guard as sg  # noqa: E402
+from _symlinks import can_symlink, make_fifo, needs_symlinks, require_symlinks  # noqa: E402
 from _tempfail import refuse_creating  # noqa: E402
 from _winperm import deny_write  # noqa: E402
 
@@ -88,24 +91,6 @@ def stat_fails(path):
     except OSError:
         return True
     return False
-
-
-def make_fifo(test, path):
-    """A non-regular file that a naive open+read waits on forever. POSIX: a FIFO with no
-    writer. Windows has no FIFOs in the file system: a symlink to a named pipe whose server
-    instances never write (and are never connected, so each open takes one instance; there
-    are enough for every open the guard and the precondition check make)."""
-    if not WINDOWS:
-        os.mkfifo(path)
-        return
-    import _winapi  # stdlib (Windows only); multiprocessing uses the same call
-    name = f"\\\\.\\pipe\\slice-guard-test-{os.getpid()}-{uuid.uuid4().hex}"
-    pipe_access_duplex, byte_wait_mode, unlimited = 0x3, 0x0, 255
-    for _ in range(32):
-        handle = _winapi.CreateNamedPipe(name, pipe_access_duplex, byte_wait_mode, unlimited, 4096, 4096, 0,
-                                         _winapi.NULL)
-        test.addCleanup(_winapi.CloseHandle, handle)
-    os.symlink(name, path)
 
 
 def hold_unreadable(test, path):
@@ -665,6 +650,7 @@ class Time(GuardTestCase):
                 self.f.write("invocations.txt", line + "\n")
                 self.assertEqual(self.assertOk()["elapsed_minutes"], 30.0)
 
+    @needs_symlinks
     def test_unreadable_invocations(self):
         path = os.path.join(self.f.dir, "invocations.txt")
         os.remove(path)
@@ -823,6 +809,7 @@ class Outputs(GuardTestCase):
         self.assertFalse(os.path.exists(os.path.join(slice_dir, "guard-state.json")))
         self.assertFalse(os.path.exists(os.path.join(slice_dir, "hard-stop-card.json")))
 
+    @needs_symlinks
     def test_output_link_is_replaced_not_written_through(self):
         target = os.path.join(self.f.repo, "base.txt")
         os.symlink(target, os.path.join(self.f.dir, "guard-state.json"))
@@ -1647,9 +1634,12 @@ class InputHardening(GuardTestCase):
                         "fifo": lambda p: stat.S_ISFIFO(os.stat(p).st_mode),
                         "symlink to a device": (lambda p: os.path.lexists(p) and stat_fails(p)) if WINDOWS else
                         (lambda p: os.path.islink(p) and stat.S_ISCHR(os.stat(p).st_mode))}
+        needs_links = {"dangling symlink", "symlink to a device"} | ({"fifo"} if WINDOWS else set())
         for how, make in makers.items():
             for name, code in self.CODES.items():
                 with self.subTest(how=how, name=name):
+                    if how in needs_links:
+                        require_symlinks(self)
                     self.setUp()
                     if name.startswith("review-"):
                         self.f.review(1)
@@ -1677,6 +1667,8 @@ class InputHardening(GuardTestCase):
             self.f.review(n)
         for make in (lambda p: os.symlink(os.path.join(self.tmp, "nowhere"), p), os.mkdir):
             with self.subTest(make=make):
+                if make is not os.mkdir:
+                    require_symlinks(self)
                 self.replace("diagnosis.md", make)
                 payload = self.assertRefused("FABLE_ASTRA_REQUIRED", phase="fixup", exit_code=3)
                 self.assertFalse(payload["state"]["diagnosis_present"])
@@ -1688,6 +1680,7 @@ class InputHardening(GuardTestCase):
                 with contextlib.suppress(FileNotFoundError):
                     os.remove(os.path.join(self.f.dir, "diagnosis.md"))
 
+    @needs_symlinks
     def test_unreadable_diagnosis_is_refused_when_not_due(self):
         self.replace("diagnosis.md", lambda p: os.symlink(os.path.join(self.tmp, "nowhere"), p))
         for phase in ("write", "review", "fixup"):
@@ -1698,6 +1691,7 @@ class InputHardening(GuardTestCase):
         os.remove(os.path.join(self.f.dir, "diagnosis.md"))
         self.assertOk(phase="fixup")  # missing is "no diagnosis", not a refusal
 
+    @needs_symlinks
     def test_unreadable_evidence_is_refused_when_not_due(self):
         self.replace("fable.md", lambda p: os.symlink(os.path.join(self.tmp, "nowhere"), p))
         for phase in ("write", "review", "fixup"):
@@ -1708,6 +1702,7 @@ class InputHardening(GuardTestCase):
         os.remove(os.path.join(self.f.dir, "fable.md"))
         self.assertOk(phase="fixup")  # missing is "no evidence", not a refusal
 
+    @needs_symlinks
     def test_dangling_evidence_is_not_evidence(self):
         for n in range(1, 4):
             self.f.review(n)
@@ -1717,6 +1712,7 @@ class InputHardening(GuardTestCase):
         self.assertIn("EVIDENCE_UNREADABLE", codes(payload))
         self.assertFalse(payload["state"]["fable_astra_present"])
 
+    @needs_symlinks
     def test_input_symlink_into_the_repo_writes_nothing(self):
         for name in ("packet.md", "record.json", "invocations.txt", "diagnosis.md",
                      "troubleshoot-fable.md", "review-1.txt", "reveiw-2.txt"):
@@ -1738,6 +1734,7 @@ class InputHardening(GuardTestCase):
                     self.assertEqual(sorted(n for n in os.listdir(self.f.dir) if n.endswith(".json")
                                             and n != "record.json"), [])
 
+    @needs_symlinks
     def test_input_symlink_outside_the_repo_is_read(self):
         elsewhere = os.path.join(self.tmp, "elsewhere")
         os.makedirs(elsewhere)
@@ -1747,6 +1744,7 @@ class InputHardening(GuardTestCase):
         self.assertOk(phase="write")
         self.assertTrue(os.path.isfile(os.path.join(self.f.dir, "guard-state.json")))
 
+    @needs_symlinks
     def test_symlinked_slice_dir_into_repo(self):
         inside = os.path.join(self.f.repo, "slice-copy")
         shutil.copytree(self.f.dir, inside)
@@ -1811,6 +1809,7 @@ class UnresolvablePaths(GuardTestCase):
                 # without the failure the same slice dir is accepted and written
                 self.assertNotIn("PATH_UNRESOLVABLE", codes(self.run_quietly()[1]))
 
+    @needs_symlinks
     def test_unresolvable_unreadable_input_is_also_refused_by_its_reader(self):
         """The Windows symlink to a device: realpath raises and the file cannot be opened.
         The link check refuses it, and the per-file read still refuses it with its own code."""
@@ -1908,17 +1907,20 @@ class Portability(GuardTestCase):
         directory = os.path.join(self.tmp, "a-directory")
         os.mkdir(directory)
         device = os.path.join(self.tmp, "device.md")
-        device_symlink(device)
         dangling = os.path.join(self.tmp, "dangling.md")
-        os.symlink(os.path.join(self.tmp, "nowhere"), dangling)
+        if can_symlink():  # else only their subtests are skipped (D-010)
+            device_symlink(device)
+            os.symlink(os.path.join(self.tmp, "nowhere"), dangling)
         with without_os("O_NONBLOCK", "O_CLOEXEC"):
             self.assertFalse(hasattr(os, "O_NONBLOCK") or hasattr(os, "O_CLOEXEC"))
             self.assertEqual(sg.read_text(regular), "text é\n")
             self.assertIsNone(sg.read_text(os.path.join(self.tmp, "absent.md")))
             for path in (directory, device, dangling):
-                with self.subTest(path=os.path.basename(path)), \
-                        self.assertRaisesRegex(ValueError, "exists but is unreadable"):
-                    sg.read_text(path)
+                with self.subTest(path=os.path.basename(path)):
+                    if path != directory:
+                        require_symlinks(self)
+                    with self.assertRaisesRegex(ValueError, "exists but is unreadable"):
+                        sg.read_text(path)
 
     def test_guard_runs_without_posix_only_os_functions(self):
         """The whole check, its reads and its guard-state.json write, on an os without
@@ -2026,6 +2028,7 @@ class Portability(GuardTestCase):
                 self.assertEqual(payload["verdict"], verdict, payload["refusals"])
                 self.assertEqual("SLICE_DIR_IN_REPO" in codes(payload), verdict == "refused")
 
+    @needs_symlinks
     def test_dangling_link_spelled_differently_is_still_in_the_repo(self):
         """Windows (run 47196392627): realpath of a dangling symlink keeps the 8.3 short name of
         the temp dir (C:\\Users\\RUNNER~1\\...), realpath of the existing repo expands it
@@ -2065,16 +2068,21 @@ class Portability(GuardTestCase):
         realpath of the directory it is under, however the input was spelled."""
         real_tmp = sg.real_path(self.tmp)
         dangling = os.path.join(self.tmp, "dangling")
-        os.symlink(os.path.join(self.f.repo, "nowhere", "deeper.md"), dangling)
         loop = os.path.join(self.tmp, "loop")
-        os.symlink(loop, loop)
+        if can_symlink():  # else only their subtests are skipped (D-010)
+            os.symlink(os.path.join(self.f.repo, "nowhere", "deeper.md"), dangling)
+            os.symlink(loop, loop)
         for path in (self.f.repo, os.path.join(self.f.dir, "packet.md"), dangling, loop,
                      os.path.join(self.tmp, "missing", "a", "b.md"), os.path.join(self.f.repo, ".", "x", "..", "y")):
             with self.subTest(path=path):
+                if path in (dangling, loop):
+                    require_symlinks(self)
                 self.assertTrue(sg.is_within(sg.real_path(path), real_tmp))
                 if not WINDOWS:
                     self.assertEqual(sg.real_path(path), os.path.realpath(path))
-        self.assertTrue(sg.is_within(sg.real_path(dangling), sg.real_path(self.f.repo)))
+        with self.subTest(path=dangling, within="repo"):
+            require_symlinks(self)
+            self.assertTrue(sg.is_within(sg.real_path(dangling), sg.real_path(self.f.repo)))
 
     def test_is_within_compares_as_the_platform_does(self):
         """Windows paths are compared case-insensitively and with either separator

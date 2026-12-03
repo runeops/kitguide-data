@@ -5,8 +5,10 @@ from contextlib import redirect_stderr, redirect_stdout
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
+sys.path.insert(0, HERE)
 
 from waypoint import inventory as inv  # noqa: E402
+from _symlinks import needs_symlinks  # noqa: E402  (D-010: skip only where symlinks cannot be made)
 from waypoint.daily_snapshot import InputRefused  # noqa: E402
 from waypoint.schema_check import errors_for, load_schema  # noqa: E402
 
@@ -224,6 +226,7 @@ class Inputs(unittest.TestCase):
         h = by_slug(doc)["testi-hunter"]
         self.assertEqual(h["places"]["bags"]["items"], [{"item_id": 2504, "count": 1}])  # newer entry, not merged
 
+    @needs_symlinks
     def test_symlinked_saved_variables_refused(self):
         inp = self.copy("Mastercraft.lua")
         target = os.path.join(self.tmp, "elsewhere.lua")

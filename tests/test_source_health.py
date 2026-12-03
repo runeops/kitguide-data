@@ -18,6 +18,7 @@ sys.path.insert(0, HERE)
 
 from waypoint import source_health as sh  # noqa: E402
 from waypoint.schema_check import validate_or_raise  # noqa: E402
+from _symlinks import require_symlinks  # noqa: E402  (D-010: skip only where symlinks cannot be made)
 
 FIX = os.path.join(HERE, "fixtures", "source_health")
 CHANGES = os.path.join(FIX, "changes")
@@ -202,6 +203,7 @@ class AddonUpdateWatch(Base):
         self.refused("--changes-dir", d)
         shutil.rmtree(d)
         d = self.copy_changes()
+        require_symlinks(self)  # the oversize case above still ran (D-010)
         os.symlink(os.path.join(CHANGES, "job-0001.json"), os.path.join(d, "link.json"))
         self.refused("--changes-dir", d)
 
@@ -637,10 +639,11 @@ class ReviewFixes(Base):
         self.assertEqual(doc["builds"]["client"]["status"], "unknown")
 
     def test_existing_but_bad_inputs_still_fail_closed(self):
+        self.refused("--snapshot", os.path.join(self.tmp, "auth.json"))
+        require_symlinks(self)  # the case above still ran (D-010)
         link = os.path.join(self.tmp, "2026-11-27.json")
         os.symlink(os.path.join(SNAPS, "2026-11-27.json"), link)
         self.refused("--snapshot", link)
-        self.refused("--snapshot", os.path.join(self.tmp, "auth.json"))
 
     # M3: UTF-16 (PowerShell 5.1 `>`) and UTF-8 BOM digests are read; BOM-less UTF-16 is refused.
     def test_pc_json_encodings(self):

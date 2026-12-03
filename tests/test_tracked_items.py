@@ -8,6 +8,7 @@ sys.path.insert(0, HERE)
 
 from waypoint import daily_snapshot as ds, tracked_items  # noqa: E402
 from waypoint.schema_check import errors_for, load_schema  # noqa: E402
+from _symlinks import can_symlink, require_symlinks  # noqa: E402  (D-010: skip only where symlinks cannot be made)
 from test_daily_snapshot import fixture_copy, run  # noqa: E402
 
 FIX = os.path.join(HERE, "fixtures", "tracked_items")
@@ -521,13 +522,17 @@ class PcOverrides(unittest.TestCase):
             with open(readme, "w", encoding="utf-8") as fh:
                 fh.write("not a config")
             link = os.path.join(tmp, "tracked_items.json")
-            os.symlink(CONFIG, link)
+            if can_symlink():  # else only the link case is skipped (D-010)
+                os.symlink(CONFIG, link)
             for flag, path in (("--tracked-items", readme), ("--tracked-characters", readme), ("--tracked-items", link)):
-                out, err = io.StringIO(), io.StringIO()
-                with redirect_stdout(out), redirect_stderr(err):
-                    code = ds.pc_main(["--input", inp, "--date", "2026-11-23", flag, path])
-                self.assertEqual((code, out.getvalue()), (2, ""), (flag, path))
-                self.assertIn("must be a regular file named", err.getvalue())
+                with self.subTest(flag=flag, path=os.path.basename(path)):
+                    if path == link:
+                        require_symlinks(self)
+                    out, err = io.StringIO(), io.StringIO()
+                    with redirect_stdout(out), redirect_stderr(err):
+                        code = ds.pc_main(["--input", inp, "--date", "2026-11-23", flag, path])
+                    self.assertEqual((code, out.getvalue()), (2, ""), (flag, path))
+                    self.assertIn("must be a regular file named", err.getvalue())
         finally:
             shutil.rmtree(tmp)
 

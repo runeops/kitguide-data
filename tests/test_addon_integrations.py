@@ -9,6 +9,10 @@ import sys
 import tempfile
 import unittest
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+from _symlinks import needs_symlinks  # noqa: E402  (D-010: skip only where symlinks cannot be made)
 from waypoint.addon_integrations import (
     DEFAULT_PLANNED, FORMAT, VERSION, build, dumps, is_retired, lines, load_doc,
     money, parse_char_key, pc_main, scrub, write,
@@ -271,6 +275,7 @@ class Inputs(unittest.TestCase):
             with self.assertRaises(InputRefused):
                 _build(os.path.join(self.tmp, bad))
 
+    @needs_symlinks
     def test_symlinked_saved_variables_skipped(self):
         root = self.copy_tree("Questie.lua", chars=False)
         src = os.path.join(root, "SavedVariables", "Questie.lua")
@@ -353,6 +358,7 @@ class Inputs(unittest.TestCase):
         # no usable plain-id prices
         self.assertEqual(doc["auctionator"]["prices"], {})
 
+    @needs_symlinks
     def test_character_folder_symlink_is_skipped(self):
         root = self.copy_tree("Questie.lua", chars=True)
         real = os.path.join(root, "91", "Testa-Shaman")

@@ -29,7 +29,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+sys.path.insert(0, HERE)
 
+from _symlinks import require_symlinks  # noqa: E402  (D-010: skip only where symlinks cannot be made)
 from waypoint import schema_check  # noqa: E402
 from waypoint import toc_reader as tr  # noqa: E402
 from waypoint.lua_sv import FORBIDDEN_NAMES  # noqa: E402
@@ -113,10 +115,10 @@ def tree_state(root):
 
 
 def symlink_or_skip(test, target, link, **kw):
-    try:
-        os.symlink(target, link, **kw)
-    except (OSError, NotImplementedError, AttributeError) as exc:
-        test.skipTest(f"symlinks unavailable: {exc}")
+    """os.symlink, or skip this test (or subtest) with the D-010 reason where the shared probe
+    (tests/_symlinks) cannot create symlinks. Any other failure to create the link is an error."""
+    require_symlinks(test)
+    os.symlink(target, link, **kw)
 
 
 def open_spy():
@@ -1106,16 +1108,6 @@ class DirectoryChange(Base):
     identity or mtime changed between the first check and the end of its listing and reads, or that
     became a link, refuses. Each case changes a real directory at that point."""
 
-    def setUp(self):
-        super().setUp()
-        probe = os.path.join(self.tmp, "probe")
-        try:
-            os.symlink(self.tmp, probe, target_is_directory=True)
-            os.remove(probe) if os.name != "nt" else os.rmdir(probe)
-            self.links = True
-        except (OSError, NotImplementedError, AttributeError):
-            self.links = False
-
     def make(self, folder, files):
         """parent/folder (a fresh parent) holding files and a.txt, its mtime set back to OLD_NS."""
         d = self.addon(folder, {**files, "a.txt": "x"}, parent=tempfile.mkdtemp(dir=self.tmp))
@@ -1123,7 +1115,13 @@ class DirectoryChange(Base):
         return d
 
     def cases(self):
-        return [k for k in CHANGES if k != "symlink" or self.links]
+        return list(CHANGES)
+
+    def subtest_needs(self, kind):
+        """Inside the subtest of `kind`: the symlink change is skipped with the D-010 reason where
+        symlinks cannot be created (shared probe); every other change still runs."""
+        if kind == "symlink":
+            require_symlinks(self)
 
     def test_addon_folder(self):
         for files in ({}, {"Foo.toc": "## Title: t\n"}):
@@ -1132,6 +1130,7 @@ class DirectoryChange(Base):
                 self.assertOk("addon", folder)
             for kind in self.cases():
                 with self.subTest(kind=kind, toc=bool(files)):
+                    self.subtest_needs(kind)
                     folder = self.make("Foo", files)
                     with after_listing(folder, lambda: change_dir(kind, folder)):
                         err = self.assertRefused("addon", folder)
@@ -1150,6 +1149,7 @@ class DirectoryChange(Base):
             self.assertEqual(self.assertOk("scan", scan)["skipped_entries"], 1)
         for kind in self.cases():
             with self.subTest(kind=kind):
+                self.subtest_needs(kind)
                 scan = self.make("AddOns", {})
                 self.addon("Foo", {"Foo.toc": "## Title: t\n"}, parent=scan)
                 os.utime(scan, ns=(OLD_NS, OLD_NS))
@@ -1162,6 +1162,7 @@ class DirectoryChange(Base):
     def test_folder_holding_the_toc_in_file_mode(self):
         for kind in self.cases():
             with self.subTest(kind=kind):
+                self.subtest_needs(kind)
                 holder = self.make("Foo", {"Foo.toc": "## Title: t\n"})
                 toc = os.path.join(holder, "Foo.toc")
                 with before_nth_lstat(toc, 2, lambda: change_dir(kind, holder)):  # after the read

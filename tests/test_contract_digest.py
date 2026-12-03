@@ -24,6 +24,7 @@ sys.path.insert(0, HERE)
 
 import contract_digest as cd  # noqa: E402
 from _winperm import deny_read, deny_write  # noqa: E402
+from _symlinks import can_symlink, needs_symlinks  # noqa: E402  (D-010: skip only where symlinks cannot be made)
 from _tempfail import refuse_creating  # noqa: E402
 
 MANIFEST = "contract/vendor-set.json"
@@ -324,12 +325,14 @@ class VendorMode(Base):
         code, p, _, _ = self.check()  # without --digest the pin is checked
         self.assertEqual((code, self.problems(p)), (1, ["STALE_PIN"]))
 
+    @needs_symlinks
     def test_vendor_symlink_refused(self):
         target = os.path.join(self.vendor, "alpha.schema.json")
         os.replace(target, os.path.join(self.tmp, "outside.json"))
         os.symlink(os.path.join(self.tmp, "outside.json"), target)
         self.assertRefused(("check",) + self.src_args("--vendor-root", self.vendor), "symlink")
 
+    @needs_symlinks
     def test_vendor_symlinked_directory_refused(self):
         real = os.path.join(self.tmp, "real-examples")
         shutil.move(os.path.join(self.vendor, "examples"), real)
@@ -446,18 +449,21 @@ class Refusals(Base):
             with self.subTest(field="not_vendored", path=path):
                 self.manifest_variant(lambda d: d["not_vendored"][0].__setitem__("source", path))
 
+    @needs_symlinks
     def test_symlinked_source_file(self):
         p = os.path.join(self.src, "contract", "v1", "alpha.schema.json")
         os.replace(p, p + ".real")
         os.symlink("alpha.schema.json.real", p)
         self.assertRefused(("check",) + self.src_args(), "symlink")
 
+    @needs_symlinks
     def test_dangling_symlink_is_not_missing(self):
         p = os.path.join(self.src, "contract", "v1", "alpha.schema.json")
         os.remove(p)
         os.symlink("nowhere.json", p)
         self.assertRefused(("check",) + self.src_args(), "symlink")
 
+    @needs_symlinks
     def test_symlinked_manifest(self):
         m = os.path.join(self.src, *MANIFEST.split("/"))
         os.replace(m, m + ".real")
@@ -580,6 +586,7 @@ class RevMode(Base):
         payload = self.assertRefused(("check", "--rev", new, "--repo", self.repo))
         self.assertIn(new, payload["error"])
 
+    @needs_symlinks
     def test_rev_symlink_refused(self):
         p = os.path.join(self.repo, "contract", "v1", "alpha.schema.json")
         os.remove(p)
@@ -652,6 +659,7 @@ class Update(Base):
         self.assertEqual(run("update", *self.src_args())[0], 1)
         self.assertEqual(read(self.src, MANIFEST), before)
 
+    @needs_symlinks
     def test_update_refuses_symlinked_manifest(self):
         m = os.path.join(self.src, *MANIFEST.split("/"))
         os.replace(m, m + ".real")
@@ -740,18 +748,21 @@ class ListingFailsClosed(Base):
             with self.subTest(strict=strict):
                 self.assertRefused(("check",) + self.src_args("--vendor-root", vendor, *strict), "hidden")
 
+    @needs_symlinks
     def test_symlinked_directory_under_scan_root_is_refused(self):
         outside = os.path.join(self.tmp, "outside")
         write(outside, "new.schema.json", b"{}")
         os.symlink(outside, os.path.join(self.src, "contract", "v9"))
         self.assertRefused(("check",) + self.src_args(), "symlink")
 
+    @needs_symlinks
     def test_symlinked_scan_root_is_refused(self):
         real = os.path.join(self.tmp, "real-companion")
         shutil.move(os.path.join(self.src, "companion"), real)
         os.symlink(real, os.path.join(self.src, "companion"))
         self.assertRefused(("check",) + self.src_args(), "symlink")
 
+    @needs_symlinks
     def test_symlinked_manifest_parent_is_refused(self):
         real = os.path.join(self.tmp, "real-contract")
         shutil.move(os.path.join(self.src, "contract"), real)
@@ -799,16 +810,19 @@ class NotVendoredGuarded(Base):
         code, p, _, _ = run("check", *self.src_args())
         self.assertEqual((code, p["not_vendored_missing"]), (1, [self.nv]))
 
+    @needs_symlinks
     def test_symlink_is_refused(self):
         os.replace(self.path, self.path + ".real")
         os.symlink("old.schema.json.real", self.path)
         self.assertRefused(("check",) + self.src_args(), "symlink")
 
+    @needs_symlinks
     def test_dangling_symlink_is_refused(self):
         os.remove(self.path)
         os.symlink("nowhere.json", self.path)
         self.assertRefused(("check",) + self.src_args(), "symlink")
 
+    @needs_symlinks
     def test_symlinked_parent_is_refused(self):
         real = os.path.join(self.tmp, "real-v0")
         shutil.move(os.path.dirname(self.path), real)
@@ -835,6 +849,7 @@ class NotVendoredGuarded(Base):
         lock(self, self.path)
         self.assertRefused(("check",) + self.src_args(), "old.schema.json")
 
+    @needs_symlinks
     def test_outside_the_scan_roots_uses_the_guarded_reader_too(self):
         nv = "legacy/schemas/old.schema.json"  # not under a scanned directory: no listing guard
         write(self.src, nv, b"{}\n")
@@ -863,15 +878,18 @@ class ExtrasValidated(Base):
             with self.subTest(strict=strict):
                 self.assertRefused(("check",) + self.src_args("--vendor-root", self.vendor, *strict), needle)
 
+    @needs_symlinks
     def test_extra_symlink(self):
         write(self.tmp, "outside.json", b"{}")
         os.symlink(os.path.join(self.tmp, "outside.json"), self.extra)
         self.refused_both_ways("symlink")
 
+    @needs_symlinks
     def test_extra_dangling_symlink(self):
         os.symlink("nowhere.json", self.extra)
         self.refused_both_ways("symlink")
 
+    @needs_symlinks
     def test_extra_symlinked_directory(self):
         os.makedirs(os.path.join(self.tmp, "outside-dir"))
         os.symlink(os.path.join(self.tmp, "outside-dir"), os.path.join(self.vendor, "more"))
@@ -956,6 +974,7 @@ class RevModeGuarded(Base):
         code, p, _, _ = self.rev()
         self.assertEqual((code, p["not_vendored_missing"]), (1, ["contract/v1/beta.schema.json"]))
 
+    @needs_symlinks
     def test_not_vendored_symlink_is_refused(self):
         p = os.path.join(self.repo, "contract", "v1", "beta.schema.json")
         os.remove(p)
@@ -963,6 +982,7 @@ class RevModeGuarded(Base):
         self.commit("symlink")
         self.assertRefused(("check", "--rev", "HEAD", "--repo", self.repo), "symlink")
 
+    @needs_symlinks
     def test_symlinked_parent_is_refused_not_missing(self):
         real = os.path.join(self.repo, "contract", "v1", "examples-real")
         shutil.move(os.path.join(self.repo, "contract", "v1", "examples"), real)
@@ -970,11 +990,13 @@ class RevModeGuarded(Base):
         self.commit("symlinked parent")
         self.assertRefused(("check", "--rev", "HEAD", "--repo", self.repo), "symlink")
 
+    @needs_symlinks
     def test_symlinked_directory_under_scan_root_is_refused(self):
         os.symlink("v1", os.path.join(self.repo, "contract", "v9"))
         self.commit("symlinked dir")
         self.assertRefused(("check", "--rev", "HEAD", "--repo", self.repo), "symlink")
 
+    @needs_symlinks
     def test_symlinked_scan_root_is_refused(self):
         os.makedirs(os.path.join(self.repo, "elsewhere"))
         shutil.move(os.path.join(self.repo, "companion"), os.path.join(self.repo, "elsewhere", "companion"))
@@ -1083,6 +1105,7 @@ class RootsGuarded(Base):
         os.symlink(target, link)
         return link
 
+    @needs_symlinks
     def test_symlinked_source_root_is_refused(self):
         link = self.link_to(self.src, "src-link")
         for spelled in (link, link + "/", link + "/."):
@@ -1090,12 +1113,14 @@ class RootsGuarded(Base):
                 self.assertRefused(("check", "--source-root", spelled), "symlink")
         self.assertRefused(("update", "--source-root", link), "symlink")
 
+    @needs_symlinks
     def test_symlinked_vendor_root_is_refused(self):
         link = self.link_to(self.vendor_copy(), "vendor-link")
         for spelled in (link, link + "/"):
             with self.subTest(spelled=spelled):
                 self.assertRefused(("check",) + self.src_args("--vendor-root", spelled), "symlink")
 
+    @needs_symlinks
     def test_symlinked_repo_is_refused(self):
         git(self.src, "init", "-q", "-b", "main")
         git(self.src, "add", "-A")
@@ -1145,8 +1170,10 @@ class ExplicitManifestGuarded(Base):
         self.m = os.path.join(self.real, "vendor-set.json")
         write_manifest(self.real, manifest_doc(ZERO), "vendor-set.json")
         self.link = os.path.join(self.tmp, "m-link")
-        os.symlink(self.real, self.link)
+        if can_symlink():  # the tests that use it are @needs_symlinks; the others still run (D-010)
+            os.symlink(self.real, self.link)
 
+    @needs_symlinks
     def test_symlinked_parent_is_refused_for_check_and_update(self):
         before = read(self.real, "vendor-set.json")
         for cmd in ("compute", "check", "update"):
@@ -1157,6 +1184,7 @@ class ExplicitManifestGuarded(Base):
         self.assertEqual(read(self.real, "vendor-set.json"), before)
         self.assertEqual(os.listdir(self.real), ["vendor-set.json"])
 
+    @needs_symlinks
     def test_symlinked_manifest_is_refused(self):
         os.symlink(self.m, os.path.join(self.tmp, "linked.json"))
         for cmd in ("check", "update"):
@@ -1453,6 +1481,7 @@ class UpdateFailsClosed(Base):
             self.assertRefused(("update",) + self.src_args(), "changed")
         self.assertEqual(read(self.src, MANIFEST), concurrent)
 
+    @needs_symlinks
     def test_parent_swapped_for_a_symlink_after_it_was_read(self):
         moved = os.path.join(self.tmp, "contract-moved")
         real = cd.evaluate
@@ -1653,6 +1682,7 @@ class WrongTreeArguments(InCwd):
                 self.assertRefused(argv, f"{flag} ")
                 self.assertRefused(argv, "'..'")
 
+    @needs_symlinks
     def test_dotdot_through_a_symlink_is_refused(self):
         other = os.path.join(self.tmp, "other", "inner")
         os.makedirs(other)

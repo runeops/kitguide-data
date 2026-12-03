@@ -28,9 +28,9 @@ def run_with(symlink, *cases):
     """(result, ran) of the given TestCase classes with os.symlink replaced and a fresh probe;
     the probe is fresh again afterwards, so the real answer is cached for the other tests."""
     ran = []
+    for case in cases:
+        case.ran = ran
     suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(c) for c in cases)
-    for test in suite:
-        test.ran = ran
     result = unittest.TestResult()
     _symlinks.can_symlink.cache_clear()
     try:
