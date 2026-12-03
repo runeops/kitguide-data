@@ -8,11 +8,17 @@ removed by a cleanup. Cleanups run last-in first-out, so a cleanup added here ru
 before the temp-tree removal the test registered in setUp.
 
 Measured on the windows-latest runner (Python 3.12):
-- `icacls FILE /deny *S-1-1-0:(R,RD)`: open() raises PermissionError.
-- `icacls DIR /deny *S-1-1-0:(RD)`: os.listdir raises PermissionError.
-- `icacls PATH /remove:d *S-1-1-0`: removes the deny ACE again.
+- `icacls DIR /deny *S-1-1-0:(RD)`: os.listdir raises PermissionError, and
+  `icacls DIR /remove:d *S-1-1-0` removes the deny ACE again.
+- `icacls DIR /deny *S-1-1-0:(WD,AD)`: no file can be created in DIR; removed the same way.
+- `icacls FILE /deny *S-1-1-0:(R,RD)` made open() raise PermissionError, but its removal
+  did NOT work: `icacls FILE /remove:d *S-1-1-0` exited 5 (access denied) at cleanup. R is
+  the generic read set, which includes READ_CONTROL and SYNCHRONIZE (which of the two
+  stops icacls is not measured). A file is therefore denied `RD` only (read data), like a
+  directory; that deny and its removal on a file are not measured yet.
 Every helper asserts its precondition, so a runner where the ACE does not take effect
-fails the test loudly instead of passing without testing anything.
+fails the test loudly instead of passing without testing anything, and a removal that
+fails is a CalledProcessError in the cleanup, never silent.
 
 cap_tempfile_retries(): on Windows, tempfile.mkstemp (and NamedTemporaryFile, mkdtemp) takes
 a PermissionError from os.open as a possible name collision while os.access(dir, W_OK) is
@@ -46,10 +52,12 @@ def deny_read(test, path, posix_mode=0, posix_restore=stat.S_IRWXU):
     """This process can no longer read `path`: open a file, list a directory. POSIX:
     os.chmod(path, posix_mode), restored to posix_restore by a cleanup (posix_mode
     S_IXUSR keeps a directory searchable, as on Windows, where only listing is denied).
-    Windows: deny Everyone read (a file: R,RD; a directory: RD, list)."""
+    Windows: deny Everyone RD (a file: read data; a directory: list), never the generic R
+    (READ_CONTROL, SYNCHRONIZE): with R denied on a file, the cleanup's `icacls /remove:d`
+    exited 5 on the runner."""
     is_dir = os.path.isdir(path)
     if WINDOWS:
-        _deny(test, path, "RD" if is_dir else "R,RD")
+        _deny(test, path, "RD")
     else:
         os.chmod(path, posix_mode)
         test.addCleanup(os.chmod, path, posix_restore)
