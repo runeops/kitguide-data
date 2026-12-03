@@ -1,4 +1,4 @@
-"""Read-only reader for WoW addon ``.toc`` files (KGD-C7a1). Facts only: no compatibility
+"""Read-only reader for WoW addon ``.toc`` files (KGD-C7a1, hardened in C7a2). Facts only: no compatibility
 verdicts, and Interface numbers are echoed, never mapped to an expansion or "current".
 
     python3 scripts/toc_reader.py {file PATH.toc | addon FOLDER | scan ADDONS_DIR} [--json]
@@ -7,7 +7,9 @@ Output: one ``addon-toc`` v1 document (contract/v1/addon-toc.schema.json), valid
 reaches stdout. Exit 0 ok, 2 refused (reason on stderr, nothing on stdout). Never 1. Only fixed,
 recognised TOC keys are read (ASCII case-insensitive); no TOC-supplied key name reaches the output,
 and the reader adds no location of its own. Stdlib only, Python >= 3.11, Windows and Linux. Never
-writes to the file system or follows a final symlink/reparse point. Details: docs/toc-reader.md.
+writes to the file system or follows a final symlink/reparse point; a directory or entry that changes
+while it is read refuses. Outside the scanned tree it opens only the schema file, and os.devnull after
+a failed stdout/stderr flush (cli). Details: docs/toc-reader.md.
 """
 from __future__ import annotations
 
@@ -297,9 +299,15 @@ def _mtime_utc(st) -> str:
     return f"{when.year:04d}-{when.month:02d}-{when.day:02d}T{when:%H:%M:%S}Z"
 
 
+def _same_identity(a, b) -> bool:
+    """Same device and inode. A 0 on either side (Windows DirEntry.stat() reports both as 0; some file
+    systems have no inode numbers) is not compared: only what both sides know is."""
+    return all(x == y or not x or not y for x, y in ((a.st_dev, b.st_dev), (a.st_ino, b.st_ino)))
+
+
 def _same_file(a, b) -> bool:
-    """An lstat and an fstat (or two lstats) of one unchanged file: same device, inode, size and mtime."""
-    return (a.st_dev, a.st_ino, a.st_size, a.st_mtime_ns) == (b.st_dev, b.st_ino, b.st_size, b.st_mtime_ns)
+    """An lstat and an fstat (or two lstats) of one unchanged file: same identity, size and mtime."""
+    return _same_identity(a, b) and (a.st_size, a.st_mtime_ns) == (b.st_size, b.st_mtime_ns)
 
 
 def _version(st) -> tuple:
@@ -307,24 +315,36 @@ def _version(st) -> tuple:
     return st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_dev, st.st_ino
 
 
-def _read_toc_file(path: str) -> tuple[str, bytes, dict]:
+def _read_toc_file(path: str, listed=None) -> tuple[str, bytes, dict]:
     """(holder folder name, bytes, {"size_bytes", "sha256", "mtime_utc"}) of one regular ``*.toc`` file
     of at most MAX_TOC_BYTES. Refuses a '..' segment (before abspath). The holder folder must be a
     directory, not a link, with a name the name rule accepts; the file must not be a link (lstat,
-    O_NOFOLLOW, fstat identity). Any change seen by the fstat after the read or the lstat after it refuses."""
+    O_NOFOLLOW, fstat identity) and must have the identity its folder listing reported (`listed`, the
+    entry's stat). Any change seen by the fstat after the read, the lstat after it or the holder
+    folder's recheck refuses."""
     name = os.path.basename(path)
     if dotdot(path):
         raise TocError(f"{name!r}: the path has a '..' segment (refused, never collapsed)")
     if problem := toc_name_problem(name):
         raise TocError(f"{name!r}: {problem}")
     holder = f"the folder holding {name}"
-    _check_dir(os.path.dirname(path) or os.curdir, holder)
+    holder_path, holder_st = _check_dir(os.path.dirname(path) or os.curdir, holder)
+    folder, data, before = _then_recheck(lambda: _read_in_holder(path, name, holder, listed),
+                                         holder_path, holder_st, holder)
+    return folder, data, {"size_bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+                          "mtime_utc": _mtime_utc(before)}  # before == after: verified in _read_in_holder
+
+
+def _read_in_holder(path: str, name: str, holder: str, listed) -> tuple[str, bytes, os.stat_result]:
+    """_read_toc_file's checks and read once its holder folder was checked: (folder, bytes, fstat)."""
     folder = os.path.basename(os.path.dirname(_guarded(f"{holder}: cannot be named", os.path.abspath, path)))
     if problem := name_problem(folder):
         raise TocError(f"{holder}: its name {problem}")
     st = _guarded(f"{name}: cannot stat", os.lstat, path)
     if problem := toc_stat_problem(st):
         raise TocError(f"{name}: {problem}")
+    if listed is not None and not _same_identity(listed, st):
+        raise TocError(f"{name}: changed while it was being read")
     if st.st_size > MAX_TOC_BYTES:
         raise TocError(f"{name}: over 1 MiB")
     try:
@@ -342,8 +362,7 @@ def _read_toc_file(path: str) -> tuple[str, bytes, dict]:
     if len(data) != before.st_size or _version(after) != _version(before) \
             or is_link(again) or not stat.S_ISREG(again.st_mode) or not _same_file(again, before):
         raise TocError(f"{name}: changed while it was being read")
-    return folder, data, {"size_bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
-                          "mtime_utc": _mtime_utc(before)}  # before == after: verified above
+    return folder, data, before
 
 
 def _separators(pathmod) -> str:
@@ -389,9 +408,10 @@ def _entry_lstat(entry, what: str):
     return _guarded(f"{what}: cannot stat", entry.stat, follow_symlinks=False)
 
 
-def _check_dir(path: str, what: str) -> str:
-    """path without trailing separators and '<sep>.' (this OS's only, so lstat sees the directory itself,
-    never a link target) if it is a directory that is not a symlink or reparse point."""
+def _check_dir(path: str, what: str) -> tuple[str, os.stat_result]:
+    """(path without trailing separators and '<sep>.', its lstat) if it is a directory that is not a
+    symlink or reparse point. The stripping (this OS's separators only) makes lstat see the directory
+    itself, never a link target. Pass both to _recheck_dir once the directory has been used."""
     if dotdot(path):
         raise TocError(f"{what}: the path has a '..' segment (refused, never collapsed)")
     path = strip_trailing_separators(path)
@@ -400,7 +420,31 @@ def _check_dir(path: str, what: str) -> str:
         raise TocError(f"{what}: is a symlink or reparse point")
     if not stat.S_ISDIR(st.st_mode):
         raise TocError(f"{what}: not a directory")
-    return path
+    return path, st
+
+
+def _recheck_dir(path: str, before, what: str) -> None:
+    """Refuse unless path is still the directory _check_dir saw: not a link, same identity, same mtime
+    (an entry added, removed or renamed in it moves the mtime, in the file system's time steps)."""
+    st = _guarded(f"{what}: cannot stat", os.lstat, path)
+    if is_link(st) or not stat.S_ISDIR(st.st_mode) or not _same_identity(st, before) \
+            or st.st_mtime_ns != before.st_mtime_ns:
+        raise TocError(f"{what}: changed while it was being read")
+
+
+def _then_recheck(read, path: str, before, what: str):
+    """read() of a directory checked by _check_dir, then its recheck, on success and on refusal alike:
+    a refusal keeps every problem read() found and the recheck adds its own."""
+    try:
+        result = read()
+    except TocError as exc:
+        try:
+            _recheck_dir(path, before, what)
+        except TocError as changed:
+            raise TocError(exc.problems + changed.problems) from exc
+        raise
+    _recheck_dir(path, before, what)
+    return result
 
 
 def _casefold_duplicates(names) -> list[list[str]]:
@@ -410,14 +454,22 @@ def _casefold_duplicates(names) -> list[list[str]]:
     return [sorted(g) for _, g in sorted(groups.items()) if len(g) > 1]
 
 
-def read_addon_folder(folder_path: str) -> dict:
+def read_addon_folder(folder_path: str, *, listed=None) -> dict:
     """One addon record. TocError (with every problem found) on any refusal. A selected TOC over 1 MiB
-    (by lstat) is not opened: status toc_too_large."""
-    path = _check_dir(folder_path, "addon folder")
+    (by lstat) is not opened: status toc_too_large. `listed` (scan mode): the scan listing's stat of the
+    folder, whose identity must equal the folder's lstat. The folder is rechecked after it is read."""
+    path, st = _check_dir(folder_path, "addon folder")
     folder = os.path.basename(path)
     if problem := name_problem(folder):
         raise TocError(f"addon folder {folder!r}: the name {problem}")
-    problems, candidates, sizes = [], [], {}
+    if listed is not None and not _same_identity(listed, st):
+        raise TocError(f"addon folder {folder}: changed while it was being read")
+    # the listing and the read came from this directory
+    return _then_recheck(lambda: _addon_record(path, folder), path, st, f"addon folder {folder}")
+
+
+def _addon_record(path: str, folder: str) -> dict:
+    problems, candidates, listed = [], [], {}
     for entry in _list_dir(path, folder):
         if not is_candidate(entry.name):
             continue  # not a TOC: seen by name only, never stat'ed or opened
@@ -434,7 +486,7 @@ def read_addon_folder(folder_path: str) -> dict:
             continue
         if problem := toc_stat_problem(st):
             problems.append(f"{folder}/{entry.name}: {problem}")
-        sizes[entry.name] = st.st_size
+        listed[entry.name] = st
     problems += [f"{folder}: TOC names differ only by case: {g}" for g in _casefold_duplicates(candidates)]
     if problems:
         raise TocError(problems)
@@ -451,10 +503,10 @@ def read_addon_folder(folder_path: str) -> dict:
            "size_bytes": None, "sha256": None, "mtime_utc": None}
     if selected is None:
         return {**record, "status": "no_selected_toc", "toc": toc}
-    if sizes[selected] > MAX_TOC_BYTES:  # a fact, not a refusal: never opened
-        return {**record, "status": "toc_too_large", "toc": {**toc, "size_bytes": sizes[selected]}}
+    if listed[selected].st_size > MAX_TOC_BYTES:  # a fact, not a refusal: never opened
+        return {**record, "status": "toc_too_large", "toc": {**toc, "size_bytes": listed[selected].st_size}}
     try:
-        _, data, facts = _read_toc_file(os.path.join(path, selected))
+        _, data, facts = _read_toc_file(os.path.join(path, selected), listed[selected])
         parsed = parse_toc_bytes(data, file_name=selected)
     except TocError as exc:
         raise TocError([f"{folder}/{p}" for p in exc.problems]) from exc
@@ -472,8 +524,14 @@ def read_file_record(path: str) -> dict:
 
 def scan_addons_dir(addons_dir: str) -> dict:
     """The full scan document. TocError carrying every problem found in the whole directory."""
-    path = _check_dir(addons_dir, "scan directory")
-    problems, folders, skipped = [], [], 0
+    path, scan_st = _check_dir(addons_dir, "scan directory")
+    records, skipped = _then_recheck(lambda: _scan_records(path), path, scan_st, "scan directory")
+    return build_document("scan", records, skipped)
+
+
+def _scan_records(path: str) -> tuple[list, int]:
+    """(records, skipped entries) of a checked scan directory; TocError carrying every problem found."""
+    problems, folders, skipped = [], {}, 0
     for entry in _list_dir(path, "scan directory"):
         try:
             st = _entry_lstat(entry, f"entry {entry.name!r}")
@@ -489,20 +547,20 @@ def scan_addons_dir(addons_dir: str) -> dict:
         elif problem := name_problem(entry.name):
             problems.append(f"addon folder {entry.name!r}: the name {problem}")
         else:
-            folders.append(entry.name)
+            folders[entry.name] = st
     problems += [f"addon folder names differ only by case: {g}" for g in _casefold_duplicates(folders)]
     records = []
     if len(folders) > MAX_ADDONS:
         problems.append(f"{len(folders)} addon folders (limit {MAX_ADDONS})")
     else:
-        for folder in folders:
+        for folder, st in folders.items():
             try:
-                records.append(read_addon_folder(os.path.join(path, folder)))
+                records.append(read_addon_folder(os.path.join(path, folder), listed=st))
             except TocError as exc:
                 problems += exc.problems
     if problems:
         raise TocError(problems)
-    return build_document("scan", records, skipped)
+    return records, skipped
 
 
 def build_document(mode: str, records: list, skipped: int | None = None) -> dict:
@@ -615,5 +673,46 @@ def main(argv: list[str] | None = None) -> int:
     return EXIT_OK
 
 
+def _drop(stream) -> None:
+    """After a failed flush: what the stream holds goes nowhere and the interpreter's shutdown flush
+    skips it. Each step stands alone (none needs a free descriptor but the first): the descriptor is
+    pointed at os.devnull if one can be opened; the raw layer, then the stream, is closed (a closed
+    raw layer makes the buffer report closed without writing; the std streams keep their descriptor,
+    closefd=False); a stream that still is not closed is taken out of sys."""
+    with contextlib.suppress(Exception):
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(devnull, stream.fileno())
+        finally:
+            os.close(devnull)
+    for layer in (getattr(getattr(stream, "buffer", None), "raw", None), stream):
+        with contextlib.suppress(Exception):
+            layer.close()
+    with contextlib.suppress(Exception):
+        if stream.closed is True:
+            return
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name, None) is stream:
+            setattr(sys, name, None)
+
+
+def cli() -> int:
+    """main() for a process. A failed flush leaves bytes in the stream's buffer; the interpreter would
+    flush them again at shutdown, fail and exit 120. So both streams are flushed here, and one that
+    fails is dropped (_drop): what was pending is never written a second time, and the exit code
+    stays. A failed stdout flush turns exit 0 into 2; a failed stderr flush only loses diagnostics."""
+    code = main()
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if stream is not None:
+                stream.flush()
+        except Exception:
+            if stream is sys.stdout and code == EXIT_OK:
+                code = EXIT_REFUSED
+                say("REFUSED (exit 2): cannot write to stdout: the final flush failed")
+            _drop(stream)
+    return code
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli())
