@@ -1,0 +1,728 @@
+"""KGD-C8 tests for waypoint/addon_checks.py and scripts/addon_checks.py (the addon-checks writer).
+
+One `presence` check per distinct catalog owner addon, from the evidence supplied: an addon-toc
+scan (C7 output) and/or an Addonwell collection. Fixtures are the real 2026-11-23 snapshots
+(tests/fixtures/addon_checks/README.md); the scan is built here at runtime by running the C7 reader
+over a temp AddOns tree of the real folder names with synthetic TOCs. No network, never
+waypoint.db, nothing written outside temp dirs.
+"""
+import ast
+import contextlib
+import errno
+import hashlib
+import inspect
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+sys.path.insert(0, HERE)
+
+import addonwell_export as ae  # noqa: E402
+import contract_digest as cd  # noqa: E402
+from _symlinks import needs_symlinks  # noqa: E402  (D-010: skip only where symlinks cannot be made)
+from _tempfail import refuse_creating  # noqa: E402
+from test_no_pc_identifiers_docs import findings as pc_identifier_findings  # noqa: E402
+from waypoint import addon_checks as ac  # noqa: E402
+from waypoint import toc_reader as tr  # noqa: E402
+
+FIX = os.path.join(HERE, "fixtures", "addon_checks")
+CATALOG = os.path.join(FIX, "feature-catalog-2026-12-03.json")
+COLLECTION = os.path.join(FIX, "addonwell-collection-2026-11-23-0919.json")
+INSTALLED = os.path.join(FIX, "addons-installed-2026-11-23.txt")
+GOLDEN_SCAN = os.path.join(FIX, "expected-scan.json")
+GOLDEN_COLLECTION = os.path.join(FIX, "expected-collection.json")
+GOLDEN_NONE = os.path.join(FIX, "expected-none.json")
+SEED_CATALOG = os.path.join(ROOT, "contract", "v1", "seed", "feature-catalog.json")
+SCHEMA_PATH = os.path.join(ROOT, "contract", "v1", "addon-checks.schema.json")
+SCRIPT = os.path.join(ROOT, "scripts", "addon_checks.py")
+GEN = "2026-12-03T23:40:00Z"
+FIXED_MTIME = 1764504000  # 2025-11-30T12:00:00Z, every synthetic TOC
+MIB = 1 << 20
+REFUSED = "REFUSED (exit 2):"
+FEW_OWNERS = 21  # distinct owners in the catalog fixture (EllesmereUI, Polestar Guides, ... Wayfarer)
+
+try:
+    from jsonschema import Draft202012Validator
+except ImportError:  # the box has no jsonschema; CI installs it
+    Draft202012Validator = None
+
+
+def real_folders():
+    """The real 2026-11-23 folder names: '(+ ...)' groups are scan notes, not folder names."""
+    with open(INSTALLED, encoding="utf-8") as fh:
+        text = fh.read()
+    return re.sub(r"\([^)]*\)", " ", text).split()
+
+
+def make_tree(root, folders, *, no_toc=()):
+    """An AddOns tree: one folder per name, each with a synthetic <name>.toc (fixed mtime)."""
+    os.mkdir(root)
+    for name in folders:
+        folder = os.path.join(root, name)
+        os.mkdir(folder)
+        if name in no_toc:
+            continue
+        toc = os.path.join(folder, name + ".toc")
+        with open(toc, "wb") as fh:
+            fh.write(f"## Interface: 11508\n## Title: {name} (synthetic test TOC)\n".encode("utf-8"))
+        os.utime(toc, (FIXED_MTIME, FIXED_MTIME))
+    return root
+
+
+def write_bytes(path, data):
+    with open(path, "wb") as fh:
+        fh.write(data)
+    return path
+
+
+def write_json(path, doc):
+    return write_bytes(path, (json.dumps(doc, indent=2) + "\n").encode("utf-8"))
+
+
+def scan_bytes(tmp, folders, **kw):
+    """Real C7 scan output for a temp tree of these folders."""
+    tree = make_tree(os.path.join(tmp, "AddOns"), folders, **kw)
+    data = tr.render(tr.scan_addons_dir(tree)).encode("utf-8")
+    shutil.rmtree(tree)
+    return data
+
+
+def read(path):
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
+def sha12(data):
+    return hashlib.sha256(data).hexdigest()[:12]
+
+
+def run(*argv):
+    """(exit code, stdout text, stderr text) of ac.main in-process."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = ac.main(list(argv))
+    return code, out.getvalue(), err.getvalue()
+
+
+def run_cli(*argv):
+    proc = subprocess.run([sys.executable, "-B", SCRIPT, *argv], capture_output=True, timeout=60)
+    return proc.returncode, proc.stdout, proc.stderr.decode("utf-8", "replace")
+
+
+def by_id(doc):
+    return {c["id"]: c for c in doc["checks"]}
+
+
+def owner_catalog(owners):
+    """A catalog with one feature per (name, url, folders) owner."""
+    feats = []
+    for i, (name, url, folders) in enumerate(owners):
+        feats.append({"feature": f"f{i:03d}", "name": f"Feature {i}", "owner": {"url": url, "name": name,
+                      "folders": list(folders), "external": False}, "supports": [], "reason": f"Reason {i}."})
+    return {"source": "synthetic test catalog", "features": feats}
+
+
+def walk(value):
+    yield value
+    if isinstance(value, dict):
+        for v in value.values():
+            yield from walk(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from walk(v)
+
+
+class TempCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="addon-checks-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def path(self, *parts):
+        return os.path.join(self.tmp, *parts)
+
+    def scan(self, folders=None, name="scan.json", **kw):
+        return write_bytes(self.path(name), scan_bytes(self.tmp, real_folders() if folders is None else folders, **kw))
+
+    def ok(self, *argv):
+        code, out, err = run("--generated-at", GEN, *argv)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, "")
+        return json.loads(out), out
+
+    def refused(self, *argv, says=(), gen=True):
+        code, out, err = run(*(("--generated-at", GEN) if gen else ()), *argv)
+        self.assertEqual(code, 2, err)
+        self.assertEqual(out, "", "nothing on stdout when refused")
+        self.assertTrue(err.startswith(REFUSED), err)
+        self.assertNotIn(self.tmp, err, "a refusal never names an input path")
+        for text in says:
+            self.assertIn(text, err)
+        return err
+
+
+# ------------------------------------------------------------------ goldens
+
+class Goldens(TempCase):
+    def test_folder_list_parse(self):
+        folders = real_folders()
+        self.assertEqual(len(folders), 84)
+        self.assertEqual(len(set(folders)), 84)
+        self.assertIn("!BugGrabber", folders)
+        self.assertNotIn("(+", " ".join(folders))
+        self.assertNotIn("Wayscribe", folders)
+        self.assertNotIn("EllesmereUIBags_Alts", folders)
+
+    def test_scan_golden(self):
+        doc, out = self.ok("--catalog", CATALOG, "--toc-scan", self.scan())
+        self.assertEqual(out.encode("utf-8"), read(GOLDEN_SCAN))
+
+    def test_collection_golden(self):
+        doc, out = self.ok("--catalog", CATALOG, "--collection", COLLECTION)
+        self.assertEqual(out.encode("utf-8"), read(GOLDEN_COLLECTION))
+
+    def test_no_evidence_golden(self):
+        doc, out = self.ok("--catalog", CATALOG)
+        self.assertEqual(out.encode("utf-8"), read(GOLDEN_NONE))
+
+    def test_reruns_are_byte_identical(self):
+        scan = self.scan()
+        first = self.ok("--catalog", CATALOG, "--toc-scan", scan, "--collection", COLLECTION)[1]
+        again = self.ok("--collection", COLLECTION, "--toc-scan", scan, "--catalog", CATALOG)[1]
+        self.assertEqual(first, again, "option order does not matter")
+        rescan = self.scan(name="scan2.json")
+        self.assertEqual(read(scan), read(rescan), "the C7 scan of the same tree is byte-identical")
+
+    def test_output_encoding(self):
+        data = read(GOLDEN_SCAN)
+        self.assertNotIn(b"\r", data)
+        self.assertTrue(data.endswith(b"}\n"))
+        doc = json.loads(data)
+        self.assertEqual(data.decode("ascii"),
+                         json.dumps(doc, indent=2, sort_keys=True, ensure_ascii=True) + "\n")
+
+    def test_default_catalog_is_the_seed(self):
+        doc, _ = self.ok()
+        with open(SEED_CATALOG, encoding="utf-8") as fh:
+            seed = json.load(fh)
+        keys = {ae.normalize_url(f["owner"].get("url")) or f["owner"]["name"].casefold()
+                for f in seed["features"] if f.get("owner")}
+        self.assertEqual(len(doc["checks"]), len(keys))
+        self.assertEqual(ae.validate_document(doc), [])
+
+    def test_process_stdout_and_out_file_match_golden(self):
+        scan = self.scan()
+        code, out, err = run_cli("--generated-at", GEN, "--catalog", CATALOG, "--toc-scan", scan)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, read(GOLDEN_SCAN), "raw bytes, \\n newlines on every OS")
+        target = self.path("addon-checks.json")
+        code, out, err = run_cli("--generated-at", GEN, "--catalog", CATALOG, "--toc-scan", scan, "--out", target)
+        self.assertEqual((code, out), (0, b""), err)
+        self.assertIn("wrote", err)
+        self.assertEqual(read(target), read(GOLDEN_SCAN))
+
+    def test_process_refusal_has_nothing_on_stdout(self):
+        code, out, err = run_cli("--catalog", CATALOG)  # no --generated-at
+        self.assertEqual((code, out), (2, b""))
+        self.assertTrue(err.startswith(REFUSED), err)
+        self.assertNotIn("Traceback", err)
+
+
+# ------------------------------------------------------------------ schema and shape
+
+class Schema(TempCase):
+    def goldens(self):
+        return {p: json.loads(read(p)) for p in (GOLDEN_SCAN, GOLDEN_COLLECTION, GOLDEN_NONE)}
+
+    def test_stdlib_validator(self):
+        for path, doc in self.goldens().items():
+            with self.subTest(golden=os.path.basename(path)):
+                self.assertEqual(ae.validate_document(doc, read(path).decode("utf-8")), [])
+
+    @unittest.skipIf(Draft202012Validator is None, "jsonschema not installed")
+    def test_jsonschema(self):
+        with open(SCHEMA_PATH, encoding="utf-8") as fh:
+            validator = Draft202012Validator(json.load(fh))
+        for path, doc in self.goldens().items():
+            with self.subTest(golden=os.path.basename(path)):
+                self.assertEqual([e.message for e in validator.iter_errors(doc)], [])
+
+    def test_shape(self):
+        with open(CATALOG, encoding="utf-8") as fh:
+            catalog = json.load(fh)
+        owners = {}
+        for f in catalog["features"]:
+            owners.setdefault(f["owner"]["name"], []).append(f["feature"])
+        for path, doc in self.goldens().items():
+            with self.subTest(golden=os.path.basename(path)):
+                self.assertEqual((doc["format"], doc["schema_version"], doc["generated_by"], doc["generated_at"]),
+                                 ("addon-checks", 1, "waypoint", GEN))
+                ids = [c["id"] for c in doc["checks"]]
+                self.assertEqual(ids, sorted(ids))
+                self.assertEqual(len(set(ids)), FEW_OWNERS)
+                for c in doc["checks"]:
+                    self.assertRegex(c["id"], r"^presence\.[a-z0-9][a-z0-9._-]{1,79}$")
+                    self.assertLessEqual(len(c["id"]), 80)
+                    self.assertEqual((c["kind"], c["character"], c["expect"], c["deadline"]),
+                                     ("presence", "*", "installed", None))
+                    self.assertEqual(c["feature"], sorted(owners[c["addon"]["name"]])[0])
+                    self.assertLessEqual(len(c["evidence"]), 300)
+                    self.assertLessEqual(len(c["observed"]), 200)
+                    self.assertLessEqual(len(c["why"]), 500)
+                    self.assertTrue(c["evidence"] and c["why"] and c["observed"])
+                    raw = next(f["owner"] for f in catalog["features"] if f["owner"]["name"] == c["addon"]["name"])
+                    self.assertEqual(c["addon"], ae.addon_ref(raw))
+        ids = by_id(json.loads(read(GOLDEN_NONE)))
+        for name in ("presence.ellesmereui", "presence.whats-training-fusionpit", "presence.buggrabber",
+                     "presence.wayfarer", "presence.ellesmereuibags-alts", "presence.polestar-guides"):
+            self.assertIn(name, ids)
+        self.assertEqual(ids["presence.ellesmereui"]["feature"], "buff_reminders")
+        self.assertEqual(ids["presence.ellesmereui"]["addon"]["folders"][0], "EllesmereUI")
+        self.assertEqual(len(ids["presence.ellesmereui"]["addon"]["folders"]), 14)
+
+    def test_validates_before_writing(self):
+        target = write_bytes(self.path("out.json"), b"old\n")
+        with mock.patch.object(ae, "validate_document", return_value=["checks[0].id: invalid id"]):
+            self.refused("--catalog", CATALOG, "--out", target, says=("invalid id",))
+        self.assertEqual(read(target), b"old\n")
+        self.assertEqual(os.listdir(self.tmp), ["out.json"])
+
+    @unittest.skipIf(Draft202012Validator is None, "jsonschema not installed")
+    def test_jsonschema_errors_refuse(self):
+        with mock.patch.object(ae, "validate_with_jsonschema", return_value=["checks/0: bad"]):
+            self.refused("--catalog", CATALOG, says=("checks/0: bad",))
+
+    def test_own_limits_hold_without_jsonschema(self):
+        cat = owner_catalog([("A" * 160, "https://github.com/a/b", ["F" * 80])])
+        doc, _ = self.ok("--catalog", write_json(self.path("cat.json"), cat))
+        self.assertLessEqual(len(doc["checks"][0]["id"]), 80)
+        self.assertEqual(ac.own_errors(doc), [])
+        bad = json.loads(json.dumps(doc))
+        bad["checks"][0]["evidence"] = "x" * 301
+        bad["checks"][0]["feature"] = "Not A Key"
+        errors = ac.own_errors(bad)
+        self.assertTrue(any("evidence" in e for e in errors), errors)
+        self.assertTrue(any("feature" in e for e in errors), errors)
+
+
+# ------------------------------------------------------------------ status rules
+
+class StatusRules(TempCase):
+    def test_no_evidence_is_unknown_never_zero(self):
+        doc, _ = self.ok("--catalog", CATALOG)
+        for c in doc["checks"]:
+            self.assertEqual((c["status"], c["observed"]), ("unknown", "unknown"))
+            self.assertIn("no addon-toc scan or Addonwell collection", c["evidence"])
+        for c in doc["checks"]:
+            for v in walk(c):
+                self.assertNotIsInstance(v, (int, float, bool), f"{c['id']}: no number or boolean for a check value")
+                self.assertNotEqual(v, "0")
+
+    def test_scan_statuses_from_real_snapshot(self):
+        scan = self.scan()
+        doc, _ = self.ok("--catalog", CATALOG, "--toc-scan", scan)
+        checks = by_id(doc)
+        failed = sorted(i for i, c in checks.items() if c["status"] == "fail")
+        self.assertEqual(failed, ["presence.ellesmereuibags-alts", "presence.wayscribe"])
+        self.assertEqual({c["status"] for i, c in checks.items() if i not in failed}, {"pass"})
+        self.assertEqual(checks["presence.wayscribe"]["observed"], "missing 1 of 1 folders: Wayscribe")
+        self.assertEqual(checks["presence.ellesmereui"]["observed"], "installed: 14 of 14 folders")
+        self.assertEqual(checks["presence.wayfarer"]["status"], "pass", "external addons are checked by folder too")
+        for c in checks.values():
+            self.assertTrue(c["evidence"].startswith(f"addon-toc scan sha256:{sha12(read(scan))}; "), c["evidence"])
+        self.assertIn("found 14 of 14 folders", checks["presence.ellesmereui"]["evidence"])
+
+    def test_removed_folder_fails(self):
+        folders = [f for f in real_folders() if f not in ("Questie", "EllesmereUIChat", "EllesmereUIBags")]
+        checks = by_id(self.ok("--catalog", CATALOG, "--toc-scan", self.scan(folders))[0])
+        self.assertEqual(checks["presence.questie"]["status"], "fail")
+        self.assertEqual(checks["presence.questie"]["observed"], "missing 1 of 2 folders: Questie")
+        self.assertEqual(checks["presence.ellesmereui"]["observed"],
+                         "missing 2 of 14 folders: EllesmereUIBags, EllesmereUIChat")
+        self.assertIn("found 12 of 14 folders", checks["presence.ellesmereui"]["evidence"])
+        self.assertEqual(checks["presence.openmap"]["status"], "pass")
+
+    def test_many_missing_names_are_capped(self):
+        folders = [f for f in real_folders() if not f.startswith("EllesmereUI")]
+        checks = by_id(self.ok("--catalog", CATALOG, "--toc-scan", self.scan(folders))[0])
+        observed = checks["presence.ellesmereui"]["observed"]
+        self.assertEqual(observed, "missing 14 of 14 folders: EllesmereUI, EllesmereUIActionBars, "
+                                   "EllesmereUIAuraBuffReminders and 11 more")
+
+    def test_empty_scan_fails_every_owner(self):
+        checks = by_id(self.ok("--catalog", CATALOG, "--toc-scan", self.scan([]))[0])
+        self.assertEqual({c["status"] for c in checks.values()}, {"fail"})
+
+    def test_case_only_difference_passes_and_is_reported(self):
+        folders = ["openmap" if f == "OpenMap" else f for f in real_folders()]
+        checks = by_id(self.ok("--catalog", CATALOG, "--toc-scan", self.scan(folders))[0])
+        c = checks["presence.openmap"]
+        self.assertEqual(c["status"], "pass")
+        self.assertEqual(c["observed"], "installed: 1 of 1 folders (1 by case-insensitive name)")
+        self.assertIn("case-insensitive: openmap for OpenMap", c["evidence"])
+        self.assertNotIn("case-insensitive", checks["presence.questie"]["evidence"])
+
+    def test_folder_without_readable_toc_still_counts_and_is_not_hidden(self):
+        scan = self.scan(no_toc=("Spoken",))
+        doc = json.loads(read(scan))
+        self.assertEqual([r["status"] for r in doc["addons"] if r["folder"] == "Spoken"], ["no_toc"])
+        c = by_id(self.ok("--catalog", CATALOG, "--toc-scan", scan)[0])["presence.spoken"]
+        self.assertEqual(c["status"], "pass")
+        self.assertIn("installed", c["observed"])
+        self.assertIn("without a readable TOC: Spoken (no_toc)", c["evidence"])
+
+    def test_collection_only_pass_or_unknown_never_fail(self):
+        checks = by_id(self.ok("--catalog", CATALOG, "--collection", COLLECTION)[0])
+        self.assertEqual({c["status"] for c in checks.values()}, {"pass", "unknown"})
+        digest = sha12(read(COLLECTION))
+        c = checks["presence.questie"]
+        self.assertEqual((c["status"], c["observed"]), ("pass", "in Addonwell collection"))
+        self.assertEqual(c["evidence"], f"addonwell-collection sha256:{digest}; listed by url; no addon-toc scan supplied")
+        w = checks["presence.wayfarer"]
+        self.assertEqual((w["status"], w["observed"]), ("unknown", "unknown"))
+        self.assertIn("external", w["evidence"])
+
+    def test_not_in_collection_is_unknown(self):
+        with open(COLLECTION, encoding="utf-8") as fh:
+            coll = json.load(fh)
+        coll["addons"] = [a for a in coll["addons"] if a["name"] != "Questie"]
+        coll["addons"].append({"name": "OpenMap"})  # matched by name when there is no url
+        coll["addons"] = [a for a in coll["addons"] if a.get("url") != "https://github.com/openmap-world/openmap"]
+        path = write_json(self.path("coll.json"), coll)
+        checks = by_id(self.ok("--catalog", CATALOG, "--collection", path)[0])
+        q = checks["presence.questie"]
+        self.assertEqual((q["status"], q["observed"]), ("unknown", "unknown"))
+        self.assertIn("not listed", q["evidence"])
+        self.assertIn("lists only Addonwell-managed addons", q["evidence"])
+        self.assertEqual(checks["presence.openmap"]["status"], "pass")
+        self.assertIn("listed by name", checks["presence.openmap"]["evidence"])
+
+    def test_url_match_ignores_www_case_and_trailing_slash(self):
+        with open(COLLECTION, encoding="utf-8") as fh:
+            coll = json.load(fh)
+        for a in coll["addons"]:
+            if a["name"] == "Auctionator":
+                a["url"] = "https://curseforge.com/wow/addons/Auctionator/"
+                a["name"] = "renamed"
+        checks = by_id(self.ok("--catalog", CATALOG, "--collection", write_json(self.path("c.json"), coll))[0])
+        self.assertEqual(checks["presence.auctionator"]["status"], "pass")
+
+    def test_scan_decides_when_both_are_given(self):
+        scan = self.scan()
+        checks = by_id(self.ok("--catalog", CATALOG, "--toc-scan", scan, "--collection", COLLECTION)[0])
+        w = checks["presence.wayscribe"]
+        self.assertEqual(w["status"], "fail", "in the collection, but the scan has no Wayscribe folder")
+        self.assertIn(f"; addonwell-collection sha256:{sha12(read(COLLECTION))}: listed by url", w["evidence"])
+        self.assertTrue(w["evidence"].startswith("addon-toc scan sha256:"))
+
+    def test_status_never_pass_or_fail_without_evidence(self):
+        for argv in ((), ("--collection", COLLECTION)):
+            doc, _ = self.ok("--catalog", CATALOG, *argv)
+            for c in doc["checks"]:
+                self.assertNotEqual(c["status"], "fail")
+                if not argv:
+                    self.assertEqual(c["status"], "unknown")
+
+    def test_limits_at_exactly_30(self):
+        owners = [(f"Addon {i}", f"https://github.com/x/a{i}", [f"A{i}"]) for i in range(30)]
+        doc, _ = self.ok("--catalog", write_json(self.path("cat.json"), owner_catalog(owners)))
+        self.assertEqual(len(doc["checks"]), 30)
+
+    def test_shared_owner_is_one_check(self):
+        owners = [("Same", "https://github.com/x/same", ["S"]), ("Same", "https://www.github.com/x/same/", ["S"])]
+        cat = owner_catalog(owners)
+        cat["features"][1]["owner"]["url"] = "https://github.com/x/same"
+        doc, _ = self.ok("--catalog", write_json(self.path("cat.json"), cat))
+        self.assertEqual([c["id"] for c in doc["checks"]], ["presence.same"])
+        self.assertIn("f000, f001", doc["checks"][0]["why"])
+
+    def test_owner_null_is_skipped(self):
+        cat = owner_catalog([("A", "https://github.com/x/a", ["A"])])
+        cat["features"].append({"feature": "nobody", "name": "No owner", "owner": None, "reason": "r"})
+        doc, _ = self.ok("--catalog", write_json(self.path("cat.json"), cat))
+        self.assertEqual(len(doc["checks"]), 1)
+
+
+# ------------------------------------------------------------------ refusals
+
+class Refusals(TempCase):
+    def test_arguments(self):
+        self.refused("--catalog", CATALOG, gen=False, says=("--generated-at",))
+        for bad in ("2026-12-03 23:40:00Z", "2026-13-03T00:00:00Z", "2026-12-03T23:40:00+01:00", "", "now"):
+            with self.subTest(gen=bad):
+                self.refused("--generated-at", bad, gen=False, says=("--generated-at",))
+        self.refused("--bogus", "x", says=("--bogus",))
+        self.refused("--catalog", CATALOG, "--catalog", CATALOG, says=("more than once",))
+        self.refused("--catalog", says=("--catalog",))
+        self.refused("positional", says=("positional",))
+        self.refused("-h")
+        self.refused("--catalog", "", says=("empty",))
+
+    def test_equals_form_is_accepted(self):
+        code, out, err = run(f"--generated-at={GEN}", f"--catalog={CATALOG}")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out.encode("utf-8"), read(GOLDEN_NONE))
+
+    def test_bad_json(self):
+        cases = {"not json": b"{nope", "invalid utf-8": b'{"a": "\xff"}', "duplicate key": b'{"a": 1, "a": 2}',
+                 "nan": b'{"a": NaN}', "empty": b"", "not an object": b"[]"}
+        for flag in ("--catalog", "--collection", "--toc-scan"):
+            for what, data in cases.items():
+                with self.subTest(flag=flag, case=what):
+                    self.refused(*(("--catalog", CATALOG) if flag != "--catalog" else ()), flag,
+                                 write_bytes(self.path("in.json"), data), says=(flag,))
+
+    def test_wrong_format_and_version_name_both(self):
+        with open(COLLECTION, encoding="utf-8") as fh:
+            coll = json.load(fh)
+        scan_doc = json.loads(read(self.scan()))
+        self.refused("--catalog", CATALOG, "--toc-scan", COLLECTION,
+                     says=("--toc-scan", "'addon-toc'", "'addonwell-collection'"))
+        self.refused("--catalog", CATALOG, "--collection", write_json(self.path("s.json"), scan_doc),
+                     says=("--collection", "'addonwell-collection'", "'addon-toc'"))
+        self.refused("--catalog", CATALOG, "--collection", write_json(self.path("c.json"), {**coll, "schema_version": 2}),
+                     says=("schema_version", "expected 1", "found 2"))
+        self.refused("--catalog", CATALOG, "--toc-scan", write_json(self.path("t.json"), {**scan_doc, "schema_version": "1"}),
+                     says=("schema_version", "expected 1", "found '1'"))
+        self.refused("--catalog", CATALOG, "--collection", write_json(self.path("g.json"), {**coll, "game": "retail"}),
+                     says=("game", "'wow-forever'", "'retail'"))
+        missing = dict(coll)
+        del missing["format"]
+        self.refused("--catalog", CATALOG, "--collection", write_json(self.path("m.json"), missing),
+                     says=("expected 'addonwell-collection'", "found None"))
+
+    def test_toc_document_must_be_a_scan(self):
+        tree = make_tree(self.path("AddOns"), ["OpenMap"])
+        doc = tr.build_document("addon", [tr.read_addon_folder(os.path.join(tree, "OpenMap"))])
+        path = write_bytes(self.path("addon.json"), tr.render(doc).encode("utf-8"))
+        self.refused("--catalog", CATALOG, "--toc-scan", path, says=("mode", "expected 'scan'", "found 'addon'"))
+
+    def test_toc_scan_must_match_its_schema(self):
+        doc = json.loads(read(self.scan(["OpenMap"])))
+        del doc["addons"][0]["issues"]
+        self.refused("--catalog", CATALOG, "--toc-scan", write_json(self.path("s.json"), doc), says=("--toc-scan",))
+        doc = json.loads(read(self.scan(["OpenMap", "Questie"], name="s2.json")))
+        doc["addons"][1]["folder"] = "OPENMAP"
+        self.refused("--catalog", CATALOG, "--toc-scan", write_json(self.path("s3.json"), doc),
+                     says=("differ only by case",))
+
+    def test_bad_collection_rows(self):
+        with open(COLLECTION, encoding="utf-8") as fh:
+            coll = json.load(fh)
+        for what, rows in {"not a list": {}, "row not object": ["x"], "url not string": [{"name": "a", "url": 5}],
+                           "name not string": [{"name": 5}]}.items():
+            with self.subTest(case=what):
+                self.refused("--catalog", CATALOG, "--collection",
+                             write_json(self.path("c.json"), {**coll, "addons": rows}), says=("--collection",))
+
+    def test_bad_catalogs(self):
+        good = owner_catalog([("A", "https://github.com/x/a", ["A"])])
+        cases = {
+            "no features": {"source": "x"},
+            "feature key": {"features": [{**good["features"][0], "feature": "Bad Key"}]},
+            "owner not object": {"features": [{**good["features"][0], "owner": "A"}]},
+            "no url": {"features": [{**good["features"][0], "owner": {"name": "A", "folders": ["A"]}}]},
+            "bad host": {"features": [{**good["features"][0], "owner": {"name": "A", "url": "https://evil.example/a",
+                                                                        "folders": ["A"]}}]},
+            "folder path": {"features": [{**good["features"][0], "owner": {"name": "A", "url": "https://github.com/x/a",
+                                                                           "folders": ["A/B"]}}]},
+            "dup folder": {"features": [{**good["features"][0], "owner": {"name": "A", "url": "https://github.com/x/a",
+                                                                          "folders": ["A", "A"]}}]},
+            "no folders": {"features": [{**good["features"][0], "owner": {"name": "A", "url": "https://github.com/x/a",
+                                                                          "folders": []}}]},
+        }
+        for what, cat in cases.items():
+            with self.subTest(case=what):
+                self.refused("--catalog", write_json(self.path("cat.json"), cat), says=("--catalog",))
+
+    def test_inconsistent_shared_owner(self):
+        cat = owner_catalog([("A", "https://github.com/x/a", ["A"]), ("A", "https://github.com/x/a", ["A", "B"])])
+        self.refused("--catalog", write_json(self.path("cat.json"), cat), says=("--catalog", "f000", "f001"))
+
+    def test_id_collision(self):
+        cat = owner_catalog([("Foo Bar", "https://github.com/x/a", ["A"]), ("Foo-Bar", "https://github.com/x/b", ["B"])])
+        self.refused("--catalog", write_json(self.path("cat.json"), cat), says=("presence.foo-bar",))
+
+    def test_more_than_30_checks(self):
+        owners = [(f"Addon {i}", f"https://github.com/x/a{i}", [f"A{i}"]) for i in range(31)]
+        target = write_bytes(self.path("out.json"), b"old\n")
+        self.refused("--catalog", write_json(self.path("cat.json"), owner_catalog(owners)), "--out", target,
+                     says=("31", "30"))
+        self.assertEqual(read(target), b"old\n")
+
+    def test_oversized_inputs(self):
+        for flag, cap in (("--collection", ac.MAX_INPUT_BYTES), ("--catalog", ac.MAX_INPUT_BYTES),
+                          ("--toc-scan", ac.MAX_SCAN_BYTES)):
+            with self.subTest(flag=flag):
+                self.assertEqual(cap, 8 * MIB if flag == "--toc-scan" else MIB)
+                data = b"{" + b" " * (cap - 1) + b"}"  # cap + 1 bytes of valid JSON
+                path = write_bytes(self.path("big.json"), data)
+                self.refused(*(("--catalog", CATALOG) if flag != "--catalog" else ()), flag, path,
+                             says=(flag, str(cap)))
+
+    def test_input_not_a_regular_file(self):
+        self.refused("--catalog", self.tmp, says=("--catalog", "not a regular file"))
+        self.refused("--catalog", CATALOG, "--collection", self.path("missing.json"), says=("--collection",))
+        forbidden = self.path("config.wtf")
+        write_bytes(forbidden, b"{}")
+        self.refused("--catalog", CATALOG, "--collection", forbidden, says=("credential",))
+
+    @needs_symlinks
+    def test_input_symlink(self):
+        link = self.path("link.json")
+        os.symlink(COLLECTION, link)
+        self.refused("--catalog", CATALOG, "--collection", link, says=("--collection", "symlink"))
+
+
+# ------------------------------------------------------------------ output file
+
+class OutFile(TempCase):
+    def argv(self, target, catalog=CATALOG):
+        return ("--catalog", catalog, "--collection", COLLECTION, "--out", target)
+
+    def test_write_then_unchanged(self):
+        target = self.path("addon-checks.json")
+        code, out, err = run("--generated-at", GEN, *self.argv(target))
+        self.assertEqual((code, out), (0, ""), err)
+        self.assertIn("wrote 21 checks", err)
+        self.assertEqual(read(target), read(GOLDEN_COLLECTION))
+        old = FIXED_MTIME * 10 ** 9
+        os.utime(target, ns=(old, old))
+        before = os.stat(target)
+        code, out, err = run("--generated-at", GEN, *self.argv(target))
+        self.assertEqual((code, out), (0, ""), err)
+        self.assertIn("unchanged", err)
+        after = os.stat(target)
+        self.assertEqual((after.st_mtime_ns, after.st_ino), (before.st_mtime_ns, before.st_ino), "not rewritten")
+        self.assertEqual(os.listdir(self.tmp), ["addon-checks.json"])
+
+    def test_changed_content_is_replaced(self):
+        target = write_bytes(self.path("addon-checks.json"), b"old\n")
+        code, _, err = run("--generated-at", GEN, *self.argv(target))
+        self.assertEqual(code, 0, err)
+        self.assertIn("wrote", err)
+        self.assertEqual(read(target), read(GOLDEN_COLLECTION))
+        self.assertEqual(os.listdir(self.tmp), ["addon-checks.json"])
+
+    def test_out_is_a_directory(self):
+        os.mkdir(self.path("d"))
+        self.refused(*self.argv(self.path("d")), says=("--out", "directory"))
+
+    def test_out_parent_missing(self):
+        self.refused(*self.argv(self.path("no", "out.json")), says=("--out",))
+
+    def test_out_is_an_input(self):
+        cat = shutil.copy(CATALOG, self.path("cat.json"))
+        before = read(cat)
+        self.refused("--catalog", cat, "--out", cat, says=("--out", "input"))
+        self.assertEqual(read(cat), before)
+
+    @needs_symlinks
+    def test_out_is_a_symlink(self):
+        target = write_bytes(self.path("real.json"), b"old\n")
+        link = self.path("link.json")
+        os.symlink(target, link)
+        self.refused(*self.argv(link), says=("--out", "symlink"))
+        self.assertEqual(read(target), b"old\n")
+        self.assertTrue(os.path.islink(link))
+
+    @needs_symlinks
+    def test_dangling_symlink_out(self):
+        link = self.path("link.json")
+        os.symlink(self.path("nowhere.json"), link)
+        self.refused(*self.argv(link), says=("--out", "symlink"))
+        self.assertFalse(os.path.exists(self.path("nowhere.json")))
+
+    def test_replace_failure_cleans_up(self):
+        target = write_bytes(self.path("addon-checks.json"), b"old\n")
+        with mock.patch.object(ac.os, "replace", side_effect=OSError(errno.EIO, "I/O error")):
+            self.refused(*self.argv(target), says=("--out", "I/O error"))
+        self.assertEqual(read(target), b"old\n")
+        self.assertEqual(os.listdir(self.tmp), ["addon-checks.json"], "temp file removed")
+
+    def test_write_failure_cleans_up(self):
+        target = self.path("addon-checks.json")
+        with mock.patch.object(ac.os, "fsync", side_effect=OSError(errno.ENOSPC, "No space left on device")):
+            self.refused(*self.argv(target), says=("No space left",))
+        self.assertEqual(os.listdir(self.tmp), [])
+
+    def test_temp_file_creation_refused(self):
+        target = write_bytes(self.path("addon-checks.json"), b"old\n")
+        patcher, attempts = refuse_creating(ac, lambda: PermissionError(errno.EACCES, "Permission denied"))
+        with patcher:  # Windows retries a PermissionError in a writable directory, up to the bound
+            self.refused(*self.argv(target), says=("--out",))
+        self.assertEqual(len(attempts), 16 if os.name == "nt" else 1)
+        self.assertEqual(read(target), b"old\n")
+        self.assertEqual(os.listdir(self.tmp), ["addon-checks.json"])
+
+    def test_temp_name_attempts_are_bounded(self):
+        target = self.path("addon-checks.json")
+        patcher, attempts = refuse_creating(ac, lambda: FileExistsError(errno.EEXIST, "File exists"))
+        with patcher:
+            self.refused(*self.argv(target), says=("no usable temporary file name",))
+        self.assertEqual(len(attempts), 16)
+
+    def test_make_temp_file_is_the_contract_digest_code(self):
+        def body(fn):
+            tree = ast.parse(textwrap.dedent(inspect.getsource(fn))).body[0]
+            tree.body = tree.body[1:]  # drop the docstring
+            return ast.dump(tree)
+        self.assertEqual(body(ac.make_temp_file), body(cd.make_temp_file))
+        self.assertEqual((ac.TEMP_NAME_ATTEMPTS, ac.TEMP_OPEN_FLAGS), (cd.TEMP_NAME_ATTEMPTS, cd.TEMP_OPEN_FLAGS))
+
+
+# ------------------------------------------------------------------ private data
+
+PRIVATE = ("C:\\", "c:\\", "/home/", "/workspace", "/tmp", "Users", "waypoint.db", "BLIZZARD", "WTF",
+           "Account", ".sandbox-secrets", "auth.json")
+GUID = re.compile(r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}")
+ACCOUNT_ID = re.compile(r"#\d{3,}|\bPlayer-\d+-[0-9A-F]+\b")
+HOSTNAME = re.compile(r"\b(DESKTOP|LAPTOP|WIN)-[A-Z0-9]{5,}\b", re.I)
+
+
+class NoPrivateData(TempCase):
+    def hits(self, text):
+        found = [p for p in PRIVATE if p in text]
+        found += [what for what, pat in (("GUID", GUID), ("account id", ACCOUNT_ID), ("hostname", HOSTNAME))
+                  if pat.search(text)]
+        return found + pc_identifier_findings(text)
+
+    def test_detector(self):
+        for text in ("C:\\Games", "/home/x", "a 0123abcd-0123-4567-89ab-0123456789ab b", "DESKTOP-ABC1234",
+                     "Player-3676-0ABC1234", "waypoint.db"):
+            self.assertTrue(self.hits(text), text)
+        self.assertEqual(self.hits(read(GOLDEN_NONE).decode("utf-8")), [])
+
+    def test_fixtures(self):
+        for name in sorted(os.listdir(FIX)):
+            with self.subTest(fixture=name):
+                self.assertEqual(self.hits(read(os.path.join(FIX, name)).decode("utf-8")), [])
+
+    def test_outputs_never_name_an_input_path(self):
+        scan = self.scan(name="Users-scan.json")
+        coll = shutil.copy(COLLECTION, self.path("home-collection.json"))
+        cat = shutil.copy(CATALOG, self.path("workspace-catalog.json"))
+        _, out = self.ok("--catalog", cat, "--toc-scan", scan, "--collection", coll)
+        self.assertEqual(self.hits(out), [])
+        for part in (self.tmp, os.path.basename(self.tmp), "Users-scan", "home-collection", "workspace-catalog"):
+            self.assertNotIn(part, out)
+        target = self.path("out.json")
+        code, out, err = run("--generated-at", GEN, "--catalog", cat, "--toc-scan", scan, "--out", target)
+        self.assertEqual(code, 0, err)
+        self.assertNotIn(self.tmp, err)
+        self.assertNotIn(os.path.basename(self.tmp), err)
+
+
+if __name__ == "__main__":
+    unittest.main()

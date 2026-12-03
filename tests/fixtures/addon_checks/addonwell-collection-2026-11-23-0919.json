@@ -1,0 +1,152 @@
+{
+  "addons": [
+    {
+      "channel": "stable",
+      "name": "Auctionator",
+      "release_url": "https://www.curseforge.com/wow/addons/auctionator/files/9761689",
+      "shared_version": "352",
+      "url": "https://www.curseforge.com/wow/addons/auctionator"
+    },
+    {
+      "channel": "stable",
+      "name": "BugGrabber",
+      "shared_version": "v12.1.1",
+      "url": "https://www.curseforge.com/wow/addons/bug-grabber"
+    },
+    {
+      "channel": "stable",
+      "name": "BugSack",
+      "shared_version": "v12.1.9",
+      "url": "https://github.com/funkydude/BugSack"
+    },
+    {
+      "channel": "stable",
+      "name": "Camping Kit",
+      "release_url": "https://www.curseforge.com/wow/addons/camping-kit/files/9722773",
+      "shared_version": "v1.11.1-forever",
+      "url": "https://www.curseforge.com/wow/addons/camping-kit"
+    },
+    {
+      "channel": "stable",
+      "name": "Dialogue UI",
+      "release_url": "https://github.com/Peterodox/YUI-Dialogue/releases/tag/v1.0.7-d",
+      "shared_version": "v1.0.7-d",
+      "url": "https://github.com/Peterodox/YUI-Dialogue"
+    },
+    {
+      "channel": "stable",
+      "name": "DungeonJournal",
+      "release_url": "https://www.curseforge.com/wow/addons/dungeonjournal/files/9771279",
+      "shared_version": "2.1.4",
+      "url": "https://www.curseforge.com/wow/addons/dungeonjournal"
+    },
+    {
+      "channel": "stable",
+      "name": "EllesmereUI",
+      "release_url": "https://github.com/EllesmereGaming/EllesmereUI/releases/tag/v9.9.2",
+      "shared_version": "v9.9.2",
+      "url": "https://github.com/EllesmereGaming/EllesmereUI"
+    },
+    {
+      "channel": "stable",
+      "name": "GatherLite",
+      "release_url": "https://www.curseforge.com/wow/addons/gatherlite/files/9770790",
+      "shared_version": "8.4.16",
+      "url": "https://www.curseforge.com/wow/addons/gatherlite"
+    },
+    {
+      "channel": "stable",
+      "name": "ItemRack Universal",
+      "shared_version": "4.58",
+      "url": "https://github.com/Bl4ut0/ItemRack-Universal"
+    },
+    {
+      "channel": "stable",
+      "name": "Loot Triage",
+      "release_url": "https://github.com/Krelock/LootTriage/releases/tag/v1.2.1",
+      "shared_version": "v1.2.1",
+      "url": "https://github.com/Krelock/LootTriage"
+    },
+    {
+      "channel": "stable",
+      "name": "Mastercraft",
+      "release_url": "https://www.curseforge.com/wow/addons/mastercraft-forever/files/9760561",
+      "shared_version": "v2.1.1",
+      "url": "https://www.curseforge.com/wow/addons/mastercraft-forever"
+    },
+    {
+      "channel": "stable",
+      "name": "Node Sight",
+      "release_url": "https://github.com/Krelock/NodeSight/releases/tag/v3.2.1",
+      "shared_version": "v3.2.1",
+      "url": "https://github.com/Krelock/NodeSight"
+    },
+    {
+      "channel": "stable",
+      "name": "OpenMap",
+      "release_url": "https://github.com/openmap-world/openmap/releases/tag/v0.8.13",
+      "shared_version": "v0.8.13",
+      "url": "https://github.com/openmap-world/openmap"
+    },
+    {
+      "channel": "stable",
+      "name": "Polestar Guides",
+      "release_url": "https://github.com/fitzforge/polestar/releases/tag/v0.4.2.2",
+      "shared_version": "v0.4.2.2",
+      "url": "https://github.com/fitzforge/polestar"
+    },
+    {
+      "channel": "stable",
+      "name": "Posty Forever",
+      "release_url": "https://www.curseforge.com/wow/addons/posty-forever/files/9737990",
+      "shared_version": "v1.0.11",
+      "url": "https://www.curseforge.com/wow/addons/posty-forever"
+    },
+    {
+      "channel": "stable",
+      "name": "Questie",
+      "release_url": "https://github.com/Questie/Questie/releases/tag/bundle/v12.12.0%2Bv1.1.4",
+      "shared_version": "bundle/v12.12.0+v1.1.4",
+      "url": "https://github.com/Questie/Questie"
+    },
+    {
+      "channel": "stable",
+      "name": "Spoken",
+      "release_url": "https://github.com/rusty-key/spoken-wow/releases/tag/spoken/v3.12.1",
+      "shared_version": "spoken/v3.12.1",
+      "url": "https://github.com/rusty-key/spoken-wow"
+    },
+    {
+      "channel": "stable",
+      "name": "What's Training? (Fusionpit)",
+      "release_url": "https://www.curseforge.com/wow/addons/whats-training/files/9700946",
+      "shared_version": "11.4.9",
+      "url": "https://www.curseforge.com/wow/addons/whats-training"
+    },
+    {
+      "channel": "stable",
+      "name": "ForeverLevelingBiS",
+      "release_url": "https://www.curseforge.com/wow/addons/forever-leveling-bis/files/9768255",
+      "shared_version": "v1.4.7-forever",
+      "url": "https://www.curseforge.com/wow/addons/forever-leveling-bis"
+    },
+    {
+      "channel": "stable",
+      "name": "Wayscribe",
+      "release_url": "https://www.curseforge.com/wow/addons/wayscribe/files/9573137",
+      "shared_version": "0.1.1-forever",
+      "url": "https://www.curseforge.com/wow/addons/wayscribe"
+    },
+    {
+      "channel": "stable",
+      "name": "EllesmereUIBags_Alts",
+      "release_url": "https://www.curseforge.com/wow/addons/ellesmereui-bags-alts/files/9701629",
+      "shared_version": "0.12.0",
+      "url": "https://www.curseforge.com/wow/addons/ellesmereui-bags-alts"
+    }
+  ],
+  "format": "addonwell-collection",
+  "game": "wow-forever",
+  "name": "My addon collection",
+  "schema_version": 1
+}
