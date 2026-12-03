@@ -76,5 +76,43 @@ class CapTempfileRetries(unittest.TestCase):
         self.assertEqual(tempfile.TMP_MAX, self.real)
 
 
+class DenyReadRights(unittest.TestCase):
+    """The Windows branch of deny_read, with icacls replaced by a recorder (runs on any OS).
+    A file gets `RD` only, as a directory does: `R` is the generic read set, which includes
+    READ_CONTROL, and with that denied `icacls /remove:d` cannot read the ACL to remove the
+    ACE again (exit 5 on the windows-latest runner)."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="winperm-")
+        self.addCleanup(os.rmdir, self.dir)
+        self.file = os.path.join(self.dir, "f.txt")
+        with open(self.file, "wb") as fh:
+            fh.write(b"x")
+        self.addCleanup(os.remove, self.file)
+        self.calls = []
+
+    def deny_read(self, path):
+        """deny_read's icacls calls (the deny, then the cleanup's removal). The precondition
+        check is satisfied by a refused open/listdir, since the recorder denies nothing."""
+        refuse = mock.Mock(side_effect=PermissionError(13, "Permission denied"))
+        with mock.patch.object(_winperm, "WINDOWS", True), \
+                mock.patch.object(_winperm, "_icacls", lambda *a: self.calls.append(a)), \
+                mock.patch("builtins.open", refuse), mock.patch.object(os, "listdir", refuse):
+            case = unittest.TestCase()
+            _winperm.deny_read(case, path)
+            case.doCleanups()
+        return self.calls
+
+    def test_file_denies_rd_only(self):
+        calls = self.deny_read(self.file)
+        self.assertEqual(calls, [(self.file, "/deny", f"{_winperm.EVERYONE}:(RD)"),
+                                 (self.file, "/remove:d", _winperm.EVERYONE)])
+
+    def test_directory_denies_rd_only(self):
+        calls = self.deny_read(self.dir)
+        self.assertEqual(calls, [(self.dir, "/deny", f"{_winperm.EVERYONE}:(RD)"),
+                                 (self.dir, "/remove:d", _winperm.EVERYONE)])
+
+
 if __name__ == "__main__":
     unittest.main()

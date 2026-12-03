@@ -1636,6 +1636,102 @@ class InputHardening(GuardTestCase):
         self.assertFalse(os.path.exists(os.path.join(inside, "guard-state.json")))
 
 
+class UnresolvablePaths(GuardTestCase):
+    """os.path.realpath may raise OSError (measured on the windows-latest runner: a symlink
+    to \\\\.\\NUL is a reparse point whose realpath raises WinError 4392, which non-strict
+    ntpath.realpath re-raises). Every real_path call site then refuses with a code and writes
+    nothing; it never crashes and never skips the check. Simulated here on every OS by making
+    realpath raise for one path."""
+
+    @contextlib.contextmanager
+    def realpath_fails(self, fails):
+        """os.path.realpath raises OSError for every path `fails(path)` is true for."""
+        real_realpath = os.path.realpath
+
+        def realpath(path, *args, **kwargs):
+            if fails(os.fspath(path)):
+                raise OSError(22, "The data present in the reparse point buffer is invalid", os.fspath(path))
+            return real_realpath(path, *args, **kwargs)
+        with mock.patch.object(os.path, "realpath", realpath):
+            yield
+
+    def run_quietly(self, phase="write"):
+        """(exit code, payload) of `check`, which writes guard-state.json unless it refuses
+        to; nothing may reach stderr (no traceback)."""
+        err = io.StringIO()
+        with redirect_stderr(err):
+            code, payload = self.f.run(phase=phase)
+        self.assertEqual(err.getvalue(), "")
+        return code, payload
+
+    def assertNothingWritten(self, before):
+        self.assertEqual(sorted(os.listdir(self.f.dir)), before)
+        self.assertFalse(os.path.lexists(os.path.join(self.f.dir, "guard-state.json")))
+
+    def test_unresolvable_input_is_refused_and_nothing_written(self):
+        for name in InputHardening.CODES:
+            with self.subTest(name=name):
+                self.setUp()
+                if name.startswith("review-"):
+                    self.f.review(1)
+                before = sorted(os.listdir(self.f.dir))
+                with self.realpath_fails(lambda p: os.path.basename(p) == name):
+                    code, payload = self.run_quietly()
+                self.assertEqual(code, 2, payload["refusals"])
+                self.assertEqual(payload["verdict"], "refused")
+                self.assertIn("PATH_UNRESOLVABLE", codes(payload))
+                self.assertIn("PATH_UNRESOLVABLE", sg.UNSAFE_TO_WRITE)
+                details = [r["detail"] for r in payload["refusals"] if r["code"] == "PATH_UNRESOLVABLE"]
+                self.assertEqual(len(details), 1, details)
+                self.assertTrue(details[0].startswith(name), details[0])  # names the input file
+                self.assertNotIn(self.f.dir, details[0])  # not the OS error's full path
+                self.assertNothingWritten(before)
+                # without the failure the same slice dir is accepted and written
+                self.assertNotIn("PATH_UNRESOLVABLE", codes(self.run_quietly()[1]))
+
+    def test_unresolvable_unreadable_input_is_also_refused_by_its_reader(self):
+        """The Windows symlink to a device: realpath raises and the file cannot be opened.
+        The link check refuses it, and the per-file read still refuses it with its own code."""
+        for name, code_name in InputHardening.CODES.items():
+            with self.subTest(name=name):
+                self.setUp()
+                if name.startswith("review-"):
+                    self.f.review(1)
+                path = os.path.join(self.f.dir, name)
+                os.remove(path)
+                os.symlink(os.path.join(self.tmp, "nowhere"), path)
+                before = sorted(os.listdir(self.f.dir))
+                with self.realpath_fails(lambda p: os.path.basename(p) == name):
+                    code, payload = self.run_quietly()
+                self.assertEqual(code, 2, payload["refusals"])
+                self.assertIn("PATH_UNRESOLVABLE", codes(payload))
+                self.assertIn(code_name, codes(payload))
+                self.assertTrue(any("unreadable" in r["detail"] for r in payload["refusals"] if r["code"] == code_name))
+                self.assertNothingWritten(before)
+
+    def test_unresolvable_repo_is_repo_unreadable_and_nothing_written(self):
+        repo = os.path.normcase(self.f.repo)
+        before = sorted(os.listdir(self.f.dir))
+        with self.realpath_fails(lambda p: os.path.normcase(p) == repo):
+            code, payload = self.run_quietly()
+        self.assertEqual(code, 2, payload["refusals"])
+        self.assertEqual(codes(payload), ["REPO_UNREADABLE"])
+        self.assertNothingWritten(before)
+
+    def test_unresolvable_slice_dir_evaluates_and_writes_nothing(self):
+        slice_dir = os.path.normcase(self.f.dir)
+        before = sorted(os.listdir(self.f.dir))
+        with self.realpath_fails(lambda p: os.path.normcase(p) == slice_dir), \
+                mock.patch.object(sg, "evaluate", side_effect=AssertionError("evaluated")) as evaluate:
+            code, payload = self.run_quietly()
+        evaluate.assert_not_called()
+        self.assertEqual(code, 2, payload["refusals"])
+        self.assertEqual((payload["verdict"], codes(payload)), ("refused", ["PATH_UNRESOLVABLE"]))
+        self.assertIsNone(payload["state"]["head_sha"])
+        self.assertEqual(payload["state"]["slice"], "slice")
+        self.assertNothingWritten(before)
+
+
 class ChicagoDst(GuardTestCase):
     """KG-02a's UTC subtraction and label check, on 2026's two America/Chicago transitions."""
 
