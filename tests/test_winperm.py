@@ -52,5 +52,41 @@ class DenyReadRights(unittest.TestCase):
                                  (self.dir, "/remove:d", _winperm.EVERYONE)])
 
 
+class RestoreEarly(unittest.TestCase):
+    """deny_read returns a restore: calling it lifts the denial at once (a test that needs the
+    path readable again before it ends, or before a tearDown that removes the tree); the cleanup
+    then does nothing, so the ACE is never removed twice (a second icacls /remove:d would fail
+    on a deleted path)."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="winperm-")
+        self.addCleanup(os.rmdir, self.dir)
+        self.calls = []
+
+    def test_windows_restore_runs_once(self):
+        refuse = mock.Mock(side_effect=PermissionError(13, "Permission denied"))
+        with mock.patch.object(_winperm, "WINDOWS", True), \
+                mock.patch.object(_winperm, "_icacls", lambda *a: self.calls.append(a)), \
+                mock.patch.object(os, "listdir", refuse):
+            case = unittest.TestCase()
+            restore = _winperm.deny_read(case, self.dir)
+            restore()
+            self.assertEqual(self.calls[-1], (self.dir, "/remove:d", _winperm.EVERYONE))
+            case.doCleanups()
+        self.assertEqual(len(self.calls), 2, self.calls)
+
+    def test_posix_restore_runs_once(self):
+        chmods = []
+        refuse = mock.Mock(side_effect=PermissionError(13, "Permission denied"))
+        with mock.patch.object(_winperm, "WINDOWS", False), \
+                mock.patch.object(os, "chmod", lambda *a: chmods.append(a)), \
+                mock.patch.object(os, "listdir", refuse):
+            case = unittest.TestCase()
+            restore = _winperm.deny_read(case, self.dir, posix_mode=0, posix_restore=0o755)
+            restore()
+            self.assertEqual(chmods, [(self.dir, 0), (self.dir, 0o755)])
+            case.doCleanups()
+        self.assertEqual(len(chmods), 2, chmods)
+
 if __name__ == "__main__":
     unittest.main()
