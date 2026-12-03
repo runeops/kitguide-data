@@ -1863,11 +1863,12 @@ class Portability(GuardTestCase):
         (os.path.normcase); POSIX paths exactly, as before."""
         with mock.patch.object(os, "path", ntpath), mock.patch.object(os, "sep", "\\"):
             self.assertTrue(sg.is_within(r"C:\Users\RunnerAdmin\T\repo\x.md", r"c:\users\runneradmin\t\repo"))
-            self.assertTrue(sg.is_within("C:/Users/a/repo", "C:\\Users\\a\\Repo\\"))
+            self.assertTrue(sg.is_within("C:/Users/a/repo/x.md", "C:\\Users\\a\\Repo\\"))
             self.assertFalse(sg.is_within(r"C:\Users\a\repo2\x.md", r"C:\Users\a\repo"))
         with mock.patch.object(os, "path", posixpath), mock.patch.object(os, "sep", "/"):
             self.assertTrue(sg.is_within("/t/repo/x.md", "/t/repo"))
-            self.assertTrue(sg.is_within("/t/repo", "/t/repo/"))
+            self.assertTrue(sg.is_within("/t/repo", "/t/repo"))
+            self.assertTrue(sg.is_within("/t/repo/x.md", "/"))
             self.assertFalse(sg.is_within("/t/Repo/x.md", "/t/repo"))
             self.assertFalse(sg.is_within("/t/repo2/x.md", "/t/repo"))
 

@@ -229,14 +229,16 @@ def git(repo: str, verb: str, *args: str, answers: tuple[int, ...] = (0,)) -> tu
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env["GIT_OPTIONAL_LOCKS"] = "0"  # `git status` must not refresh the index
     try:
-        # git prints paths as UTF-8 (also on Windows, whatever the console code page is)
-        proc = subprocess.run(["git", "-C", repo, verb, *args], capture_output=True, text=True, encoding="utf-8",
-                              env=env)
+        proc = subprocess.run(["git", "-C", repo, verb, *args], capture_output=True, env=env)
     except OSError as exc:
         raise GitError(f"git could not run: {exc}") from exc
     if proc.returncode not in answers:
         raise GitError(f"git {verb} {' '.join(args)} failed in {repo} (exit {proc.returncode})")
-    return proc.returncode, proc.stdout.strip()
+    # git prints paths as the file system's bytes: decode them like os.listdir does. POSIX:
+    # the file system encoding with surrogateescape (never raises; os.fsencode gives the
+    # bytes back, so a path that is not UTF-8 still names itself). Windows: UTF-8, which is
+    # what git prints there whatever the console code page is.
+    return proc.returncode, os.fsdecode(proc.stdout).strip()
 
 
 def resolve(repo: str, sha) -> str | None:
@@ -280,10 +282,32 @@ def repo_roots(repo: str) -> set[str]:
               "--absolute-git-dir", "--git-common-dir")[1].splitlines()
     if len(out) != 3 or not all(out):
         raise GitError(f"git rev-parse did not name the worktree and git dirs of {repo}")
-    return {os.path.realpath(repo), *map(os.path.realpath, out)}
+    return {real_path(repo), *map(real_path, out)}
+
+
+def real_path(path: str) -> str:
+    """os.path.realpath, spelled the same whether or not the path exists: the deepest
+    existing ancestor goes through realpath, the missing rest is appended unchanged. On
+    POSIX this is exactly os.path.realpath (which already resolves every existing part).
+    Windows: realpath expands 8.3 short names (C:\\Users\\RUNNER~1) only on a path that
+    exists, so a dangling link's target would be spelled unlike the repo it points into.
+    Every path compared with the repo roots (is_within) goes through here."""
+    real = os.path.realpath(path)
+    head, rest = real, []
+    while not os.path.exists(head):
+        parent, name = os.path.split(head)
+        if parent == head:  # nothing on the way exists (not even the drive or /)
+            return real
+        head = parent
+        if name:
+            rest.append(name)
+    return os.path.join(os.path.realpath(head), *reversed(rest))
 
 
 def is_within(path: str, root: str) -> bool:
+    """path is root or below it, compared as the platform compares names (os.path.normcase:
+    case-insensitive with either separator on Windows; unchanged on POSIX)."""
+    path, root = os.path.normcase(path), os.path.normcase(root)
     return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
 
 
@@ -331,7 +355,7 @@ def input_links(slice_dir: str, roots: set[str]) -> list[Refusal]:
     out = []
     for name in sorted(names):
         path = os.path.join(slice_dir, name)
-        real = os.path.realpath(path)
+        real = real_path(path)
         inside = [root for root in sorted(roots) if is_within(real, root)]
         if os.path.islink(path) and inside:
             out.append(Refusal("INPUT_SYMLINK_IN_REPO", f"{name} is a symlink to {real}, inside {inside[0]}; "
@@ -1016,7 +1040,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
-    slice_dir, now = os.path.realpath(args.slice_dir), args.now or datetime.now(UTC)
+    slice_dir, now = real_path(args.slice_dir), args.now or datetime.now(UTC)
     st = State(slice=os.path.basename(slice_dir), phase=args.phase, now=now.astimezone(CT).isoformat())
     try:
         refusals = evaluate(st, slice_dir, args.repo, now)
