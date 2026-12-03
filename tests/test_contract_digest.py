@@ -24,6 +24,7 @@ sys.path.insert(0, HERE)
 
 import contract_digest as cd  # noqa: E402
 from _winperm import cap_tempfile_retries, deny_read, deny_write  # noqa: E402
+from _tempfail import refuse_creating  # noqa: E402
 
 MANIFEST = "contract/vendor-set.json"
 ZERO = "sha256:" + "0" * 64
@@ -1394,9 +1395,11 @@ class UpdateFailsClosed(Base):
     def test_lstat_fails(self):
         self.refused_while_writing(mock.patch.object(cd.os, "lstat", fail_for_path(os.lstat, self.m)))
 
-    def test_mkstemp_fails(self):
-        self.refused_while_writing(mock.patch.object(
-            cd.tempfile, "mkstemp", always_fail(lambda: PermissionError(13, "Permission denied"))))
+    def test_temp_file_creation_fails(self):
+        patcher, attempts = refuse_creating(cd, lambda: PermissionError(13, "Permission denied"))
+        self.refused_while_writing(patcher)
+        self.assertGreaterEqual(len(attempts), 1)
+        self.assertLessEqual(len(attempts), cd.TEMP_NAME_ATTEMPTS)
 
     def test_fsync_fails(self):
         self.refused_while_writing(mock.patch.object(cd.os, "fsync", always_fail()))
@@ -1426,11 +1429,16 @@ class UpdateFailsClosed(Base):
             self.assertRefused(("update",) + self.src_args())
         self.assertUntouched()
 
-    def test_mkstemp_finds_no_usable_name(self):
-        """What mkstemp raises on Windows in a directory where file creation is denied."""
-        self.refused_while_writing(mock.patch.object(cd.tempfile, "mkstemp", always_fail(
-            lambda: FileExistsError(errno.EEXIST, "No usable temporary file name found"))),
-            needle="cannot prepare the update: No usable temporary file name found; nothing written")
+    def test_temp_names_exhausted_is_bounded(self):
+        """Every temp name refused as taken (what a directory whose ACL denies creating files
+        looks like to the Windows name loop): TEMP_NAME_ATTEMPTS names, then a refusal (exit 2,
+        no traceback), the manifest untouched and nothing left in its directory."""
+        patcher, attempts = refuse_creating(cd, lambda: FileExistsError(errno.EEXIST, "File exists"))
+        self.refused_while_writing(patcher, needle=(
+            "manifest: cannot prepare the update: no usable temporary file name after 16 attempts: "
+            f"{self.dir} may not be writable; nothing written"))
+        self.assertEqual(len(attempts), 16)
+        self.assertEqual(cd.TEMP_NAME_ATTEMPTS, 16)
 
     def test_manifest_changed_after_it_was_read(self):
         concurrent = read(self.src, MANIFEST) + b"\n"

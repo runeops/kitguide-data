@@ -28,7 +28,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
+sys.path.insert(0, HERE)
+
 import slice_guard as sg  # noqa: E402
+from _tempfail import refuse_creating  # noqa: E402
+from _winperm import deny_write  # noqa: E402
 
 WINDOWS = os.name == "nt"
 # Child Pythons print UTF-8 and the tests decode UTF-8, whatever the console code page is.
@@ -839,6 +843,124 @@ class Outputs(GuardTestCase):
         code, payload = self.f.run(repo=not_repo)
         self.assertEqual((code, codes(payload)), (2, ["REPO_UNREADABLE"]))
         self.assertFalse(os.path.exists(os.path.join(self.f.dir, "guard-state.json")))
+
+
+class GuardStateUnwritable(GuardTestCase):
+    """`check` cannot write guard-state.json (temp file refused or no name left, os.replace or a
+    write failing, the slice dir unwritable or missing): GUARD_STATE_UNWRITABLE, exit 2, the
+    payload still printed with that refusal (never a silent green), no partial guard-state.json,
+    no temp file left (or named in the refusal if it cannot be removed), never a traceback.
+    `state` writes nothing and is never refused for it."""
+
+    def setUp(self):
+        super().setUp()
+        self.state_path = os.path.join(self.f.dir, "guard-state.json")
+        self.before = sorted(os.listdir(self.f.dir))
+
+    def refused(self, phase="write", **kw):
+        code, payload = self.f.run(phase=phase, **kw)
+        self.assertEqual(codes(payload), ["GUARD_STATE_UNWRITABLE"], payload["refusals"])
+        self.assertEqual((code, payload["verdict"]), (2, "refused"))
+        self.assertFalse(os.path.lexists(self.state_path))
+        self.assertEqual(sorted(os.listdir(self.f.dir)), self.before)
+        return payload["refusals"][0]["detail"]
+
+    def test_temp_file_refused(self):
+        patcher, attempts = refuse_creating(sg, lambda: PermissionError(13, "Permission denied"))
+        with patcher:
+            detail = self.refused()
+        self.assertIn(self.state_path, detail)
+        # Windows retries a PermissionError in an existing directory os.access calls writable
+        self.assertIn("no usable temporary file name after 16 attempts" if WINDOWS else "Permission denied", detail)
+        self.assertLessEqual(len(attempts), sg.TEMP_NAME_ATTEMPTS)
+
+    def test_no_temp_name_left_is_bounded(self):
+        patcher, attempts = refuse_creating(sg, lambda: FileExistsError(17, "File exists"))
+        with patcher:
+            detail = self.refused()
+        self.assertIn("no usable temporary file name after 16 attempts", detail)
+        self.assertEqual(len(attempts), 16)
+
+    def test_replace_fails(self):
+        with mock.patch.object(sg.os, "replace", side_effect=OSError(5, "Input/output error")):
+            detail = self.refused()
+        self.assertIn("Input/output error", detail)
+
+    def test_disk_full_while_writing(self):
+        with mock.patch.object(sg.json, "dump", side_effect=OSError(28, "No space left on device")):
+            detail = self.refused()
+        self.assertIn("No space left on device", detail)
+
+    def test_previous_guard_state_is_left_as_it_was(self):
+        self.f.write("guard-state.json", "previous\n")
+        self.before = sorted(os.listdir(self.f.dir))
+        with mock.patch.object(sg.os, "replace", side_effect=OSError(5, "Input/output error")):
+            code, payload = self.f.run(phase="write")
+        self.assertEqual((code, codes(payload)), (2, ["GUARD_STATE_UNWRITABLE"]))
+        with open(self.state_path, encoding="utf-8", newline="") as fh:
+            self.assertEqual(fh.read(), "previous\n")
+        self.assertEqual(sorted(os.listdir(self.f.dir)), self.before)
+
+    def test_temp_file_that_cannot_be_removed_is_named(self):
+        with mock.patch.object(sg.os, "replace", side_effect=OSError(5, "Input/output error")), \
+                mock.patch.object(sg.os, "unlink", side_effect=OSError(5, "Input/output error")):
+            code, payload = self.f.run(phase="write")
+        self.assertEqual((code, codes(payload)), (2, ["GUARD_STATE_UNWRITABLE"]))
+        left = sorted(set(os.listdir(self.f.dir)) - set(self.before))
+        self.assertEqual(len(left), 1)
+        self.assertIn(os.path.join(self.f.dir, left[0]), payload["refusals"][0]["detail"])
+        self.assertFalse(os.path.lexists(self.state_path))
+
+    def test_refusals_already_there_are_kept(self):
+        os.remove(os.path.join(self.f.dir, "packet.md"))
+        self.before = sorted(os.listdir(self.f.dir))
+        patcher, _ = refuse_creating(sg, lambda: PermissionError(13, "Permission denied"))
+        with patcher:
+            code, payload = self.f.run(phase="write")
+        self.assertEqual(code, 2)
+        self.assertIn("NO_PACKET", codes(payload))
+        self.assertEqual(codes(payload)[-1], "GUARD_STATE_UNWRITABLE")
+        self.assertEqual(sorted(os.listdir(self.f.dir)), self.before)
+
+    def test_missing_slice_dir(self):
+        missing = os.path.join(self.tmp, "no-such-slice")
+        code, payload = self.f.run(phase="write", slice_dir=missing)
+        self.assertEqual(code, 2)
+        self.assertIn("GUARD_STATE_UNWRITABLE", codes(payload))
+        self.assertFalse(os.path.lexists(missing))
+
+    def test_state_writes_nothing_and_is_not_refused_for_it(self):
+        patcher, attempts = refuse_creating(sg, lambda: PermissionError(13, "Permission denied"))
+        with patcher:
+            code, payload = self.f.run(phase="write", command="state")
+        self.assertEqual((code, payload["verdict"], payload["refusals"]), (0, "ok", []))
+        self.assertEqual(attempts, [])
+        self.assertFalse(os.path.lexists(self.state_path))
+
+    def test_text_output_shows_the_refusal(self):
+        patcher, _ = refuse_creating(sg, lambda: PermissionError(13, "Permission denied"))
+        out = io.StringIO()
+        with patcher, redirect_stdout(out):
+            code = sg.main(["check", "--slice-dir", self.f.dir, "--repo", self.f.repo, "--phase", "write",
+                            "--now", NOW])
+        self.assertEqual(code, 2)
+        self.assertIn("verdict refused (exit 2)", out.getvalue())
+        self.assertIn("GUARD_STATE_UNWRITABLE: ", out.getvalue())
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root creates files in any directory")
+    def test_unwritable_slice_dir_in_a_real_process(self):
+        """A real directory no file can be created in (POSIX r-x; Windows: an icacls deny ACE,
+        where the name loop is bounded by TEMP_NAME_ATTEMPTS): exit 2, the refusal printed, no
+        traceback."""
+        deny_write(self, self.f.dir)
+        proc = subprocess.run([sys.executable, "-B", os.path.join(ROOT, "scripts", "slice_guard.py"), "check",
+                               "--slice-dir", self.f.dir, "--repo", self.f.repo, "--phase", "write",
+                               "--now", NOW, "--json"], capture_output=True, env=CHILD_ENV, timeout=300)
+        out, err = proc.stdout.decode("utf-8"), proc.stderr.decode("utf-8", "replace")
+        self.assertEqual(proc.returncode, 2, (out, err))
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(codes(json.loads(out)), ["GUARD_STATE_UNWRITABLE"])
+        self.assertEqual(sorted(os.listdir(self.f.dir)), self.before)
 
 
 # --- KG-02b: state vs git ----------------------------------------------------

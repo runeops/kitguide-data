@@ -11,6 +11,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from waypoint import inventory as inv_mod
 from waypoint import raid_readiness as rr
@@ -18,7 +19,8 @@ from waypoint.schema_check import errors_for, load_schema
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from _winperm import deny_read  # noqa: E402  (chmod 0 on POSIX, a deny ACE on Windows)
+from _winperm import deny_read, deny_write  # noqa: E402  (chmod on POSIX, a deny ACE on Windows)
+from _tempfail import refuse_creating  # noqa: E402
 ROOT = os.path.dirname(HERE)
 FIX = os.path.join(HERE, "fixtures", "raid_readiness")
 LIST_NEW = os.path.join(FIX, "addons-installed-2026-11-26.txt")
@@ -580,6 +582,68 @@ class Cli(Base):
         self.assertEqual(code, 2)
         self.assertIn("FAILED", err)
         self.assertFalse(os.path.exists(out_dir))
+
+    def unwritable_args(self):
+        write_history(self.hist, [
+            snapshot("2026-11-27", {"testa-shaman": {"level": 49, "last_seen_ct": "2026-11-27 00:11 CT"}})])
+        self.out_dir = os.path.join(self.tmp.name, "out")
+        os.makedirs(self.out_dir)
+        return ("--date", "2026-11-27", "--history", self.hist, "--no-db", "--no-inventory",
+                "--tracked-characters", self.roster(), "--out", self.out_dir)
+
+    def assertWriteRefused(self, code, out, err, needle):
+        """Exit 2 with the usual FAILED line on stderr, no traceback, nothing in --out."""
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("raid_readiness: FAILED, nothing written: ", err)
+        self.assertIn(needle, err)
+        self.assertNotIn("Traceback", err)
+        self.assertNotIn("written;", out)
+        self.assertEqual(os.listdir(self.out_dir), [])
+
+    def test_no_temp_name_left_exits_2(self):
+        args = self.unwritable_args()
+        patcher, attempts = refuse_creating(rr, lambda: FileExistsError(17, "File exists"))
+        with patcher:
+            code, out, err = self.run_main(*args)
+        self.assertWriteRefused(code, out, err, f"no usable temporary file name after 16 attempts: {self.out_dir} "
+                                                "may not be writable")
+        self.assertEqual(len(attempts), 16)
+
+    def test_temp_file_refused_exits_2(self):
+        args = self.unwritable_args()
+        patcher, attempts = refuse_creating(rr, lambda: PermissionError(13, "Permission denied"))
+        with patcher:
+            code, out, err = self.run_main(*args)
+        # Windows retries a PermissionError in an existing directory os.access calls writable
+        self.assertWriteRefused(code, out, err, "no usable temporary file name after 16 attempts"
+                                if os.name == "nt" else "Permission denied")
+        self.assertLessEqual(len(attempts), rr.TEMP_NAME_ATTEMPTS)
+
+    def test_replace_fails_exits_2_and_removes_the_temp_file(self):
+        args = self.unwritable_args()
+        with mock.patch.object(rr.os, "replace", side_effect=OSError(5, "Input/output error")):
+            code, out, err = self.run_main(*args)
+        self.assertWriteRefused(code, out, err, "Input/output error")
+
+    def test_out_is_a_file_exits_2(self):
+        args = self.unwritable_args()
+        os.rmdir(self.out_dir)
+        with open(self.out_dir, "w", encoding="utf-8") as fh:
+            fh.write("x")
+        code, out, err = self.run_main(*args)
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("raid_readiness: FAILED, nothing written: ", err)
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(read(self.out_dir), "x")
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root creates files in any directory")
+    def test_unwritable_out_folder_exits_2(self):
+        """A real folder no file can be created in (POSIX r-x; Windows: an icacls deny ACE, where
+        the name loop is bounded by TEMP_NAME_ATTEMPTS)."""
+        args = self.unwritable_args()
+        deny_write(self, self.out_dir)
+        code, out, err = self.run_main(*args)
+        self.assertWriteRefused(code, out, err, "nothing written")
 
     def test_output_has_no_guids_or_paths(self):
         write_history(self.hist, [
