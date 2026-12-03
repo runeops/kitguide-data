@@ -1,4 +1,4 @@
-# Addon TOC reader (KGD-C7a1)
+# Addon TOC reader (KGD-C7a1, hardened in C7a2)
 
 `waypoint/toc_reader.py` reads WoW addon `.toc` files and reports what they declare. It is read-only, deterministic and stdlib-only (Python 3.11 or newer, Windows and Linux). It reports facts only and gives no compatibility verdict. Interface numbers are echoed as written and never mapped to an expansion, a flavor or "current": Forever is neither retail nor Classic.
 
@@ -12,7 +12,7 @@ python3 scripts/toc_reader.py addon FOLDER        # one addon folder (selects it
 python3 scripts/toc_reader.py scan ADDONS_DIR     # every addon folder in an AddOns directory
 ```
 
-`--json` is accepted once, anywhere; JSON is the only format. Library API (`waypoint.toc_reader`): `parse_toc_bytes(data, *, file_name)`, `read_file_record(path)`, `read_addon_folder(folder_path)`, `scan_addons_dir(addons_dir)`, `main(argv)`. Every refusal raises `TocError`; its `.problems` lists every reason found (a scan reads every folder, then refuses once).
+`--json` is accepted once, anywhere; JSON is the only format. Library API (`waypoint.toc_reader`): `parse_toc_bytes(data, *, file_name)`, `read_file_record(path)`, `read_addon_folder(folder_path)`, `scan_addons_dir(addons_dir)`, `main(argv)`; `cli()` is `main()` for a process (below). Every refusal raises `TocError`; its `.problems` lists every reason found (a scan reads every folder, then refuses once).
 
 ## Exit codes
 
@@ -22,6 +22,8 @@ python3 scripts/toc_reader.py scan ADDONS_DIR     # every addon folder in an Add
 | 2 | refused (fail closed) | nothing; reasons on stderr as `REFUSED (exit 2): ...` |
 
 Exit 1 is never used. Usage errors, an internal error, a document that fails its own schema and a stdout write failure all exit 2. The document is validated and encoded before the first byte is written; short writes are continued until every byte is taken. A sink that fails after taking a prefix cannot be un-written, so use stdout only on exit 0. Diagnostics go to stderr only, or nowhere when there is no stderr.
+
+**Shutdown flush (`cli()`, the script's entry point).** A failed flush leaves bytes in a stream's buffer; Python would flush them again at exit, fail, and exit 120. `cli()` flushes stdout and stderr itself; a stream whose flush fails is then pointed at `os.devnull` (only after the failure), so the pending bytes go nowhere and the document is never written twice. A failed stdout flush turns exit 0 into exit 2 (`cannot write to stdout`); a failed stderr flush only loses diagnostics and keeps the code. Exit 120 never happens: tested in real processes with stdout and/or stderr on `/dev/full` and stdout on a pipe without a reader (POSIX), and in-process on every OS. Limit: bytes the sink accepted before a failure cannot be un-written.
 
 ## Output
 
@@ -84,6 +86,8 @@ Every key is always present. **Not declared: `null` for scalars and `interface`,
 
 - Anything that cannot be read, listed or stat'ed, including an error part-way through a listing or on one entry; listing and stat errors are collected for the whole run, then refused once. Unreadable is never treated as absent.
 - A symlink or Windows reparse point (`st_file_attributes & 0x400`) as the TOC, the folder holding it (every mode), an addon folder or the scanned directory. TOCs are opened with `O_NOFOLLOW` where it exists, after an `lstat`; the `fstat` must match it (device, inode, size, `mtime`), the `fstat` after the read must equal the one before (size, `mtime`, `ctime`, device, inode) and an `lstat` after the read must still match.
+- **A directory that changes while it is read** (`... changed while it was being read`): the scan directory, each addon folder and the folder holding a TOC (every mode) are `lstat`ed before use and again after their listing and reads; a different identity (device, inode), a different `mtime` (an entry added, removed or renamed moves it), or a link or non-directory refuses.
+- **Listing identities:** the identity a listing reported for an entry (an addon folder in a scan, the selected TOC in a folder) must equal the later `lstat` of it. A device or inode of 0 on either side is not compared (Windows `DirEntry.stat()` reports both as 0; some file systems have no inodes), so only what both sides know is compared; never a false refusal or a crash.
 - A non-regular TOC, a non-directory folder, a top-level scan entry that is neither a directory nor a regular file (regular files are counted in `skipped_entries`, never read).
 - In `file` mode, a TOC over 1 MiB (1,048,576 bytes passes). An opened TOC is read with a cap of 1 MiB + 1 bytes; more refuses.
 - Names: a TOC name that is not `*.toc` with something before the suffix, any `FORBIDDEN_NAMES` entry (never opened); a folder or TOC name that is empty or `.`, contains `..`, `/` or `\` (every OS), a control character, U+2028/U+2029 or a lone surrogate. Every candidate meets the name, link and type rules.
@@ -105,9 +109,15 @@ Where the packet was ambiguous, the stricter fail-closed reading was taken:
 7. An oversize selected TOC is judged by the listing's `lstat` size and never opened; an oversize unselected candidate is listed only. A TOC that grows past 1 MiB while read refuses.
 8. `-h`/`--help` and any argument starting with `-` (other than `--json`) refuse; write `./-name`. An `mtime` outside years 1..9999 refuses.
 
+## Verified, and how (C7a2)
+
+- **Directory change and listing identity:** each check above is tested by changing a real directory at the point between check and recheck (add, remove and rename an entry, set its `mtime`, replace it by a copy with the same entries and `mtime`, replace it by a symlink) in `addon`, `scan` and `file` mode, and by patching the listing's `stat` or the later `lstat` (inode, device, `mtime`, reparse bit; inode 0 must pass). Unchanged trees still give the C7a1 golden byte for byte.
+- **Bytecode:** `scripts/toc_reader.py` sets `sys.dont_write_bytecode` before importing `waypoint`; a test runs it without `-B` (and without `PYTHONDONTWRITEBYTECODE`) from a fresh copy of the checkout and finds no `__pycache__`.
+- **Windows:** the windows-latest CI job (rails PR #37) runs the whole suite unmocked: real `lstat`/`fstat` identity on NTFS, real directory changes, link refusal where the runner can create symlinks, `ntpath` drive-relative `..`. Six tests used names or permissions Windows cannot create; they now test the same rule another way: a name with a control character below 0x20 (WinError 123) is made as a stand-in folder that `lstat` and the listing report under the bad name; `Nul` (a reserved device name) became `NulByte`; unreadable files and folders are simulated by denying `os.open`/`os.scandir` (every OS); the `chmod` variants skip on Windows.
+
 ## Accepted limits, not findings
 
-- Deferred to C7a2: directory-change and listing-identity rechecks (a folder swapped between listing and read; a listed entry's `stat` is not compared with the later `lstat`); the exit-120 guard and the fresh-checkout bytecode test (`scripts/toc_reader.py` sets `sys.dont_write_bytecode`); verification on a real Windows host (only mocks and `ntpath` here). Where `st_ctime` is the creation time (Windows) a same-size rewrite that restores `mtime` is not caught; no reader without locks can close that window.
+- **[GUESS] Not verified on Windows:** non-link reparse points such as OneDrive placeholders (refused by the `0x400` bit, never opened, but no test has one) and drive-relative paths (`C:Foo`) on a real host beyond the `ntpath` logic. A change inside one `mtime` step of the file system (FAT: 2 s; coarse kernel clocks) that keeps the identity is not seen. Where `st_ctime` is the creation time (Windows) a same-size rewrite that restores `mtime` is not caught. No reader without locks can close these windows; the rechecks make them small.
 - Deferred to C7a3 (contract v2, only on request): `title_plain`, `file_count`, `other_keys`, open `x_fields`, key-echo rules, `X-` key counting.
 - Rejected: a path-like-text heuristic. It cannot meet an unqualified rule and nulls real text; see Location.
 - The stdlib validator has no `maxItems`/`minItems`/`propertyNames`: 2000 addons, one record outside `scan` mode and the flavor-key shape are enforced by the reader, not the schema.

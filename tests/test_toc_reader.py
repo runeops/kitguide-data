@@ -272,6 +272,18 @@ def before_nth_lstat(path, nth, action):
 CHANGES = ("add", "remove", "rename", "mtime", "replaced", "symlink")
 
 
+def rename(a, b):
+    """os.rename, retried for up to 5 s on PermissionError: on Windows a scanner may hold a file that
+    was just written open for a moment, and a directory holding it cannot be renamed until it lets go."""
+    for attempt in range(50):
+        try:
+            return os.rename(a, b)
+        except PermissionError:
+            if attempt == 49:
+                raise
+            time.sleep(0.1)
+
+
 def change_dir(kind, d):
     """Change directory d (which holds a.txt) the way `kind` says."""
     if kind == "add":
@@ -279,16 +291,16 @@ def change_dir(kind, d):
     elif kind == "remove":
         os.remove(os.path.join(d, "a.txt"))
     elif kind == "rename":
-        os.rename(os.path.join(d, "a.txt"), os.path.join(d, "b.txt"))
+        rename(os.path.join(d, "a.txt"), os.path.join(d, "b.txt"))
     elif kind == "mtime":
         os.utime(d, ns=(OLD_NS + 10 ** 9, OLD_NS + 10 ** 9))
     elif kind == "replaced":  # another directory, same name, entries and mtime: only the identity differs
         st = os.lstat(d)
-        os.rename(d, d + "-old")
+        rename(d, d + "-old")
         shutil.copytree(d + "-old", d)
         os.utime(d, ns=(st.st_atime_ns, st.st_mtime_ns))
     elif kind == "symlink":
-        os.rename(d, d + "-old")
+        rename(d, d + "-old")
         os.symlink(d + "-old", d, target_is_directory=True)
 
 
@@ -1141,7 +1153,8 @@ class DirectoryChange(Base):
                 scan = self.make("AddOns", {})
                 self.addon("Foo", {"Foo.toc": "## Title: t\n"}, parent=scan)
                 os.utime(scan, ns=(OLD_NS, OLD_NS))
-                with after_listing(scan, lambda: change_dir(kind, scan)):
+                # after every scan entry was stat'ed: while the addon folder is being read
+                with after_listing(os.path.join(scan, "Foo"), lambda: change_dir(kind, scan)):
                     err = self.assertRefused("scan", scan, says="changed while it was being read")
                 if kind not in ("replaced",):  # a replaced scan dir is caught at its first copied folder
                     self.assertIn("scan directory: changed while it was being read", err)
