@@ -1,0 +1,442 @@
+{
+  "checks": [
+    {
+      "addon": {
+        "external": false,
+        "folders": [
+          "Auctionator"
+        ],
+        "name": "Auctionator",
+        "url": "https://www.curseforge.com/wow/addons/auctionator"
+      },
+      "character": "*",
+      "deadline": null,
+      "evidence": "addonwell-collection sha256:1756034f875c; listed by url; no addon-toc scan supplied",
+      "expect": "installed",
+      "feature": "auction_house",
+      "id": "presence.auctionator",
+      "kind": "presence",
+      "observed": "in Addonwell collection",
+      "status": "pass",
+      "why": "Catalog owner of auction_house. Auctionator is the auction house tool. EllesmereUI has no auction module. Polestar's /polestar ah list feeds it. Do not add TSM."
+    },
+    {
+      "addon": {
+        "external": false,
+        "folders": [
+          "!BugGrabber"
+        ],
+        "name": "BugGrabber",
+        "url": "https://www.curseforge.com/wow/addons/bug-grabber"
+      },
+      "character": "*",
+      "deadline": null,
+      "evidence": "addonwell-collection sha256:1756034f875c; listed by url; no addon-toc scan supplied",
+      "expect": "installed",
+      "feature": "error_capture",
+      "id": "presence.buggrabber",
+      "kind": "presence",
+      "observed": "in Addonwell collection",
+      "status": "pass",
+      "why": "Catalog owner of error_capture. BugGrabber catches errors; BugSack displays them. One pair, no second error addon."
+    },
+    {
+      "addon": {
+        "external": false,
+        "folders": [
+          "CampingKit"
+        ],
+        "name": "Camping Kit",
+        "url": "https://www.curseforge.com/wow/addons/camping-kit"
+      },
+      "character": "*",
+      "deadline": null,
+      "evidence": "addonwell-collection sha256:1756034f875c; listed by url; no addon-toc scan supplied",
+      "expect": "installed",
+      "feature": "camp_buffs",
+      "id": "presence.camping-kit",
+      "kind": "presence",
+      "observed": "in Addonwell collection",
+      "status": "pass",
+      "why": "Catalog owner of camp_buffs. Camping Kit owns camp objects and timers. Polestar only tracks Boosted Rest and the sleeping-bag cooldown."
+    },
+    {
+      "addon": {
+        "external": false,
+        "folders": [
+          "DialogueUI"
+        ],
+        "name": "Dialogue UI",
+        "url": "https://github.com/Peterodox/YUI-Dialogue"
+      },
+      "character": "*",
+      "deadline": null,
+      "evidence": "addonwell-collection sha256:1756034f875c; listed by url; no addon-toc scan supplied",
+      "expect": "installed",
+      "feature": "dialogue_window",
+      "id": "presence.dialogue-ui",
+      "kind": "presence",
+      "observed": "in Addonwell collection",
+      "status": "pass",
+      "why": "Catalog owner of dialogue_window. DialogueUI is the visual dialogue panel and officially works with Spoken. Polestar's accept and turn-in automation will skip this window if left on."
+    },
+    {
+      "addon": {
+        "external": false,
+        "folders": [
+          "ForeverDungeonJournal"
+        ],
+        "name": "DungeonJournal",
+        "url": "https://www.curseforge.com/wow/addons/dungeonjournal"
+      },
+      "character": "*",
+      "deadline": null,
+      "evidence": "addonwell-collection sha256:1756034f875c; listed by url; no addon-toc scan supplied",
+      "expect": "installed",
+      "feature": "dungeon_journal",
+      "id": "presence.dungeonjournal",
+      "kind": "presence",
+      "observed": "in Addonwell collection",
+      "status": "pass",
+      "why": "Catalog owner of dungeon_journal. ForeverDungeonJournal owns the journal. Turn Polestar's Dungeon Journal (dungeons.enabled) off. Keep Polestar's pick-up and hand-in dungeon quest steps; that is routing, not a journal."
+    },
+    {
+      "addon": {
+        "external": false,
+        "folders": [
+          "EllesmereUI",
+          "EllesmereUIActionBars",
+          "EllesmereUIAuraBuffReminders",
+          "EllesmereUIBags",
+          "EllesmereUIChat",
+          "EllesmereUICooldownManager",
+          "EllesmereUIDamageMeters",
+          "EllesmereUIForeverEssentials",
+          "EllesmereUIMinimap",
+          "EllesmereUINameplates",
+          "EllesmereUIQuestTracker",
+          "EllesmereUIRaidFrames",
+          "EllesmereUIResourceBars",
+          "EllesmereUIUnitFrames"
+        ],
+        "name": "EllesmereUI",
+        "url": "https://github.com/EllesmereGaming/EllesmereUI"
+      },
+      "character": "*",
+      "deadline": null,
+      "evidence": "addonwell-collection sha256:1756034f875c; listed by url; no addon-toc scan supplied",
+      "expect": "installed",
+      "feature": "buff_reminders",
+      "id": "presence.ellesmereui",
+      "kind": "presence",
+      "observed": "in Addonwell collection",
+      "status": "pass",
+      "why": "Catalog owner of buff_reminders, fishing, interface, quest_tracker. EllesmereUI AuraBuff Reminders already covers imbues, shields, food and flasks (code-verified in EllesmereUIAuraBuffReminders.lua). If Sonah Forever is added, turn off its Suggest buffs and pets and Buff reminder text."
+    },
+    {
+      "addon": {
+        "external": false,
+        "folders": [
+          "EllesmereUIBags_Alts"
+        ],
+        "name": "EllesmereUIBags_Alts",
+        "url": "https://www.curseforge.com/wow/addons/ellesmereui-bags-alts"
+      },
+      "character": "*",
+      "deadline": null,
+      "evidence": "addonwell-collection sha256:1756034f875c; listed by url; no addon-toc scan supplied",
+      "expect": "installed",
+      "feature": "alt_inventory",
+      "id": "presence.ellesmereuibags-alts",
+      "kind": "presence",
+      "observed": "in Addonwell collection",
+      "status": "pass",
+      "why": "Catalog owner of alt_inventory. Nathan chose EllesmereUI Bags: Alts and cut Syndicator. Leave Mastercraft's Alts page unopened; Bags: Alts owns the alt browser. Do not add Alts Forever."
+    },
+    {
+      "addon": {
+        "external": false,
+        "folders": [
+          "ForeverLevelingBiS"
+        ],
+        "name": "ForeverLevelingBiS",
+        "url": "https://www.curseforge.com/wow/addons/forever-leveling-bis"
+      },
+      "character": "*",
+      "deadline": null,
+      "evidence": "addonwell-collection sha256:1756034f875c; listed by url; no addon-toc scan supplied",
+      "expect": "installed",
+      "feature": "gear_upgrades",
+      "id": "presence.foreverlevelingbis",
+      "kind": "presence",
+      "observed": "in Addonwell collection",
+      "status": "pass",
+      "why": "Catalog owner of gear_upgrades. ForeverLevelingBiS is the Forever-specific gear source. Polestar should use it (gear.useFlbis) instead of its own Season of Discovery blend. GearQuestForever was cut."
+    },
+    {
+      "addon": {
+        "external": false,
+        "folders": [
+          "GatherLite"
+        ],
+        "name": "GatherLite",
+        "url": "https://www.curseforge.com/wow/addons/gatherlite"
+      },
+      "character": "*",
+      "deadline": null,
+      "evidence": "addonwell-collection sha256:1756034f875c; listed by url; no addon-toc scan supplied",
+      "expect": "installed",
+      "feature": "node_history",
+      "id": "presence.gatherlite",
+      "kind": "presence",
+      "observed": "in Addonwell collection",
+      "status": "pass",
+      "why": "Catalog owner of node_history. GatherLite owns recorded node maps. Keep Mastercraft and NodeSight map icons off so only GatherLite paints history."
+    },
+    {
+      "addon": {
+        "external": false,
+        "folders": [
+          "ItemRack",
+          "ItemRackOptions"
+        ],
+        "name": "ItemRack Universal",
+        "url": "https://github.com/Bl4ut0/ItemRack-Universal"
+      },
+      "character": "*",
+      "deadline": null,
+      "evidence": "addonwell-collection sha256:1756034f875c; listed by url; no addon-toc scan supplied",
+      "expect": "installed",
+      "feature": "equipment_sets",
+      "id": "presence.itemrack-universal",
+      "kind": "presence",
+      "observed": "in Addonwell collection",
+      "status": "pass",
+      "why": "Catalog owner of equipment_sets. ItemRack Universal owns gear sets. No other installed addon does this job."
+    },
+    {
+      "addon": {
+        "external": false,
+        "folders": [
+          "LootTriage"
+        ],
+        "name": "Loot Triage",
+        "url": "https://github.com/Krelock/LootTriage"
+      },
+      "character": "*",
+      "deadline": null,
+      "evidence": "addonwell-collection sha256:1756034f875c; listed by url; no addon-toc scan supplied",
+      "expect": "installed",
+      "feature": "loot_triage",
+      "id": "presence.loot-triage",
+      "kind": "presence",
+      "observed": "in Addonwell collection",
+      "status": "pass",
+      "why": "Catalog owner of loot_triage. Loot Triage is not an auction house and does not replace Auctionator. Keep Mastercraft loot-advisor overlays off."
+    },
+    {
+      "addon": {
+        "external": false,
+        "folders": [
+          "Mastercraft"
+        ],
+        "name": "Mastercraft",
+        "url": "https://www.curseforge.com/wow/addons/mastercraft-forever"
+      },
+      "character": "*",
+      "deadline": null,
+      "evidence": "addonwell-collection sha256:1756034f875c; listed by url; no addon-toc scan supplied",
+      "expect": "installed",
+      "feature": "professions",
+      "id": "presence.mastercraft",
+      "kind": "presence",
+      "observed": "in Addonwell collection",
+      "status": "pass",
+      "why": "Catalog owner of professions. Mastercraft owns professions, recipes, and cooldowns (Salt Shaker, Mooncloth, transmutes). Do not add DataStore_Crafts or a separate cooldown tracker. Turn off its gathering-node maps (GatherLite owns those), fishing bar (EUI owns fishing), and loot-advisor overlays (Loot Triage). Its Supplies scan looks for Waylaid Supplies, not Forever's Waylaid Crate names, so crate planning needs a different addon once installed."
+    },
+    {
+      "addon": {
+        "external": false,
+        "folders": [
+          "NodeSight"
+        ],
+        "name": "Node Sight",
+        "url": "https://github.com/Krelock/NodeSight"
+      },
+      "character": "*",
+      "deadline": null,
+      "evidence": "addonwell-collection sha256:1756034f875c; listed by url; no addon-toc scan supplied",
+      "expect": "installed",
+      "feature": "live_nodes",
+      "id": "presence.node-sight",
+      "kind": "presence",
+      "observed": "in Addonwell collection",
+      "status": "pass",
+      "why": "Catalog owner of live_nodes. NodeSight owns live sparkles. Leave its Collecting map icons off so it does not also paint node maps. A 4.0.3.4 update is out; the installed collection still shows 3.2.1."
+    },
+    {
+      "addon": {
+        "external": false,
+        "folders": [
+          "OpenMap"
+        ],
+        "name": "OpenMap",
+        "url": "https://github.com/openmap-world/openmap"
+      },
+      "character": "*",
+      "deadline": null,
+      "evidence": "addonwell-collection sha256:1756034f875c; listed by url; no addon-toc scan supplied",
+      "expect": "installed",
+      "feature": "world_map",
+      "id": "presence.openmap",
+      "kind": "presence",
+      "observed": "in Addonwell collection",
+      "status": "pass",
+      "why": "Catalog owner of world_map. OpenMap owns the map. Turn off EllesmereUI map reveal, fade-while-moving, and travel pins, and leave Polestar unexplored areas Hidden. Leave OpenMap vendor/rare pins off unless you want them; the author still flags that part for performance."
+    },
+    {
+      "addon": {
+        "external": false,
+        "folders": [
+          "Polestar"
+        ],
+        "name": "Polestar Guides",
+        "url": "https://github.com/fitzforge/polestar"
+      },
+      "character": "*",
+      "deadline": null,
+      "evidence": "addonwell-collection sha256:1756034f875c; listed by url; no addon-toc scan supplied",
+      "expect": "installed",
+      "feature": "arrow",
+      "id": "presence.polestar-guides",
+      "kind": "presence",
+      "observed": "in Addonwell collection",
+      "status": "pass",
+      "why": "Catalog owner of arrow, dungeon_entry_limit, legacy_guides, leveling_guides, rare_alerts. Polestar's Nav arrow replaces TomTom. After TomTom was cut, set Polestar nav.answerTomTom on so other addons' waypoints land on this arrow. Do not add a second navigator."
+    },
+    {
+      "addon": {
+        "external": false,
+        "folders": [
+          "Posty_Forever"
+        ],
+        "name": "Posty Forever",
+        "url": "https://www.curseforge.com/wow/addons/posty-forever"
+      },
+      "character": "*",
+      "deadline": null,
+      "evidence": "addonwell-collection sha256:1756034f875c; listed by url; no addon-toc scan supplied",
+      "expect": "installed",
+      "feature": "mail",
+      "id": "presence.posty-forever",
+      "kind": "presence",
+      "observed": "in Addonwell collection",
+      "status": "pass",
+      "why": "Catalog owner of mail. Posty Forever owns mail. Keep Mastercraft mail and bank auto-actions off."
+    },
+    {
+      "addon": {
+        "external": false,
+        "folders": [
+          "Questie",
+          "QuestieDB"
+        ],
+        "name": "Questie",
+        "url": "https://github.com/Questie/Questie"
+      },
+      "character": "*",
+      "deadline": null,
+      "evidence": "addonwell-collection sha256:1756034f875c; listed by url; no addon-toc scan supplied",
+      "expect": "installed",
+      "feature": "quest_icons",
+      "id": "presence.questie",
+      "kind": "presence",
+      "observed": "in Addonwell collection",
+      "status": "pass",
+      "why": "Catalog owner of quest_icons. Questie is icons only. Turn off its tracker, auto-accept, auto-complete, nameplate objectives, waypoints, instant quest text, and coordinates so it does not fight EllesmereUI, Polestar, OpenMap, or DialogueUI."
+    },
+    {
+      "addon": {
+        "external": false,
+        "folders": [
+          "Spoken"
+        ],
+        "name": "Spoken",
+        "url": "https://github.com/rusty-key/spoken-wow"
+      },
+      "character": "*",
+      "deadline": null,
+      "evidence": "addonwell-collection sha256:1756034f875c; listed by url; no addon-toc scan supplied",
+      "expect": "installed",
+      "feature": "narration",
+      "id": "presence.spoken",
+      "kind": "presence",
+      "observed": "in Addonwell collection",
+      "status": "pass",
+      "why": "Catalog owner of narration. Spoken is the voice pack. Use DialogueUI as the display; do not also use Spoken's large standalone window."
+    },
+    {
+      "addon": {
+        "external": true,
+        "folders": [
+          "Wayfarer"
+        ],
+        "name": "Wayfarer"
+      },
+      "character": "*",
+      "deadline": null,
+      "evidence": "addonwell-collection sha256:1756034f875c; not listed (external addon, not managed by Addonwell); no addon-toc scan supplied",
+      "expect": "installed",
+      "feature": "chronicle",
+      "id": "presence.wayfarer",
+      "kind": "presence",
+      "observed": "unknown",
+      "status": "unknown",
+      "why": "Catalog owner of chronicle. Wayfarer (Emberkeep) is Nathan's protected addon, installed outside Addonwell. Seed it as a protected feature so the plan records the owner. Never propose a later change, cut, or replacement."
+    },
+    {
+      "addon": {
+        "external": false,
+        "folders": [
+          "Wayscribe"
+        ],
+        "name": "Wayscribe",
+        "url": "https://www.curseforge.com/wow/addons/wayscribe"
+      },
+      "character": "*",
+      "deadline": null,
+      "evidence": "addonwell-collection sha256:1756034f875c; listed by url; no addon-toc scan supplied",
+      "expect": "installed",
+      "feature": "session_journal",
+      "id": "presence.wayscribe",
+      "kind": "presence",
+      "observed": "in Addonwell collection",
+      "status": "pass",
+      "why": "Catalog owner of session_journal. Wayscribe is the automatic journal (/ws). It is now in the Addonwell collection. Waypoint will start reading it once its SavedVariables show up on the PC."
+    },
+    {
+      "addon": {
+        "external": false,
+        "folders": [
+          "WhatsTraining"
+        ],
+        "name": "What's Training? (Fusionpit)",
+        "url": "https://www.curseforge.com/wow/addons/whats-training"
+      },
+      "character": "*",
+      "deadline": null,
+      "evidence": "addonwell-collection sha256:1756034f875c; listed by url; no addon-toc scan supplied",
+      "expect": "installed",
+      "feature": "trainer",
+      "id": "presence.whats-training-fusionpit",
+      "kind": "presence",
+      "observed": "in Addonwell collection",
+      "status": "pass",
+      "why": "Catalog owner of trainer. What's Training owns the trainer plan. Polestar's spell cards complement it at level-up and do not replace it."
+    }
+  ],
+  "format": "addon-checks",
+  "generated_at": "2026-12-03T23:40:00Z",
+  "generated_by": "waypoint",
+  "schema_version": 1
+}

@@ -34,6 +34,7 @@ import contract_digest as cd  # noqa: E402
 from _symlinks import needs_symlinks  # noqa: E402  (D-010: skip only where symlinks cannot be made)
 from _tempfail import refuse_creating  # noqa: E402
 from test_no_pc_identifiers_docs import findings as pc_identifier_findings  # noqa: E402
+from test_no_third_party_ids import BANNED_SHA256 as GUILDMATE_SHA256, TOKEN as NAME_TOKEN  # noqa: E402
 from waypoint import addon_checks as ac  # noqa: E402
 from waypoint import toc_reader as tr  # noqa: E402
 
@@ -324,8 +325,8 @@ class StatusRules(TempCase):
         for c in doc["checks"]:
             self.assertEqual((c["status"], c["observed"]), ("unknown", "unknown"))
             self.assertIn("no addon-toc scan or Addonwell collection", c["evidence"])
-        for c in doc["checks"]:
-            for v in walk(c):
+        for c in doc["checks"]:  # addon is the catalog's reference (its external flag is a contract field)
+            for v in walk({k: v for k, v in c.items() if k != "addon"}):
                 self.assertNotIsInstance(v, (int, float, bool), f"{c['id']}: no number or boolean for a check value")
                 self.assertNotEqual(v, "0")
 
@@ -696,11 +697,13 @@ class NoPrivateData(TempCase):
         found = [p for p in PRIVATE if p in text]
         found += [what for what, pat in (("GUID", GUID), ("account id", ACCOUNT_ID), ("hostname", HOSTNAME))
                   if pat.search(text)]
+        found += ["guildmate name" for t in set(NAME_TOKEN.findall(text))
+                  if hashlib.sha256(t.lower().encode()).hexdigest() in GUILDMATE_SHA256]
         return found + pc_identifier_findings(text)
 
     def test_detector(self):
         for text in ("C:\\Games", "/home/x", "a 0123abcd-0123-4567-89ab-0123456789ab b", "DESKTOP-ABC1234",
-                     "Player-3676-0ABC1234", "waypoint.db"):
+                     "Player-0000-0ABC1234", "waypoint.db"):
             self.assertTrue(self.hits(text), text)
         self.assertEqual(self.hits(read(GOLDEN_NONE).decode("utf-8")), [])
 
