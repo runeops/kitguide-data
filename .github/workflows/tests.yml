@@ -44,4 +44,7 @@ jobs:
           python-version: "3.12"
       # Same pinned test deps and full-suite command as the Linux job.
       - run: python -m pip install --disable-pip-version-check -r .github/ci-requirements.txt
+      # Windows has no system time-zone database, so zoneinfo needs the tzdata
+      # package (pinned like the other test deps). Linux uses the system database.
+      - run: python -m pip install --disable-pip-version-check tzdata==2026.6
       - run: python -B -m unittest discover -s tests
