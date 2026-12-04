@@ -14,12 +14,17 @@ and each import of OPEN_MODULES (glob, pathlib, shutil, tempfile, zipfile) and A
 (fileinput, linecache), which open or list paths. Resolve and metadata calls (os.path.realpath/
 abspath, os.stat/lstat, os.path.exists/isfile/isdir/islink/getsize/getmtime) are not flagged.
 
-Names resolve through import bindings per scope (`import os as o`, `import os.path as p`,
-`from os import listdir as ld`, `from importlib import util`, `from os import *`), builtins and
-`__builtins__`, the other spellings in SPELLINGS (_io, _pyio, posix, nt, posixpath, ntpath,
-sqlite3.dbapi2, _sqlite3, importlib._bootstrap_external, _frozen_importlib...), getattr(<x>,
-"<literal>"), and import calls (IMPORTERS: __import__, importlib.import_module,
-pkgutil.resolve_name) with a literal name, which resolve to the module they return.
+Names resolve through the bindings of their scope (`import os as o`, `import os.path as p`,
+`from os import listdir as ld`, `from importlib import util`, `from os import *`; an assignment, def,
+parameter or the like binds a value the lint does not resolve), flow-insensitively: a name bound
+more than once in a scope may be any of its bindings, in any order or branch, and a reference is
+recorded once per flagged candidate. Python's scope rules pick the scope: a scope's own names
+(unless global or nonlocal) hide the outer ones; otherwise the enclosing functions', the module's,
+then builtins and `__builtins__` (methods skip their class body). Also through the other spellings
+in SPELLINGS (_io, _pyio, posix, nt, posixpath, ntpath, sqlite3.dbapi2, _sqlite3,
+importlib._bootstrap_external, _frozen_importlib...), getattr(<x>, "<literal>"), and import calls
+(IMPORTERS: __import__, importlib.import_module, pkgutil.resolve_name) with a literal name, which
+resolve to the module they return.
 
 Aliases (Lead ruling 2026-12-03 23:21 CT: an alias of an open is still an open). A module that owns
 a flagged call (OWNER_MODULES, under any spelling) may appear only as the base of `module.name`, or
@@ -40,8 +45,11 @@ A module-level `main` or `pc_main` not decorated with waypoint.guarded_fs.exits_
 listed as symbol `main::undecorated` (or `pc_main::undecorated`).
 
 The result must equal tests/raw_fs_baseline.txt exactly: one sorted `file::function::symbol::count`
-line per site, tagged `  # <owner>` with the slice that migrates it (OWNERS). A new line fails; a
-stale line fails (a migration must shrink the baseline). The test never writes the baseline;
+line per file, function and symbol, tagged `  # <owner>` with the slice that migrates it (OWNERS).
+A new line or a higher count fails; a stale line or a lower count fails (a migration must shrink the
+baseline). The ratchet counts, it does not locate: a raw read swapped for a guarded one while another
+of the same symbol is added in the same function keeps the same count and is not caught (a
+KNOWN_LIMITS row; review catches it). The test never writes the baseline;
 regenerate it, only when the change is intended, with:
 
     python3 tests/test_no_raw_fs.py --write-baseline
@@ -121,6 +129,8 @@ KNOWN_LIMITS = (
      "def f(self, p):\n    return self.fs.open(p, 0)"),
     ("a module or function reached at run time through another object's attributes",
      'import os\nos.path.os.open(p, 0)\nlen.__self__.open(p)\n__loader__.get_data(p)'),
+    ("a use in a module or class body that runs before that body binds the name (it sees the builtin or outer name)",
+     "open(p)\nfrom waypoint.guarded_fs import open\nclass A:\n    open(p)\n    from waypoint.guarded_fs import open"),
     # A (before, after) pair: the baseline counts per file, function and symbol, so a raw read
     # swapped for a guarded one while another raw read of the same symbol is added in the same
     # function keeps the line as it was. The lint does not see the swap; review does.
@@ -196,32 +206,142 @@ def _literal_str(node):
     return isinstance(node, ast.Constant) and isinstance(node.value, str)
 
 
-def _scope_bindings(body, package):
-    """Names bound by import statements in one scope (not inside nested functions or classes)."""
-    bindings, todo = {}, list(body)
-    while todo:
-        node = todo.pop()
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
-            continue
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.asname:
-                    bindings[alias.asname] = alias.name
-                else:
-                    top = alias.name.split(".")[0]
-                    bindings[top] = top
-        elif isinstance(node, ast.ImportFrom):
-            module = _from_module(node, package)
-            for alias in node.names:
-                if alias.name == "*":
-                    for symbol in FLAGGED_CALLS | {DECORATOR}:
-                        head, _, tail = symbol.rpartition(".")
-                        if head == canonical(module) or (not head and canonical(module) == ""):
-                            bindings[tail] = symbol
-                else:
-                    bindings[alias.asname or alias.name] = f"{module}.{alias.name}" if module else alias.name
-        todo.extend(ast.iter_child_nodes(node))
-    return bindings
+SCOPE_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef,
+               ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+ATTR_FUNCS = frozenset({"builtins.getattr", "builtins.hasattr"})
+
+
+def _scope_parts(node):
+    """(kind, parts run in the enclosing scope, parts run in the node's own scope) for a SCOPE_NODES node."""
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return "function", node.decorator_list + [node.args] + ([node.returns] if node.returns else []), node.body
+    if isinstance(node, ast.Lambda):
+        return "function", [node.args], [node.body]
+    if isinstance(node, ast.ClassDef):
+        return "class", node.decorator_list + node.bases + node.keywords, node.body
+    # A comprehension: its first iterable runs outside, the rest in its own scope.
+    first, rest = node.generators[0], node.generators[1:]
+    inner = [first.target] + first.ifs + [part for gen in rest for part in [gen.target, gen.iter] + gen.ifs]
+    return "comprehension", [first.iter], inner + ([node.key, node.value] if isinstance(node, ast.DictComp)
+                                                   else [node.elt])
+
+
+class _Scope:
+    """One Python scope and every binding written in it, flow-insensitively: a name bound more than
+    once (imports, assignments, def, del, ...) may be any of its bindings. A binding's candidates are
+    dotted names, with None for a value the lint does not resolve (an assignment, a def, a parameter)."""
+
+    def __init__(self, kind, parent):
+        self.kind, self.parent = kind, parent
+        self.written = []  # (name, candidates) in this block, before global/nonlocal are applied
+        self.declared = {}  # name -> "global" | "nonlocal"
+        self.bindings = {}  # name -> set of candidates, the names that are this scope's own
+
+    def bind(self, name, candidates=(None,)):
+        self.written.append((name, set(candidates)))
+
+    def enclosing(self):
+        """The next scope out whose names this one sees (class bodies are skipped)."""
+        scope = self.parent
+        while scope is not None and scope.kind == "class":
+            scope = scope.parent
+        return scope
+
+    def root(self):
+        return self if self.parent is None else self.parent.root()
+
+    def home(self, name):
+        """The scope that owns a name written in this one (global and nonlocal move it out)."""
+        declared = self.declared.get(name)
+        if declared == "global":
+            return self.root()
+        if declared == "nonlocal":
+            scope = self.enclosing()
+            while scope is not None and scope.parent is not None:
+                if name in scope.declared or any(n == name for n, _ in scope.written):
+                    return scope.home(name)
+                scope = scope.enclosing()
+            return self.root()
+        return self
+
+    def lookup(self, name):
+        """Every candidate a name may hold here (possibly empty)."""
+        declared = self.declared.get(name)
+        if declared == "global":
+            return self.root().lookup(name)
+        if declared == "nonlocal":
+            return self.enclosing().lookup(name)
+        if name in self.bindings:  # the scope's own names hide the outer ones
+            return self.bindings[name]
+        return _builtin(name) if self.parent is None else self.enclosing().lookup(name)
+
+
+def _builtin(name):
+    if name == "__builtins__":
+        return {"builtins"}
+    return {f"builtins.{name}"} if name in BUILTIN_NAMES else set()
+
+
+def _collect(node, scope, package, scopes):
+    """Record every binding under node in its scope; scopes maps id(scope node) -> _Scope."""
+    if isinstance(node, SCOPE_NODES):
+        kind, outer, inner = _scope_parts(node)
+        if not isinstance(node, ast.Lambda) and kind != "comprehension":
+            scope.bind(node.name)
+        for part in outer:
+            _collect(part, scope, package, scopes)
+        own = scopes[id(node)] = _Scope(kind, scope)
+        if kind == "function":
+            args = node.args
+            for arg in args.posonlyargs + args.args + args.kwonlyargs + [args.vararg, args.kwarg]:
+                if arg is not None:
+                    own.bind(arg.arg)
+        for part in inner:
+            _collect(part, own, package, scopes)
+        return
+    if isinstance(node, ast.NamedExpr):  # := in a comprehension binds in the enclosing function
+        target = scope
+        while target.kind == "comprehension":
+            target = target.parent
+        target.bind(node.target.id)
+        _collect(node.value, scope, package, scopes)
+        return
+    if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+        scope.bind(node.id)  # an assignment, for/with target, del (del makes a function's name local)
+    elif isinstance(node, ast.Import):
+        for alias in node.names:
+            top = alias.name.split(".")[0]
+            scope.bind(alias.asname or top, {alias.name if alias.asname else top})
+    elif isinstance(node, ast.ImportFrom):
+        module = _from_module(node, package)
+        for alias in node.names:
+            if alias.name == "*":
+                for symbol in FLAGGED_CALLS | {DECORATOR}:
+                    head, _, tail = symbol.rpartition(".")
+                    if head == canonical(module) or (not head and canonical(module) == ""):
+                        scope.bind(tail, {symbol})
+            else:
+                scope.bind(alias.asname or alias.name, {f"{module}.{alias.name}" if module else alias.name})
+    elif isinstance(node, (ast.Global, ast.Nonlocal)):
+        for name in node.names:
+            scope.declared[name] = "global" if isinstance(node, ast.Global) else "nonlocal"
+    elif type(node).__name__ in ("ExceptHandler", "MatchAs", "MatchStar", "MatchMapping"):
+        name = getattr(node, "rest" if type(node).__name__ == "MatchMapping" else "name")
+        if name:
+            scope.bind(name)
+    for child in ast.iter_child_nodes(node):
+        _collect(child, scope, package, scopes)
+
+
+def _scopes(tree, package):
+    """(module scope, {id(scope node): _Scope}) with every binding in the scope that owns it."""
+    module, scopes = _Scope("module", None), {}
+    for statement in tree.body:
+        _collect(statement, module, package, scopes)
+    for scope in [module] + list(scopes.values()):
+        for name, candidates in scope.written:
+            scope.home(name).bindings.setdefault(name, set()).update(candidates)
+    return module, scopes
 
 
 def _from_module(node, package):
@@ -237,45 +357,41 @@ class Lint(ast.NodeVisitor):
     def __init__(self, tree, package):
         self.package = package
         self.found = collections.Counter()
-        self.scopes = [("<module>", _scope_bindings(tree.body, package))]
+        module, self.scope_of = _scopes(tree, package)
+        self.scopes = [("<module>", module)]  # (qualified name for records, _Scope)
         self.bases = set()  # ids of expressions used as an attribute base (or getattr/hasattr's object)
         self.callees = set()  # ids of import functions in call position
+        self.handled = {}  # id(expression) -> its candidates already recorded through an attribute of it
 
     def record(self, symbol):
         self.found[(self.scopes[-1][0], symbol)] += 1
 
-    def lookup(self, name):
-        for _, bindings in reversed(self.scopes):
-            if name in bindings:
-                return bindings[name]
-        if name == "__builtins__":
-            return "builtins"
-        return f"builtins.{name}" if name in BUILTIN_NAMES else None
-
     def resolve(self, node):
-        """The dotted name an expression refers to (an import-bound name, a builtin, an attribute
-        of one, getattr(<one>, "<literal>"), or the module a literal import call returns), or None."""
+        """Every dotted name an expression may refer to (an import-bound name, a builtin, an attribute
+        of one, getattr(<one>, "<literal>"), or the module a literal import call returns), as a set;
+        None in it stands for a value the lint does not resolve."""
         if isinstance(node, ast.Name):
-            return self.lookup(node.id)
+            return self.scopes[-1][1].lookup(node.id) or {None}
         if isinstance(node, ast.Attribute):
-            base = self.resolve(node.value)
-            return f"{base}.{node.attr}" if base else None
+            return {f"{base}.{node.attr}" if base else None for base in self.resolve(node.value)}
         if isinstance(node, ast.Call):
-            func = self.resolve(node.func)
-            if func and canonical(func) in IMPORTERS:
-                target = self.import_target(node, canonical(func))
-                return None if target in (None, DYNAMIC) else target
-            if self.attr_call(node) == "getattr":
-                base = self.resolve(node.args[0])
-                return f"{base}.{node.args[1].value}" if base else None
-        return None
+            names = set()
+            for func in self.resolve(node.func):
+                if func and canonical(func) in IMPORTERS:
+                    target = self.import_target(node, canonical(func))
+                    names.add(None if target in (None, DYNAMIC) else target)
+                elif func == "builtins.getattr" and self.attr_funcs(node):
+                    names |= {f"{base}.{node.args[1].value}" if base else None for base in self.resolve(node.args[0])}
+                else:
+                    names.add(None)
+            return names
+        return {None}
 
-    def attr_call(self, node):
-        """'getattr' or 'hasattr' for getattr/hasattr(<x>, "<literal>", ...), else None."""
+    def attr_funcs(self, node):
+        """The candidates of node.func when the call has getattr's shape f(<x>, "<literal>", ...), else empty."""
         if len(node.args) < 2 or not _literal_str(node.args[1]) or isinstance(node.args[0], ast.Starred):
-            return None
-        func = self.resolve(node.func)
-        return func[len("builtins."):] if func in ("builtins.getattr", "builtins.hasattr") else None
+            return set()
+        return self.resolve(node.func)
 
     @staticmethod
     def import_target(node, func):
@@ -304,54 +420,64 @@ class Lint(ast.NodeVisitor):
             return name.split(".")[0]
         return name if isinstance(fromlist, (ast.List, ast.Tuple)) else DYNAMIC
 
-    def reference(self, node):
-        """Record what an expression refers to. True when something was recorded (its parts need no visit)."""
-        name = self.resolve(node)
-        if name is None:
-            return False
+    def symbol(self, name, node):
+        """The symbol one candidate of an expression records, or None."""
         symbol = canonical(name)
         if symbol in FLAGGED_CALLS:
-            self.record(symbol)
-            return True
+            return symbol
         if symbol in IMPORTERS:
-            if id(node) in self.callees:
-                return False
-            self.record(DYNAMIC)
-            return True
+            return None if id(node) in self.callees else DYNAMIC
         module, rest = owner(name)
-        if module is None:
-            return False
-        if _private(module, rest) or (not rest and id(node) not in self.bases):
-            self.record(f"alias:{module}")
-            return True
-        return False
+        if module is not None and (_private(module, rest) or (not rest and id(node) not in self.bases)):
+            return f"alias:{module}"
+        return None
+
+    def reference(self, node):
+        """Record what an expression may refer to, one symbol per flagged candidate. Returns the
+        candidates handled here or by an attribute of it (their parts are not recorded again)."""
+        skip = self.handled.get(id(node), set())
+        handled, symbols = set(skip), set()
+        for name in self.resolve(node) - skip - {None}:
+            symbol = self.symbol(name, node)
+            if symbol:
+                symbols.add(symbol)
+                handled.add(name)
+        for symbol in sorted(symbols):
+            self.record(symbol)
+        return handled
 
     def visit_Name(self, node):
         if isinstance(node.ctx, ast.Load):
             self.reference(node)
 
     def visit_Attribute(self, node):
-        if isinstance(node.ctx, ast.Load) and self.reference(node):
-            return
+        if isinstance(node.ctx, ast.Load):
+            suffix = "." + node.attr
+            inner = {name[:-len(suffix)] for name in self.reference(node)}
+            if inner:
+                self.handled[id(node.value)] = inner
         self.bases.add(id(node.value))
         self.generic_visit(node)
 
     def visit_Call(self, node):
-        func = self.resolve(node.func)
-        if func and canonical(func) in IMPORTERS:
-            self.callees.add(id(node.func))
-            target = self.import_target(node, canonical(func))
+        funcs = self.resolve(node.func)
+        importers = sorted({canonical(func) for func in funcs if func and canonical(func) in IMPORTERS})
+        symbols = set()
+        for func in importers:
+            target = self.import_target(node, func)
             if target == DYNAMIC:
-                self.record(DYNAMIC)
+                symbols.add(DYNAMIC)
             elif target and _module_import(target):
-                self.record(f"import:{_module_import(target)}")
+                symbols.add(f"import:{_module_import(target)}")
+        for symbol in sorted(symbols):
+            self.record(symbol)
+        if importers:
+            self.callees.add(id(node.func))
+        attr = self.attr_funcs(node)
+        if attr and attr <= ATTR_FUNCS:  # surely getattr/hasattr: its object is a lookup base
+            self.bases.add(id(node.args[0]))
+        if importers or "builtins.getattr" in attr:
             self.reference(node)
-        else:
-            kind = self.attr_call(node)
-            if kind:
-                self.bases.add(id(node.args[0]))
-                if kind == "getattr":
-                    self.reference(node)
         self.generic_visit(node)
 
     def visit_Import(self, node):
@@ -376,19 +502,32 @@ class Lint(ast.NodeVisitor):
 
     def visit_FunctionDef(self, node):
         # Decorators, defaults and annotations run in the enclosing scope; the body in its own.
-        for child in node.decorator_list + [node.args, node.returns]:
-            if child is not None:
-                self.visit(child)
+        _, outer, _ = _scope_parts(node)
+        for child in outer:
+            self.visit(child)
         if len(self.scopes) == 1 and node.name in MAINS and not any(self.is_guard(d) for d in node.decorator_list):
             self.record_main(node.name)
-        self.enter(node.name, node.body)
+        self.enter(node.name, node)
 
     visit_AsyncFunctionDef = visit_FunctionDef
 
     def visit_ClassDef(self, node):
-        for child in node.decorator_list + node.bases + node.keywords:
+        _, outer, _ = _scope_parts(node)
+        for child in outer:
             self.visit(child)
-        self.enter(node.name, node.body)
+        self.enter(node.name, node)
+
+    def visit_Lambda(self, node):
+        # A lambda or comprehension has its own names but records under the enclosing function.
+        _, outer, inner = _scope_parts(node)
+        for child in outer:
+            self.visit(child)
+        self.scopes.append((self.scopes[-1][0], self.scope_of[id(node)]))
+        for child in inner:
+            self.visit(child)
+        self.scopes.pop()
+
+    visit_ListComp = visit_SetComp = visit_DictComp = visit_GeneratorExp = visit_Lambda
 
     def record_main(self, name):
         self.found[(name, f"{name}::undecorated")] += 1
@@ -396,14 +535,14 @@ class Lint(ast.NodeVisitor):
     def is_guard(self, decorator):
         if not isinstance(decorator, ast.Call):
             return False
-        name = self.resolve(decorator.func)
-        return bool(name) and canonical(name) == DECORATOR
+        names = self.resolve(decorator.func)
+        return all(name and canonical(name) == DECORATOR for name in names)
 
-    def enter(self, name, body):
+    def enter(self, name, node):
         outer = self.scopes[-1][0]
         qualname = name if outer == "<module>" else f"{outer}.{name}"
-        self.scopes.append((qualname, _scope_bindings(body, self.package)))
-        for statement in body:
+        self.scopes.append((qualname, self.scope_of[id(node)]))
+        for statement in node.body:
             self.visit(statement)
         self.scopes.pop()
 
@@ -456,9 +595,10 @@ def compare(actual, baseline):
 
 
 def describe(new, stale):
-    out = [f"the raw file-system lint does not match {os.path.relpath(BASELINE, ROOT)}"]
+    out = [f"the raw file-system lint does not match {os.path.relpath(BASELINE, ROOT)} "
+           "(it counts raw reads per file, function and symbol, not per line)"]
     if new:
-        out.append("new (read through waypoint.guarded_fs instead, or decorate the CLI main with "
+        out.append("new or a higher count (read through waypoint.guarded_fs instead, or decorate the CLI main with "
                    "exits_2_on_denial):")
         out.extend(f"  + {line}" for line in new)
     if stale:
@@ -494,7 +634,7 @@ class Baseline(unittest.TestCase):
         entries = [entry for entry, _, _ in rows]
         self.assertEqual(entries, sorted(entries), "baseline is not sorted")
         self.assertEqual(len(entries), len(set(entries)), "duplicate baseline lines")
-        for (entry, _, _), (other, _, _) in zip(rows, rows[1:]):  # one line per site
+        for (entry, _, _), (other, _, _) in zip(rows, rows[1:]):  # one line per file::function::symbol
             self.assertNotEqual(entry.rsplit("::", 1)[0], other.rsplit("::", 1)[0], entry)
 
     def test_baseline_keys_use_forward_slashes(self):
@@ -810,8 +950,8 @@ class Aliases(unittest.TestCase):
         ("import importlib\nload = importlib.import_module", {("<module>", "import:<dynamic>"): 1}),
         ("from importlib import import_module as im\nim(n)", {("<module>", "import:<dynamic>"): 1}),
         ("def f(load=__import__):\n    return load('os')", {("<module>", "import:<dynamic>"): 1}),
-        # A module-level def that shadows getattr may be either one, so os is not surely getattr's
-        # object: it is an argument (a KNOWN_LIMITS row before R2b fix 1).
+        # A def or assignment that shadows getattr is not getattr, so os is its argument (a
+        # KNOWN_LIMITS row before R2b fix 1, when the lint took the builtin).
         ('import os\ndef getattr(m, n):\n    return m\ngetattr(os, "path").open(p, 0)', {("<module>", "alias:os"): 1}),
         ('import os\ndef f(p):\n    getattr = g\n    return getattr(os, "open")(p, 0)', {("f", "alias:os"): 1}),
     )
@@ -938,12 +1078,14 @@ class Bindings(unittest.TestCase):
          "        import os as fs\n    load()\n    return fs.open(p, 0)", {("outer", "os.open"): 1}),
         ("def outer(p):\n    import os as fs\n    def inner():\n        return fs.open(p, 0)\n    return inner",
          {("outer.inner", "os.open"): 1}),
-        # A class body sees its own binding or the next scope's; its methods skip the class.
-        (OS_FS + "class A:\n    from waypoint import guarded_fs as fs\n    x = fs.open(p, 0)", {("A", "os.open"): 1}),
+        # A class body is a scope like the others; its methods skip it and see the module.
+        ("class A:\n    from waypoint import guarded_fs as fs\n    if c:\n        import os as fs\n"
+         "    x = fs.open(p, 0)", {("A", "os.open"): 1}),
+        (OS_FS + "class A:\n    x = fs.open(p, 0)", {("A", "os.open"): 1}),
         (OS_FS + "class A:\n    from waypoint import guarded_fs as fs\n    def m(self, p):\n"
          "        return fs.open(p, 0)", {("A.m", "os.open"): 1}),
-        # A module-level name may still be the builtin.
-        ("open = g\nopen(p)", {("<module>", "open"): 1}),
+        # A builtin's name bound to a module is the module (called, it is an alias).
+        ("import os as open\nopen(p, 0)", {("<module>", "alias:os"): 1}),
     )
 
     NOT_FLAGGED = (
