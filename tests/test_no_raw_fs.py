@@ -8,17 +8,27 @@ anywhere under waypoint/ or scripts/ where the flat scan does not see it (a subf
 It flags only calls that OPEN or READ a path's contents (Lead ruling 2026-12-03 21:56 CT): each
 reference (a call, or the function passed as a value) and each `from M import name` of one of
   OPEN_CALLS (builtin open, io.open, os.open, os.listdir, os.scandir, os.walk, sqlite3.connect,
-  pkgutil.get_data, importlib.util.spec_from_file_location), ALSO_OPENS (other stdlib openers) and
-  IMPORT_OPENS (import and run paths that read a file),
-and each import of OPEN_MODULES (glob, pathlib, shutil, tempfile, zipfile) and ALSO_OPEN_MODULES
-(fileinput, linecache), which open or list paths. Resolve and metadata calls (os.path.realpath/
-abspath, os.stat/lstat, os.path.exists/isfile/isdir/islink/getsize/getmtime) are not flagged.
+  pkgutil.get_data, importlib.util.spec_from_file_location), ALSO_OPENS (other stdlib openers),
+  IMPORT_OPENS (import and run paths that read a file), READ_CALLS (the stdlib's other readers in
+  modules imported for other reasons too: os.startfile, sqlite3.Connection, pkgutil.iter_modules,
+  logging.FileHandler...) and RESOURCE_READS (importlib.resources.files, read_binary...),
+and each import of OPEN_MODULES (glob, pathlib, shutil, tempfile, zipfile), ALSO_OPEN_MODULES
+(fileinput, linecache) and READ_MODULES (gzip, bz2, lzma, tarfile, dbm, xml.etree, importlib.resources
+and the others whose API opens, lists, loads or writes a path), which open or list paths. A flagged
+module reached as an attribute of its package (importlib.resources after `import importlib`) is
+recorded as an import there. ANNOTATION_TYPES (io.FileIO, sqlite3.Connection) record nothing as an
+annotation. Resolve and metadata calls (os.path.realpath/abspath, os.stat/lstat, os.path.exists/
+isfile/isdir/islink/getsize/getmtime) and descriptor calls (os.fdopen, mmap.mmap) are not flagged.
 
 Names resolve through the bindings of their scope (`import os as o`, `import os.path as p`,
-`from os import listdir as ld`, `from importlib import util`, `from os import *`; an assignment, def,
-parameter or the like binds a value the lint does not resolve), flow-insensitively: a name bound
-more than once in a scope may be any of its bindings, in any order or branch, and a reference is
-recorded once per flagged candidate. Python's scope rules pick the scope: a scope's own names
+`from os import listdir as ld`, `from importlib import util`, `from os import *`), flow-insensitively:
+a name bound more than once in a scope may be any of its bindings, in any order or branch, and a
+reference is recorded once per flagged candidate. A name bound by an assignment (=, :=, annotated,
+chained, tuple to same-length tuple) or a parameter with a default holds what its value resolves to
+(review 2 of R2b): `opener = os.open` records os.open there, and each later reference to opener, a
+call or a value, records os.open again, so a binding and N calls count N + 1. A def, a class, a
+parameter's passed value, a for/with/except target or a call's result binds a value the lint does
+not resolve. Python's scope rules pick the scope: a scope's own names
 (unless global or nonlocal) hide the outer ones; otherwise the enclosing functions', the module's,
 then builtins and `__builtins__` (methods skip their class body). Also through the other spellings
 in SPELLINGS (_io, _pyio, posix, nt, posixpath, ntpath, sqlite3.dbapi2, _sqlite3,
@@ -91,14 +101,43 @@ ALSO_OPENS = frozenset({"io.open_code", "io.FileIO", "codecs.open", "os.fwalk", 
                         "importlib.machinery.SourceFileLoader"})
 # Import and run paths that read a file (none is used on trunk).
 IMPORT_OPENS = frozenset({"runpy.run_module", "importlib.machinery.SourcelessFileLoader", "zipimport.zipimporter"})
+# Review 2 (R2b fix 2): the stdlib's other calls that take a path and open, list, load or write it,
+# in modules imported for other reasons too, so flagged by name (none is used on trunk).
+READ_CALLS = frozenset({
+    "os.startfile", "sqlite3.Connection", "pkgutil.iter_modules", "pkgutil.walk_packages", "pkgutil.get_importer",
+    "importlib.machinery.ExtensionFileLoader", "importlib.machinery.FileFinder", "importlib.machinery.PathFinder",
+    "importlib.abc.FileLoader", "argparse.FileType", "logging.FileHandler", "logging.basicConfig",
+    "platform.libc_ver", "winreg.LoadKey", "winreg.SaveKey"})
+# importlib.resources is reachable as an attribute of importlib, so its readers are flagged by name
+# as well as the module on import.
+RESOURCE_READS = frozenset(f"importlib.resources.{name}" for name in (
+    "files", "as_file", "read_binary", "read_text", "open_binary", "open_text", "path", "contents", "is_resource"))
+# Flagged classes that are types too: as an annotation they record nothing.
+ANNOTATION_TYPES = frozenset({"io.FileIO", "sqlite3.Connection"})
 OPEN_MODULES = ("glob", "pathlib", "shutil", "tempfile", "zipfile")
 ALSO_OPEN_MODULES = ("fileinput", "linecache")
-FLAGGED_CALLS = OPEN_CALLS | ALSO_OPENS | IMPORT_OPENS
-FLAGGED_MODULES = OPEN_MODULES + ALSO_OPEN_MODULES
+# Review 2 (R2b fix 2): modules whose API opens, lists, loads or writes a path the caller gives,
+# flagged on import (none is imported on trunk). mmap takes a descriptor and is not one of them.
+READ_MODULES = (
+    "gzip", "bz2", "lzma", "tarfile", "zipapp",  # compressed files and archives
+    "dbm", "shelve",  # key-value files
+    "wave", "mailbox", "netrc", "configparser", "mimetypes", "gettext", "http.cookiejar",  # files read by name
+    "xml.etree", "xml.dom", "xml.sax",  # parse(<path>)
+    "http.server", "filecmp", "tabnanny", "py_compile", "compileall", "pyclbr", "modulefinder", "tokenize",
+    "trace", "profile", "cProfile", "pstats", "tracemalloc", "doctest", "pydoc", "site", "unittest", "optparse",
+    "ssl", "ctypes", "tkinter", "turtle", "webbrowser", "pty", "venv", "ensurepip",
+    "logging.config", "logging.handlers",
+    "importlib.resources", "importlib.metadata", "importlib.readers", "importlib.simple",
+    "aifc", "sunau", "imghdr", "sndhdr", "uu", "pipes", "mailcap", "nntplib", "msilib", "spwd",  # 3.12 only
+    "_winapi", "_dbm", "_gdbm", "_ssl", "_ctypes", "_tkinter", "_imp",  # C modules that open a path
+)
+FLAGGED_CALLS = OPEN_CALLS | ALSO_OPENS | IMPORT_OPENS | READ_CALLS | RESOURCE_READS
+FLAGGED_MODULES = OPEN_MODULES + ALSO_OPEN_MODULES + READ_MODULES
 # The modules that own a flagged call: one of these may appear only as an attribute base (or as
 # getattr/hasattr's first argument with a literal name); any other reference is `alias:<module>`.
 OWNER_MODULES = ("os", "io", "builtins", "sqlite3", "pkgutil", "importlib", "importlib.util", "importlib.machinery",
-                 "runpy", "zipimport", "codecs")
+                 "runpy", "zipimport", "codecs", "importlib.abc", "importlib.resources", "argparse", "logging",
+                 "platform", "winreg")
 # Calls that import a module by name and return it (or, for resolve_name, an object in it).
 IMPORTERS = frozenset({"__import__", "importlib.__import__", "importlib.import_module", "pkgutil.resolve_name"})
 DYNAMIC = "import:<dynamic>"
@@ -107,12 +146,13 @@ MAINS = ("main", "pc_main")
 SPELLINGS = (("builtins", ""), ("_io", "io"), ("_pyio", "io"), ("posix", "os"), ("nt", "os"),
              ("posixpath", "os.path"), ("ntpath", "os.path"), ("genericpath", "os.path"),
              ("sqlite3.dbapi2", "sqlite3"), ("_sqlite3", "sqlite3"),
-             # The file loaders live in importlib._bootstrap_external (_frozen_importlib_external) too.
-             ("importlib._bootstrap_external.SourceFileLoader", "importlib.machinery.SourceFileLoader"),
-             ("importlib._bootstrap_external.SourcelessFileLoader", "importlib.machinery.SourcelessFileLoader"),
+             # The file loaders and finders live in importlib._bootstrap_external (_frozen_importlib_external) too.
+             *((f"{module}.{name}", f"importlib.{home}.{name}")
+               for module in ("importlib._bootstrap_external", "_frozen_importlib_external")
+               for home, name in (("machinery", "SourceFileLoader"), ("machinery", "SourcelessFileLoader"),
+                                  ("machinery", "ExtensionFileLoader"), ("machinery", "FileFinder"),
+                                  ("machinery", "PathFinder"), ("abc", "FileLoader"))),
              ("importlib._bootstrap_external", "importlib.util"),
-             ("_frozen_importlib_external.SourceFileLoader", "importlib.machinery.SourceFileLoader"),
-             ("_frozen_importlib_external.SourcelessFileLoader", "importlib.machinery.SourcelessFileLoader"),
              ("_frozen_importlib_external", "importlib.util"),
              ("_frozen_importlib", "importlib._bootstrap"))
 # Public builtin names, plus __import__. A module's own dunders (__name__, __file__, __loader__,
@@ -244,6 +284,13 @@ class _Scope:
         self.written = []  # (name, candidates) in this block, before global/nonlocal are applied
         self.declared = {}  # name -> "global" | "nonlocal"
         self.bindings = {}  # name -> set of candidates, the names that are this scope's own
+        self.values = []  # (module scope only) every _Value in the file, in source order
+
+    def value(self, expr):
+        """A candidate standing for what expr, run in this scope, resolves to (R2b fix 2)."""
+        value = _Value(expr, self)
+        self.root().values.append(value)
+        return value
 
     def bind(self, name, candidates=(None,)):
         self.written.append((name, set(candidates)))
@@ -284,10 +331,35 @@ class _Scope:
         return _builtin(name) if self.parent is None else self.enclosing().lookup(name)
 
 
+class _Value:
+    """An expression bound to a name (an assignment's value, a parameter's default) and the scope it
+    runs in. Its result, the dotted names it may resolve to, is filled in by Lint before the visit."""
+    __slots__ = ("expr", "scope", "result")
+
+    def __init__(self, expr, scope):
+        self.expr, self.scope, self.result = expr, scope, set()
+
+
 def _builtin(name):
     if name == "__builtins__":
         return {"builtins"}
     return {f"builtins.{name}"} if name in BUILTIN_NAMES else set()
+
+
+def _bind_target(target, value, scope, package, scopes):
+    """Bind an assignment target to value (None: a value the lint does not resolve). A tuple or list
+    target takes a same-length tuple or list value element by element; any other unpacking is None."""
+    if isinstance(target, ast.Name):
+        scope.bind(target.id, {scope.value(value)} if value is not None else (None,))
+    elif isinstance(target, (ast.Tuple, ast.List)):
+        pairs = (isinstance(value, (ast.Tuple, ast.List)) and len(value.elts) == len(target.elts)
+                 and not any(isinstance(e, ast.Starred) for e in target.elts + value.elts))
+        for i, element in enumerate(target.elts):
+            _bind_target(element, value.elts[i] if pairs else None, scope, package, scopes)
+    elif isinstance(target, ast.Starred):
+        _bind_target(target.value, None, scope, package, scopes)
+    else:  # an attribute or subscript target binds no name; its parts are loads
+        _collect(target, scope, package, scopes)
 
 
 def _collect(node, scope, package, scopes):
@@ -300,8 +372,13 @@ def _collect(node, scope, package, scopes):
             _collect(part, scope, package, scopes)
         own = scopes[id(node)] = _Scope(kind, scope)
         if kind == "function":
+            # A parameter is what the caller passes (None) or its default, which runs in the enclosing scope.
             args = node.args
-            for arg in args.posonlyargs + args.args + args.kwonlyargs + [args.vararg, args.kwarg]:
+            positional = args.posonlyargs + args.args
+            defaults = [None] * (len(positional) - len(args.defaults)) + list(args.defaults)
+            for arg, default in zip(positional + args.kwonlyargs, defaults + list(args.kw_defaults)):
+                own.bind(arg.arg, {None, scope.value(default)} if default is not None else (None,))
+            for arg in (args.vararg, args.kwarg):
                 if arg is not None:
                     own.bind(arg.arg)
         for part in inner:
@@ -311,8 +388,22 @@ def _collect(node, scope, package, scopes):
         target = scope
         while target.kind == "comprehension":
             target = target.parent
-        target.bind(node.target.id)
+        target.bind(node.target.id, {scope.value(node.value)})
         _collect(node.value, scope, package, scopes)
+        return
+    if isinstance(node, ast.Assign):
+        for target in node.targets:
+            _bind_target(target, node.value, scope, package, scopes)
+        _collect(node.value, scope, package, scopes)
+        return
+    if isinstance(node, ast.AnnAssign):
+        if node.value is not None:
+            _bind_target(node.target, node.value, scope, package, scopes)
+        else:
+            _collect(node.target, scope, package, scopes)
+        for part in (node.annotation, node.value):
+            if part is not None:
+                _collect(part, scope, package, scopes)
         return
     if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
         scope.bind(node.id)  # an assignment, for/with target, del (del makes a function's name local)
@@ -361,6 +452,23 @@ def _from_module(node, package):
     return ".".join(base + ([node.module] if node.module else []))
 
 
+def _annotations(tree):
+    """Every annotation expression in the tree (parameters, returns, annotated assignments)."""
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            args = node.args
+            for arg in args.posonlyargs + args.args + args.kwonlyargs + [args.vararg, args.kwarg]:
+                if arg is not None and arg.annotation is not None:
+                    yield arg.annotation
+            if getattr(node, "returns", None) is not None:
+                yield node.returns
+        elif isinstance(node, ast.AnnAssign):
+            yield node.annotation
+
+
+VALUE_PASSES = 20  # rounds of resolving bound values; a chain of names needs one per link out of order
+
+
 class Lint(ast.NodeVisitor):
     def __init__(self, tree, package):
         self.package = package
@@ -369,41 +477,71 @@ class Lint(ast.NodeVisitor):
         self.scopes = [("<module>", module)]  # (qualified name for records, _Scope)
         self.bases = set()  # ids of expressions used as an attribute base (or getattr/hasattr's object)
         self.callees = set()  # ids of import functions in call position
+        self.import_calls = set()  # ids of import calls
         self.handled = {}  # id(expression) -> its candidates already recorded through an attribute of it
+        self.annotations = {id(part) for root in _annotations(tree) for part in ast.walk(root)}
+        # What each bound value resolves to, to a fixed point (a value may name another bound name).
+        for _ in range(VALUE_PASSES):
+            changed = False
+            for value in module.values:
+                names = self._resolve(value.expr, value.scope)
+                if not names <= value.result:
+                    value.result |= names
+                    changed = True
+            if not changed:
+                break
+        for value in module.values:  # a cycle of names with nothing else bound
+            value.result = value.result or {None}
 
     def record(self, symbol):
         self.found[(self.scopes[-1][0], symbol)] += 1
 
-    def resolve(self, node):
-        """Every dotted name an expression may refer to (an import-bound name, a builtin, an attribute
-        of one, getattr(<one>, "<literal>"), or the module a literal import call returns), as a set;
-        None in it stands for a value the lint does not resolve."""
+    def resolve(self, node, scope=None):
+        """Every dotted name an expression may refer to (an import-bound name, a builtin, a name bound
+        to one, an attribute of one, getattr(<one>, "<literal>"), the module a literal import call
+        returns, either arm of `a if c else b` or `a or b`), as a set; None in it stands for a value
+        the lint does not resolve."""
+        return self._resolve(node, scope if scope is not None else self.scopes[-1][1]) or {None}
+
+    def _resolve(self, node, scope):
+        # Empty only while a bound value is not resolved yet (see __init__).
         if isinstance(node, ast.Name):
-            return self.scopes[-1][1].lookup(node.id) or {None}
+            candidates = scope.lookup(node.id)
+            if not candidates:
+                return {None}
+            return set().union(*(c.result if isinstance(c, _Value) else {c} for c in candidates))
         if isinstance(node, ast.Attribute):
-            return {f"{base}.{node.attr}" if base else None for base in self.resolve(node.value)}
+            return {f"{base}.{node.attr}" if base else None for base in self._resolve(node.value, scope)}
         if isinstance(node, ast.Call):
             names = set()
-            for func in self.resolve(node.func):
+            for func in self._resolve(node.func, scope):
                 if func and canonical(func) in IMPORTERS:
                     target = self.import_target(node, canonical(func))
                     names.add(None if target in (None, DYNAMIC) else target)
-                elif func == "builtins.getattr" and self.attr_funcs(node):
-                    names |= {f"{base}.{node.args[1].value}" if base else None for base in self.resolve(node.args[0])}
+                elif func == "builtins.getattr" and self.attr_funcs(node, scope):
+                    names |= {f"{base}.{node.args[1].value}" if base else None
+                              for base in self._resolve(node.args[0], scope)}
                 else:
                     names.add(None)
             return names
+        if isinstance(node, ast.IfExp):
+            return self._resolve(node.body, scope) | self._resolve(node.orelse, scope)
+        if isinstance(node, ast.BoolOp):
+            return set().union(*(self._resolve(value, scope) for value in node.values))
+        if isinstance(node, ast.NamedExpr):
+            return self._resolve(node.value, scope)
         return {None}
 
-    def attr_funcs(self, node):
+    def attr_funcs(self, node, scope=None):
         """The candidates of node.func when the call has getattr's shape f(<x>, "<literal>", ...), else empty."""
         if len(node.args) < 2 or not _literal_str(node.args[1]) or isinstance(node.args[0], ast.Starred):
             return set()
-        return self.resolve(node.func)
+        return self.resolve(node.func, scope)
 
     @staticmethod
-    def import_target(node, func):
-        """The module name a literal import call returns; None for a relative one; DYNAMIC otherwise."""
+    def import_target(node, func, imported=False):
+        """The module name a literal import call returns (imported=True: the module it imports); None
+        for a relative one; DYNAMIC otherwise."""
         if any(isinstance(arg, ast.Starred) for arg in node.args) or any(k.arg is None for k in node.keywords):
             return DYNAMIC
         keywords = {k.arg: k.value for k in node.keywords}
@@ -425,16 +563,18 @@ class Lint(ast.NodeVisitor):
         fromlist = node.args[3] if len(node.args) > 3 else keywords.get("fromlist")
         if fromlist is None or (isinstance(fromlist, ast.Constant) and fromlist.value is None) \
                 or (isinstance(fromlist, (ast.List, ast.Tuple)) and not fromlist.elts):
-            return name.split(".")[0]
+            return name if imported else name.split(".")[0]  # __import__("a.b") imports a.b and returns a
         return name if isinstance(fromlist, (ast.List, ast.Tuple)) else DYNAMIC
 
     def symbol(self, name, node):
         """The symbol one candidate of an expression records, or None."""
         symbol = canonical(name)
         if symbol in FLAGGED_CALLS:
-            return symbol
+            return None if symbol in ANNOTATION_TYPES and id(node) in self.annotations else symbol
         if symbol in IMPORTERS:
             return None if id(node) in self.callees else DYNAMIC
+        if symbol in FLAGGED_MODULES and not isinstance(node, ast.Name) and id(node) not in self.import_calls:
+            return f"import:{symbol}"  # a flagged module reached as an attribute of its package (or getattr)
         module, rest = owner(name)
         if module is not None and (_private(module, rest) or (not rest and id(node) not in self.bases)):
             return f"alias:{module}"
@@ -472,7 +612,7 @@ class Lint(ast.NodeVisitor):
         importers = sorted({canonical(func) for func in funcs if func and canonical(func) in IMPORTERS})
         symbols = set()
         for func in importers:
-            target = self.import_target(node, func)
+            target = self.import_target(node, func, imported=True)
             if target == DYNAMIC:
                 symbols.add(DYNAMIC)
             elif target and _module_import(target):
@@ -481,11 +621,17 @@ class Lint(ast.NodeVisitor):
             self.record(symbol)
         if importers:
             self.callees.add(id(node.func))
+            self.import_calls.add(id(node))
         attr = self.attr_funcs(node)
         if attr and attr <= ATTR_FUNCS:  # surely getattr/hasattr: its object is a lookup base
             self.bases.add(id(node.args[0]))
         if importers or "builtins.getattr" in attr:
-            self.reference(node)
+            handled = self.reference(node)
+            if "builtins.getattr" in attr:  # like an attribute: what it recorded is not recorded again in its object
+                suffix = "." + node.args[1].value
+                inner = {name[:-len(suffix)] for name in handled if name.endswith(suffix)}
+                if inner:
+                    self.handled[id(node.args[0])] = inner
         self.generic_visit(node)
 
     def visit_Import(self, node):
@@ -502,6 +648,9 @@ class Lint(ast.NodeVisitor):
         for alias in node.names:  # `from os import listdir`: a re-export would dodge use-site checks
             if alias.name == "*":
                 names = [s for s in FLAGGED_CALLS if s.rpartition(".")[0] == canonical(module)]
+            elif node.level == 0 and module and _module_import(f"{module}.{alias.name}"):
+                self.record(f"import:{_module_import(f'{module}.{alias.name}')}")  # from importlib import resources
+                continue
             else:
                 names = [canonical(f"{module}.{alias.name}" if module else alias.name)]
             for name in names:
@@ -781,7 +930,8 @@ class Symbols(unittest.TestCase):
         ("from os import walk, path\nfor x in walk(p): pass", {("<module>", "os.walk"): 2}),
         ("from os import *\nscandir(p)", {("<module>", "os.scandir"): 2, ("<module>", "os.open"): 1,
                                           ("<module>", "os.listdir"): 1, ("<module>", "os.walk"): 1,
-                                          ("<module>", "os.fwalk"): 1}),  # a star import binds them all
+                                          ("<module>", "os.fwalk"): 1, ("<module>", "os.startfile"): 1}),
+        # (a star import binds them all; os.startfile since R2b fix 2)
         ("import posix\nposix.listdir(p)", {("<module>", "os.listdir"): 1}),
         ("import nt\nnt.scandir(p)", {("<module>", "os.scandir"): 1}),
         ("import os\nf = os.listdir", {("<module>", "os.listdir"): 1}),
