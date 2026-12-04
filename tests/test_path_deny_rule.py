@@ -7,6 +7,7 @@ temp dirs and symlinks (skipped where symlinks cannot be made, tests/_symlinks.p
 a junction (_winapi.CreateJunction). No reader is wired here (R2 onward).
 """
 import builtins
+import contextlib
 import json
 import os
 import pathlib
@@ -200,47 +201,59 @@ class GivenPathFirst(Base):
     FS = ((builtins, "open"), (os, "open"), (os, "stat"), (os, "lstat"), (os, "listdir"), (os, "scandir"),
           (os, "readlink"), (os, "getcwd"), (os.path, "exists"), (os.path, "realpath"), (os.path, "abspath"))
 
-    def patch_fs(self, **overrides):
-        boom = mock.Mock(side_effect=AssertionError("file system touched"))
-        mocks = {}
-        for mod, attr in self.FS:
-            m = overrides.get(attr, boom)
-            mocks[attr] = m
-            patcher = mock.patch.object(mod, attr, m)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        return boom, mocks
+    def run_without_fs(self, fn, realpath=None):
+        """fn() with every file system call above replaced by one that records and raises (realpath
+        optionally by the given mock). Only fn runs while patched: assertions run after, so a failure
+        report (which reads source lines) never meets the patches. Returns (result, touched)."""
+        touched = []
+
+        def boom(*args, **kwargs):
+            touched.append(args)
+            raise AssertionError("file system touched")
+        with contextlib.ExitStack() as stack:
+            for mod, attr in self.FS:
+                stub = realpath if (attr == "realpath" and realpath is not None) else boom
+                stack.enter_context(mock.patch.object(mod, attr, stub))
+            result = fn()
+        return result, touched
+
+    @staticmethod
+    def verdicts(paths):
+        out = []
+        for path in paths:
+            try:
+                pd.check_path(path, what="--input")
+                raised = None
+            except pd.CredentialPathDenied as exc:
+                raised = (exc.rule, exc.resolved)
+            out.append((pd.path_rule(path), pd.rule_for(path), raised))
+        return out
 
     def test_denied_given_paths_make_no_file_system_call(self):
         denied = [v for v in VECTORS if v["rule"]]
-        boom, _ = self.patch_fs()
-        for v in denied:
-            self.assertEqual(pd.path_rule(v["path"]), v["rule"])
-            with self.assertRaises(pd.CredentialPathDenied) as cm:
-                pd.check_path(v["path"], what="--input")
-            self.assertFalse(cm.exception.resolved)
-            self.assertEqual(pd.rule_for(v["path"]), v["rule"])
-        boom.assert_not_called()
+        got, touched = self.run_without_fs(lambda: self.verdicts([v["path"] for v in denied]))
+        self.assertEqual(touched, [])
+        for v, (rule, rule_for, raised) in zip(denied, got):
+            self.assertEqual((rule, rule_for, raised), (v["rule"], v["rule"], (v["rule"], False)), v["path"])
 
     def test_path_rule_is_pure_for_allowed_paths(self):
-        boom, _ = self.patch_fs()
-        for v in VECTORS:
-            if v["rule"] is None:
-                self.assertIsNone(pd.path_rule(v["path"]))
-        boom.assert_not_called()
+        allowed = [v["path"] for v in VECTORS if v["rule"] is None]
+        got, touched = self.run_without_fs(lambda: [pd.path_rule(p) for p in allowed])
+        self.assertEqual(touched, [])
+        self.assertEqual(got, [None] * len(allowed))
 
     def test_allowed_given_path_then_one_realpath_call(self):
         given = os.path.join("SV", "Mastercraft.lua")
-        resolved = os.path.join("elsewhere", ".codex", "real.lua")
-        realpath = mock.Mock(return_value=resolved)
-        boom, _ = self.patch_fs(realpath=realpath)
-        exc = self.assertDenied(given, equals(".codex"), resolved=True)
+        realpath = mock.Mock(return_value=os.path.join("elsewhere", ".codex", "real.lua"))
+        got, touched = self.run_without_fs(lambda: self.verdicts([given]), realpath=realpath)
+        self.assertEqual(touched, [])
+        self.assertEqual(got, [(None, equals(".codex"), (equals(".codex"), True))])
+        self.assertEqual([c.args for c in realpath.call_args_list], [(given,)] * 2)  # check_path, rule_for
+        with mock.patch.object(os.path, "realpath", realpath):
+            exc = self.assertDenied(given, equals(".codex"), resolved=True)
         self.assertIn("resolved", str(exc))
-        self.assertNotIn("elsewhere", str(exc))
-        self.assertNotIn("real.lua", str(exc))
-        realpath.assert_called_with(given)
-        self.assertTrue(all(c.args == (given,) for c in realpath.call_args_list))
-        boom.assert_not_called()
+        for bit in ("elsewhere", "real.lua", "Mastercraft"):
+            self.assertNotIn(bit, str(exc))
 
 
 class Unresolvable(Base):
