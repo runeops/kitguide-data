@@ -1771,6 +1771,12 @@ class Limits(unittest.TestCase):
             with self.subTest(form=form):
                 self.assertEqual(self.builtin_opens(form), 0)
                 self.assertEqual(found(form), {})
+        # The docs row names both forms.
+        with open(os.path.join(ROOT, "docs", "credential-deny.md"), encoding="utf-8") as fh:
+            [docs_row] = [line for line in fh if line.startswith("4. a use in a module or class body")]
+        for words in ("`open(p)` followed by `from waypoint.guarded_fs import open` at module level", "class body",
+                      "`class A:` whose body calls `open(p)` and then runs `from waypoint.guarded_fs import open`"):
+            self.assertIn(words, docs_row)
 
     def test_row_6_a_reader_the_lint_cannot_tell_from_a_network_call_or_a_command(self):
         source = self.row(6, "network call", "command", "urlopen", "subprocess", "os.system")
