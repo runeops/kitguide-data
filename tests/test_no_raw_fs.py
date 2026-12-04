@@ -125,8 +125,10 @@ KNOWN_LIMITS = (
     ("a module looked up in sys.modules", 'import sys\nsys.modules["os"].open(p, 0)'),
     ("a name looked up in globals() or locals()", 'import os\nglobals()["os"].open(p, 0)'),
     ("code in text: eval, exec", 'eval("open")(p)\nexec("import os; os.listdir(p)")'),
-    ("an attribute chain on an object that is not a module the lint resolves",
-     "def f(self, p):\n    return self.fs.open(p, 0)"),
+    # A flagged function or module kept in an object or a container is recorded where it is put
+    # there (`d = {"o": os.open}` records os.open once); calls through the object are not counted.
+    ("an attribute chain on an object, a subscript or a call's result that the lint does not resolve",
+     "def f(self, d, p):\n    return self.fs.open(p, 0), self.opener(p), d['open'](p), make()(p)"),
     ("a module or function reached at run time through another object's attributes",
      'import os\nos.path.os.open(p, 0)\nlen.__self__.open(p)\n__loader__.get_data(p)'),
     ("a use in a module or class body that runs before that body binds the name (it sees the builtin or outer name)",
@@ -139,6 +141,12 @@ KNOWN_LIMITS = (
       "    a = open(p).read()\n    b = guarded_fs.open(q, what='q').read()\n",
       "from waypoint import guarded_fs\ndef f(p, q):\n"
       "    a = guarded_fs.open(p, what='p').read()\n    b = open(q).read()\n")),
+    # R2b fix 2: urlopen is used on trunk for HTTP, and the lint does not read strings; running a
+    # program is not an open in this process.
+    ("a reader the lint cannot tell from a network call or a command: urlopen of a file: URL, a program "
+     "run by subprocess or os.system",
+     "import os, subprocess, urllib.request\nurllib.request.urlopen('file://' + p)\nsubprocess.run(['cat', p])\n"
+     "os.system('cat ' + p)"),
 )
 
 # The slice that migrates each file's lines (KGD-rails-credential-deny re-plan, "The stack").
@@ -664,18 +672,22 @@ class Baseline(unittest.TestCase):
 
     def test_a_new_raw_read_in_any_scanned_module_fails(self):
         actual = lint_lines()
-        probes = (("open(p).read()", "open"), ("(lambda fs: fs.open(p, 0))(os)", "alias:os"))
+        probes = (("    return open(p).read()\n", "open", 1),
+                  ("    return (lambda fs: fs.open(p, 0))(os)\n", "alias:os", 1),
+                  # Review 2 (R2b fix 2): a call through a name bound to a flagged function, and a reader module.
+                  ("    opener = os.open\n    opener(p, 0)\n    return opener(p, 1)\n", "os.open", 3),
+                  ("    import gzip\n    return gzip.open(p).read()\n", "import:gzip", 1))
         for rel in scanned_files():
             with open(os.path.join(ROOT, *rel.split("/")), encoding="utf-8") as fh:
                 source = fh.read()
-            for probe, symbol in probes:
+            for probe, symbol, count in probes:
                 with self.subTest(module=rel, probe=probe):
-                    found = lint_source(source + f"\n\ndef _r2_probe(p):\n    import os\n    return {probe}\n", rel)
-                    self.assertEqual(found[("_r2_probe", symbol)], 1)
+                    found = lint_source(source + f"\n\ndef _r2_probe(p):\n    import os\n{probe}", rel)
+                    self.assertEqual(found[("_r2_probe", symbol)], count)
                     extra = [f"{rel}::{f}::{s}::{c}" for (f, s), c in found.items()]
                     others = [line for line in actual if not line.startswith(rel + "::")]
                     new, _ = compare(sorted(others + extra), actual)
-                    self.assertEqual(new, [f"{rel}::_r2_probe::{symbol}::1"])
+                    self.assertEqual(new, [f"{rel}::_r2_probe::{symbol}::{count}"])
 
     def test_the_test_never_writes_the_baseline(self):
         # Only write_baseline() opens a file for writing, and it is called only from the
@@ -777,7 +789,8 @@ class Symbols(unittest.TestCase):
         ("import os as o\ngetattr(o, 'open')(p, 0)", {("<module>", "os.open"): 1}),
         ("import os\ngetattr(os, 'open', None)", {("<module>", "os.open"): 1}),
         ("import builtins\nbuiltins.getattr(builtins, 'open')(p)", {("<module>", "open"): 1}),
-        ("def f(p, opener=open):\n    return opener(p)", {("<module>", "open"): 1}),
+        # The default is recorded where it is written; a call through the parameter counts too (R2b fix 2).
+        ("def f(p, opener=open):\n    return opener(p)", {("<module>", "open"): 1, ("f", "open"): 1}),
         ("import sqlite3\nsqlite3.connect(p)", {("<module>", "sqlite3.connect"): 1}),
         ("import sqlite3 as s\ns.connect(p)", {("<module>", "sqlite3.connect"): 1}),
         ("from sqlite3 import connect as c\nc(p)", {("<module>", "sqlite3.connect"): 2}),
@@ -886,10 +899,13 @@ class Aliases(unittest.TestCase):
     a literal name; any other reference is `alias:<module>`."""
 
     ALIASED = (
-        ("import os\nfs = os\nfs.open(p, 0)", {("<module>", "alias:os"): 1}),  # review 3's Medium
+        # An assigned name or a default holds the module, so a call through it is recorded too (R2b fix 2).
+        ("import os\nfs = os\nfs.open(p, 0)", {("<module>", "alias:os"): 1, ("<module>", "os.open"): 1}),  # review 3
         ("import os\ndef f(m):\n    return m.open(p, 0)\nf(os)", {("<module>", "alias:os"): 1}),  # argument
-        ("import os\ndef f(p, m=os):\n    return m.open(p, 0)", {("<module>", "alias:os"): 1}),  # default
-        ("import os\nf = lambda p, m=os: m.open(p, 0)", {("<module>", "alias:os"): 1}),  # lambda default
+        ("import os\ndef f(p, m=os):\n    return m.open(p, 0)",
+         {("<module>", "alias:os"): 1, ("f", "os.open"): 1}),  # default
+        ("import os\nf = lambda p, m=os: m.open(p, 0)",
+         {("<module>", "alias:os"): 1, ("<module>", "os.open"): 1}),  # lambda default
         ("import os, io\nmods = [os, io]\nmods[0].open(p, 0)",
          {("<module>", "alias:os"): 1, ("<module>", "alias:io"): 1}),  # container
         ("import os, io\nfor m in (os, io):\n    m.listdir(p)",
@@ -928,7 +944,7 @@ class Aliases(unittest.TestCase):
         ("import _frozen_importlib as b\nb._gcd_import('os')", {("<module>", "alias:importlib"): 1}),
         ("import importlib._bootstrap_external as be\nx = be", {("<module>", "alias:importlib.util"): 1}),
         # Import calls with a literal resolve to the module they return.
-        ("m = __import__('os')\nm.open(p, 0)", {("<module>", "alias:os"): 1}),
+        ("m = __import__('os')\nm.open(p, 0)", {("<module>", "alias:os"): 1, ("<module>", "os.open"): 1}),
         ("__import__('os')", {("<module>", "alias:os"): 1}),
         ("__import__('importlib.util', fromlist=['x'])", {("<module>", "alias:importlib.util"): 1}),
         ("__import__('importlib.util')", {("<module>", "alias:importlib"): 1}),  # returns the top package
@@ -949,7 +965,8 @@ class Aliases(unittest.TestCase):
         ("imp = __import__", {("<module>", "import:<dynamic>"): 1}),
         ("import importlib\nload = importlib.import_module", {("<module>", "import:<dynamic>"): 1}),
         ("from importlib import import_module as im\nim(n)", {("<module>", "import:<dynamic>"): 1}),
-        ("def f(load=__import__):\n    return load('os')", {("<module>", "import:<dynamic>"): 1}),
+        # load may be __import__ (its default), so load('os') returns os, passed on (R2b fix 2).
+        ("def f(load=__import__):\n    return load('os')", {("<module>", "import:<dynamic>"): 1, ("f", "alias:os"): 1}),
         # A def or assignment that shadows getattr is not getattr, so os is its argument (a
         # KNOWN_LIMITS row before R2b fix 1, when the lint took the builtin).
         ('import os\ndef getattr(m, n):\n    return m\ngetattr(os, "path").open(p, 0)', {("<module>", "alias:os"): 1}),
@@ -1009,6 +1026,12 @@ class Aliases(unittest.TestCase):
         self.assertFalse(_private("builtins", ["len", "__self__"]))
         self.assertTrue(_private("builtins", ["__dict__"]))
         self.assertTrue(_private("os", ["stat", "__self__"]))
+        # R2b fix 2: the modules of the readers flagged by name.
+        self.assertEqual(owner("logging"), ("logging", []))
+        self.assertEqual(owner("importlib.resources.files"), ("importlib.resources", ["files"]))
+        self.assertEqual(owner("importlib.abc"), ("importlib.abc", []))
+        for module in ("argparse", "platform", "winreg"):
+            self.assertEqual(owner(module), (module, []))
 
 
 GUARDED_FS = "from waypoint import guarded_fs as fs\n"
@@ -1111,6 +1134,242 @@ class Bindings(unittest.TestCase):
         for source in self.NOT_FLAGGED:
             with self.subTest(source=source):
                 self.assertEqual(found(source), {})
+
+
+class Readers(unittest.TestCase):
+    """Review 2 (R2b fix 2): the stdlib's other readers. A module whose API opens, lists, loads or
+    writes a path the caller gives is flagged on import (`import:<module>`, as glob, pathlib, shutil,
+    tempfile and zipfile are). A reader in a module that other code imports for other reasons (os,
+    sqlite3, pkgutil, importlib, argparse, logging, platform, winreg), or one reachable as an
+    attribute of such a module, is flagged by name, so each call counts."""
+
+    MODULES = (
+        "gzip", "bz2", "lzma", "tarfile", "zipapp",  # compressed files and archives
+        "dbm", "shelve",  # key-value files
+        "wave", "mailbox", "netrc", "configparser", "mimetypes", "gettext", "http.cookiejar",  # files read by name
+        "xml.etree", "xml.dom", "xml.sax",  # parse(<path>)
+        "http.server", "filecmp", "tabnanny", "py_compile", "compileall", "pyclbr", "modulefinder", "tokenize",
+        "trace", "profile", "cProfile", "pstats", "tracemalloc", "doctest", "pydoc", "site", "unittest", "optparse",
+        "ssl", "ctypes", "tkinter", "turtle", "webbrowser", "pty", "venv", "ensurepip",
+        "logging.config", "logging.handlers",
+        "importlib.resources", "importlib.metadata", "importlib.readers", "importlib.simple",
+        # Removed in 3.13, still importable on 3.12.
+        "aifc", "sunau", "imghdr", "sndhdr", "uu", "pipes", "mailcap", "nntplib", "msilib", "spwd",
+        # C modules that open a path.
+        "_winapi", "_dbm", "_gdbm", "_ssl", "_ctypes", "_tkinter", "_imp",
+    )
+    REMOVED_IN_3_13 = frozenset({"aifc", "sunau", "imghdr", "sndhdr", "uu", "pipes", "mailcap", "nntplib", "msilib",
+                                 "spwd"})
+    CALLS = (
+        "os.startfile", "sqlite3.Connection", "pkgutil.iter_modules", "pkgutil.walk_packages", "pkgutil.get_importer",
+        "importlib.machinery.ExtensionFileLoader", "importlib.machinery.FileFinder", "importlib.machinery.PathFinder",
+        "importlib.abc.FileLoader", "argparse.FileType", "logging.FileHandler", "logging.basicConfig",
+        "platform.libc_ver", "winreg.LoadKey", "winreg.SaveKey",
+    )
+    RESOURCES = tuple(f"importlib.resources.{name}" for name in (
+        "files", "as_file", "read_binary", "read_text", "open_binary", "open_text", "path", "contents", "is_resource"))
+
+    FLAGGED = (
+        # Review 2's two examples.
+        ("import gzip\ngzip.open(p)", {("<module>", "import:gzip"): 1}),
+        ("import importlib.resources\nimportlib.resources.read_binary('waypoint', n)",
+         {("<module>", "import:importlib.resources"): 1, ("<module>", "importlib.resources.read_binary"): 1}),
+        ("from gzip import open as gz\ngz(p)\ngz(q)", {("<module>", "import:gzip"): 1}),
+        ("def f(p):\n    import bz2, lzma, tarfile\n    return tarfile.open(p)",
+         {("f", "import:bz2"): 1, ("f", "import:lzma"): 1, ("f", "import:tarfile"): 1}),
+        ("import xml.etree.ElementTree as ET\nET.parse(p)", {("<module>", "import:xml.etree"): 1}),
+        ("from xml.etree.ElementTree import parse", {("<module>", "import:xml.etree"): 1}),
+        ("import dbm.sqlite3", {("<module>", "import:dbm"): 1}),
+        # importlib.resources: its readers by name (each call counts) and the module on import.
+        ("from importlib import resources\nresources.files('waypoint').joinpath(n).read_text()",
+         {("<module>", "import:importlib.resources"): 1, ("<module>", "importlib.resources.files"): 1}),
+        ("from importlib.resources import files as f\nf('w')\nf('x')",
+         {("<module>", "import:importlib.resources"): 1, ("<module>", "importlib.resources.files"): 2}),
+        ("import importlib.resources as r\nr.read_text('w', n)\nr.open_binary('w', n)\nr.as_file(t)",
+         {("<module>", "import:importlib.resources"): 1, ("<module>", "importlib.resources.read_text"): 1,
+          ("<module>", "importlib.resources.open_binary"): 1, ("<module>", "importlib.resources.as_file"): 1}),
+        ("import importlib\nimportlib.resources.files('w')\nimportlib.resources.path('w', n)",
+         {("<module>", "importlib.resources.files"): 1, ("<module>", "importlib.resources.path"): 1}),
+        ("import importlib\ngetattr(importlib.resources, 'contents')('w')",
+         {("<module>", "importlib.resources.contents"): 1}),
+        ("import importlib\nrd = importlib.resources.is_resource\nrd('w', n)",
+         {("<module>", "importlib.resources.is_resource"): 2}),
+        # A reader module reached as an attribute of its package is flagged where it is reached.
+        ("import importlib\nimportlib.resources.abc.Traversable", {("<module>", "import:importlib.resources"): 1}),
+        ("import importlib\nr = importlib.resources\nr.files('w')",
+         {("<module>", "import:importlib.resources"): 1, ("<module>", "importlib.resources.files"): 1}),
+        ("import importlib\ngetattr(importlib, 'metadata').distributions(path=[p])",
+         {("<module>", "import:importlib.metadata"): 1}),
+        ("import xml\nxml.etree.ElementTree.parse(p)", {("<module>", "import:xml.etree"): 1}),
+        ("import http.client\nhttp.server.SimpleHTTPRequestHandler", {("<module>", "import:http.server"): 1}),
+        ("import logging\nlogging.handlers.RotatingFileHandler(p)", {("<module>", "import:logging.handlers"): 1}),
+        # The module __import__ loads is the one named, though it returns the top package.
+        ("__import__('importlib.resources').resources.files('w')",
+         {("<module>", "import:importlib.resources"): 1, ("<module>", "importlib.resources.files"): 1}),
+        # A flagged class used as a value is recorded; as an annotation it is a type, not an open.
+        ("import sqlite3\ncon = sqlite3.Connection(p)", {("<module>", "sqlite3.Connection"): 1}),
+        ("import sqlite3\ncon: sqlite3.Connection = sqlite3.Connection(p)", {("<module>", "sqlite3.Connection"): 1}),
+        ("import sqlite3\nisinstance(c, sqlite3.Connection)", {("<module>", "sqlite3.Connection"): 1}),
+        ("import _sqlite3\n_sqlite3.Connection(p)", {("<module>", "sqlite3.Connection"): 1}),
+        ("import nt\nnt.startfile(p)", {("<module>", "os.startfile"): 1}),
+        ("import _frozen_importlib_external as fe\nfe.FileFinder(p)", {("<module>", "importlib.machinery.FileFinder"): 1}),
+        ("from importlib._bootstrap_external import FileLoader\nFileLoader(n, p).get_data(p)",
+         {("<module>", "importlib.abc.FileLoader"): 2}),
+        ("import importlib._bootstrap_external as be\nbe.ExtensionFileLoader(n, p)\nbe.PathFinder.find_spec(n, [p])",
+         {("<module>", "importlib.machinery.ExtensionFileLoader"): 1, ("<module>", "importlib.machinery.PathFinder"): 1}),
+        ("from logging import *\nbasicConfig(filename=p)",
+         {("<module>", "logging.basicConfig"): 2, ("<module>", "logging.FileHandler"): 1}),
+    )
+
+    NOT_FLAGGED = (
+        "import mmap\nmmap.mmap(fd, 0)",  # takes a descriptor, like os.fdopen: the open is elsewhere
+        "import sqlite3\ndef f(con: sqlite3.Connection) -> sqlite3.Connection:\n    return con",
+        "import sqlite3\ncon.row_factory = sqlite3.Row",
+        "import io\ndef f(fh: io.FileIO):\n    return fh",
+        "import logging\nlog = logging.getLogger(__name__)\nlog.info(m)",
+        "import argparse\nargparse.ArgumentParser(prog='x').parse_args()",
+        "import platform\nplatform.system()",
+        "import zoneinfo\nzoneinfo.ZoneInfo('America/Chicago')",
+        "import http.client\nhttp.client.HTTPSConnection(h)",
+        "import importlib\nimportlib.util.find_spec(n)",
+        "import pkgutil\npkgutil.get_data",  # an existing symbol: still one record, see Symbols
+    )
+
+    def test_the_reader_lists(self):
+        self.assertEqual(set(READ_MODULES), set(self.MODULES))
+        self.assertTrue(set(self.CALLS) | set(self.RESOURCES) <= FLAGGED_CALLS)
+        for module in self.MODULES:
+            with self.subTest(module=module):
+                top = module.split(".")[0]
+                self.assertTrue(top in sys.stdlib_module_names or module in self.REMOVED_IN_3_13)
+                self.assertEqual(_module_import(module), module)
+        for symbol in self.CALLS + self.RESOURCES:
+            with self.subTest(symbol=symbol):
+                self.assertIn(symbol.split(".")[0], sys.stdlib_module_names)
+                self.assertIsNotNone(owner(symbol)[0], "a reader flagged by name lies under an owner module")
+
+    def test_every_import_form_of_a_reader_module(self):
+        for module in self.MODULES:
+            expected = {("<module>", f"import:{module}"): 1}
+            parent, _, leaf = module.rpartition(".")
+            sources = [f"import {module}", f"import {module} as x", f"from {module} import y",
+                       f"__import__({module!r}).x", f"__import__({module!r}, fromlist=['y']).y",
+                       f"import importlib\nimportlib.import_module({module!r}).x"]
+            if parent:
+                sources += [f"from {parent} import {leaf}", f"import {parent}\n{parent}.{leaf}.x",
+                            f"import {parent}\ngetattr({parent}, {leaf!r}).x"]
+            for source in sources:
+                with self.subTest(source=source):
+                    self.assertEqual(found(source), expected)
+
+    def test_every_form_of_a_reader_flagged_by_name(self):
+        for symbol in self.CALLS:
+            module, _, name = symbol.rpartition(".")
+            rows = (
+                (f"import {module}\n{module}.{name}(p)", {("<module>", symbol): 1}),
+                (f"from {module} import {name}\n{name}(p)", {("<module>", symbol): 2}),
+                (f"from {module} import {name} as x\nx(p)\nx(q)", {("<module>", symbol): 3}),
+                (f"import {module} as m\ngetattr(m, {name!r})(p)", {("<module>", symbol): 1}),
+                (f"import {module}\nx = {module}.{name}\nx(p)\nx(q)", {("<module>", symbol): 3}),
+                (f"import {module}\nm = {module}\nm.{name}(p)", {("<module>", f"alias:{module}"): 1,
+                                                                ("<module>", symbol): 1}),
+                (f"def f(p):\n    import {module}\n    return {module}.{name}(p)", {("f", symbol): 1}),
+            )
+            for source, expected in rows:
+                with self.subTest(source=source):
+                    self.assertEqual(found(source), expected)
+
+    def test_readers_are_flagged(self):
+        for source, expected in self.FLAGGED:
+            with self.subTest(source=source):
+                self.assertEqual(found(source), expected)
+
+    def test_descriptors_types_and_other_calls_are_not_flagged(self):
+        for source in self.NOT_FLAGGED[:-1]:
+            with self.subTest(source=source):
+                self.assertEqual(found(source), {})
+        self.assertEqual(found(self.NOT_FLAGGED[-1]), {("<module>", "pkgutil.get_data"): 1})
+
+
+class Calls(unittest.TestCase):
+    """Review 2 (R2b fix 2): a name bound to a flagged function or module (an assignment, `:=`, an
+    annotated, chained or tuple-to-tuple assignment, a parameter's default) holds what its value
+    resolves to. The value is recorded where it is written, and each later reference to the name, a
+    call or a value, is recorded again: a binding and N calls through it count N + 1."""
+
+    FLAGGED = (
+        # Review 2's example: each call through the assigned name counts.
+        ("import os\ndef f(path, flags):\n    opener = os.open\n    opener(path, flags)\n    return opener(path, flags)",
+         {("f", "os.open"): 3}),
+        ("import os\nopener = os.open\nopener(p, 0)", {("<module>", "os.open"): 2}),
+        ("import io\nrd = io.open\nrd(p)\nrd(q)\nrd(r)", {("<module>", "io.open"): 4}),
+        ("from os import open as o\no(p, 0)\no(q, 0)", {("<module>", "os.open"): 3}),
+        ("o = open\no(p)", {("<module>", "open"): 2}),
+        # Bound at module level, called in a function (before or after the binding in the file).
+        ("import os\nopener = os.open\ndef f(p):\n    return opener(p, 0)",
+         {("<module>", "os.open"): 1, ("f", "os.open"): 1}),
+        ("def f(p):\n    return opener(p, 0)\nimport os\nopener = os.open",
+         {("<module>", "os.open"): 1, ("f", "os.open"): 1}),
+        ("def load():\n    global opener\n    import os\n    opener = os.open\ndef f(p):\n    return opener(p, 0)",
+         {("load", "os.open"): 1, ("f", "os.open"): 1}),
+        # The conservative multi-binding rule (R2b fix 1): either branch may hold it.
+        ("from waypoint import guarded_fs\nimport os\nif c:\n    opener = guarded_fs.open\nelse:\n"
+         "    opener = os.open\nopener(p, 0)", {("<module>", "os.open"): 2}),
+        ("from waypoint import guarded_fs\nimport os\nopener = guarded_fs.open if c else os.open\nopener(p, 0)",
+         {("<module>", "os.open"): 2}),
+        ("opener = custom or open\nopener(p)", {("<module>", "open"): 2}),
+        # Other binding forms.
+        ("import os, io\na, b = os.open, io.open\na(p, 0)\nb(p)", {("<module>", "os.open"): 2, ("<module>", "io.open"): 2}),
+        ("import os\na = b = os.listdir\na(p)\nb(p)", {("<module>", "os.listdir"): 3}),
+        ("import os\nopener: object = os.open\nopener(p, 0)", {("<module>", "os.open"): 2}),
+        ("import os\nif (o := os.open):\n    o(p, 0)", {("<module>", "os.open"): 2}),
+        ("import os\no = getattr(os, 'scandir')\no(p)", {("<module>", "os.scandir"): 2}),
+        ("import os\na = os.open\nb = a\nb(p, 0)", {("<module>", "os.open"): 3}),  # a, then b
+        ("import os\ndef f(p, opener=os.open):\n    return opener(p, 0)", {("<module>", "os.open"): 1, ("f", "os.open"): 1}),
+        ("def f(p, *, rd=open):\n    return rd(p), rd(p)", {("<module>", "open"): 1, ("f", "open"): 2}),
+        ("import os\nopener = os.open\ng(opener)", {("<module>", "os.open"): 2}),  # passed on as a value
+        ("class A:\n    rd = open\n    x = rd(p)", {("A", "open"): 2}),
+        ("import sqlite3\nconnect = sqlite3.connect\ndef f(p):\n    return connect(p)",
+         {("<module>", "sqlite3.connect"): 1, ("f", "sqlite3.connect"): 1}),
+        # A module bound to a name: the alias where it is bound, then each call through the name.
+        ("import os\nfs = os\nfs.open(p, 0)\nfs.listdir(p)",
+         {("<module>", "alias:os"): 1, ("<module>", "os.open"): 1, ("<module>", "os.listdir"): 1}),
+        # A cycle of names ends: a, b and the call each record.
+        ("import os\na = os.open\na = b\nb = a\nb(p, 0)", {("<module>", "os.open"): 4}),
+    )
+
+    NOT_FLAGGED = (
+        "opener = make_opener()\nopener(p)",
+        "from waypoint import guarded_fs\nopener = guarded_fs.open\nopener(p, what='p')",
+        "import os\njoin = os.path.join\njoin(a, b)",
+        "a = b\nb = a\na(p)",
+        "import os\ndef f(opener):\n    return opener(p, 0)",  # a parameter with no default
+        "import os\nfor opener in openers:\n    opener(p, 0)",
+        "import os\nwith ctx() as opener:\n    opener(p, 0)",
+        "open = g\nopen(p)",  # a module binding hides the builtin (R2b fix 1)
+    )
+
+    def test_calls_through_a_bound_name_count(self):
+        for source, expected in self.FLAGGED:
+            with self.subTest(source=source):
+                self.assertEqual(found(source), expected)
+
+    def test_names_bound_to_other_values_record_nothing(self):
+        for source in self.NOT_FLAGGED:
+            with self.subTest(source=source):
+                self.assertEqual(found(source), {})
+
+    def test_one_more_call_through_the_name_fails_the_baseline(self):
+        before = "import os\ndef f(path, flags):\n    opener = os.open\n    a = opener(path, flags)\n    return a\n"
+        self.assertEqual(baseline_entries(before), ["waypoint/x.py::f::os.open::2"])
+        after = before.replace("    return a\n", "    b = opener(path, flags)\n    return a, b\n")
+        self.assertEqual(compare(baseline_entries(after), baseline_entries(before)),
+                         (["waypoint/x.py::f::os.open::3"], ["waypoint/x.py::f::os.open::2"]))
+        # Bound at module level and called from a new function: a new line.
+        before = "import os\nopener = os.open\ndef f(p):\n    return opener(p, 0)\n"
+        after = before + "def g(p):\n    return opener(p, 1)\n"
+        self.assertEqual(compare(baseline_entries(after), baseline_entries(before)),
+                         (["waypoint/x.py::g::os.open::1"], []))
 
 
 def baseline_entries(source, relpath="waypoint/x.py"):
