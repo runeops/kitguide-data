@@ -295,14 +295,14 @@ class Schema(TempCase):
     def test_validates_before_writing(self):
         target = write_bytes(self.path("out.json"), b"old\n")
         with mock.patch.object(ae, "validate_document", return_value=["checks[0].id: invalid id"]):
-            self.refused("--catalog", CATALOG, "--out", target, says=("invalid id",))
+            self.refused("--catalog", CATALOG, "--out", target, says=("checks[0].id",))
         self.assertEqual(read(target), b"old\n")
         self.assertEqual(os.listdir(self.tmp), ["out.json"])
 
     @unittest.skipIf(Draft202012Validator is None, "jsonschema not installed")
     def test_jsonschema_errors_refuse(self):
         with mock.patch.object(ae, "validate_with_jsonschema", return_value=["checks/0: bad"]):
-            self.refused("--catalog", CATALOG, says=("checks/0: bad",))
+            self.refused("--catalog", CATALOG, says=("checks/0",))
 
     def test_own_limits_hold_without_jsonschema(self):
         cat = owner_catalog([("A" * 160, "https://github.com/a/b", ["F" * 80])])
@@ -398,16 +398,53 @@ class StatusRules(TempCase):
         with open(COLLECTION, encoding="utf-8") as fh:
             coll = json.load(fh)
         coll["addons"] = [a for a in coll["addons"] if a["name"] != "Questie"]
-        coll["addons"].append({"name": "OpenMap"})  # matched by name when there is no url
-        coll["addons"] = [a for a in coll["addons"] if a.get("url") != "https://github.com/openmap-world/openmap"]
         path = write_json(self.path("coll.json"), coll)
         checks = by_id(self.ok("--catalog", CATALOG, "--collection", path)[0])
         q = checks["presence.questie"]
         self.assertEqual((q["status"], q["observed"]), ("unknown", "unknown"))
         self.assertIn("not listed", q["evidence"])
         self.assertIn("lists only Addonwell-managed addons", q["evidence"])
-        self.assertEqual(checks["presence.openmap"]["status"], "pass")
-        self.assertIn("listed by name", checks["presence.openmap"]["evidence"])
+
+    def collection_without(self, *urls, add=()):
+        """The real collection minus the rows with these urls, plus rows `add`."""
+        with open(COLLECTION, encoding="utf-8") as fh:
+            coll = json.load(fh)
+        drop = {ae.normalize_url(u) for u in urls}
+        coll["addons"] = [a for a in coll["addons"] if ae.normalize_url(a.get("url")) not in drop] + list(add)
+        return write_json(self.path("coll.json"), coll)
+
+    def test_name_only_match_is_unknown(self):
+        # review 1 #1: a different project with the owner's name (the Questie case) proves nothing
+        path = self.collection_without("https://github.com/Questie/Questie", "https://github.com/openmap-world/openmap",
+                                       add=[{"name": "Questie", "url": "https://github.com/someone-else/Questie"},
+                                            {"name": "openmap"}])  # a row without a url, name differs by case
+        digest = sha12(read(path))
+        checks = by_id(self.ok("--catalog", CATALOG, "--collection", path)[0])
+        for cid in ("presence.questie", "presence.openmap"):
+            with self.subTest(check=cid):
+                c = checks[cid]
+                self.assertEqual((c["status"], c["observed"]), ("unknown", "unknown"))
+                self.assertEqual(c["evidence"], f"addonwell-collection sha256:{digest}; "
+                                                "name matched but the publisher url did not; no addon-toc scan supplied")
+        self.assertEqual(checks["presence.auctionator"]["status"], "pass", "url matches still pass")
+        both = by_id(self.ok("--catalog", CATALOG, "--toc-scan", self.scan(), "--collection", path)[0])
+        q = both["presence.questie"]
+        self.assertEqual(q["status"], "pass", "the scan decides")
+        self.assertTrue(q["evidence"].endswith(f"; addonwell-collection sha256:{digest}: "
+                                               "name matched but the publisher url did not"), q["evidence"])
+
+    def test_external_owner_without_url_is_never_established_by_the_collection(self):
+        path = self.collection_without(add=[{"name": "Wayfarer", "url": "https://github.com/someone/wayfarer"}])
+        w = by_id(self.ok("--catalog", CATALOG, "--collection", path)[0])["presence.wayfarer"]
+        self.assertEqual((w["status"], w["observed"]), ("unknown", "unknown"))
+        self.assertIn("name matched", w["evidence"])
+        self.assertIn("external addon with no publisher url", w["evidence"])
+        cat = owner_catalog([("Ext", "https://github.com/x/ext", ["Ext"])])
+        cat["features"][0]["owner"]["external"] = True  # external with a url: a url match counts
+        path = self.collection_without(add=[{"name": "renamed", "url": "https://github.com/x/ext"}])
+        c = self.ok("--catalog", write_json(self.path("cat.json"), cat), "--collection", path)[0]["checks"][0]
+        self.assertEqual(c["status"], "pass")
+        self.assertIn("listed by url", c["evidence"])
 
     def test_url_match_ignores_www_case_and_trailing_slash(self):
         with open(COLLECTION, encoding="utf-8") as fh:
@@ -463,7 +500,7 @@ class Refusals(TempCase):
         for bad in ("2026-12-03 23:40:00Z", "2026-13-03T00:00:00Z", "2026-12-03T23:40:00+01:00", "", "now"):
             with self.subTest(gen=bad):
                 self.refused("--generated-at", bad, gen=False, says=("--generated-at",))
-        self.refused("--bogus", "x", says=("--bogus",))
+        self.refused("--bogus", "x", says=("unknown option", "argument 3"))
         self.refused("--catalog", CATALOG, "--catalog", CATALOG, says=("more than once",))
         self.refused("--catalog", says=("--catalog",))
         self.refused("positional", says=("positional",))
@@ -488,26 +525,32 @@ class Refusals(TempCase):
         with open(COLLECTION, encoding="utf-8") as fh:
             coll = json.load(fh)
         scan_doc = json.loads(read(self.scan()))
-        self.refused("--catalog", CATALOG, "--toc-scan", COLLECTION,
-                     says=("--toc-scan", "'addon-toc'", "'addonwell-collection'"))
-        self.refused("--catalog", CATALOG, "--collection", write_json(self.path("s.json"), scan_doc),
-                     says=("--collection", "'addonwell-collection'", "'addon-toc'"))
+        # review 1 #3: the expected value is named; the found value only by its type and length
+        err = self.refused("--catalog", CATALOG, "--toc-scan", COLLECTION,
+                           says=("--toc-scan: format", "'addon-toc'", "found a different string (length 20)"))
+        self.assertNotIn("addonwell-collection", err)
+        err = self.refused("--catalog", CATALOG, "--collection", write_json(self.path("s.json"), scan_doc),
+                           says=("--collection: format", "'addonwell-collection'", "found a different string (length 9)"))
+        self.assertNotIn("'addon-toc'", err)
         self.refused("--catalog", CATALOG, "--collection", write_json(self.path("c.json"), {**coll, "schema_version": 2}),
-                     says=("schema_version", "expected 1", "found 2"))
+                     says=("schema_version", "expected 1", "found a different number"))
         self.refused("--catalog", CATALOG, "--toc-scan", write_json(self.path("t.json"), {**scan_doc, "schema_version": "1"}),
-                     says=("schema_version", "expected 1", "found '1'"))
-        self.refused("--catalog", CATALOG, "--collection", write_json(self.path("g.json"), {**coll, "game": "retail"}),
-                     says=("game", "'wow-forever'", "'retail'"))
+                     says=("schema_version", "expected 1", "found a string (length 1)"))
+        err = self.refused("--catalog", CATALOG, "--collection", write_json(self.path("g.json"), {**coll, "game": "retail"}),
+                           says=("game", "'wow-forever'", "found a different string (length 6)"))
+        self.assertNotIn("retail", err)
         missing = dict(coll)
         del missing["format"]
         self.refused("--catalog", CATALOG, "--collection", write_json(self.path("m.json"), missing),
-                     says=("expected 'addonwell-collection'", "found None"))
+                     says=("expected 'addonwell-collection'", "found nothing (the field is missing)"))
+        self.refused("--catalog", CATALOG, "--collection", write_json(self.path("n.json"), {**coll, "format": None}),
+                     says=("expected 'addonwell-collection'", "found null"))
 
     def test_toc_document_must_be_a_scan(self):
         tree = make_tree(self.path("AddOns"), ["OpenMap"])
         doc = tr.build_document("addon", [tr.read_addon_folder(os.path.join(tree, "OpenMap"))])
         path = write_bytes(self.path("addon.json"), tr.render(doc).encode("utf-8"))
-        self.refused("--catalog", CATALOG, "--toc-scan", path, says=("mode", "expected 'scan'", "found 'addon'"))
+        self.refused("--catalog", CATALOG, "--toc-scan", path, says=("mode", "expected 'scan'", "found a different string"))
 
     def test_toc_scan_must_match_its_schema(self):
         doc = json.loads(read(self.scan(["OpenMap"])))
@@ -547,13 +590,52 @@ class Refusals(TempCase):
             with self.subTest(case=what):
                 self.refused("--catalog", write_json(self.path("cat.json"), cat), says=("--catalog",))
 
+    def test_owner_field_types_are_strict(self):
+        # review 1 #4: "external": "false" (a string) was accepted and emitted as external: true
+        base = {"name": "A", "url": "https://github.com/x/a", "folders": ["A"], "external": False}
+        cases = {
+            "external string false": ({"external": "false"}, "owner.external"),
+            "external string true, no url": ({"external": "true", "url": None}, "owner.external"),
+            "external 0": ({"external": 0}, "owner.external"),
+            "external 1": ({"external": 1}, "owner.external"),
+            "external null": ({"external": None}, "owner.external"),
+            "name number": ({"name": 5}, "owner.name"),
+            "name list": ({"name": ["A"]}, "owner.name"),
+            "url number": ({"url": 5}, "owner.url"),
+            "external url number": ({"url": 5, "external": True}, "owner.url"),
+            "folders string": ({"folders": "A"}, "owner.folders"),
+            "folders object": ({"folders": {"A": 1}}, "owner.folders"),
+            "folder number": ({"folders": ["A", 5]}, "owner.folders[1]"),
+            "folder empty": ({"folders": [""]}, "owner.folders[0]"),
+            "folders repeated": ({"folders": ["A", "A"]}, "owner.folders"),
+        }
+        for what, (change, field) in cases.items():
+            with self.subTest(case=what):
+                cat = owner_catalog([("A", "https://github.com/x/a", ["A"])])
+                cat["features"][0]["owner"] = {**base, **change}
+                target = write_bytes(self.path("out.json"), b"old\n")
+                err = self.refused("--catalog", write_json(self.path("cat.json"), cat), "--out", target,
+                                   says=("--catalog", "f000", field))
+                self.assertNotIn("Traceback", err)
+                self.assertNotIn("internal error", err)
+                self.assertEqual(read(target), b"old\n")
+        for external in (False, True):  # JSON booleans, and no external key at all, are accepted
+            cat = owner_catalog([("A", "https://github.com/x/a", ["A"])])
+            cat["features"][0]["owner"]["external"] = external
+            c = self.ok("--catalog", write_json(self.path("cat.json"), cat))[0]["checks"][0]
+            self.assertIs(c["addon"]["external"], external)
+        del cat["features"][0]["owner"]["external"]
+        c = self.ok("--catalog", write_json(self.path("cat.json"), cat))[0]["checks"][0]
+        self.assertNotIn("external", c["addon"])
+
     def test_inconsistent_shared_owner(self):
         cat = owner_catalog([("A", "https://github.com/x/a", ["A"]), ("A", "https://github.com/x/a", ["A", "B"])])
         self.refused("--catalog", write_json(self.path("cat.json"), cat), says=("--catalog", "f000", "f001"))
 
     def test_id_collision(self):
         cat = owner_catalog([("Foo Bar", "https://github.com/x/a", ["A"]), ("Foo-Bar", "https://github.com/x/b", ["B"])])
-        self.refused("--catalog", write_json(self.path("cat.json"), cat), says=("presence.foo-bar",))
+        err = self.refused("--catalog", write_json(self.path("cat.json"), cat), says=("f000", "f001", "same check id"))
+        self.assertNotIn("Foo", err, "owner names are input values: never echoed")
 
     def test_more_than_30_checks(self):
         owners = [(f"Addon {i}", f"https://github.com/x/a{i}", [f"A{i}"]) for i in range(31)]
@@ -648,7 +730,7 @@ class OutFile(TempCase):
     def test_replace_failure_cleans_up(self):
         target = write_bytes(self.path("addon-checks.json"), b"old\n")
         with mock.patch.object(ac.os, "replace", side_effect=OSError(errno.EIO, "I/O error")):
-            self.refused(*self.argv(target), says=("--out", "I/O error"))
+            self.refused(*self.argv(target), says=("--out", "write failed", os.strerror(errno.EIO)))
         self.assertEqual(read(target), b"old\n")
         self.assertEqual(os.listdir(self.tmp), ["addon-checks.json"], "temp file removed")
 
@@ -685,27 +767,74 @@ class OutFile(TempCase):
 
 # ------------------------------------------------------------------ private data
 
+# Plain substrings the fixed fixtures and outputs must not hold either. Broader than the library
+# detector (ac.private_findings), which refuses catalog text and so cannot ban words like "Users".
 PRIVATE = ("C:\\", "c:\\", "/home/", "/workspace", "/tmp", "Users", "waypoint.db", "BLIZZARD", "WTF",
            "Account", ".sandbox-secrets", "auth.json")
-GUID = re.compile(r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}")
-ACCOUNT_ID = re.compile(r"#\d{3,}|\bPlayer-\d+-[0-9A-F]+\b")
-HOSTNAME = re.compile(r"\b(DESKTOP|LAPTOP|WIN)-[A-Z0-9]{5,}\b", re.I)
+# One sample per kind the library detector must catch (review 1 #2). Synthetic values only.
+PRIVATE_SAMPLES = {
+    "drive path": "C:\\Games\\x",
+    "drive path, forward slash": "d:/games/x",
+    "UNC path": "\\\\nas\\share",
+    "/home/": "/home/someone",
+    "/Users/": "/Users/someone",
+    "backslash Users": "\\Users\\someone",
+    "/workspace": "/workspace/x",
+    "~/": "~/games",
+    "WTF account folder": "WTF\\Account\\X",
+    "waypoint.db": "waypoint.db",
+    "BLIZZARD_CLIENT": "BLIZZARD_CLIENT_ID",
+    "client_secret": "client_secret",
+    "token=": "token=abc",
+    "credential file": "config.wtf",
+    "GUID": "0123abcd-0123-4567-89ab-0123456789ab",
+    "character GUID": "Player-0000-0ABC1234",
+    "BattleTag-like": "Someone#12345",
+    "machine name": "DESKTOP-ABC1234",
+    "laptop name": "laptop-7k3m2qp",
+}
+CLEAN_SAMPLES = ("https://github.com/Questie/Questie", "https://www.curseforge.com/wow/addons/auctionator",
+                 "SavedVariables", "Account-wide settings", "Users of the guild", "win-rate", "Note: it is 1:2",
+                 "presence.ellesmereui", "addon-toc scan sha256:073541074b3a; found 14 of 14 folders")
 
 
 class NoPrivateData(TempCase):
     def hits(self, text):
         found = [p for p in PRIVATE if p in text]
-        found += [what for what, pat in (("GUID", GUID), ("account id", ACCOUNT_ID), ("hostname", HOSTNAME))
-                  if pat.search(text)]
-        found += ["guildmate name" for t in set(NAME_TOKEN.findall(text))
-                  if hashlib.sha256(t.lower().encode()).hexdigest() in GUILDMATE_SHA256]
-        return found + pc_identifier_findings(text)
+        return found + ac.private_findings(text) + pc_identifier_findings(text)
 
     def test_detector(self):
-        for text in ("C:\\Games", "/home/x", "a 0123abcd-0123-4567-89ab-0123456789ab b", "DESKTOP-ABC1234",
-                     "Player-0000-0ABC1234", "waypoint.db"):
-            self.assertTrue(self.hits(text), text)
+        for what, text in PRIVATE_SAMPLES.items():
+            with self.subTest(kind=what):
+                self.assertTrue(ac.private_findings(f"before {text} after"), text)
+                self.assertTrue(self.hits(text), text)
+        for text in CLEAN_SAMPLES:
+            with self.subTest(clean=text):
+                self.assertEqual(ac.private_findings(text), [])
         self.assertEqual(self.hits(read(GOLDEN_NONE).decode("utf-8")), [])
+
+    def test_library_detector_holds_the_test_suite_identifiers(self):
+        """The library carries the hashed guildmate names and PC identifiers the repo's own
+        privacy tests ban (the hashes only; the tests stay the source of truth)."""
+        self.assertLessEqual(set(GUILDMATE_SHA256), set(ac.GUILDMATE_SHA256))
+        from test_no_pc_identifiers_docs import BANNED_SHA256 as PC_SHA256
+        self.assertLessEqual(set(PC_SHA256), set(ac.PC_IDENTIFIER_SHA256))
+        self.assertEqual(NAME_TOKEN.pattern, "[A-Za-z0-9]+")
+
+    def test_real_catalogs_and_collection_are_clean(self):
+        for path in (SEED_CATALOG, CATALOG, COLLECTION):
+            with self.subTest(path=os.path.basename(path)):
+                with open(path, encoding="utf-8") as fh:
+                    doc = json.load(fh)
+                for f in doc.get("features", []):
+                    if f.get("owner"):  # what the writer reads
+                        for v in walk({k: f.get(k) for k in ("feature", "reason", "owner")}):
+                            if isinstance(v, str):
+                                self.assertEqual(ac.private_findings(v), [], f["feature"])
+                for row in doc.get("addons", []):
+                    for key in ("name", "url"):
+                        if isinstance(row.get(key), str):
+                            self.assertEqual(ac.private_findings(row[key]), [])
 
     def test_fixtures(self):
         for name in sorted(os.listdir(FIX)):
@@ -725,6 +854,235 @@ class NoPrivateData(TempCase):
         self.assertEqual(code, 0, err)
         self.assertNotIn(self.tmp, err)
         self.assertNotIn(os.path.basename(self.tmp), err)
+
+
+class PrivateCatalogValues(TempCase):
+    """Review 1 #2: every text that reaches the output goes through ac.private_findings; a catalog
+    value that looks private refuses (exit 2, nothing written), naming the feature key and the field
+    and never the value."""
+
+    def refused_catalog(self, cat, *says):
+        target = write_bytes(self.path("out.json"), b"old\n")
+        err = self.refused("--catalog", write_json(self.path("cat.json"), cat), "--out", target,
+                           says=("--catalog", "private data", "nothing written") + says)
+        self.assertEqual(read(target), b"old\n")
+        self.assertEqual(sorted(os.listdir(self.tmp)), ["cat.json", "out.json"])
+        return err
+
+    def test_reason(self):
+        for what, value in PRIVATE_SAMPLES.items():
+            with self.subTest(kind=what):
+                cat = owner_catalog([("A", "https://github.com/x/a", ["A"])])
+                cat["features"][0]["reason"] = f"Turn it on. Kept in {value} for now."
+                err = self.refused_catalog(cat, "feature 'f000'", "reason")
+                self.assertNotIn(value, err)
+
+    def test_reason_of_a_later_feature_of_the_same_owner(self):
+        cat = owner_catalog([("A", "https://github.com/x/a", ["A"]), ("A", "https://github.com/x/a", ["A"])])
+        cat["features"][1]["reason"] = "See /home/someone/notes."
+        err = self.refused_catalog(cat, "feature 'f001'", "reason")
+        self.assertNotIn("/home/someone", err)
+
+    def test_owner_name(self):
+        for what, value in PRIVATE_SAMPLES.items():
+            with self.subTest(kind=what):
+                cat = owner_catalog([(f"Addon {value}", "https://github.com/x/a", ["A"])])
+                err = self.refused_catalog(cat, "feature 'f000'", "owner.name")
+                self.assertNotIn(value, err)
+
+    def test_owner_folder(self):
+        for value in ("DESKTOP-ABC1234", "waypoint.db", "client_secret", "token=abc", "Player-0000-0ABC1234",
+                      "0123abcd-0123-4567-89ab-0123456789ab"):
+            with self.subTest(folder=value):
+                cat = owner_catalog([("A", "https://github.com/x/a", ["A", value])])
+                err = self.refused_catalog(cat, "feature 'f000'", "owner.folders[1]")
+                self.assertNotIn(value, err)
+
+    def test_feature_key(self):
+        cat = owner_catalog([("A", "https://github.com/x/a", ["A"])])
+        cat["features"][0]["feature"] = "desktop-abc1234"  # a valid key pattern that looks like a machine name
+        err = self.refused_catalog(cat, "features[0].feature")
+        self.assertNotIn("abc1234", err.lower())
+
+    def test_output_fields_are_checked_too(self):
+        owner = {"ref": {"name": "Fine", "url": "https://github.com/x/a", "folders": ["A"]},
+                 "features": ["f000"], "reason": "fine"}
+        for field, change in (("addon.name", {"name": "DESKTOP-ABC1234"}),
+                              ("addon.folders[0]", {"folders": ["DESKTOP-ABC1234"]})):
+            with self.subTest(field=field):
+                bad = {**owner, "ref": {**owner["ref"], **change}}
+                with self.assertRaises(ac.AddonChecksError) as ctx:
+                    ac.build_document([bad], generated_at=GEN)
+                msg = str(ctx.exception)
+                self.assertIn("f000", msg)
+                self.assertIn(field, msg)
+                self.assertNotIn("ABC1234", msg)
+        with self.assertRaises(ac.AddonChecksError) as ctx:
+            ac.build_document([{**owner, "reason": "kept in /Users/someone"}], generated_at=GEN)
+        self.assertIn("why", str(ctx.exception))
+        self.assertNotIn("someone", str(ctx.exception))
+        self.assertEqual(len(ac.build_document([owner], generated_at=GEN)["checks"]), 1)
+
+    def test_features_without_an_owner_are_not_read(self):
+        cat = owner_catalog([("A", "https://github.com/x/a", ["A"])])
+        cat["features"].append({"feature": "nobody", "owner": None, "reason": "see /home/someone"})
+        self.ok("--catalog", write_json(self.path("cat.json"), cat))
+
+
+MARK = "zqprivate"  # in every injected value; never in any stderr line
+PC_LIKE = (f"C:\\Users\\{MARK}\\WTF\\Account", f"/home/{MARK}/waypoint.db", f"\\\\{MARK}-host\\share",
+           f"DESKTOP-{MARK.upper()}1", f"~/{MARK}/BLIZZARD_CLIENT_SECRET")
+
+
+class NoValuesInMessages(TempCase):
+    """Review 1 #3: no refusal or stderr line holds an input value or input path: it names the
+    argument or input kind and the JSON field path; a value only by its type, length or the
+    expected shape."""
+
+    def clean(self, err):
+        self.assertTrue(err.startswith(REFUSED), err)
+        self.assertNotIn(MARK, err.lower(), err)
+        for value in PC_LIKE:
+            self.assertNotIn(value, err)
+        self.assertNotIn(self.tmp, err)
+        self.assertNotIn("Traceback", err)
+        return err
+
+    def bad(self, *argv, says=(), gen=True):
+        return self.clean(self.refused(*argv, says=says, gen=gen))
+
+    def docs(self):
+        with open(COLLECTION, encoding="utf-8") as fh:
+            coll = json.load(fh)
+        return coll, json.loads(read(self.scan(["OpenMap", "Questie"])))
+
+    def test_arguments(self):
+        for value in PC_LIKE:
+            with self.subTest(value=value):
+                self.bad("--generated-at", value, gen=False, says=("--generated-at", "expected ISO-8601 UTC"))
+                self.bad("--catalog", CATALOG, value, says=("positional",))
+                self.bad("--catalog", "-" + value, says=("--catalog", "looks like an option"))
+                self.bad("--" + value, "x", says=("unknown option",))
+                self.bad(f"--{MARK}={value}", says=("unknown option",))
+        self.bad("--generated-at", f"2026-12-03T23:40:00Z{MARK}", gen=False, says=("--generated-at",))
+
+    def test_input_paths(self):
+        missing = self.path(MARK, "x.json")
+        for flag in ("--catalog", "--collection", "--toc-scan"):
+            with self.subTest(flag=flag):
+                pre = () if flag == "--catalog" else ("--catalog", CATALOG)
+                self.bad(*pre, flag, missing, says=(flag, "cannot read"))
+                os.makedirs(self.path(MARK + "-dir"), exist_ok=True)
+                self.bad(*pre, flag, self.path(MARK + "-dir"), says=(flag, "directory"))
+                bad = write_bytes(self.path(MARK + ".json"), b"{nope")
+                self.bad(*pre, flag, bad, says=(flag, "not JSON"))
+                dup = write_bytes(self.path("dup.json"), f'{{"{MARK}": 1, "{MARK}": 2}}'.encode())
+                self.bad(*pre, flag, dup, says=(flag, "duplicate"))
+                for value in PC_LIKE:  # an object key that is a PC path
+                    data = json.dumps({value: 1}).encode()
+                    dup = write_bytes(self.path("dup2.json"), data[:-1] + b", " + data[1:])
+                    self.bad(*pre, flag, dup, says=(flag, "duplicate"))
+
+    def test_document_fields(self):
+        coll, scan = self.docs()
+        for value in PC_LIKE:
+            with self.subTest(value=value):
+                for key in ("format", "schema_version", "game"):
+                    self.bad("--catalog", CATALOG, "--collection", write_json(self.path("c.json"), {**coll, key: value}),
+                             says=("--collection: " + key, "found a"))
+                for key in ("format", "schema_version", "mode"):
+                    self.bad("--catalog", CATALOG, "--toc-scan", write_json(self.path("s.json"), {**scan, key: value}),
+                             says=("--toc-scan: " + key, "found a"))
+                self.bad("--catalog", CATALOG, "--collection",
+                         write_json(self.path("c.json"), {**coll, "addons": [value]}), says=("addons[0]",))
+
+    def test_scan_folder_names(self):
+        _, scan = self.docs()
+        for value in PC_LIKE:
+            with self.subTest(value=value):
+                if "/" in value or "\\" in value:  # a folder value that breaks the addon-toc schema
+                    doc = json.loads(json.dumps(scan))
+                    doc["addons"][0]["folder"] = value
+                    self.bad("--catalog", CATALOG, "--toc-scan", write_json(self.path("s.json"), doc),
+                             says=("--toc-scan", "addon-toc"))
+                doc = json.loads(json.dumps(scan))
+                doc["addons"][0][value] = 1  # an unexpected property named like a path
+                self.bad("--catalog", CATALOG, "--toc-scan", write_json(self.path("s.json"), doc),
+                         says=("--toc-scan", "addon-toc"))
+        doc = json.loads(json.dumps(scan))
+        doc["addons"][0]["folder"], doc["addons"][1]["folder"] = f"{MARK}Folder", f"{MARK.upper()}FOLDER"
+        doc["addons"].sort(key=lambda r: r["folder"])
+        self.bad("--catalog", CATALOG, "--toc-scan", write_json(self.path("s.json"), doc),
+                 says=("differ only by case", "addons[0].folder", "addons[1].folder"))
+
+    def test_catalog_fields(self):
+        base = owner_catalog([("A", "https://github.com/x/a", ["A"])])
+        f0 = base["features"][0]
+        for value in PC_LIKE:
+            with self.subTest(value=value):
+                cases = {
+                    "feature key": ([{**f0, "feature": value}], "features[0].feature"),
+                    "feature key, valid pattern": ([{**f0, "feature": f"desktop-{MARK}"}], "features[0].feature"),
+                    "duplicate key": ([{**f0, "feature": f"k-{MARK}"}, {**f0, "feature": f"k-{MARK}"}],
+                                      "features[1].feature"),
+                    "owner": ([{**f0, "owner": value}], "owner"),
+                    "owner name": ([{**f0, "owner": {**f0["owner"], "name": value}}], "owner.name"),
+                    "owner url": ([{**f0, "owner": {**f0["owner"], "url": value}}], "owner.url"),
+                    "external url": ([{**f0, "owner": {**f0["owner"], "url": value, "external": True}}], "owner.url"),
+                    "owner external": ([{**f0, "owner": {**f0["owner"], "external": value}}], "owner.external"),
+                    "owner folder": ([{**f0, "owner": {**f0["owner"], "folders": [value]}}], "owner.folders[0]"),
+                    "reason": ([{**f0, "reason": value}], "reason"),
+                    "reason type": ([{**f0, "reason": [value]}], "reason"),
+                    "same owner, other name": ([f0, {**f0, "feature": "f001",
+                                                     "owner": {**f0["owner"], "name": f"A {value}"}}], "f001"),
+                }
+                for what, (feats, field) in cases.items():
+                    with self.subTest(case=what):
+                        self.bad("--catalog", write_json(self.path("cat.json"), {"features": feats}),
+                                 says=("--catalog", field))
+        cat = owner_catalog([(f"{MARK} a", "https://github.com/x/a", ["A"]), (f"{MARK}-a", "https://github.com/x/b", ["B"])])
+        self.bad("--catalog", write_json(self.path("cat.json"), cat), says=("same check id",))
+
+    def test_out_path(self):
+        os.mkdir(self.path(MARK + "-dir"))
+        self.bad("--catalog", CATALOG, "--out", self.path(MARK + "-dir"), says=("--out", "directory"))
+        self.bad("--catalog", CATALOG, "--out", self.path(MARK, "out.json"), says=("--out",))
+        cat = shutil.copy(CATALOG, self.path(MARK + ".json"))
+        self.bad("--catalog", cat, "--out", cat, says=("--out", "input"))
+        target = self.path(MARK + "-out.json")
+        with mock.patch.object(ac.os, "replace", side_effect=OSError(errno.EIO, f"I/O error on {target}", target)):
+            self.bad("--catalog", CATALOG, "--out", target, says=("--out", "write failed"))
+        with mock.patch.object(ac, "make_temp_file", side_effect=PermissionError(errno.EACCES, target, target)):
+            self.bad("--catalog", CATALOG, "--out", target, says=("--out", "temporary file"))
+        with mock.patch.object(ac, "make_temp_file", side_effect=ValueError(target)):
+            self.bad("--catalog", CATALOG, "--out", target, says=("--out", "temporary file"))
+        with mock.patch.object(ac.os, "fsync", side_effect=OSError(f"no errno, {target}")):
+            self.bad("--catalog", CATALOG, "--out", target, says=("--out", "write failed"))
+        self.assertEqual(sorted(os.listdir(self.tmp)), [MARK + "-dir", MARK + ".json"])
+
+    def test_validator_and_internal_messages(self):
+        for value in PC_LIKE:
+            with self.subTest(value=value):
+                msg = f"checks[0].addon.name: {value!r} is not allowed"
+                with mock.patch.object(ae, "validate_document", return_value=[msg]):
+                    self.bad("--catalog", CATALOG, says=("checks[0].addon.name",))
+                with mock.patch.object(ae, "validate_with_jsonschema", return_value=[f"checks/0/addon/name: {value!r}"]):
+                    self.bad("--catalog", CATALOG, says=("checks/0/addon/name",))
+                with mock.patch.object(ae, "validate_with_jsonschema", return_value=[f"{value}/x: {value!r}"]):
+                    self.bad("--catalog", CATALOG, says=("output failed its schema",))
+                with mock.patch.object(ac, "build_document", side_effect=RuntimeError(value)):
+                    self.bad("--catalog", CATALOG, says=("internal error", "RuntimeError"))
+                with mock.patch.object(ac, "build_document", side_effect=OSError(errno.EIO, value, value)):
+                    self.bad("--catalog", CATALOG, says=("internal error",))
+
+    def test_sources_never_format_an_input_value(self):
+        """Every refusal message is built from constants, option names, JSON paths, counts and
+        types: no f-string in the module interpolates a raw input value through repr/str."""
+        with open(ac.__file__, encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertNotIn("_shown(", src)
+        self.assertNotIn("tr.why(", src)
+        self.assertNotIn("str(exc)", src)
 
 
 if __name__ == "__main__":
