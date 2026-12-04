@@ -483,7 +483,7 @@ class StatusRules(TempCase):
         cat["features"][1]["owner"]["url"] = "https://github.com/x/same"
         doc, _ = self.ok("--catalog", write_json(self.path("cat.json"), cat))
         self.assertEqual([c["id"] for c in doc["checks"]], ["presence.same"])
-        self.assertIn("f000, f001", doc["checks"][0]["why"])
+        self.assertEqual(doc["checks"][0]["why"], "Owner of the f000 and f001 features in the catalog.")
 
     def test_owner_null_is_skipped(self):
         cat = owner_catalog([("A", "https://github.com/x/a", ["A"])])
@@ -765,6 +765,185 @@ class OutFile(TempCase):
         self.assertEqual((ac.TEMP_NAME_ATTEMPTS, ac.TEMP_OPEN_FLAGS), (cd.TEMP_NAME_ATTEMPTS, cd.TEMP_OPEN_FLAGS))
 
 
+# Review 2 #1: never write in a WoW folder. Path parts that make a folder a WoW folder (any case).
+WOW_PARTS = ("AddOns", "Interface", "WTF", "SavedVariables", "World of Warcraft", "_forever_", "_retail_",
+             "_classic_", "_classic_era_", "_ptr_", "_beta_", "_classic_ptr_", "_xptr_", "_anniversary_")
+NOT_WOW_PARTS = ("AddOns-backup", "Interfaces", "WTF2", "my_forever_", "_forever", "forever_", "__", "_",
+                 "World of Warcraft notes", "wow", "Saved Variables", "addon-checks")
+
+
+def case_variants(name):
+    return sorted({name, name.lower(), name.upper(), name.swapcase()})
+
+
+class WowFolderOut(TempCase):
+    """--out inside a WoW folder refuses (exit 2): nothing written, no temp file, the temp-file
+    helper never called, the message names --out and the rule, never the path. Reads from WoW
+    folders stay allowed."""
+
+    def argv(self, target):
+        return ("--catalog", CATALOG, "--collection", COLLECTION, "--out", target)
+
+    def tree(self):
+        out = []
+        for root, dirs, files in os.walk(self.tmp):
+            out += [os.path.relpath(os.path.join(root, n), self.tmp) for n in dirs + files]
+        return sorted(out)
+
+    def refused_out(self, target):
+        before = self.tree()
+        with mock.patch.object(ac, "make_temp_file", wraps=ac.make_temp_file) as temp, \
+                mock.patch.object(ac.os, "replace", wraps=ac.os.replace) as replace:
+            err = self.refused(*self.argv(target), says=("--out", "WoW folder", "nothing written"))
+        temp.assert_not_called()
+        replace.assert_not_called()
+        self.assertEqual(self.tree(), before, "no file or temp file created")
+        self.assertNotIn(MARK, err.lower())
+        self.assertNotIn(os.path.basename(self.tmp), err)
+        return err
+
+    def wow_dir(self, *parts):
+        path = self.path(MARK + "-games", *parts)
+        os.makedirs(path)
+        return path
+
+    def test_each_part_in_any_case(self):
+        for part in WOW_PARTS:
+            for name in case_variants(part):
+                with self.subTest(part=name):
+                    directory = self.wow_dir(name, "sub")
+                    self.refused_out(os.path.join(directory, "addon-checks.json"))  # an ancestor
+                    self.refused_out(os.path.join(os.path.dirname(directory), "addon-checks.json"))  # the parent
+                    shutil.rmtree(self.path(MARK + "-games"))
+
+    def test_a_real_wow_layout(self):
+        for parts in (("World of Warcraft", "_forever_", "Interface", "AddOns", "Wayscribe"),
+                      ("Program Files (x86)", "World of Warcraft", "_retail_", "WTF", "Account", "X", "SavedVariables"),
+                      ("WoW", "_classic_era_", "Logs")):
+            with self.subTest(parts=parts):
+                self.refused_out(os.path.join(self.wow_dir(*parts), "addon-checks.json"))
+                shutil.rmtree(self.path(MARK + "-games"))
+
+    def test_existing_target_in_a_wow_folder_is_not_touched(self):
+        directory = self.wow_dir("_forever_", "WTF")
+        for data in (b"old\n", read(GOLDEN_COLLECTION)):  # also when the bytes would be unchanged
+            with self.subTest(same=data != b"old\n"):
+                target = write_bytes(os.path.join(directory, "addon-checks.json"), data)
+                os.utime(target, ns=(FIXED_MTIME * 10 ** 9,) * 2)
+                before = os.stat(target)
+                self.refused_out(target)
+                after = os.stat(target)
+                self.assertEqual((after.st_ino, after.st_mtime_ns), (before.st_ino, before.st_mtime_ns))
+                self.assertEqual(read(target), data)
+
+    def test_both_separators(self):
+        """A backslash is a separator in the rule on every OS (on Linux it would be part of one
+        file name: refusing it there too keeps the rule the same on both)."""
+        os.mkdir(self.path(MARK))
+        for rel in ("AddOns\\addon-checks.json", "x\\_retail_\\addon-checks.json", "WTF/../WTF\\out.json"):
+            with self.subTest(rel=rel):
+                self.refused_out(os.path.join(self.path(MARK), rel))
+        self.refused_out(self.path(MARK) + "\\Interface\\AddOns\\out.json")
+
+    def test_windows_spellings_of_a_part(self):
+        """Windows drops trailing dots and spaces from a path part and reads 'name::$INDEX_ALLOCATION'
+        as the folder itself; the rule matches those spellings on every OS."""
+        os.mkdir(self.path(MARK))
+        for part in ("AddOns.", "AddOns ", "WTF. .", "Interface::$INDEX_ALLOCATION", "_retail_:stream"):
+            with self.subTest(part=part):
+                self.refused_out(os.path.join(self.path(MARK), part, "out.json"))
+
+    @needs_symlinks
+    def test_symlink_into_a_wow_folder(self):
+        real = self.wow_dir("World of Warcraft", "_forever_", "Interface", "AddOns")
+        for name, target in (("plain", real), ("deeper", os.path.dirname(os.path.dirname(real)))):
+            with self.subTest(link=name):
+                link = self.path(name)
+                os.symlink(target, link, target_is_directory=True)
+                self.refused_out(os.path.join(link, "addon-checks.json"))
+                if name == "deeper":
+                    os.mkdir(self.path("deeper", "plain-sub"))
+                    self.refused_out(os.path.join(link, "plain-sub", "addon-checks.json"))
+        os.mkdir(self.path("outside"))
+        chain = self.path("outside", "hop")
+        os.symlink(self.path("plain"), chain, target_is_directory=True)  # a link to a link
+        self.refused_out(os.path.join(chain, "addon-checks.json"))
+
+    def test_a_wow_install_root_by_its_markers(self):
+        """A renamed install folder (e.g. D:\\Games\\WoW) is still a WoW folder: a folder holding
+        Blizzard's .build.info or a game-flavor folder, and everything below it, refuses."""
+        for marker, is_dir in ((".build.info", False), (".product.db", False), ("_forever_", True),
+                               ("_retail_", True), ("Wow.exe", False), ("WowClassic.exe", False)):
+            with self.subTest(marker=marker):
+                root = self.wow_dir("Games-root")
+                if is_dir:
+                    os.mkdir(os.path.join(root, marker))
+                else:
+                    write_bytes(os.path.join(root, marker), b"synthetic marker\n")
+                os.mkdir(os.path.join(root, "notes"))
+                self.refused_out(os.path.join(root, "addon-checks.json"))
+                self.refused_out(os.path.join(root, "notes", "addon-checks.json"))
+                shutil.rmtree(self.path(MARK + "-games"))
+
+    def test_similar_names_are_not_wow_folders(self):
+        for part in NOT_WOW_PARTS:
+            with self.subTest(part=part):
+                directory = self.path(part)
+                os.makedirs(directory, exist_ok=True)
+                target = os.path.join(directory, "addon-checks.json")
+                code, out, err = run("--generated-at", GEN, *self.argv(target))
+                self.assertEqual((code, out), (0, ""), err)
+                self.assertEqual(read(target), read(GOLDEN_COLLECTION))
+                os.remove(target)
+        os.mkdir(self.path("AddOns"))  # '..' out of a WoW-named folder: the resolved path is outside it
+        code, _, err = run("--generated-at", GEN, *self.argv(self.path("AddOns", "..", "resolved.json")))
+        self.assertEqual(code, 0, err)
+        self.assertTrue(os.path.isfile(self.path("resolved.json")))
+
+    def test_reads_from_wow_folders_stay_allowed(self):
+        addons = self.wow_dir("World of Warcraft", "_forever_", "Interface", "AddOns")
+        wtf = self.wow_dir("World of Warcraft", "_forever_", "WTF")
+        scan = write_bytes(os.path.join(addons, "scan.json"), scan_bytes(self.tmp, real_folders()))
+        coll = shutil.copy(COLLECTION, os.path.join(wtf, "collection.json"))
+        cat = shutil.copy(CATALOG, os.path.join(wtf, "catalog.json"))
+        listing = self.tree()
+        target = self.path("addon-checks.json")
+        code, out, err = run("--generated-at", GEN, "--catalog", cat, "--toc-scan", scan, "--collection", coll,
+                             "--out", target)
+        self.assertEqual((code, out), (0, ""), err)
+        self.assertEqual(self.tree(), sorted(listing + ["addon-checks.json"]), "only --out was written")
+        _, out = self.ok("--catalog", cat, "--collection", coll)  # stdout: nothing written anywhere
+        self.assertEqual(out.encode("ascii"), read(GOLDEN_COLLECTION))
+
+    def test_checked_again_just_before_the_replace(self):
+        """The parent could be swapped for a link into a WoW folder after the first check: the rule
+        runs again on the resolved parent right before os.replace; the temp file is removed."""
+        target = self.path("addon-checks.json")
+        with mock.patch.object(ac, "in_wow_folder", side_effect=[False, True]) as rule, \
+                mock.patch.object(ac.os, "replace") as replace:
+            self.refused(*self.argv(target), says=("--out", "WoW folder", "nothing written"))
+        self.assertEqual(rule.call_count, 2)
+        replace.assert_not_called()
+        self.assertEqual(os.listdir(self.tmp), [])
+
+    def test_unresolvable_parent_refuses(self):
+        with mock.patch.object(ac.os.path, "realpath", side_effect=OSError(errno.EINVAL, self.tmp)), \
+                mock.patch.object(ac, "make_temp_file") as temp:
+            err = self.refused(*self.argv(self.path("addon-checks.json")), says=("--out", "nothing written"))
+        temp.assert_not_called()
+        self.assertEqual(os.listdir(self.tmp), [])
+        self.assertNotIn(self.tmp, err)
+
+    def test_rule_function(self):
+        for path in ("C:\\Games\\World of Warcraft\\_forever_\\out.json", "/mnt/c/wow/_RETAIL_/x.json",
+                     "\\\\nas\\share\\wtf\\x.json", "D:/Battle.net/World Of Warcraft/x.json"):
+            with self.subTest(path=path):
+                self.assertTrue(ac.wow_path_parts(path), path)
+        for path in ("C:\\Games\\out.json", "/home/x/addon-checks.json", "D:/Battle.net/x.json"):
+            with self.subTest(clean=path):
+                self.assertFalse(ac.wow_path_parts(path), path)
+
+
 # ------------------------------------------------------------------ private data
 
 # Plain substrings the fixed fixtures and outputs must not hold either. Broader than the library
@@ -786,6 +965,25 @@ PRIVATE_SAMPLES = {
     "BLIZZARD_CLIENT": "BLIZZARD_CLIENT_ID",
     "client_secret": "client_secret",
     "token=": "token=abc",
+    # review 2 #2: key/value secret shapes, ':' or '=', any case, quoted keys, suffixed keys
+    "password colon": "password: hunter2",
+    "password equals, upper": "PASSWORD=hunter2",
+    "db_password": "db_password = hunter2",
+    "camelCase password": "userPassword:hunter2",
+    "passwd": "passwd: hunter2",
+    "pwd": "pwd=hunter2",
+    "secret colon": "Secret: hunter2",
+    "secret_key": "secret_key=hunter2",
+    "api key, hyphen": "api-key: hunter2",
+    "apikey": "APIKEY=hunter2",
+    "bearer colon": "bearer: hunter2",
+    "bearer token": "Bearer abcdef0123456789",
+    "authorization header": "Authorization: Basic aHVudGVyMg",
+    "private key colon": "private key: hunter2",
+    "private_key equals": "private_key=hunter2",
+    "private key block": "-----BEGIN RSA PRIVATE KEY-----",
+    "token colon": "token: hunter2",
+    "access token, JSON": '"access_token": "hunter2"',
     "credential file": "config.wtf",
     "GUID": "0123abcd-0123-4567-89ab-0123456789ab",
     "character GUID": "Player-0000-0ABC1234",
@@ -795,7 +993,9 @@ PRIVATE_SAMPLES = {
 }
 CLEAN_SAMPLES = ("https://github.com/Questie/Questie", "https://www.curseforge.com/wow/addons/auctionator",
                  "SavedVariables", "Account-wide settings", "Users of the guild", "win-rate", "Note: it is 1:2",
-                 "presence.ellesmereui", "addon-toc scan sha256:073541074b3a; found 14 of 14 folders")
+                 "presence.ellesmereui", "addon-toc scan sha256:073541074b3a; found 14 of 14 folders",
+                 "Owner of the auction_house feature in the catalog.", "Keep the private key of your choice off",
+                 "a secret stash of herbs", "Token of Esteem drops here")
 
 
 class NoPrivateData(TempCase):
@@ -828,7 +1028,7 @@ class NoPrivateData(TempCase):
                     doc = json.load(fh)
                 for f in doc.get("features", []):
                     if f.get("owner"):  # what the writer reads
-                        for v in walk({k: f.get(k) for k in ("feature", "reason", "owner")}):
+                        for v in walk({k: f.get(k) for k in ("feature", "name", "reason", "owner")}):
                             if isinstance(v, str):
                                 self.assertEqual(ac.private_findings(v), [], f["feature"])
                 for row in doc.get("addons", []):
@@ -917,16 +1117,108 @@ class PrivateCatalogValues(TempCase):
                 self.assertIn("f000", msg)
                 self.assertIn(field, msg)
                 self.assertNotIn("ABC1234", msg)
-        with self.assertRaises(ac.AddonChecksError) as ctx:
-            ac.build_document([{**owner, "reason": "kept in /Users/someone"}], generated_at=GEN)
+        with self.assertRaises(ac.AddonChecksError) as ctx:  # why is built from the keys: a private key shows there too
+            ac.build_document([{**owner, "features": ["desktop-abc12345"]}], generated_at=GEN)
         self.assertIn("why", str(ctx.exception))
-        self.assertNotIn("someone", str(ctx.exception))
+        self.assertIn("feature", str(ctx.exception))
+        self.assertNotIn("abc12345", str(ctx.exception).lower())
+        # review 2 #2: a reason never reaches the output, so an owner dict's reason cannot leak
+        doc = ac.build_document([{**owner, "reason": "kept in /Users/someone; password: hunter2"}], generated_at=GEN)
+        self.assertEqual(doc["checks"][0]["why"], "Owner of the f000 feature in the catalog.")
         self.assertEqual(len(ac.build_document([owner], generated_at=GEN)["checks"]), 1)
 
     def test_features_without_an_owner_are_not_read(self):
         cat = owner_catalog([("A", "https://github.com/x/a", ["A"])])
         cat["features"].append({"feature": "nobody", "owner": None, "reason": "see /home/someone"})
         self.ok("--catalog", write_json(self.path("cat.json"), cat))
+
+
+SECRET = "hunter2"
+SECRET_FORMS = ("password: hunter2", "PASSWORD=hunter2", "passwd: hunter2", "pwd=hunter2", "secret: hunter2",
+                "api_key=hunter2", "Authorization: Bearer hunter2", "bearer: hunter2", "private key: hunter2",
+                "token: hunter2", '"access_token": "hunter2"')
+
+
+class SecretCatalogValues(TempCase):
+    """Review 2 #2: secret key/value shapes in every catalog text field the writer reads (feature
+    key, feature name, reason, owner name, url, folders) refuse, naming the field and never the
+    value; and `why` is a fixed template over validated feature keys, never catalog free text."""
+
+    def refused_catalog(self, feats, field, private=True):
+        target = write_bytes(self.path("out.json"), b"old\n")
+        says = ("--catalog", field, "nothing written") + (("private data",) if private else ())
+        with mock.patch.object(ac, "make_temp_file") as temp:
+            err = self.refused("--catalog", write_json(self.path("cat.json"), {"features": feats}), "--out", target,
+                               says=says)
+        temp.assert_not_called()
+        self.assertNotIn(SECRET, err)
+        self.assertEqual(read(target), b"old\n")
+        self.assertEqual(sorted(os.listdir(self.tmp)), ["cat.json", "out.json"])
+        return err
+
+    def test_each_field(self):
+        f0 = owner_catalog([("A", "https://github.com/x/a", ["A"])])["features"][0]
+        for value in SECRET_FORMS:
+            with self.subTest(value=value):
+                cases = {
+                    "reason": ({**f0, "reason": f"Use it. {value}"}, "reason", True),
+                    "feature name": ({**f0, "name": f"Feature {value}"}, "name", True),
+                    "owner name": ({**f0, "owner": {**f0["owner"], "name": f"A {value}"}}, "owner.name", True),
+                    "owner url": ({**f0, "owner": {**f0["owner"], "url": f"https://github.com/x/a?{value}"}},
+                                  "owner.url", False),
+                    "owner folder": ({**f0, "owner": {**f0["owner"], "folders": ["A", value.replace('"', "")]}},
+                                     "owner.folders[1]", True),
+                    "feature key": ({**f0, "feature": value}, "features[0].feature", False),
+                }
+                for what, (feat, field, private) in cases.items():
+                    with self.subTest(field=what):
+                        self.refused_catalog([feat], field, private)
+
+    def test_feature_key_with_a_secret_name(self):
+        f0 = owner_catalog([("A", "https://github.com/x/a", ["A"])])["features"][0]
+        for key in ("api_key", "client_secret", "my-api-key"):
+            with self.subTest(key=key):
+                err = self.refused_catalog([{**f0, "feature": key}], "features[0].feature")
+                self.assertNotIn(key, err)
+
+    def test_why_is_a_template_of_the_feature_keys(self):
+        marker = "Zqreason stays in the catalog"  # clean text: it would pass the detector, but is never copied
+        feats = owner_catalog([("A", "https://github.com/x/a", ["A"])] * 7 + [("B", "https://github.com/x/b", ["B"])])
+        for i, feat in enumerate(feats["features"]):
+            feat["reason"] = f"{marker} {i}."
+        doc, out = self.ok("--catalog", write_json(self.path("cat.json"), feats))
+        self.assertNotIn("Zqreason", out)
+        whys = {c["id"]: c["why"] for c in doc["checks"]}
+        self.assertEqual(whys["presence.b"], "Owner of the f007 feature in the catalog.")
+        self.assertEqual(whys["presence.a"], "Owner of the f000, f001, f002, f003 and 3 more features in the catalog.")
+        two = owner_catalog([("A", "https://github.com/x/a", ["A"])] * 5)
+        doc, _ = self.ok("--catalog", write_json(self.path("cat.json"), two))
+        self.assertEqual(doc["checks"][0]["why"], "Owner of the f000, f001, f002, f003 and f004 features in the catalog.")
+
+    def test_why_fits_the_schema_with_the_longest_keys(self):
+        keys = [f"{i}{'k' * 79}" for i in range(9)]
+        owner = {"ref": {"name": "A", "url": "https://github.com/x/a", "folders": ["A"]}, "features": keys}
+        doc = ac.build_document([owner], generated_at=GEN)
+        why = doc["checks"][0]["why"]
+        self.assertLessEqual(len(why), 500)
+        self.assertTrue(why.endswith(" and 5 more features in the catalog."), why)
+        self.assertFalse(why.endswith("..."), "never clipped mid-key")
+        ac.render(doc)
+
+    def test_goldens_carry_no_catalog_reason(self):
+        with open(CATALOG, encoding="utf-8") as fh:
+            reasons = [f["reason"] for f in json.load(fh)["features"] if f.get("owner") and f.get("reason")]
+        for golden in (GOLDEN_SCAN, GOLDEN_COLLECTION, GOLDEN_NONE):
+            with self.subTest(golden=os.path.basename(golden)):
+                doc = json.loads(read(golden))
+                for check in doc["checks"]:
+                    keys = check["why"].removeprefix("Owner of the ").split(" feature")[0]
+                    self.assertIn(check["feature"], keys)
+                    self.assertRegex(check["why"], r"^Owner of the [a-z0-9_, -]+(?: and [a-z0-9_-]+)? features? "
+                                                   r"in the catalog\.$")
+                text = read(golden).decode("utf-8")
+                for reason in reasons:
+                    self.assertNotIn(" ".join(reason.split())[:40], text)
 
 
 MARK = "zqprivate"  # in every injected value; never in any stderr line
