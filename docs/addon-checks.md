@@ -2,7 +2,7 @@
 
 `waypoint/addon_checks.py` (CLI `scripts/addon_checks.py`) writes one `addon-checks` v1 document (`contract/v1/addon-checks.schema.json`, vendored by the App) with one `presence` check per distinct owner addon in the feature catalog. It answers one question per owner: are the folders the catalog names actually installed? Evidence is what you hand it: an `addon-toc` scan (C7, `docs/toc-reader.md`) and/or an Addonwell collection export. Without evidence the answer is `unknown`, never 0 and never false (KITGUIDE §3 rule 10).
 
-Stdlib only, Python 3.11 or newer, Windows and Linux. Box-side: not in the PC bundle. Nothing is ever written to a WoW folder (`--out` there refuses: see [Never in a WoW folder](#never-in-a-wow-folder)); inputs may be read from anywhere, a WoW folder included; the scan is read from a file the C7 reader produced.
+Stdlib only, Python 3.11 or newer, Windows and Linux. Box-side: not in the PC bundle. Nothing is ever written to a WoW folder (`--out` there refuses: see [Never in a WoW folder](#never-in-a-wow-folder)); inputs are read where they sit, never changed. On the PC they come only from the folders the coach MODULE §3 allowlist names (the WoW `_forever_` folder, Forever-Addon-Steward and the Kitguide app-data folder); the writer itself refuses credential/config file names but does not enforce that folder list. The scan is read from a file the C7 reader produced.
 
 ## Usage
 
@@ -53,29 +53,38 @@ Checks are sorted by `id`. Output is `json.dumps(doc, indent=2, sort_keys=True, 
 | Evidence | Owner | `status` | `observed` |
 |---|---|---|---|
 | scan | every owner folder is listed in the scan | `pass` | `installed: N of N folders` (`(K by case-insensitive name)` when some matched only that way) |
-| scan | any owner folder is absent | `fail` | `missing M of N folders: A, B, C and K more` |
+| scan | any owner folder is absent | `fail` | `missing M of N folders: A, B, C and K more`: whole catalog folder names in catalog order, at most 3 and as many as fit 200 characters (the first always fits: 26 + 80 + 12), then `and K more` |
 | collection, no scan | the owner's own publisher url is listed (normalized) | `pass` | `in Addonwell collection` |
 | collection, no scan | not listed, listed by name only (another url or none), or external without a url | `unknown` | `unknown` |
 | neither | any | `unknown` | `unknown` |
 
-- **A scan decides.** A folder present in the scan with any record status counts as installed: `no_toc`, `no_selected_toc` and `toc_too_large` mean the folder exists but its TOC was not read. They are not hidden: the evidence lists them (`without a readable TOC: Spoken (no_toc)`).
-- **Folder names** are compared exactly first, then casefolded (Windows folder names are case-insensitive), and a case-only match is reported (`case-insensitive: openmap for OpenMap`). The C7 reader refuses two folders that differ only by case, and so does this writer for a scan document that has them.
+- **A scan decides.** A folder present in the scan with any record status counts as installed: `no_toc`, `no_selected_toc` and `toc_too_large` mean the folder exists but its TOC was not read. They are not hidden: the evidence counts them by status (`without a readable TOC: 1 no_toc`).
+- **Folder names** are compared exactly first, then casefolded (Windows folder names are case-insensitive), and case-only matches are counted (`matched by case only: 1`; the scan's own spelling is never output). The C7 reader refuses two folders that differ only by case, and so does this writer for a scan document that has them.
 - **Only the publisher url counts in a collection.** A row with the owner's name but another url (or no url) may be a different project of the same name (a second "Questie"), so a name-only match is `unknown` and the evidence says `name matched but the publisher url did not`. An external owner without a url (Wayfarer) has nothing the collection can match: always `unknown` from the collection alone.
 - **The collection never fails a check.** It lists only Addonwell-managed addons, not every installed folder, so "not listed" is `unknown`. When a scan and a collection are both given, the scan decides and the evidence adds whether the collection lists the owner.
 - `fail` happens only when a scan was supplied and a folder is absent from it.
 
 ## Evidence
 
-At most 300 characters, parts joined by `; `. It names the source kind and the first 12 hex digits of the sha256 of the input file's bytes, never a path or file name:
+Built only from fixed phrases, counts, TOC status codes and the first 12 hex digits of the sha256 of each input file's bytes: never a path, a file name, a folder name or any other input text. The digest names the document that holds the per-folder detail (which folders, how they are spelled on disk). Parts are joined by `; `, zero-count parts are left out and the order is fixed:
 
-- `addon-toc scan sha256:073541074b3a; found 14 of 14 folders[; case-insensitive: ...][; without a readable TOC: ...][; addonwell-collection sha256:...: listed by url]`
-- `addonwell-collection sha256:1756034f875c; listed by url; no addon-toc scan supplied`
-- `addonwell-collection sha256:...; not listed (it lists only Addonwell-managed addons, not every installed folder); no addon-toc scan supplied`
-- `addonwell-collection sha256:...; name matched but the publisher url did not; no addon-toc scan supplied`
-- `addonwell-collection sha256:...; name matched; external addon with no publisher url, so the collection cannot establish presence; no addon-toc scan supplied`
-- `no evidence: no addon-toc scan or Addonwell collection supplied`
+```
+scan:        addon-toc scan sha256:<12hex>; found F of N folders
+             [; matched by case only: K]
+             [; without a readable TOC: A no_toc, B no_selected_toc, C toc_too_large]
+             [; addonwell-collection sha256:<12hex>: <code>]
+collection:  addonwell-collection sha256:<12hex>; <code>; no addon-toc scan supplied
+neither:     no evidence: no addon-toc scan or Addonwell collection supplied
+<code>:      listed by url
+           | name matched but the publisher url did not
+           | name matched, external addon with no publisher url
+           | not listed (external addon, not managed by Addonwell)
+           | not listed (it lists only Addonwell-managed addons, not every installed folder)
+```
 
-The age of the evidence is the age of the input files (the scan's TOC `mtime_utc`, the collection's export time); `generated_at` is when the checks were computed.
+Nothing is ever shortened. The longest possible evidence (32 folders of 80 characters, the schema's maxima, all matched by case only, all three unreadable statuses, the longest code) is 280 characters, under the schema's 300; the longest `observed` is 200, at its limit. A test computes both from the module and the schema. A field that would still be too long (a changed phrase) fails validation: exit 2, nothing written.
+
+`generated_at` is when the checks were computed (the operator's "now"), not the age of the evidence, and neither input records when it was observed: a TOC record's `mtime_utc` is that TOC file's own age, not the scan's, and the collection export has no time field. Evidence age is a later slice (C8b).
 
 ## Inputs (refused with exit 2)
 
@@ -84,13 +93,13 @@ Each input is read once, after an `lstat`, with `O_NOFOLLOW` where it exists; th
 - a symlink or Windows reparse point, a directory or special file, a missing or unreadable file, a credential/config file name (`lua_sv.FORBIDDEN_NAMES`, never opened);
 - larger than 1 MiB (catalog, collection) or 8 MiB (scan);
 - not strict UTF-8 (one leading BOM is allowed), not JSON, not a JSON object, a duplicate key, `NaN`/`Infinity`;
-- the wrong `format`, `schema_version` (the type counts: `"1"` is not `1`), `mode` or `game`, naming expected and found: the scan must be `addon-toc` v1, `mode: scan`, and valid against `contract/v1/addon-toc.schema.json`; the collection must be `addonwell-collection` v1, `game: wow-forever`, with `addons` an array of objects whose `url`/`name` are strings;
+- the wrong `format`, `schema_version` (the type counts: `"1"` is not `1`), `mode` or `game`, naming the expected value (a found `schema_version` is named when it is an integer from 0 to 9999, `expected 1, found 2`; any other found value only by its type and length): the scan must be `addon-toc` v1, `mode: scan`, and valid against `contract/v1/addon-toc.schema.json`; the collection must be `addonwell-collection` v1, `game: wow-forever`, with `addons` an array of objects whose `url`/`name` are strings;
 - a catalog without a `features` array, a bad or repeated feature key, an owner that is not an object or null, owner fields of the wrong JSON type (`external`, when present, must be `true` or `false`: the string `"false"` refuses; `name` and `url` strings; `folders` an array of non-empty strings), an owner that fails the addon-reference rules (allowlisted https url unless external, name, folders), an owner with no folders, folders repeated or differing only by case, a folder name that is not a bare name (`/`, `\`, `..`, control characters; `toc_reader.name_problem`), or two features naming the same owner with different details;
 - a catalog text the writer reads for an owned feature (feature key, feature `name`, `reason`, owner name, url, folders) that looks like private data (below). The feature `name` and `reason` are only checked, never copied to the output.
 
 Every problem in the catalog is listed in one refusal.
 
-**No input value or path is ever printed.** A refusal names the option or input kind (`--catalog`, `--toc-scan`, `--collection`, `--out`, `--generated-at`, `argument 3`), the JSON field path (`features[4].owner.external`, `addons[2].folder`) and, for a catalog feature, its key when that is a valid, clean feature key. A found value is described only by its type and length (`found a different string (length 20)`), the expected value or shape is named. Validator messages are reduced to the field path, keeping only value-free shapes (`missing required 'mode'`, `longer than 500`). OS errors show the C library text for their errno, never the exception's own text (which can hold a path); an internal error shows only the exception type.
+**No input value or path is ever printed.** A refusal names the option or input kind (`--catalog`, `--toc-scan`, `--collection`, `--out`, `--generated-at`, `argument 3`), the JSON field path (`features[4].owner.external`, `addons[2].folder`) and, for a catalog feature, its key when that is a valid, clean feature key. A found value is described only by its type and length (`found a different string (length 20)`), except a `schema_version` that is an integer from 0 to 9999 (`found 2`); the expected value or shape is named. Validator messages are reduced to the field path, keeping only value-free shapes (`missing required 'mode'`, `longer than 500`). OS errors show the C library text for their errno, never the exception's own text (which can hold a path); an internal error shows only the exception type.
 
 ## Private data
 

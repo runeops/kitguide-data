@@ -588,8 +588,9 @@ class EvidenceGrammar(TempCase):
     def test_module_has_no_clipping(self):
         with open(ac.__file__, encoding="utf-8") as fh:
             src = fh.read()
-        for text in ("clip(", "...", "_names("):
+        for text in ("clip(", "..."):
             self.assertNotIn(text, src)
+        self.assertNotRegex(src, r"\b_names\(")  # the old name lister (not _property_names, _schema_names)
         self.assertFalse(hasattr(ac, "clip") or hasattr(ac, "_names"))
 
     def test_module_limits_are_the_contract(self):

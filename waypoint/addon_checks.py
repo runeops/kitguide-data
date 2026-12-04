@@ -9,11 +9,12 @@ name). Status rules: with a scan, every owner folder listed in it (any record st
 any folder absent is ``fail``; without a scan, an owner whose publisher url is listed in the
 collection is ``pass`` and any other is ``unknown`` (the collection lists only Addonwell-managed
 addons; a row with the same name but another url proves nothing); with neither, ``unknown``.
-Never 0, never false. Evidence names the source kind and the first 12 hex digits of the sha256 of
-the input bytes, never a path. ``why`` is a fixed template over the owner's feature keys (no
+Never 0, never false. Evidence holds only fixed phrases, counts, TOC status codes and the first 12
+hex digits of the sha256 of each input's bytes (never a path or folder name) and is never shortened:
+an over-long field fails validation. ``why`` is a fixed template over the owner's feature keys (no
 catalog free text is copied). Every catalog text the writer reads and every output text goes
 through private_findings (PC paths, waypoint.db, secret-like key names and key/value shapes such as
-``password: ...``, GUIDs and account ids, machine names): a value that looks private refuses. No
+``password: <value>``, GUIDs and account ids, machine names): a value that looks private refuses. No
 refusal names an input value or path (only the option, the JSON field path, and a value's type or
 length). --out in a WoW folder refuses (in_wow_folder); WoW folders are only ever read.
 
@@ -50,7 +51,7 @@ TOC_SCHEMA = "v1/addon-toc.schema.json"
 MAX_INPUT_BYTES = 1 << 20  # catalog and collection
 MAX_SCAN_BYTES = 8 << 20  # addon-toc scan (up to 2000 records)
 MAX_CHECKS = 30  # schema maxItems; batching is a later slice
-MAX_NAMES = 3  # folder names spelled out in one observed/evidence part
+MAX_NAMES = 3  # missing catalog folder names spelled out in a fail observed, while they fit
 EXIT_OK, EXIT_REFUSED = 0, 2
 ID_PREFIX = "presence."
 SLUG_MAX = 80 - len(ID_PREFIX)
@@ -58,7 +59,8 @@ BOM = b"\xef\xbb\xbf"
 USAGE = ("usage: addon_checks.py --generated-at ISO_UTC [--catalog PATH] [--toc-scan PATH] "
          "[--collection PATH] [--out FILE]")
 OPTIONS = ("--generated-at", "--catalog", "--toc-scan", "--collection", "--out")
-NOT_MANAGED = "it lists only Addonwell-managed addons, not every installed folder"
+NOT_LISTED = "not listed (it lists only Addonwell-managed addons, not every installed folder)"
+TOC_UNREADABLE = ("no_toc", "no_selected_toc", "toc_too_large")  # addon-toc record statuses other than ok
 
 
 def _load_export():
@@ -87,10 +89,6 @@ class AddonChecksError(Exception):
     def __init__(self, problems):
         self.problems = [problems] if isinstance(problems, str) else list(problems)
         super().__init__("; ".join(self.problems))
-
-
-def clip(text: str, limit: int) -> str:
-    return text if len(text) <= limit else text[:limit - 3] + "..."
 
 
 def _kind(value) -> str:
@@ -176,12 +174,6 @@ def _private_problem(text: str, where: str) -> str | None:
     if not kinds:
         return None
     return f"{where}: looks like private data ({', '.join(kinds)}); the value is not shown; nothing written"
-
-
-def _names(names: list[str]) -> str:
-    """At most MAX_NAMES names, then 'and N more'."""
-    head = ", ".join(names[:MAX_NAMES])
-    return head if len(names) <= MAX_NAMES else f"{head} and {len(names) - MAX_NAMES} more"
 
 
 # ---------------------------------------------------------------- inputs
@@ -288,12 +280,14 @@ def load(path: str, flag: str, cap: int) -> Source:
 
 
 def expect(doc: dict, key: str, want, flag: str) -> None:
-    """Refuse unless doc[key] is exactly want (type included: true is not 1), naming the expected
-    value and the found value's type and length only (the found value is input: never echoed)."""
+    """Refuse unless doc[key] is exactly want (type included: true is not 1), naming the expected value
+    and the found one (input) by its type and length only, except a schema_version integer 0..9999."""
     found = doc.get(key)
     if type(found) is not type(want) or found != want:
         if key not in doc:
             shape = "nothing (the field is missing)"
+        elif key == "schema_version" and type(found) is int and 0 <= found <= 9999:
+            shape = str(found)  # a small integer is named (MODULE §2 rule 3); never a string or bool
         elif type(found) is type(want):
             shape = "a different " + _kind(found).removeprefix("a ")
         else:
@@ -526,37 +520,44 @@ def _owner_problems(owner, where: str) -> list[str]:
 # ---------------------------------------------------------------- checks
 
 def _scan_part(folders: list[str], scan: Source) -> tuple[str, str, list[str]]:
-    """(status, observed, evidence parts) of one owner's folders against a scan."""
+    """(status, observed, evidence parts) of one owner's folders against a scan (evidence: counts only)."""
     exact = {r["folder"]: r["status"] for r in scan.doc["addons"]}
     folded = {name.casefold(): name for name in exact}
-    missing, by_case, unreadable = [], [], []
+    missing, by_case, statuses = [], 0, []
     for folder in folders:
         disk = folder if folder in exact else folded.get(folder.casefold())
         if disk is None:
             missing.append(folder)
             continue
-        if disk != folder:
-            by_case.append(f"{disk} for {folder}")
-        if exact[disk] != "ok":
-            unreadable.append(f"{disk} ({exact[disk]})")
+        by_case += disk != folder
+        statuses.append(exact[disk])
     n, found = len(folders), len(folders) - len(missing)
     parts = [f"addon-toc scan sha256:{scan.short}", f"found {found} of {n} folders"]
     if by_case:
-        parts.append("case-insensitive: " + _names(by_case))
-    if unreadable:
-        parts.append("without a readable TOC: " + _names(unreadable))
+        parts.append(f"matched by case only: {by_case}")
+    toc = [f"{statuses.count(s)} {s}" for s in TOC_UNREADABLE if s in statuses]
+    if toc:
+        parts.append("without a readable TOC: " + ", ".join(toc))
     if missing:
-        return "fail", f"missing {len(missing)} of {n} folders: {_names(missing)}", parts
-    note = f" ({len(by_case)} by case-insensitive name)" if by_case else ""
+        return "fail", _missing_text(missing, n), parts
+    note = f" ({by_case} by case-insensitive name)" if by_case else ""
     return "pass", f"installed: {n} of {n} folders{note}", parts
 
 
+def _missing_text(missing: list[str], n: int) -> str:
+    """'missing M of N folders: ', whole catalog folder names in catalog order (at most MAX_NAMES, as
+    many as fit the observed limit, the first always), then 'and K more'."""
+    texts = [f"missing {len(missing)} of {n} folders: {', '.join(missing[:k])}"
+             + (f" and {len(missing) - k} more" if len(missing) > k else "") for k in range(1, MAX_NAMES + 1)]
+    return next((t for t in reversed(texts) if len(t) <= TEXT_LIMITS["observed"]), texts[0])
+
+
 NAME_ONLY = "name matched but the publisher url did not"
-EXTERNAL_NAME_ONLY = "name matched; external addon with no publisher url, so the collection cannot establish presence"
+EXTERNAL_NAME_ONLY = "name matched, external addon with no publisher url"
 
 
 def _collection_text(ref: dict, index: tuple[set, set]) -> tuple[bool, str]:
-    """(listed, evidence text) for one owner against a collection. Only the owner's own publisher
+    """(listed, evidence code) for one owner against a collection. Only the owner's own publisher
     url (normalized) establishes presence: another project with the same name is not this addon,
     and an external owner without a url has nothing the collection can match."""
     urls, names = index
@@ -564,9 +565,7 @@ def _collection_text(ref: dict, index: tuple[set, set]) -> tuple[bool, str]:
         return True, "listed by url"
     if ref["name"].strip().casefold() in names:
         return False, NAME_ONLY if ref.get("url") else EXTERNAL_NAME_ONLY
-    if ref.get("external"):
-        return False, "not listed (external addon, not managed by Addonwell)"
-    return False, f"not listed ({NOT_MANAGED})"
+    return False, "not listed (external addon, not managed by Addonwell)" if ref.get("external") else NOT_LISTED
 
 
 def build_check(owner: dict, scan: Source | None, collection: Source | None, index=None) -> dict:
@@ -591,8 +590,8 @@ def build_check(owner: dict, scan: Source | None, collection: Source | None, ind
         "character": "*",
         "feature": owner["features"][0],
         "expect": "installed",
-        "observed": clip(observed, 200),
-        "evidence": clip("; ".join(parts), 300),
+        "observed": observed,
+        "evidence": "; ".join(parts),
         "status": status,
         "why": why_text(owner["features"]),
         "deadline": None,
@@ -760,7 +759,7 @@ def _out_stat(path: str):
 # ---------------------------------------------------------------- never write in a WoW folder
 
 # A path part that makes a folder a WoW folder (compared casefolded): the game's own folders, the
-# install folder's default name, and every game-flavor folder (_retail_, _classic_era_, _forever_, ...).
+# install folder's default name, and every game-flavor folder (_retail_, _classic_era_, _forever_ and others).
 WOW_PART_NAMES = frozenset({"addons", "interface", "wtf", "savedvariables", "world of warcraft"})
 WOW_FLAVOR_RE = re.compile(r"_[a-z0-9_]+_")
 # Entries that mark a folder as a WoW install (or game-flavor) folder whatever it is named, e.g. a
