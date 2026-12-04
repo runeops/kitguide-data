@@ -8,7 +8,7 @@ It flags only calls that OPEN or READ a path's contents (Lead ruling 2026-12-03 
 reference (a call, or the function passed as a value) and each `from M import name` of one:
   OPEN_CALLS (builtin open, io.open, os.open, os.listdir, os.scandir, os.walk, sqlite3.connect,
   pkgutil.get_data, importlib.util.spec_from_file_location, plus the other stdlib openers in
-  ALSO_OPENS), and imports of OPEN_MODULES (glob, pathlib, shutil, tempfile, zipfile, and
+  ALSO_OPENS and the import/run paths in IMPORT_OPENS), and imports of OPEN_MODULES (glob, pathlib, shutil, tempfile, zipfile, and
   ALSO_OPEN_MODULES), which open or list paths.
 Resolve and metadata calls (os.path.realpath/abspath, os.stat/lstat, os.path.exists/isfile/isdir/
 islink/getsize/getmtime) are not flagged. Aliases cannot dodge it: `import os as o`,
@@ -58,15 +58,22 @@ OPEN_CALLS = frozenset({"open", "io.open", "os.open", "os.listdir", "os.scandir"
 # Other stdlib calls that open or read a path's contents (none is used on trunk).
 ALSO_OPENS = frozenset({"io.open_code", "io.FileIO", "codecs.open", "os.fwalk", "runpy.run_path",
                         "importlib.machinery.SourceFileLoader"})
+# Import and run paths that read a file (and may read or write its bytecode cache) outside
+# guarded_fs.load_source (R2 fix 1; none is used on trunk).
+IMPORT_OPENS = frozenset({"runpy.run_module", "importlib.machinery.SourcelessFileLoader", "zipimport.zipimporter"})
 OPEN_MODULES = ("glob", "pathlib", "shutil", "tempfile", "zipfile")
 ALSO_OPEN_MODULES = ("fileinput", "linecache")
-FLAGGED_CALLS = OPEN_CALLS | ALSO_OPENS
+FLAGGED_CALLS = OPEN_CALLS | ALSO_OPENS | IMPORT_OPENS
 FLAGGED_MODULES = OPEN_MODULES + ALSO_OPEN_MODULES
 MAINS = ("main", "pc_main")
 # Other spellings of the same modules, so they cannot dodge the lint.
 SPELLINGS = (("builtins", ""), ("_io", "io"), ("posix", "os"), ("nt", "os"), ("posixpath", "os.path"),
              ("ntpath", "os.path"), ("genericpath", "os.path"), ("sqlite3.dbapi2", "sqlite3"),
-             ("_sqlite3", "sqlite3"), ("importlib._bootstrap_external", "importlib.util"))
+             ("_sqlite3", "sqlite3"),
+             # The file loaders live in importlib._bootstrap_external too (exact names first).
+             ("importlib._bootstrap_external.SourceFileLoader", "importlib.machinery.SourceFileLoader"),
+             ("importlib._bootstrap_external.SourcelessFileLoader", "importlib.machinery.SourcelessFileLoader"),
+             ("importlib._bootstrap_external", "importlib.util"))
 BUILTIN_NAMES = frozenset(dir(builtins))
 
 # The slice that migrates each file's lines (KGD-rails-credential-deny re-plan, "The stack").
@@ -471,6 +478,22 @@ class Symbols(unittest.TestCase):
         ("import codecs\ncodecs.open(p)", {("<module>", "codecs.open"): 1}),
         ("import io\nio.FileIO(p)", {("<module>", "io.FileIO"): 1}),
         ("import runpy\nrunpy.run_path(p)", {("<module>", "runpy.run_path"): 1}),
+        ("import runpy\nrunpy.run_module(n)", {("<module>", "runpy.run_module"): 1}),
+        ("from runpy import run_path as rp\nrp(p)", {("<module>", "runpy.run_path"): 2}),
+        ("from importlib.machinery import SourceFileLoader\nSourceFileLoader(n, p)",
+         {("<module>", "importlib.machinery.SourceFileLoader"): 2}),
+        ("import importlib.machinery as m\nm.SourcelessFileLoader(n, p)",
+         {("<module>", "importlib.machinery.SourcelessFileLoader"): 1}),
+        ("from importlib import machinery\nmachinery.SourceFileLoader(n, p).exec_module(m)",
+         {("<module>", "importlib.machinery.SourceFileLoader"): 1}),
+        ("from importlib._bootstrap_external import SourceFileLoader as L\nL(n, p)",
+         {("<module>", "importlib.machinery.SourceFileLoader"): 2}),
+        ("import importlib._bootstrap_external as be\nbe.SourcelessFileLoader(n, p)",
+         {("<module>", "importlib.machinery.SourcelessFileLoader"): 1}),
+        ("import importlib._bootstrap_external as be\nbe.spec_from_file_location(n, p)",
+         {("<module>", "importlib.util.spec_from_file_location"): 1}),
+        ("import zipimport\nzipimport.zipimporter(p)", {("<module>", "zipimport.zipimporter"): 1}),
+        ("from zipimport import zipimporter\nzipimporter(p).load_module(n)", {("<module>", "zipimport.zipimporter"): 2}),
         ("import glob", {("<module>", "import:glob"): 1}),
         ("from glob import glob\nglob(p)", {("<module>", "import:glob"): 1}),
         ("import pathlib as pl\npl.Path(p).read_text()", {("<module>", "import:pathlib"): 1}),
@@ -502,6 +525,9 @@ class Symbols(unittest.TestCase):
         "def opener(p):\n    return p", "from . import lua_sv\nlua_sv.parse_file(p)",
         "import importlib.util\nimportlib.util.module_from_spec(s)", "getattr(obj, 'open')", "open = 3",
         "import os\nos.environ.get('open')", "importlib.import_module(name)", "__import__('os')",
+        "import importlib.util\nimportlib.util.cache_from_source(p)", "compile(source, p, 'exec')",
+        "exec(code, namespace)", "import importlib.machinery\nimportlib.machinery.ModuleSpec(n, None, origin=p)",
+        "import importlib\nimportlib.import_module('waypoint.lua_sv')", "import runpy",
     )
 
     def test_flagged_under_every_alias(self):
@@ -521,6 +547,10 @@ class Symbols(unittest.TestCase):
         self.assertEqual(canonical("_io.open"), "io.open")
         self.assertEqual(canonical("posixx.listdir"), "posixx.listdir")
         self.assertEqual(canonical("os.listdir"), "os.listdir")
+        self.assertEqual(canonical("importlib._bootstrap_external.spec_from_file_location"),
+                         "importlib.util.spec_from_file_location")
+        self.assertEqual(canonical("importlib._bootstrap_external.SourceFileLoader"),
+                         "importlib.machinery.SourceFileLoader")
 
 
 class Mains(unittest.TestCase):

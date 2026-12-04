@@ -15,20 +15,28 @@ path, the interpreter, unittest) gets the real function, so the check runs on th
 system. A refusal must leave the Recorder empty. Scans (scandir, glob) are tested for their
 children: a denied child is refused, or reported as a DeniedEntry with reason
 CREDENTIAL_PATH_DENIED, and never statted or opened. exits_2_on_denial maps a refusal to one
-line on stderr and exit 2, without the path. Stdlib only; Linux and Windows.
+line on stderr and exit 2, without the path. load_source reads the source through the guarded
+open and compiles it in memory: it never reads or writes the bytecode cache (__pycache__), shown
+with an audit hook that records every path the process opens, makes or renames. bundled_data
+checks the path pkgutil.get_data reads (the imported package's folder) and never lets it import.
+Fixtures are written in binary mode, so their bytes and sizes are the same on Windows.
+Stdlib only; Linux and Windows.
 """
 import builtins
 import collections
 import contextlib
+import importlib.machinery
 import importlib.util
 import io
 import os
 import pathlib
 import pkgutil
+import py_compile
 import shutil
 import sqlite3
 import sys
 import tempfile
+import types
 import unittest
 import urllib.parse
 from unittest import mock
@@ -120,6 +128,72 @@ class TempPath(str):
     __hash__ = str.__hash__
 
 
+FAKE_PACKAGE = "guarded_fs_fake_package"
+
+
+@contextlib.contextmanager
+def registered(name, folder):
+    """An imported package `name` whose __init__.py is in folder (what get_data reads beside)."""
+    module = types.ModuleType(name)
+    module.__file__ = os.path.join(folder, "__init__.py")
+    old = sys.modules.get(name)
+    sys.modules[name] = module
+    try:
+        yield module
+    finally:
+        if old is None:
+            sys.modules.pop(name, None)
+        else:
+            sys.modules[name] = old
+
+
+def bundled(p, other, **kw):
+    folder = os.path.dirname(p)
+    with registered(FAKE_PACKAGE, folder):
+        return gfs.bundled_data(FAKE_PACKAGE, os.path.join(folder, "mod.py"), os.path.basename(p), **kw)
+
+
+# Audit events that name a path the process opens, makes, renames or removes. The "open" event is
+# raised by builtins.open, io.open, os.open, io.FileIO and io.open_code (the import system reads
+# source and bytecode with open_code and writes a cache with os.open, os.mkdir and os.replace).
+FILE_EVENTS = frozenset({"open", "os.mkdir", "os.rename", "os.remove", "os.symlink", "os.truncate"})
+_AUDIT = {"installed": False, "log": None}
+
+
+def _audit(event, args):
+    log = _AUDIT["log"]
+    if log is not None and event in FILE_EVENTS:
+        for arg in args[:2]:
+            if isinstance(arg, (str, bytes)):
+                log.append((event, arg))
+
+
+def norm(path):
+    return os.path.normcase(os.path.abspath(os.fsdecode(path)))
+
+
+def under(path, folder):
+    path, folder = norm(path), norm(folder)
+    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
+
+
+@contextlib.contextmanager
+def file_events():
+    """[(event, normalised path)] for every file event meanwhile. An audit hook cannot be removed:
+    it is added once and records only while a test listens."""
+    if not _AUDIT["installed"]:
+        sys.addaudithook(_audit)
+        _AUDIT["installed"] = True
+    raw = []
+    events = []
+    _AUDIT["log"] = raw
+    try:
+        yield events
+    finally:
+        _AUDIT["log"] = None
+        events.extend((event, norm(path)) for event, path in raw)
+
+
 def sentinel(real, *args, **kwargs):
     return SENTINEL
 
@@ -169,12 +243,12 @@ EXPORTS = (
         lambda real, *a, **k: [],
         lambda result, p, recorded: result == []),
     Row("bundled_data", "bundled_data", (pkgutil, "get_data"), "file", "data.json",
-        lambda p, other, **kw: gfs.bundled_data("waypoint", os.path.join(os.path.dirname(p), "mod.py"),
-                                                os.path.basename(p), **kw),
-        lambda p, other: (("waypoint", os.path.basename(p)), {}), sentinel, is_sentinel),
-    Row("load_source", "load_source", (importlib.util, "spec_from_file_location"), "file", "probe.py",
+        bundled,
+        lambda p, other: ((FAKE_PACKAGE, os.path.basename(p)), {}), sentinel, is_sentinel),
+    # load_source's one real read is the guarded open of the source, in binary.
+    Row("load_source", "load_source", (builtins, "open"), "file", "probe.py",
         lambda p, other, **kw: gfs.load_source("guarded_fs_probe", p, **kw),
-        lambda p, other: (("guarded_fs_probe", p), {}),
+        lambda p, other: ((p, "rb"), {}),
         lambda real, *a, **k: real(*a, **k),
         lambda result, p, recorded: getattr(result, "VALUE", None) == 1),
     Row("replace (source)", "replace", (os, "replace"), "file", "data.lua",
@@ -206,8 +280,8 @@ class TempCase(unittest.TestCase):
             os.makedirs(path, exist_ok=True)
         else:
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            with builtins.open(path, "w", encoding="utf-8") as fh:
-                fh.write("VALUE = 1\n")
+            with builtins.open(path, "wb") as fh:  # binary: 10 bytes on Windows too (no CRLF)
+                fh.write(b"VALUE = 1\n")
         return path
 
     def junction(self, target, link):
@@ -396,7 +470,7 @@ class CallShapes(TempCase):
         os.close(fd)
         self.assertEqual(gfs.listdir(folder, what=WHAT), ["a.lua"])
         self.assertTrue(gfs.isfile(path, what=WHAT) and gfs.exists(path, what=WHAT) and gfs.isdir(folder, what=WHAT))
-        self.assertEqual(gfs.getsize(path, what=WHAT), len("VALUE = 1\n"))
+        self.assertEqual(gfs.getsize(path, what=WHAT), len(b"VALUE = 1\n"))
         self.assertEqual(gfs.stat(path, what=WHAT).st_size, gfs.lstat(path, what=WHAT).st_size)
         self.assertFalse(gfs.islink(path, what=WHAT))
         self.assertTrue(gfs.lexists(path, what=WHAT))
@@ -445,6 +519,165 @@ class Mkstemp(TempCase):
                 with self.subTest(kw=kw), self.assertRaises(pd.CredentialPathDenied):
                     gfs.mkstemp(folder, what="--out", **kw)
         real_open.assert_not_called()
+
+
+class LoadSource(TempCase):
+    """load_source reads the source through the guarded open and compiles it in memory: the
+    bytecode cache beside it (__pycache__) is never read or written, even when the interpreter
+    would write one (sys.dont_write_bytecode is forced False here, so -B runs mean the same)."""
+
+    SOURCE = b"VALUE = 1\n"
+
+    def source(self, *parts, text=SOURCE):
+        path = self.p(*parts)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with builtins.open(path, "wb") as fh:
+            fh.write(text)
+        return path
+
+    def load(self, name, path):
+        """(module, file events) of load_source with sys.dont_write_bytecode False around it."""
+        with mock.patch.object(sys, "dont_write_bytecode", False):
+            with file_events() as events:
+                module = gfs.load_source(name, path, what=WHAT)
+            self.assertIs(sys.dont_write_bytecode, False, "sys.dont_write_bytecode was not restored")
+        return module, events
+
+    @staticmethod
+    def fingerprint(path):
+        st = os.lstat(path)
+        return st.st_size, st.st_mtime_ns, st.st_mode
+
+    def test_a_cache_file_linked_to_a_denied_file_is_never_opened(self):
+        require_symlinks(self)
+        src = self.source("src", "linked_cache.py")
+        target = self.source("vault", ".codex", "auth.json", text=b"not bytecode: the denied target\n")
+        pyc = importlib.util.cache_from_source(src)
+        cache = os.path.dirname(pyc)
+        os.makedirs(cache, exist_ok=True)
+        os.symlink(target, pyc)
+        before = sorted(os.listdir(cache)), self.fingerprint(pyc), os.stat(target)
+        module, events = self.load("guarded_fs_linked_cache", src)
+        self.assertEqual(module.VALUE, 1)  # from the source
+        self.assertIn(("open", norm(src)), events)  # the hook sees opens: the source was read
+        self.assertEqual([e for e in events if under(e[1], cache) or e[1] == norm(target)], [])
+        self.assertEqual(sorted(os.listdir(cache)), before[0])  # no new file in __pycache__
+        self.assertEqual(self.fingerprint(pyc), before[1])  # still the link, not replaced
+        self.assertTrue(os.path.islink(pyc))
+        self.assertEqual(os.path.normcase(os.path.realpath(pyc)), os.path.normcase(os.path.realpath(target)))
+        self.assertEqual(os.stat(target).st_size, before[2].st_size)
+        self.assertEqual(os.stat(target).st_mtime_ns, before[2].st_mtime_ns)
+
+    def test_no_cache_is_written_beside_a_fresh_source(self):
+        src = self.source("fresh", "fresh_probe.py",
+                          text=b"import sys\nVALUE = 1\nNO_WRITE = sys.dont_write_bytecode\n")
+        cache = os.path.dirname(importlib.util.cache_from_source(src))
+        module, events = self.load("guarded_fs_fresh", src)
+        self.assertEqual((module.VALUE, module.NO_WRITE), (1, True))  # belt and braces while it runs
+        self.assertEqual(os.listdir(self.p("fresh")), ["fresh_probe.py"])
+        self.assertFalse(os.path.exists(cache))
+        self.assertEqual([e for e in events if under(e[1], cache)], [])
+        self.assertEqual([e for e in events if e[0] == "open"], [("open", norm(src))])  # the source only
+
+    def test_a_valid_cache_with_other_code_is_ignored(self):
+        src = self.source("stale", "stale_probe.py")  # VALUE = 1
+        other = self.source("elsewhere", "stale_probe.py", text=b"VALUE = 2\n")  # same size
+        for path in (src, other):
+            os.utime(path, (1_700_000_000, 1_700_000_000))
+        pyc = importlib.util.cache_from_source(src)
+        py_compile.compile(other, cfile=pyc, doraise=True,
+                           invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP)
+        # The cache is valid for src (same mtime and size): the standard loader runs its code.
+        with mock.patch.object(sys, "dont_write_bytecode", True):
+            spec = importlib.util.spec_from_file_location("guarded_fs_stale_standard", src)
+            standard = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(standard)
+        self.assertEqual(standard.VALUE, 2)
+        before = self.fingerprint(pyc)
+        module, events = self.load("guarded_fs_stale", src)
+        self.assertEqual(module.VALUE, 1)  # the source wins
+        self.assertEqual([e for e in events if under(e[1], os.path.dirname(pyc))], [])
+        self.assertEqual(self.fingerprint(pyc), before)
+
+    def test_the_module_it_returns(self):
+        src = self.source("mod", "contract_probe.py",
+                          text=b"# -*- coding: latin-1 -*-\nNAME = '\xe9'\n"
+                               b"def where():\n    return where.__code__.co_filename\n")
+        module, _ = self.load("guarded_fs_contract", src)
+        self.assertEqual(module.NAME, "\xe9")  # compiled from bytes: the coding line applies
+        self.assertEqual(module.__name__, "guarded_fs_contract")
+        self.assertEqual(module.__file__, os.path.abspath(src))
+        self.assertEqual(module.where(), os.path.abspath(src))  # tracebacks name the source
+        self.assertNotIn("guarded_fs_contract", sys.modules)
+        self.assertIsNone(getattr(module, "__cached__", None))
+        self.assertIsNone(getattr(module, "__loader__", None))
+        self.assertIsNone(module.__spec__.loader)
+        self.assertEqual((module.__spec__.name, module.__spec__.origin), ("guarded_fs_contract", os.path.abspath(src)))
+
+    def test_failures_keep_their_errors_and_restore_the_flag(self):
+        self.source("fail", "probe.pyc")
+        self.source("fail", "probe.txt")
+        for leaf, error in (("probe.pyc", ImportError), ("probe.txt", ImportError),
+                            ("missing.py", FileNotFoundError)):
+            with self.subTest(leaf=leaf), mock.patch.object(sys, "dont_write_bytecode", False):
+                with file_events() as events, self.assertRaises(error):
+                    gfs.load_source("guarded_fs_fail", self.p("fail", leaf), what=WHAT)
+                self.assertIs(sys.dont_write_bytecode, False)
+                if error is ImportError:  # not a source file: refused before anything is opened
+                    self.assertEqual([e for e in events if e[0] == "open"], [])
+        bad = self.source("fail", "bad.py", text=b"VALUE = (\n")
+        boom = self.source("fail", "boom.py", text=b"raise RuntimeError('boom')\n")
+        with mock.patch.object(sys, "dont_write_bytecode", False):
+            with self.assertRaises(SyntaxError) as cm:
+                gfs.load_source("guarded_fs_bad", bad, what=WHAT)
+            self.assertEqual(cm.exception.filename, os.path.abspath(bad))
+            with self.assertRaises(RuntimeError):
+                gfs.load_source("guarded_fs_boom", boom, what=WHAT)
+            self.assertIs(sys.dont_write_bytecode, False)
+        self.assertEqual(sorted(os.listdir(self.p("fail"))), ["bad.py", "boom.py", "probe.pyc", "probe.txt"])
+
+    def test_the_flag_is_restored_when_it_was_set(self):
+        src = self.source("set", "set_probe.py")
+        with mock.patch.object(sys, "dont_write_bytecode", True):
+            gfs.load_source("guarded_fs_set", src, what=WHAT)
+            self.assertIs(sys.dont_write_bytecode, True)
+
+
+class BundledData(TempCase):
+    """bundled_data checks the path pkgutil.get_data reads: <imported package's folder>/<name>.
+    The package must already be imported (get_data would otherwise find and import it, reading
+    and writing caches on the way), and module_file must be in its folder."""
+
+    def test_a_package_that_is_not_imported_is_refused_before_get_data(self):
+        folder = self.make("dir", "pkg")
+        sys.modules.pop("guarded_fs_not_imported", None)
+        with mock.patch.object(pkgutil, "get_data") as real_get_data, \
+                mock.patch.object(importlib.util, "find_spec") as find_spec:
+            with self.assertRaises(ImportError):
+                gfs.bundled_data("guarded_fs_not_imported", os.path.join(folder, "mod.py"), "data.json", what=WHAT)
+            with registered(FAKE_PACKAGE, folder) as package:
+                del package.__file__  # a namespace package: no folder to check
+                with self.assertRaises(ImportError):
+                    gfs.bundled_data(FAKE_PACKAGE, os.path.join(folder, "mod.py"), "data.json", what=WHAT)
+        real_get_data.assert_not_called()
+        find_spec.assert_not_called()
+
+    def test_the_package_folder_is_the_one_checked(self):
+        clean = self.make("dir", "clean")
+        with mock.patch.object(pkgutil, "get_data") as real_get_data:
+            # The package was imported from a denied folder; module_file names a clean one.
+            with registered(FAKE_PACKAGE, self.p("ok", ".codex")), \
+                    self.assertRaises(pd.CredentialPathDenied) as cm:
+                gfs.bundled_data(FAKE_PACKAGE, os.path.join(clean, "mod.py"), "data.json", what=WHAT)
+            self.assertRefusal(cm.exception, equals(".codex"), False)
+            # A clean package folder that is not module_file's folder: get_data would read elsewhere.
+            with registered(FAKE_PACKAGE, self.make("dir", "other")), self.assertRaises(ValueError):
+                gfs.bundled_data(FAKE_PACKAGE, os.path.join(clean, "mod.py"), "data.json", what=WHAT)
+            # A resource in a sub-folder is checked as get_data joins it.
+            with registered(FAKE_PACKAGE, clean), self.assertRaises(pd.CredentialPathDenied) as cm:
+                gfs.bundled_data(FAKE_PACKAGE, os.path.join(clean, "mod.py"), "my_tokens/data.json", what=WHAT)
+            self.assertRefusal(cm.exception, contains("token"), False)
+        real_get_data.assert_not_called()
 
 
 class FakeEntry:
@@ -558,7 +791,7 @@ class Scans(TempCase):
         self.assertEqual(sorted(entries), sorted(self.clean))
         self.assertTrue(entries["Realm"].is_dir() and entries["ok.lua"].is_file())
         self.assertFalse(entries["ok.lua"].is_symlink())
-        self.assertEqual(entries["ok.lua"].stat().st_size, len("VALUE = 1\n"))
+        self.assertEqual(entries["ok.lua"].stat().st_size, len(b"VALUE = 1\n"))
         self.assertEqual(os.fspath(entries["ok.lua"]), os.path.join(self.folder, "ok.lua"))
         with gfs.open(entries["ok.lua"], "rb", what="--input") as fh:
             self.assertEqual(fh.read(), b"VALUE = 1\n")
