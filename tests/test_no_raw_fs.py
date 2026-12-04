@@ -121,8 +121,14 @@ KNOWN_LIMITS = (
      "def f(self, p):\n    return self.fs.open(p, 0)"),
     ("a module or function reached at run time through another object's attributes",
      'import os\nos.path.os.open(p, 0)\nlen.__self__.open(p)\n__loader__.get_data(p)'),
-    ("a local def or assignment that shadows a builtin (taken as the builtin)",
-     'import os\ndef getattr(m, n):\n    return m\ngetattr(os, "path").open(p, 0)'),
+    # A (before, after) pair: the baseline counts per file, function and symbol, so a raw read
+    # swapped for a guarded one while another raw read of the same symbol is added in the same
+    # function keeps the line as it was. The lint does not see the swap; review does.
+    ("a swap inside one function that keeps its count per symbol",
+     ("from waypoint import guarded_fs\ndef f(p, q):\n"
+      "    a = open(p).read()\n    b = guarded_fs.open(q, what='q').read()\n",
+      "from waypoint import guarded_fs\ndef f(p, q):\n"
+      "    a = guarded_fs.open(p, what='p').read()\n    b = open(q).read()\n")),
 )
 
 # The slice that migrates each file's lines (KGD-rails-credential-deny re-plan, "The stack").
@@ -804,6 +810,10 @@ class Aliases(unittest.TestCase):
         ("import importlib\nload = importlib.import_module", {("<module>", "import:<dynamic>"): 1}),
         ("from importlib import import_module as im\nim(n)", {("<module>", "import:<dynamic>"): 1}),
         ("def f(load=__import__):\n    return load('os')", {("<module>", "import:<dynamic>"): 1}),
+        # A module-level def that shadows getattr may be either one, so os is not surely getattr's
+        # object: it is an argument (a KNOWN_LIMITS row before R2b fix 1).
+        ('import os\ndef getattr(m, n):\n    return m\ngetattr(os, "path").open(p, 0)', {("<module>", "alias:os"): 1}),
+        ('import os\ndef f(p):\n    getattr = g\n    return getattr(os, "open")(p, 0)', {("f", "alias:os"): 1}),
     )
 
     NO_RECORD = (
@@ -861,19 +871,152 @@ class Aliases(unittest.TestCase):
         self.assertTrue(_private("os", ["stat", "__self__"]))
 
 
+GUARDED_FS = "from waypoint import guarded_fs as fs\n"
+OS_FS = "import os as fs\n"
+
+
+class Bindings(unittest.TestCase):
+    """Review 1 (R2b fix 1): a name bound more than once in one scope (by imports, assignments, def,
+    del...) may be any of its bindings, whatever their order or the branch they sit in; a reference
+    is recorded for each flagged candidate. Python's scope rules decide which scope's bindings a
+    name sees: a function's own names (unless global or nonlocal), else the enclosing functions',
+    then the module's; a class body or the module level may also see the next scope out."""
+
+    FLAGGED = (
+        # Review 1's example, in both orders, at module level and in a function.
+        (GUARDED_FS + OS_FS + "fs.open(p, 0)", {("<module>", "os.open"): 1}),
+        (OS_FS + GUARDED_FS + "fs.open(p, 0)", {("<module>", "os.open"): 1}),
+        ("def f(p):\n    from waypoint import guarded_fs as fs\n    import os as fs\n    return fs.open(p, 0)",
+         {("f", "os.open"): 1}),
+        ("def f(p):\n    import os as fs\n    from waypoint import guarded_fs as fs\n    return fs.open(p, 0)",
+         {("f", "os.open"): 1}),
+        ("from waypoint.guarded_fs import scandir as ls\nfrom os import listdir as ls\nls(p)",
+         {("<module>", "os.listdir"): 2}),
+        ("from os import listdir as ls\nfrom waypoint.guarded_fs import scandir as ls\nls(p)",
+         {("<module>", "os.listdir"): 2}),
+        # An import and an assignment, either order; the use before or after.
+        (OS_FS + "fs = g\nfs.open(p, 0)", {("<module>", "os.open"): 1}),
+        ("fs = g\n" + OS_FS + "fs.open(p, 0)", {("<module>", "os.open"): 1}),
+        ("fs.open(p, 0)\n" + OS_FS, {("<module>", "os.open"): 1}),
+        ("def f(p):\n    fs = g\n    import os as fs\n    return fs.open(p, 0)", {("f", "os.open"): 1}),
+        ("def f(p):\n    with g() as fs:\n        pass\n    import os as fs\n    return fs.open(p, 0)",
+         {("f", "os.open"): 1}),
+        # if/else and try/except, either branch.
+        ("if c:\n    import os as fs\nelse:\n    from waypoint import guarded_fs as fs\nfs.open(p, 0)",
+         {("<module>", "os.open"): 1}),
+        ("if c:\n    from waypoint import guarded_fs as fs\nelse:\n    import os as fs\nfs.open(p, 0)",
+         {("<module>", "os.open"): 1}),
+        ("try:\n    from waypoint import guarded_fs as fs\nexcept ImportError:\n    import os as fs\nfs.open(p, 0)",
+         {("<module>", "os.open"): 1}),
+        ("try:\n    import os as fs\nexcept ImportError:\n    from waypoint import guarded_fs as fs\nfs.open(p, 0)",
+         {("<module>", "os.open"): 1}),
+        ("def f(p):\n    try:\n        from waypoint import guarded_fs as fs\n    except ImportError:\n"
+         "        import os as fs\n    return fs.open(p, 0)", {("f", "os.open"): 1}),
+        # A later del unbinds nothing for the lint.
+        (OS_FS + "del fs\n" + GUARDED_FS + "fs.open(p, 0)", {("<module>", "os.open"): 1}),
+        (GUARDED_FS + OS_FS + "del fs\nfs.open(p, 0)", {("<module>", "os.open"): 1}),
+        ("def f(p):\n    import os as fs\n    del fs\n    from waypoint import guarded_fs as fs\n"
+         "    return fs.open(p, 0)", {("f", "os.open"): 1}),
+        # Two flagged candidates: one symbol each. An alias candidate is an alias.
+        ("import os as fs\nimport io as fs\nfs.open(p)", {("<module>", "os.open"): 1, ("<module>", "io.open"): 1}),
+        ("import sqlite3 as db\nfrom waypoint import guarded_fs as db\ndb.connect(p)",
+         {("<module>", "sqlite3.connect"): 1}),
+        ("import os as m\nfrom waypoint import guarded_fs as m\nx = m", {("<module>", "alias:os"): 1}),
+        # A function-local import shadows a module-level one inside the function.
+        (GUARDED_FS + "def f(p):\n    import os as fs\n    return fs.open(p, 0)", {("f", "os.open"): 1}),
+        # A function sees the module's bindings of a name it does not bind, wherever they sit.
+        (GUARDED_FS + "def f(p):\n    return fs.open(p, 0)\n" + OS_FS, {("f", "os.open"): 1}),
+        (GUARDED_FS + "def f(p):\n    return fs.open(p, 0)\nif c:\n    import os as fs", {("f", "os.open"): 1}),
+        # global: a function's import of a global name binds the module's name.
+        (GUARDED_FS + "def load():\n    global fs\n    import os as fs\ndef f(p):\n    return fs.open(p, 0)",
+         {("f", "os.open"): 1}),
+        ("def load():\n    global fs\n    import os as fs\ndef f(p):\n    return fs.open(p, 0)", {("f", "os.open"): 1}),
+        (GUARDED_FS + "def f(p):\n    global fs\n    return fs.open(p, 0)\ndef load():\n    global fs\n"
+         "    import os as fs", {("f", "os.open"): 1}),
+        # nonlocal: an inner function's import binds the enclosing function's name.
+        ("def outer(p):\n    from waypoint import guarded_fs as fs\n    def load():\n        nonlocal fs\n"
+         "        import os as fs\n    load()\n    return fs.open(p, 0)", {("outer", "os.open"): 1}),
+        ("def outer(p):\n    import os as fs\n    def inner():\n        return fs.open(p, 0)\n    return inner",
+         {("outer.inner", "os.open"): 1}),
+        # A class body sees its own binding or the next scope's; its methods skip the class.
+        (OS_FS + "class A:\n    from waypoint import guarded_fs as fs\n    x = fs.open(p, 0)", {("A", "os.open"): 1}),
+        (OS_FS + "class A:\n    from waypoint import guarded_fs as fs\n    def m(self, p):\n"
+         "        return fs.open(p, 0)", {("A.m", "os.open"): 1}),
+        # A module-level name may still be the builtin.
+        ("open = g\nopen(p)", {("<module>", "open"): 1}),
+    )
+
+    NOT_FLAGGED = (
+        # A function-local import shadows a module-level one: inside the function the name is
+        # only ever the local one (before the import runs it is unbound, not the module's).
+        (OS_FS + "def f(p):\n    from waypoint import guarded_fs as fs\n    return fs.open(p, 0)"),
+        (OS_FS + "def f(p):\n    fs = g\n    return fs.open(p, 0)"),
+        # An inner function's import does not reach the outer one; a class's does not reach its methods.
+        ("def f(p):\n    from waypoint import guarded_fs as fs\n    def g():\n        import os as fs\n"
+         "        fs.stat(p)\n    return fs.open(p, 0)"),
+        (GUARDED_FS + "class A:\n    import os as fs\n    def m(self, p):\n        return fs.open(p, 0)"),
+        # Parameters and comprehension variables are local; what is passed in is checked where it is passed.
+        ("import os\ndef f(os, p):\n    return os.open(p, 0)"),
+        ("import os\nx = [os.open(p, 0) for os in handles]"),
+    )
+
+    def test_any_binding_in_a_scope(self):
+        for source, expected in self.FLAGGED:
+            with self.subTest(source=source):
+                self.assertEqual(found(source), expected)
+
+    def test_python_scopes_keep_other_bindings_out(self):
+        for source in self.NOT_FLAGGED:
+            with self.subTest(source=source):
+                self.assertEqual(found(source), {})
+
+
+def baseline_entries(source, relpath="waypoint/x.py"):
+    """The baseline entries one file's source gives."""
+    return sorted(f"{relpath}::{function}::{symbol}::{count}"
+                  for (function, symbol), count in lint_source(source, relpath).items())
+
+
 class Limits(unittest.TestCase):
     def test_known_limits_are_not_flagged(self):
         # Each row is a form the lint does not flag today (a documented limit, not a bug to rely on).
+        # A source row records nothing; a (before, after) row changes no baseline line.
         # If the lint learns one, this fails: move the row to Aliases and update the docs.
         self.assertLessEqual(len(KNOWN_LIMITS), 8, "keep the limits table short")
         for limit, source in KNOWN_LIMITS:
             with self.subTest(limit=limit):
                 self.assertTrue(limit.strip())
-                self.assertEqual(found(source), {})
+                if isinstance(source, tuple):
+                    before, after = source
+                    self.assertNotEqual(before, after)
+                    self.assertTrue(baseline_entries(before), "the pair must have raw reads")
+                    self.assertEqual(baseline_entries(after), baseline_entries(before))
+                    self.assertEqual(compare(baseline_entries(after), baseline_entries(before)), ([], []))
+                else:
+                    self.assertEqual(found(source), {})
+
+    def test_a_swap_inside_one_function_is_a_known_limit(self):
+        # Review 1 (R2b fix 1): the ratchet is per file, function and symbol count, not per line.
+        pairs = [source for _, source in KNOWN_LIMITS if isinstance(source, tuple)]
+        self.assertEqual(len(pairs), 1)
+        before, after = pairs[0]
+        self.assertEqual(baseline_entries(before), ["waypoint/x.py::f::open::1"])
+        # The same new read in another function, or a second one in the same function, does show.
+        self.assertEqual(compare(baseline_entries(after + "def g(p):\n    return open(p)\n"),
+                                 baseline_entries(before)), (["waypoint/x.py::g::open::1"], []))
+        self.assertEqual(compare(baseline_entries(before.replace("guarded_fs.open(q, what='q')", "open(q)")),
+                                 baseline_entries(before)),
+                         (["waypoint/x.py::f::open::2"], ["waypoint/x.py::f::open::1"]))
 
     def test_the_docstring_does_not_claim_aliases_cannot_dodge_it(self):
         self.assertNotIn("cannot dodge it", __doc__)
         self.assertIn("KNOWN_LIMITS", __doc__)
+
+    def test_the_docstring_and_the_failure_text_name_the_count_granularity(self):
+        # A raw read moved within one function at the same count is not caught; say so, not "every new read".
+        self.assertNotIn("per site", __doc__)
+        self.assertIn("same count", __doc__)
+        self.assertIn("per file, function and symbol", describe(["a::b::open::1"], []))
 
 
 class Mains(unittest.TestCase):
