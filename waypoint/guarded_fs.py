@@ -8,7 +8,10 @@ anything touches it (KITGUIDE section 3 hard rule 3). Stdlib only, Python 3.11+,
     guarded_fs.listdir(folder, what="--input", error=ReaderDenied)
 
 `what` (a required keyword) names the refused input for the message, which never carries the
-path; `error` is CredentialPathDenied or a reader's subclass. TABLE lists the exports built by
+path; `error` is CredentialPathDenied or a reader's subclass. Each path argument is converted once
+with os.fspath (str or bytes; anything else, an integer file descriptor too, is os.fspath's
+TypeError) and that one value is both checked and passed to the real call, so a path object is
+never asked twice (R2 fix 2). TABLE lists the exports built by
 one factory (looked up on the real module at call time); scandir, glob, bundled_data,
 load_source, replace and mkstemp are written by hand. exits_2_on_denial(prefix) maps a refusal
 in a CLI main to one line on stderr and exit 2. tests/test_no_raw_fs.py fails on any raw open or
@@ -81,14 +84,16 @@ def _verdict(path) -> tuple[str | None, bool]:
 
 
 def _guarded(name, targets=None):
-    """The export `name`: check_path on the path (or on what targets(path, args, kwargs) says the
-    real call opens), then TABLE[name]'s function, looked up now so a test can stand in for it."""
+    """The export `name`: the path converted once (os.fspath), check_path on it (or on what
+    targets(path, args, kwargs) says the real call opens), then TABLE[name]'s function on that same
+    value, looked up now so a test can stand in for it."""
     owner, attr = TABLE[name]
 
     def call(path, *args, what: str, error: type[CredentialPathDenied] = CredentialPathDenied, **kwargs):
         for key in _REDIRECTS:
             if key in kwargs:
                 raise TypeError(f"guarded {name}() does not take {key}=: the checked path must be the one used")
+        path = os.fspath(path)  # once: this value is checked and used
         for target in targets(path, args, kwargs) if targets else (path,):
             check_path(target, what=what, error=error)
         return getattr(owner, attr)(path, *args, **kwargs)
@@ -107,7 +112,7 @@ def _sqlite_targets(database, args, kwargs):
     percent-decoded path of the URI (a host other than localhost kept as a leading //host component)."""
     if args:
         raise TypeError("guarded sqlite_connect() takes its options as keywords (a positional uri= could follow)")
-    text = os.fsdecode(os.fspath(database))
+    text = os.fsdecode(database)  # already converted once by the factory
     if not kwargs.get("uri") or text[:5].casefold() != "file:":
         return (database,)
     parts = urllib.parse.urlsplit("file:" + text[5:])
@@ -210,6 +215,7 @@ def scandir(path, *, what: str, error: type[CredentialPathDenied] = CredentialPa
     """os.scandir(path) after the check. Each child is checked before stat()/is_*() on it; with a
     denied_entries list, a denied child is reported there (CREDENTIAL_PATH_DENIED) and the scan
     carries on."""
+    path = os.fspath(path)  # once: this value is checked and listed
     check_path(path, what=what, error=error)
     return Scan(os.scandir(path), what, error, denied_entries)
 
@@ -218,8 +224,12 @@ def glob(pattern, *, what: str, error: type[CredentialPathDenied] = CredentialPa
          denied_entries: list | None = None) -> list:
     """glob.glob(pattern) with wildcards in the last component only (no '**'), so the only listing
     is of the folder, which is checked first; a pattern with no wildcard is checked as a path.
-    Each match is then checked: refused, or with denied_entries reported there and left out."""
-    folder, last = os.path.split(os.fspath(pattern))
+    Each match is then checked: refused, or with denied_entries reported there and left out.
+    A bytes pattern is a ValueError, before any check or listing."""
+    pattern = os.fspath(pattern)  # once: this value is checked and globbed
+    if isinstance(pattern, bytes):
+        raise ValueError("guarded_fs.glob takes a str pattern, not bytes")
+    folder, last = os.path.split(pattern)
     if not last or _glob.has_magic(folder) or "**" in last:
         raise ValueError("guarded glob takes wildcards in the last component only, without '**'")
     check_path(folder or os.curdir, what=what, error=error)
@@ -244,6 +254,7 @@ def bundled_data(package: str, module_file, name: str, *, what: str,
     package must already be imported (get_data would otherwise find and import it, reading and
     writing caches on the way) and module_file (pass the calling module's __file__) must be in its
     folder, so the checked path is the one read."""
+    module_file = os.fspath(module_file)  # once: this value is matched to the folder
     origin = getattr(sys.modules.get(package), "__file__", None)
     if origin is None:
         raise ImportError(f"bundled_data: package {package!r} is not imported from a folder")
@@ -260,8 +271,9 @@ def load_source(name: str, path, *, what: str, error: type[CredentialPathDenied]
     spec has no loader, so no bytecode cache (__pycache__) is read or written (with
     sys.dont_write_bytecode set while it runs, for imports the module makes). Not added to
     sys.modules; ImportError for a path that is not a source file."""
+    path = os.fspath(path)  # once: this value is checked and read
     check_path(path, what=what, error=error)
-    filename = os.path.abspath(os.fsdecode(os.fspath(path)))
+    filename = os.path.abspath(os.fsdecode(path))
     if not filename.endswith(tuple(importlib.machinery.SOURCE_SUFFIXES)):
         raise ImportError(f"cannot load {name}: not a source file")
     with open(path, "rb", what=what, error=error) as fh:
@@ -279,6 +291,7 @@ def load_source(name: str, path, *, what: str, error: type[CredentialPathDenied]
 
 def replace(src, dst, *, what: str, error: type[CredentialPathDenied] = CredentialPathDenied) -> None:
     """os.replace(src, dst) after checking both."""
+    src, dst = os.fspath(src), os.fspath(dst)  # once each: these values are checked and used
     check_path(src, what=what, error=error)
     check_path(dst, what=what, error=error)
     return os.replace(src, dst)
@@ -294,6 +307,7 @@ def mkstemp(dir, prefix: str = "", suffix: str = "", *, what: str,  # noqa: A002
     """(fd, absolute path) of a new empty file in `dir`, as tempfile.mkstemp gives (mode 0600 on
     POSIX, not inherited, binary), after checking the folder and each candidate name; at most
     TEMP_NAME_ATTEMPTS names, retried as waypoint.raid_readiness.make_temp_file retries them."""
+    dir = os.fspath(dir)  # once: this value is checked and joined
     check_path(dir, what=what, error=error)
     for _ in range(TEMP_NAME_ATTEMPTS):
         path = os.path.abspath(os.path.join(dir, f"{prefix}{os.urandom(6).hex()}{suffix}"))
