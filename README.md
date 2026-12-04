@@ -19,6 +19,7 @@ The project reference is [docs/KITGUIDE.md](docs/KITGUIDE.md). It wins conflicts
 - `db/schema.sql` — SQLite schema for `waypoint.db` (no row data)
 - `addons.md`, `legacy.md`, `notes/` — addon audit and Legacy challenge notes
 - `docs/operations.md` — Armory, API, and auction-house research notes
+- `docs/credential-deny.md` — the credential/token/config path deny rule (`waypoint/path_deny.py`, pure; no reader uses it yet)
 - `pc/` — read-only PC scan notes and the installed-addon list
 - `journey/timeline.md` — screenshot-journey highlights (OCR indexes are not in git)
 - `tests/` — offline unit tests for the scripts
