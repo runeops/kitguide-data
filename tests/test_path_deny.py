@@ -554,6 +554,311 @@ class AddonwellExport(TempCase):
             self.assertEqual(spy.touched(path), [], flag)
 
 
+# ------------------------------------------------------------------ review 1 (fix round 1) and siblings
+#
+# Finding 1 class: every listing (listdir / scandir / glob) in a wired reader is preceded by the shared
+# check on the directory being listed (given and resolved), and every discovered file is checked before
+# it is opened. Finding 2 class: a refusal for a name the shared rule matches carries the stable status
+# CREDENTIAL_PATH_DENIED (exception code and CLI stderr) on every reader; the older name guards stay
+# only as backstops behind it. Inputs only daily_snapshot's broader list matches keep their refusal.
+
+CATALOG = os.path.join(ROOT, "contract", "v1", "seed", "feature-catalog.json")
+
+
+class GlobSpy:
+    """Records every pattern the addonwell_export module globs (passing through)."""
+
+    def __init__(self, mod):
+        self.mod, self.patterns = mod, []
+
+    def __enter__(self):
+        original = self.mod.glob
+
+        def spy(pattern, *args, **kwargs):
+            self.patterns.append(pattern)
+            return original(pattern, *args, **kwargs)
+        self._patch = mock.patch.object(self.mod, "glob", spy)
+        self._patch.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._patch.stop()
+
+
+class AddonwellDefaultCollection(TempCase):
+    """Review 1 finding 1: the default collection discovery (newest pc/addonwell-collection-*.json)."""
+
+    def run_export(self, root, out_name="out"):
+        mod = AddonwellExport.load(self)
+        out = self.p(out_name)
+        err, sout = io.StringIO(), io.StringIO()
+        with IoSpy() as spy, GlobSpy(mod) as globs, contextlib.redirect_stderr(err), \
+                contextlib.redirect_stdout(sout):
+            code = mod.main(["--root", root, "--catalog", CATALOG, "--out", out,
+                             "--generated-at", "2026-11-25T00:00:00Z", "--date", DATE])
+        return code, err.getvalue(), out, spy, globs.patterns
+
+    def assertRefusedBeforeListing(self, root, denied):
+        code, err, out, spy, patterns = self.run_export(root)
+        self.assertEqual(code, 2, err)
+        self.assertIn("addonwell_export: REFUSED (exit 2)", err)
+        self.assertIn("CREDENTIAL_PATH_DENIED", err)
+        self.assertNotIn(self.base, err)
+        self.assertEqual(patterns, [], "the pc folder was globbed before the check")
+        self.assertEqual(spy.touched(denied), [])
+        self.assertFalse(os.path.exists(out))
+
+    @needs_symlinks
+    def test_pc_folder_resolving_into_denied_folder_refused_before_listing(self):
+        for i, target in enumerate((".codex", "my_tokens", "auth.json")):
+            with self.subTest(target=target):
+                write(self.p(target, "addonwell-collection-1.json"), json.dumps({"addons": []}))
+                root = self.p(f"root{i}")
+                os.makedirs(root)
+                dir_link(self.p(target), os.path.join(root, "pc"))
+                self.assertRefusedBeforeListing(root, self.p(target))
+
+    def test_root_given_through_a_denied_folder_refused_before_listing(self):
+        for target in ("TokenRoot", ".codex"):
+            with self.subTest(target=target):
+                write(self.p(target, "pc", "addonwell-collection-1.json"), json.dumps({"addons": []}))
+                self.assertRefusedBeforeListing(self.p(target), self.p(target))
+
+    @needs_symlinks
+    def test_discovered_collection_into_denied_folder_refused_before_open(self):
+        write(self.p("root", "pc", "addonwell-collection-1.json"), json.dumps({"addons": []}))
+        target = write(self.p(".codex", "c.json"), json.dumps({"addons": []}))
+        os.symlink(target, self.p("root", "pc", "addonwell-collection-2.json"))
+        code, err, out, spy, _ = self.run_export(self.p("root"))
+        self.assertEqual(code, 2, err)
+        self.assertIn("CREDENTIAL_PATH_DENIED", err)
+        self.assertEqual(spy.touched(self.p(".codex")), [])
+        self.assertFalse(os.path.exists(out))
+
+    def test_discovered_collection_with_a_token_name_refused_before_open(self):
+        write(self.p("root", "pc", "addonwell-collection-1.json"), json.dumps({"addons": []}))
+        newest = write(self.p("root", "pc", "addonwell-collection-token.json"), json.dumps({"addons": []}))
+        code, err, out, spy, _ = self.run_export(self.p("root"))
+        self.assertEqual(code, 2, err)
+        self.assertIn("CREDENTIAL_PATH_DENIED", err)
+        self.assertEqual(spy.touched(newest), [])
+
+    def test_clean_default_collection_still_read(self):
+        coll = write(self.p("root", "pc", "addonwell-collection-1.json"), json.dumps({"addons": []}))
+        code, err, out, spy, patterns = self.run_export(self.p("root"))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(patterns), 1)
+        self.assertIn(("builtins.open", coll), spy.calls)
+
+
+class InventoryLatest(TempCase):
+    """Sibling (finding 1 class): inventory.latest lists a folder and opens the files it finds."""
+
+    def test_folder_given_or_resolved_into_denied_folder_refused_before_listing(self):
+        from waypoint import inventory as inv
+        write(self.p(".codex", "inv", f"{DATE}.json"), "{}")
+        cases = [(self.p(".codex", "inv"), self.p(".codex"))]
+        if hasattr(os, "symlink"):
+            write(self.p("my_tokens", "inv", f"{DATE}.json"), "{}")
+            try:
+                dir_link(self.p("my_tokens", "inv"), self.p("inv"))
+                cases.append((self.p("inv"), self.p("my_tokens")))
+            except OSError:
+                pass
+        for folder, denied in cases:
+            with self.subTest(folder=folder), IoSpy() as spy:
+                with self.assertRaises(pd.CredentialPathDenied) as cm:
+                    inv.latest(folder, DATE)
+                self.assertNotIn(self.base, str(cm.exception))
+                self.assertEqual(spy.touched(denied), [])
+
+    @needs_symlinks
+    def test_discovered_file_into_denied_folder_refused_before_open(self):
+        from waypoint import inventory as inv
+        target = write(self.p(".codex", "x.json"), "{}")
+        os.makedirs(self.p("inv"))
+        os.symlink(target, self.p("inv", f"{DATE}.json"))
+        with IoSpy() as spy, self.assertRaises(pd.CredentialPathDenied):
+            inv.latest(self.p("inv"), DATE)
+        self.assertEqual(spy.touched(self.p(".codex")), [])
+
+    def test_gear_upgrades_default_inventory_folder_exit_2(self):
+        """gear_upgrades takes its inventory folder from WAYPOINT_INVENTORY_DIR unchecked: latest checks."""
+        from waypoint import gear_upgrades
+        write(self.p("my_tokens", "inv", f"{DATE}.json"), "{}")
+        err, out = io.StringIO(), io.StringIO()
+        with IoSpy() as spy, mock.patch.dict(os.environ, {"WAYPOINT_INVENTORY_DIR": self.p("my_tokens", "inv")}), \
+                contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+            code = gear_upgrades.main(["--date", DATE, "--stdout", "--db", self.p("w.db"), "--raw", self.p("raw"),
+                                       "--ah", self.p("ah.json"), "--out", self.p("gear")])
+        self.assertEqual(code, 2, err.getvalue())
+        self.assertIn("gear_upgrades: FAILED", err.getvalue())
+        self.assertIn("CREDENTIAL_PATH_DENIED", err.getvalue())
+        self.assertNotIn(self.base, err.getvalue())
+        self.assertEqual(spy.touched(self.p("my_tokens")), [])
+
+
+class ListingSites(TempCase):
+    """Sibling audit (finding 1 class): each remaining listing site in the wired readers, given and
+    resolved. (daily_snapshot, inventory and wayscribe --input/SavedVariables sites: the classes above.)"""
+    ROSTER = (("Arcanet", "Runestorm"),)
+
+    @needs_symlinks
+    def test_addon_integrations_account_saved_variables_link_refused_before_listing(self):
+        from waypoint import addon_integrations as ai
+        write(self.p("my_tokens", "SV", "Questie.lua"), "QuestieConfig = {}\n")
+        os.makedirs(self.p("acct"))
+        dir_link(self.p("my_tokens", "SV"), self.p("acct", "SavedVariables"))
+        with IoSpy() as spy, self.assertRaises(pd.CredentialPathDenied):
+            ai.build(DATE, self.p("acct"), roster=self.ROSTER)
+        self.assertEqual(spy.touched(self.p("my_tokens")), [])
+
+    @needs_symlinks
+    def test_addon_integrations_char_docs_input_refused_before_listing(self):
+        from waypoint import addon_integrations as ai
+        write(self.p(".codex", "acct", "Realm", "Arcanet-Runestorm", "SavedVariables", "Wayscribe.lua"), "X = {}\n")
+        dir_link(self.p(".codex", "acct"), self.p("acct"))
+        for inp in (self.p("acct"), self.p(".codex", "acct")):
+            with self.subTest(inp=inp), IoSpy() as spy, self.assertRaises(pd.CredentialPathDenied):
+                ai._char_docs(inp, self.ROSTER, [])
+            self.assertEqual(spy.touched(self.p(".codex")), [])
+
+    @needs_symlinks
+    def test_realm_link_into_denied_folder_skipped_never_listed(self):
+        from waypoint import addon_integrations as ai
+        from waypoint import wayscribe
+        write(self.p(".codex", "Realm", "Arcanet-Runestorm", "SavedVariables", "Wayscribe.lua"), "X = {}\n")
+        os.makedirs(self.p("acct", "SavedVariables"))
+        dir_link(self.p(".codex", "Realm"), self.p("acct", "Realm"))
+        with IoSpy() as spy:
+            self.assertEqual(ai._char_docs(self.p("acct"), self.ROSTER, []), ({}, []))
+            self.assertEqual(wayscribe.find_journals(self.p("acct"), self.ROSTER), {"Arcanet Runestorm": None})
+        self.assertEqual(spy.touched(self.p(".codex")), [])
+
+    @needs_symlinks
+    def test_toc_scan_and_addon_folders_resolving_into_denied_folder_refused_before_listing(self):
+        from waypoint import toc_reader as tr
+        write(self.p("my_tokens", "AddOns", "Foo", "Foo.toc"), "## Title: t\n")
+        os.makedirs(self.p("wow"))
+        dir_link(self.p("my_tokens", "AddOns"), self.p("wow", "AddOns"))
+        for fn, path in ((tr.scan_addons_dir, self.p("wow", "AddOns")),
+                         (tr.read_addon_folder, self.p("wow", "AddOns", "Foo"))):
+            with self.subTest(fn=fn.__name__), IoSpy() as spy, self.assertRaises(tr.TocError) as cm:
+                fn(path)
+            self.assertIn("CREDENTIAL_PATH_DENIED", str(cm.exception))
+            self.assertEqual(spy.touched(self.p("my_tokens")), [])
+
+
+class CredentialStatusWins(TempCase):
+    """Review 1 finding 2 and its siblings: the shared status wins over every older name guard."""
+    FILE_NAMES = NAMES + ("AUTH.JSON", "Config.WTF", "auth.json.", "MyToken.toc", "token.toc")
+
+    def setUp(self):
+        super().setUp()
+        from waypoint import toc_reader
+        self.tr = toc_reader
+
+    def assertStatus(self, exc):
+        self.assertIsInstance(exc, pd.CredentialPathDenied)
+        self.assertEqual(exc.code, "CREDENTIAL_PATH_DENIED")
+        self.assertIn("CREDENTIAL_PATH_DENIED", str(exc))
+        self.assertNotIn(self.base, str(exc))
+
+    def test_toc_file_mode_credential_name_carries_the_status(self):
+        tr = self.tr
+        for name in self.FILE_NAMES:
+            path = write(self.p("A", name), "## Title: t\n")
+            with self.subTest(name=name):
+                with IoSpy() as spy, self.assertRaises(tr.TocError) as cm:
+                    tr.read_file_record(path)
+                self.assertStatus(cm.exception)
+                self.assertEqual(spy.touched(path), [])
+                err, out = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+                    code = tr.main(["file", path])
+                self.assertEqual((code, out.getvalue()), (2, ""))
+                self.assertIn("REFUSED (exit 2)", err.getvalue())
+                self.assertIn("CREDENTIAL_PATH_DENIED", err.getvalue())
+                self.assertNotIn(self.base, err.getvalue())
+            os.remove(path)
+
+    def test_toc_script_file_auth_json_stderr(self):
+        import subprocess
+        path = write(self.p("A", "auth.json"), "{}")
+        proc = subprocess.run([sys.executable, "-B", os.path.join(ROOT, "scripts", "toc_reader.py"), "file", path],
+                              capture_output=True)
+        err = proc.stderr.decode("utf-8", "replace")
+        self.assertEqual((proc.returncode, proc.stdout), (2, b""), err)
+        self.assertIn("CREDENTIAL_PATH_DENIED", err)
+        self.assertNotIn(self.base, err)
+
+    def test_toc_denied_folders_raise_the_status(self):
+        tr = self.tr
+        toc = write(self.p(".codex", "AddOns", "Foo", "Foo.toc"), "## Title: t\n")
+        for fn, path in ((tr.read_file_record, toc), (tr.read_addon_folder, os.path.dirname(toc)),
+                         (tr.scan_addons_dir, self.p(".codex", "AddOns"))):
+            with self.subTest(fn=fn.__name__), self.assertRaises(tr.TocError) as cm:
+                fn(path)
+            self.assertStatus(cm.exception)
+
+    def test_toc_candidate_with_a_denied_name_names_the_status(self):
+        tr = self.tr
+        write(self.p("AddOns", "Foo", "Foo.toc"), "## Title: t\n")
+        write(self.p("AddOns", "Foo", "FooToken.toc"), "## Title: t\n")
+        with self.assertRaises(tr.TocError) as cm:
+            tr.read_addon_folder(self.p("AddOns", "Foo"))
+        self.assertTrue(any("FooToken.toc" in p and "CREDENTIAL_PATH_DENIED" in p for p in cm.exception.problems),
+                        cm.exception.problems)
+
+    def test_toc_old_name_guard_is_still_a_backstop(self):
+        tr = self.tr
+        path = write(self.p("A", "Secret.toc"), "## Title: t\n")
+        with mock.patch.object(tr, "FORBIDDEN_NAMES", tr.FORBIDDEN_NAMES | {"secret.toc"}), \
+                self.assertRaises(tr.TocError) as cm:
+            tr.read_file_record(path)
+        self.assertNotIsInstance(cm.exception, pd.CredentialPathDenied)
+        self.assertIn("credential/config", str(cm.exception))
+
+    def test_lua_sv_each_name_carries_the_status(self):
+        from waypoint import lua_sv
+        for name in self.FILE_NAMES:
+            for fn in (lua_sv.read_capped, lua_sv.parse_file):
+                with self.subTest(name=name, fn=fn.__name__), self.assertRaises(lua_sv.SavedVariablesError) as cm:
+                    fn(self.p("SV", name))
+                self.assertStatus(cm.exception)
+
+    def test_daily_snapshot_shared_rule_wins_over_the_broad_list(self):
+        from waypoint import daily_snapshot as ds
+        for name in NAMES + ("my_tokens", "Config.WTF"):
+            with self.subTest(name=name):
+                with self.assertRaises(ds.InputRefused) as cm:
+                    ds.check_input_path(self.p(name, "acct"), "--input")
+                self.assertStatus(cm.exception)
+                with self.assertRaises(ds.InputRefused) as cm:
+                    ds.check_pc_config_file(self.p("x", name), "--tracked-items", "tracked_items.json")
+                self.assertStatus(cm.exception)
+
+    def test_daily_snapshot_broad_only_inputs_keep_their_refusal(self):
+        from waypoint import daily_snapshot as ds
+        for name in ("secrets", "my_secret", "credential.json", "credential_store", "Credentials"):
+            with self.subTest(name=name):
+                with self.assertRaises(ds.InputRefused) as cm:
+                    ds.check_input_path(self.p(name, "acct"), "--input")
+                self.assertNotIsInstance(cm.exception, pd.CredentialPathDenied)
+                self.assertIn("looks like a credential/config location", str(cm.exception))
+                self.assertNotIn("CREDENTIAL_PATH_DENIED", str(cm.exception))
+
+    def test_daily_snapshot_cli_status_only_for_the_shared_rule(self):
+        from waypoint import daily_snapshot as ds
+        for name, status in (("auth.json", True), ("my_secret", False)):
+            err, out = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+                code = ds.pc_main(["--date", DATE, "--input", self.p(name, "acct")])
+            self.assertEqual(code, 2, name)
+            self.assertIn("waypoint-pc: FAILED", err.getvalue())
+            self.assertEqual("CREDENTIAL_PATH_DENIED" in err.getvalue(), status, err.getvalue())
+
+
 class NotReaders(unittest.TestCase):
     """sv_characters is judged not a PC reader: it only transforms parsed tables (NOTES.md)."""
 
