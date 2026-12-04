@@ -382,9 +382,19 @@ class Symlinks(TempCase):
         self.assertDenied(os.path.join(link, "x.lua"), contains("token"), resolved=True)
 
     def test_link_into_the_addons_tree_resolves_to_an_exempt_location(self):
-        self.touch("Interface", "AddOns", "TokenTracker", "TokenTracker.lua")
+        self.touch("Interface", "AddOns", "TokenTracker", "Core.lua")
         os.symlink(self.p("Interface", "AddOns", "TokenTracker"), self.p("addon"), target_is_directory=True)
-        self.assertAllowed(self.p("addon", "TokenTracker.lua"))
+        self.assertAllowed(self.p("addon", "Core.lua"))
+
+    def test_a_link_named_like_a_secret_outside_the_trees_is_denied_before_it_is_resolved(self):
+        # The given path is judged first: the link's own name is outside both trees, so it is denied
+        # (resolved=False) even though it resolves into the AddOns or WTF tree.
+        self.touch("Interface", "AddOns", "TokenTracker", "Core.lua")
+        self.mkdir("WTF", "Account", "ACCT", "TokenRealm", "Tokenhoof")
+        os.symlink(self.p("Interface", "AddOns", "TokenTracker"), self.p("TokenTracker"), target_is_directory=True)
+        os.symlink(self.p("WTF", "Account", "ACCT", "TokenRealm"), self.p("realm"), target_is_directory=True)
+        self.assertDenied(self.p("TokenTracker", "Core.lua"), contains("token"), resolved=False)
+        self.assertDenied(self.p("realm", "Tokenhoof"), contains("token"), resolved=False)
 
     def test_link_to_a_listed_file_inside_the_addons_tree(self):
         target = self.touch("Interface", "AddOns", "TokenTracker", "auth.json")
@@ -393,8 +403,9 @@ class Symlinks(TempCase):
 
     def test_link_into_the_wtf_tree_resolves_to_an_exempt_location(self):
         self.touch("WTF", "Account", "ACCT", "TokenRealm", "Tokenhoof", "SavedVariables", "x.lua")
-        os.symlink(self.p("WTF", "Account", "ACCT", "TokenRealm"), self.p("realm"), target_is_directory=True)
-        self.assertAllowed(self.p("realm", "Tokenhoof", "SavedVariables", "x.lua"))
+        os.symlink(self.p("WTF", "Account", "ACCT", "TokenRealm", "Tokenhoof"), self.p("char"),
+                   target_is_directory=True)
+        self.assertAllowed(self.p("char", "SavedVariables", "x.lua"))
 
     def test_link_to_a_listed_file_inside_the_wtf_tree(self):
         target = self.touch("WTF", "Account", "ACCT", "config-cache.wtf")
@@ -424,9 +435,9 @@ class Junctions(TempCase):
         self.assertDenied(os.path.join(junction, "SavedVariables"), contains("token"), resolved=True)
 
     def test_junction_into_the_wtf_tree_is_allowed(self):
-        self.mkdir("WTF", "Account", "ACCT", "TokenRealm", "Tokenhoof")
-        junction = self.junction(self.p("WTF", "Account", "ACCT", "TokenRealm"), self.p("realm"))
-        self.assertAllowed(os.path.join(junction, "Tokenhoof"))
+        self.mkdir("WTF", "Account", "ACCT", "TokenRealm", "Tokenhoof", "SavedVariables")
+        junction = self.junction(self.p("WTF", "Account", "ACCT", "TokenRealm", "Tokenhoof"), self.p("char"))
+        self.assertAllowed(os.path.join(junction, "SavedVariables"))
 
     def test_junction_into_the_addons_tree_is_allowed(self):
         self.mkdir("Interface", "AddOns", "TokenTracker", "Locales")
