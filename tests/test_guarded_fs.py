@@ -25,6 +25,7 @@ Stdlib only; Linux and Windows.
 import builtins
 import collections
 import contextlib
+import functools
 import importlib.machinery
 import importlib.util
 import io
@@ -482,6 +483,143 @@ class CallShapes(TempCase):
         gfs.replace(path, os.path.join(folder, "sub", "b.lua"), what=WHAT)
         self.assertEqual(os.listdir(os.path.join(folder, "sub")), ["b.lua"])
         self.assertEqual(gfs.bundled_data("waypoint", pd.__file__, "path_deny.py", what="bundled copy")[:3], b'"""')
+
+
+class Flip:
+    """A path object (os.PathLike) whose __fspath__ answers `first` on its first call and `later`
+    on every call after (R2 fix 2, review 2 High): an export that converts the path more than
+    once, or hands this object to the real call, checks one path and uses another."""
+
+    def __init__(self, first, later):
+        self.first, self.later, self.calls = first, later, 0
+
+    def __fspath__(self):
+        self.calls += 1
+        return self.first if self.calls == 1 else self.later
+
+
+def fspath_type_error(value):
+    try:
+        os.fspath(value)
+    except TypeError as exc:
+        return str(exc)
+    raise AssertionError(f"os.fspath took {value!r}")
+
+
+class PathConvertedOnce(TempCase):
+    """Every entry point converts each path argument once with os.fspath and uses that value
+    for both the check and the real call (R2 fix 2): a path object that answers a clean path
+    first and a denied auth.json after is asked once, and the real call receives the clean value."""
+
+    def cases(self):
+        """(label, row, first, later, invoke(path, **kw), expected recorded call) per path argument
+        of every entry point: each EXPORTS row (both replace arguments, mkstemp's dir), glob's
+        pattern, bundled_data's module_file and the sqlite_connect URI form."""
+        other = self.make("file", "elsewhere", "other.lua")
+        for i, row in enumerate(EXPORTS):
+            clean = self.make(row.kind, f"clean-{i}", row.leaf)
+            denied = self.make(row.kind, f"vault-{i}", "auth.json")
+            if row.export == "glob":
+                yield (row.label, row, os.path.join(clean, "*.lua"), denied,
+                       lambda path, **kw: gfs.glob(path, **kw), row.expect(clean, other))
+            elif row.export == "bundled_data":
+                folder = os.path.dirname(clean)
+
+                def invoke(path, folder=folder, leaf=os.path.basename(clean), **kw):
+                    with registered(FAKE_PACKAGE, folder):
+                        return gfs.bundled_data(FAKE_PACKAGE, path, leaf, **kw)
+                yield (row.label + " (module_file)", row, os.path.join(folder, "mod.py"), denied, invoke,
+                       row.expect(clean, other))
+            else:
+                yield (row.label, row, clean, denied, functools.partial(row.invoke, other=other),
+                       row.expect(clean, other))
+        row = Row("sqlite_connect (uri)", "sqlite_connect", (sqlite3, "connect"), "file", "w.db",
+                  lambda p, other, **kw: gfs.sqlite_connect(p, uri=True, **kw),
+                  lambda p, other: ((p,), {"uri": True}), sentinel, is_sentinel)
+        uri = pathlib.Path(self.make("file", "clean-uri", "w.db")).as_uri() + "?mode=ro"
+        denied = pathlib.Path(self.make("file", "vault-uri", "auth.json")).as_uri() + "?mode=ro"
+        yield row.label, row, uri, denied, functools.partial(row.invoke, other=other), row.expect(uri, other)
+
+    def run_case(self, row, invoke, path):
+        """(result or raised exception, recorded real calls). The real call is never handed the
+        path object or anything naming auth.json: that fails the test instead of running."""
+        owner, attr = row.target
+
+        def respond(real, *args, **kwargs):
+            for value in (*args, *kwargs.values()):
+                if isinstance(value, Flip) or (isinstance(value, (str, bytes))
+                                               and "auth.json" in os.fsdecode(value)):
+                    raise AssertionError(f"{row.label}: the real call was handed {value!r}")
+            return row.respond(real, *args, **kwargs)
+        recorder = Recorder(getattr(owner, attr), respond)
+        with mock.patch.object(owner, attr, recorder):
+            try:
+                result = invoke(path, what=WHAT, error=RowDenied)
+            except (pd.CredentialPathDenied, TypeError, ValueError) as exc:  # not the AssertionError above
+                result = exc
+        return result, recorder.calls
+
+    def test_cases_cover_every_entry_point(self):
+        labels = [case[0] for case in self.cases()]
+        self.assertEqual({label.split(" ")[0] for label in labels}, set(TABLE_NAMES) | set(HAND_NAMES))
+        for label in ("replace (source)", "replace (target)", "mkstemp", "sqlite_connect (uri)",
+                      "bundled_data (module_file)", "glob", "load_source", "scandir", "resolved", "makedirs"):
+            self.assertIn(label, labels)
+
+    def test_a_path_object_is_asked_once_and_the_checked_value_is_used(self):
+        for label, row, first, later, invoke, expect in self.cases():
+            with self.subTest(case=label):
+                flip = Flip(first, later)
+                result, calls = self.run_case(row, invoke, flip)
+                self.assertEqual(flip.calls, 1, f"{label}: __fspath__ was called {flip.calls} times")
+                self.assertNotIsInstance(result, BaseException, label)
+                self.assertEqual(calls, [expect], label)
+                self.assertTrue(row.check(result, first, calls), f"{label}: {result!r}")
+
+    def test_the_later_answer_alone_is_refused(self):
+        # The same path object asked for the denied answer first: refused, the real call never runs.
+        for label, row, first, later, invoke, expect in self.cases():
+            if label == "bundled_data (module_file)":
+                continue  # module_file is matched to the package folder, not opened (ValueError below)
+            with self.subTest(case=label):
+                flip = Flip(later, first)
+                result, calls = self.run_case(row, invoke, flip)
+                self.assertIsInstance(result, RowDenied, label)
+                self.assertRefusal(result, equals("auth.json"), False)
+                self.assertEqual((flip.calls, calls), (1, []), label)
+        flip = Flip(self.make("file", "vault-b", "auth.json"), "unused")
+        folder = self.make("dir", "pkg")
+        with registered(FAKE_PACKAGE, folder), mock.patch.object(pkgutil, "get_data") as real_get_data, \
+                self.assertRaises(ValueError):
+            gfs.bundled_data(FAKE_PACKAGE, flip, "data.json", what=WHAT)
+        self.assertEqual(flip.calls, 1)
+        real_get_data.assert_not_called()
+
+    def test_a_value_that_is_not_a_path_gets_the_fspath_type_error(self):
+        # Including an integer file descriptor: no export takes one (as before fix 2).
+        for label, row, first, later, invoke, expect in self.cases():
+            for value in (3, object(), None):
+                with self.subTest(case=label, value=value):
+                    result, calls = self.run_case(row, invoke, value)
+                    self.assertIsInstance(result, TypeError, label)
+                    self.assertEqual(str(result), fspath_type_error(value))
+                    self.assertEqual(calls, [], label)
+
+
+class GlobBytes(TempCase):
+    def test_a_bytes_pattern_is_refused_before_any_check_or_listing(self):
+        folder = self.make("dir", "scan")
+        self.make("file", "scan", "a.lua")
+        for pattern in (os.fsencode(os.path.join(folder, "*.lua")), Flip(os.fsencode(folder), "unused"), b"*"):
+            with self.subTest(pattern=pattern):
+                with mock.patch.object(gfs, "check_path") as check, mock.patch.object(gfs._glob, "glob") as real_glob, \
+                        self.assertRaises(ValueError) as cm:
+                    gfs.glob(pattern, what=WHAT)
+                self.assertNotIsInstance(cm.exception, TypeError)
+                self.assertEqual(str(cm.exception), "guarded_fs.glob takes a str pattern, not bytes")
+                check.assert_not_called()
+                real_glob.assert_not_called()
+        self.assertEqual(gfs.glob(os.path.join(folder, "*.lua"), what=WHAT), [os.path.join(folder, "a.lua")])
 
 
 class Mkstemp(TempCase):
