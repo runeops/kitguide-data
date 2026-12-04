@@ -10,10 +10,12 @@ any folder absent is ``fail``; without a scan, an owner whose publisher url is l
 collection is ``pass`` and any other is ``unknown`` (the collection lists only Addonwell-managed
 addons; a row with the same name but another url proves nothing); with neither, ``unknown``.
 Never 0, never false. Evidence names the source kind and the first 12 hex digits of the sha256 of
-the input bytes, never a path. Every output text goes through private_findings (PC paths,
-waypoint.db, secret-like key names, GUIDs and account ids, machine names): a catalog value that
-looks private refuses. No refusal names an input value or path (only the option, the JSON field
-path, and a value's type or length).
+the input bytes, never a path. ``why`` is a fixed template over the owner's feature keys (no
+catalog free text is copied). Every catalog text the writer reads and every output text goes
+through private_findings (PC paths, waypoint.db, secret-like key names and key/value shapes such as
+``password: ...``, GUIDs and account ids, machine names): a value that looks private refuses. No
+refusal names an input value or path (only the option, the JSON field path, and a value's type or
+length). --out in a WoW folder refuses (in_wow_folder); WoW folders are only ever read.
 
 Output: sorted-key, 2-space, ASCII JSON with \\n newlines on every OS, validated (the stdlib
 validator in scripts/addonwell_export.py, this module's own limits, and jsonschema when it is
@@ -128,8 +130,12 @@ PRIVATE_PATTERNS = (
     ("a WoW account folder", re.compile(r"WTF[\\/]+Account", re.I)),
     ("a database file name", re.compile(r"waypoint\.db", re.I)),
     ("a credential file name", re.compile("|".join(re.escape(n) for n in sorted(FORBIDDEN_NAMES)), re.I)),
-    ("a secret-like key name", re.compile(r"blizzard_client|client_secret|api[_-]?key|"
-                                          r"\b(?:access_|refresh_)?token\s*=|\b(?:password|secret)\s*=", re.I)),
+    ("a secret-like key name", re.compile(r"blizzard_client|client_secret|api[_-]?key", re.I)),
+    # a secret key with a value: the key word (anywhere in a longer key: db_password, userPassword,
+    # secret_key, access_token), an optional closing quote, then ':' or '='; a bearer credential; a PEM key
+    ("a secret key and value", re.compile(r"(?:password|passwd|pwd|secret|token|authorization|bearer|private[ _-]?key)"
+                                          r"[a-z0-9_-]*[\"']?\s*[:=]|\bbearer\s+[A-Za-z0-9._~+/-]{8,}|"
+                                          r"BEGIN [A-Z0-9 ]*PRIVATE KEY", re.I)),
     ("a GUID", re.compile(r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}")),
     ("an account id", re.compile(r"\bPlayer-\d+-[0-9A-Fa-f]+|#\d{3,}|\b\d{5,}#\d+")),
     ("a machine name", re.compile(r"\b(?:DESKTOP|LAPTOP|WIN)-[A-Z0-9]{5,}\b", re.I)),
@@ -428,9 +434,10 @@ def _label(flag: str, i: int, key) -> str:
 
 def load_catalog(path: str, flag: str = "--catalog") -> tuple[Source, list[dict]]:
     """(source, owners): one owner per distinct owner addon, in no particular order:
-    {"ref": addon_ref, "features": sorted feature keys, "reason": reason of the first feature}.
-    Every catalog text the writer reads (feature key, reason, owner name, url, folders) goes
-    through private_findings; a refusal names the feature and the field, never the value."""
+    {"ref": addon_ref, "features": sorted feature keys}. Every catalog text the writer reads for an
+    owned feature (feature key, name, reason, owner name, url, folders) goes through
+    private_findings; a refusal names the feature and the field, never the value. The feature
+    name and reason are only checked: neither reaches the output (why is a template, see why_text)."""
     src = load(path, flag, MAX_INPUT_BYTES)
     features = src.doc.get("features")
     if not isinstance(features, list):
@@ -456,33 +463,29 @@ def load_catalog(path: str, flag: str = "--catalog") -> tuple[Source, list[dict]
         if owner is None:
             continue  # no owner addon: nothing to check (and nothing of it is read)
         label = _label(flag, i, key)
-        reason = feat.get("reason")
+        reason, name = feat.get("reason"), feat.get("name")
         if reason is not None and not isinstance(reason, str):
             problems.append(f"{label}: reason: expected a string, found {_kind(reason)}")
             continue
         owner_problems = _owner_problems(owner, "owner")
         if not owner_problems:
-            texts = [("reason", reason or ""), ("owner.name", owner["name"]), ("owner.url", owner.get("url") or "")]
+            texts = [("name", name if isinstance(name, str) else ""), ("reason", reason or ""),
+                     ("owner.name", owner["name"]), ("owner.url", owner.get("url") or "")]
             texts += [(f"owner.folders[{j}]", folder) for j, folder in enumerate(owner["folders"])]
             owner_problems = [p for field, text in texts if (p := _private_problem(text, field))]
         if owner_problems:
             problems += [f"{label}: {p}" for p in owner_problems]
             continue
         ref = ae.addon_ref(owner)
-        group = groups.setdefault(owner_key(owner), {"ref": ref, "features": [], "reasons": {}})
+        group = groups.setdefault(owner_key(owner), {"ref": ref, "features": []})
         if group["ref"] != ref:
             problems.append(f"{label}: names the same owner as feature {group['features'][0]!r} "
                             f"with a different name, url or folder list")
             continue
         group["features"].append(key)
-        group["reasons"][key] = reason or ""
     if problems:
         raise AddonChecksError(problems)
-    owners = []
-    for group in groups.values():
-        keys = sorted(group["features"])
-        owners.append({"ref": group["ref"], "features": keys, "reason": group["reasons"][keys[0]]})
-    return src, owners
+    return src, [{"ref": group["ref"], "features": sorted(group["features"])} for group in groups.values()]
 
 
 def _owner_problems(owner, where: str) -> list[str]:
@@ -581,8 +584,6 @@ def build_check(owner: dict, scan: Source | None, collection: Source | None, ind
     else:
         status, observed = "unknown", "unknown"
         parts = ["no evidence: no addon-toc scan or Addonwell collection supplied"]
-    reason = " ".join(owner["reason"].split())
-    why = f"Catalog owner of {', '.join(owner['features'])}." + (f" {reason}" if reason else "")
     check = {
         "id": ID_PREFIX + slug(ref["name"]),
         "kind": "presence",
@@ -593,11 +594,27 @@ def build_check(owner: dict, scan: Source | None, collection: Source | None, ind
         "observed": clip(observed, 200),
         "evidence": clip("; ".join(parts), 300),
         "status": status,
-        "why": clip(why, 500),
+        "why": why_text(owner["features"]),
         "deadline": None,
     }
     _refuse_private(check)
     return check
+
+
+WHY_KEYS = 5  # feature keys spelled out in why (keys are at most 80 characters: 5 fit in 500)
+
+
+def why_text(keys: list[str]) -> str:
+    """The fixed why template over the owner's sorted feature keys, which load_catalog validated
+    ([a-z0-9_-]{1,80}, private_findings clean). No catalog free text (reason, names) is copied:
+    third-party text cannot be proven free of secrets by a denylist."""
+    if len(keys) == 1:
+        return f"Owner of the {keys[0]} feature in the catalog."
+    if len(keys) <= WHY_KEYS:
+        listed = f"{', '.join(keys[:-1])} and {keys[-1]}"
+    else:
+        listed = f"{', '.join(keys[:WHY_KEYS - 1])} and {len(keys) - WHY_KEYS + 1} more"
+    return f"Owner of the {listed} features in the catalog."
 
 
 def _texts(check: dict) -> list[tuple[str, str]]:
@@ -740,10 +757,72 @@ def _out_stat(path: str):
     return st
 
 
+# ---------------------------------------------------------------- never write in a WoW folder
+
+# A path part that makes a folder a WoW folder (compared casefolded): the game's own folders, the
+# install folder's default name, and every game-flavor folder (_retail_, _classic_era_, _forever_, ...).
+WOW_PART_NAMES = frozenset({"addons", "interface", "wtf", "savedvariables", "world of warcraft"})
+WOW_FLAVOR_RE = re.compile(r"_[a-z0-9_]+_")
+# Entries that mark a folder as a WoW install (or game-flavor) folder whatever it is named, e.g. a
+# renamed install folder: Blizzard's install metadata, the game executables, the game-flavor folders.
+WOW_MARKERS = (".build.info", ".product.db", "Wow.exe", "WowClassic.exe", "WowT.exe", "WowB.exe",
+               "World of Warcraft Launcher.exe", "_retail_", "_classic_", "_classic_era_", "_forever_",
+               "_ptr_", "_beta_", "_classic_ptr_", "_xptr_", "_anniversary_")
+WOW_RULE = ("--out: refusing to write inside a WoW folder (a path part named AddOns, Interface, WTF, "
+            "SavedVariables, World of Warcraft or _<flavor>_ in any case, or a folder holding a WoW install "
+            "marker, checked after resolving links); WoW folders are only ever read; nothing written")
+
+
+def _wow_part(part: str) -> bool:
+    """A path part names a WoW folder. Windows reads 'name.' and 'name ' as 'name', and
+    'name::$INDEX_ALLOCATION' (or any 'name:stream') as the folder itself, so those spellings count
+    on every OS."""
+    name = part.split(":", 1)[0].rstrip(" .").casefold()
+    return name in WOW_PART_NAMES or WOW_FLAVOR_RE.fullmatch(name) is not None
+
+
+def wow_path_parts(path: str) -> list[str]:
+    """The parts of path (split on / and \\ on every OS) that name a WoW folder; empty when none.
+    Lexical only: in_wow_folder applies it to the resolved path too."""
+    return [part for part in re.split(r"[\\/]+", path) if part and _wow_part(part)]
+
+
+def _ancestors(directory: str):
+    while True:
+        yield directory
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            return
+        directory = parent
+
+
+def in_wow_folder(path: str) -> bool:
+    """True when the output path is in a WoW folder: a WoW part in the absolute path, in the path
+    with its parent resolved (symlinks, junctions; os.path.realpath) or in the fully resolved path,
+    or a WoW marker in the parent or any folder above it (lexical or resolved). Read-only (lstat).
+    A parent that cannot be resolved refuses (AddonChecksError): fail closed, never a guess."""
+    lexical = os.path.abspath(path)
+    if wow_path_parts(lexical):
+        return True
+    try:
+        real_parent = os.path.realpath(os.path.dirname(lexical))
+        real = os.path.realpath(lexical)
+    except (OSError, ValueError) as exc:
+        raise AddonChecksError(f"--out: cannot resolve the output directory to check it is not a WoW folder: "
+                               f"{_reason(exc)}; nothing written") from None
+    if wow_path_parts(real_parent) or wow_path_parts(real):
+        return True
+    folders = dict.fromkeys([*_ancestors(os.path.dirname(lexical)), *_ancestors(real_parent)])
+    return any(os.path.lexists(os.path.join(folder, marker)) for folder in folders for marker in WOW_MARKERS)
+
+
 def write_output(path: str, data: bytes, inputs: list[Source]) -> bool:
     """Write data to path atomically; False (nothing written) when the file already holds exactly
     data. A temp file in the same directory is written, fsynced and os.replace'd onto path; on any
-    failure it is removed and path is left as it was."""
+    failure it is removed and path is left as it was. A path in a WoW folder refuses before
+    anything else (in_wow_folder), and again right before the replace."""
+    if in_wow_folder(path):
+        raise AddonChecksError(WOW_RULE)
     if os.path.basename(path).lower() in FORBIDDEN_NAMES:
         raise AddonChecksError("--out: refusing to write to a credential/config file name")
     parent = os.path.dirname(os.path.abspath(path))
@@ -776,6 +855,8 @@ def write_output(path: str, data: bytes, inputs: list[Source]) -> bool:
         now = _out_stat(path)
         if (now is None) != (st is None) or (now is not None and not _same_version(st, now)):
             raise AddonChecksError("--out: changed while it was being written; nothing written")
+        if in_wow_folder(path):  # the parent could have been swapped for a link into a WoW folder
+            raise AddonChecksError(WOW_RULE)
         os.replace(tmp, path)
     except BaseException as exc:
         left = None

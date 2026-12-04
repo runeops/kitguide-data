@@ -2,7 +2,7 @@
 
 `waypoint/addon_checks.py` (CLI `scripts/addon_checks.py`) writes one `addon-checks` v1 document (`contract/v1/addon-checks.schema.json`, vendored by the App) with one `presence` check per distinct owner addon in the feature catalog. It answers one question per owner: are the folders the catalog names actually installed? Evidence is what you hand it: an `addon-toc` scan (C7, `docs/toc-reader.md`) and/or an Addonwell collection export. Without evidence the answer is `unknown`, never 0 and never false (KITGUIDE §3 rule 10).
 
-Stdlib only, Python 3.11 or newer, Windows and Linux. Box-side: not in the PC bundle. Nothing is ever written to a WoW folder; the scan is read from a file the C7 reader produced.
+Stdlib only, Python 3.11 or newer, Windows and Linux. Box-side: not in the PC bundle. Nothing is ever written to a WoW folder (`--out` there refuses: see [Never in a WoW folder](#never-in-a-wow-folder)); inputs may be read from anywhere, a WoW folder included; the scan is read from a file the C7 reader produced.
 
 ## Usage
 
@@ -19,7 +19,7 @@ python3 scripts/addon_checks.py --generated-at 2026-12-03T23:40:00Z \
 - Without `--out` the document goes to stdout. With `--out`, stdout stays empty and one line on stderr says `wrote N checks (...)` or `unchanged, N checks (...); not rewritten`.
 - Each option once; `--opt VALUE` or `--opt=VALUE`; a value starting with `-` is refused (write `./-name`). No positional arguments, no `-h`.
 
-Library: `load_catalog(path)`, `load_toc_scan(path)`, `load_collection(path)`, `build_document(owners, generated_at=, scan=, collection=)`, `render(doc)` (bytes, validated), `write_output(path, data, inputs)`, `private_findings(text)` (the private-data detector, below), `main(argv)`, `cli()`. Every refusal raises `AddonChecksError` (`.problems`).
+Library: `load_catalog(path)`, `load_toc_scan(path)`, `load_collection(path)`, `build_document(owners, generated_at=, scan=, collection=)`, `render(doc)` (bytes, validated), `write_output(path, data, inputs)`, `in_wow_folder(path)` and `wow_path_parts(path)` (the WoW-folder rule, below), `why_text(keys)`, `private_findings(text)` (the private-data detector, below), `main(argv)`, `cli()`. Every refusal raises `AddonChecksError` (`.problems`).
 
 ## Exit codes
 
@@ -43,7 +43,7 @@ One check per distinct owner: owners with the same normalized url (`https://www.
 | `character` | `*` |
 | `expect` | `installed` |
 | `observed`, `status`, `evidence` | below |
-| `why` | `Catalog owner of <sorted feature keys>.` plus that first feature's catalog `reason`, whitespace collapsed, at most 500 characters |
+| `why` | a fixed template over the owner's sorted feature keys: `Owner of the quest_icons feature in the catalog.`, `Owner of the a, b and c features in the catalog.`, more than 5 keys: `Owner of the a, b, c, d and 3 more features in the catalog.` (at most 5 × 80-character keys: always under 500 characters, never clipped). No catalog free text (`reason`, the feature `name`) is ever copied into the output. |
 | `deadline` | `null` |
 
 Checks are sorted by `id`. Output is `json.dumps(doc, indent=2, sort_keys=True, ensure_ascii=True)` plus `\n`, written as bytes, so `\n` on every OS.
@@ -86,7 +86,7 @@ Each input is read once, after an `lstat`, with `O_NOFOLLOW` where it exists; th
 - not strict UTF-8 (one leading BOM is allowed), not JSON, not a JSON object, a duplicate key, `NaN`/`Infinity`;
 - the wrong `format`, `schema_version` (the type counts: `"1"` is not `1`), `mode` or `game`, naming expected and found: the scan must be `addon-toc` v1, `mode: scan`, and valid against `contract/v1/addon-toc.schema.json`; the collection must be `addonwell-collection` v1, `game: wow-forever`, with `addons` an array of objects whose `url`/`name` are strings;
 - a catalog without a `features` array, a bad or repeated feature key, an owner that is not an object or null, owner fields of the wrong JSON type (`external`, when present, must be `true` or `false`: the string `"false"` refuses; `name` and `url` strings; `folders` an array of non-empty strings), an owner that fails the addon-reference rules (allowlisted https url unless external, name, folders), an owner with no folders, folders repeated or differing only by case, a folder name that is not a bare name (`/`, `\`, `..`, control characters; `toc_reader.name_problem`), or two features naming the same owner with different details;
-- a catalog text the writer reads (feature key, `reason`, owner name, url, folders) that looks like private data (below).
+- a catalog text the writer reads for an owned feature (feature key, feature `name`, `reason`, owner name, url, folders) that looks like private data (below). The feature `name` and `reason` are only checked, never copied to the output.
 
 Every problem in the catalog is listed in one refusal.
 
@@ -94,20 +94,35 @@ Every problem in the catalog is listed in one refusal.
 
 ## Private data
 
-`private_findings(text)` returns the kinds of private data a text appears to hold (never the text): a PC path (drive letter `X:\` or `X:/`, UNC `\\host\share`, `/home/`, `/Users/` or `\Users\`, `/root/`, `/workspace`, `/tmp/`, `~/`), a WoW account folder (`WTF/Account`), `waypoint.db`, a credential file name (`lua_sv.FORBIDDEN_NAMES`), a secret-like key name (`BLIZZARD_CLIENT`, `client_secret`, `api_key`, `token=`, `password=`, `secret=`), a GUID, an account id (`Player-<realm>-<hex>`, `#` and 3+ digits, a `WTF` account folder number), a machine name (`DESKTOP-`, `LAPTOP-`, `WIN-` and 5+ characters), and, by sha256 of tokens, the PC identifiers and guildmate names the repo's privacy tests ban.
+`private_findings(text)` returns the kinds of private data a text appears to hold (never the text): a PC path (drive letter `X:\` or `X:/`, UNC `\\host\share`, `/home/`, `/Users/` or `\Users\`, `/root/`, `/workspace`, `/tmp/`, `~/`), a WoW account folder (`WTF/Account`), `waypoint.db`, a credential file name (`lua_sv.FORBIDDEN_NAMES`), a secret-like key name (`BLIZZARD_CLIENT`, `client_secret`, `api_key`/`api-key`/`apikey`), a secret key and value (`password`, `passwd`, `pwd`, `secret`, `token`, `authorization`, `bearer` or `private key`, any case, also inside a longer key such as `db_password`, `userPassword`, `secret_key`, `access_token`, then an optional quote and `:` or `=`: `password: hunter2`, `"access_token": "..."`, `Authorization: Basic ...`; `Bearer <8+ token characters>`; `BEGIN ... PRIVATE KEY`), a GUID, an account id (`Player-<realm>-<hex>`, `#` and 3+ digits, a `WTF` account folder number), a machine name (`DESKTOP-`, `LAPTOP-`, `WIN-` and 5+ characters), and, by sha256 of tokens, the PC identifiers and guildmate names the repo's privacy tests ban.
 
-The catalog texts the writer reads are checked when the catalog is loaded, and every string of every check (`feature`, `addon.name`, `addon.url`, `addon.folders`, `id`, `kind`, `character`, `expect`, `observed`, `evidence`, `why`) again before the document is rendered. A hit refuses (exit 2, nothing written), naming the feature key and the field: `--catalog: feature 'interface' (features[0]): reason: looks like private data (a PC path); the value is not shown; nothing written`. The tests use the same detector, plus plain-substring checks too broad for refusing catalog text (`Users`, `WTF`, `Account`), on every fixture and output.
+The catalog texts the writer reads are checked when the catalog is loaded, and every string of every check (`feature`, `addon.name`, `addon.url`, `addon.folders`, `id`, `kind`, `character`, `expect`, `observed`, `evidence`, `why`) again before the document is rendered. A hit refuses (exit 2, nothing written), naming the feature key and the field: `--catalog: feature 'interface' (features[0]): reason: looks like private data (a secret key and value); the value is not shown; nothing written`. The tests use the same detector, plus plain-substring checks too broad for refusing catalog text (`Users`, `WTF`, `Account`), on every fixture and output.
+
+A denylist leaks: a secret in a shape it does not know passes it. That is why `why` is a template (review 2): the only catalog texts that reach the output are the owner reference (`addon.name`, `url`, `folders`, contract fields of the addon itself) and the feature keys, which must match `[a-z0-9_-]{1,80}` and so cannot hold a `key: value` or `key=value` shape at all.
 
 ## Output and `--out`
 
 - The document is validated before anything is written: `addonwell_export.validate_document` (stdlib), this module's `own_errors` (the schema's lengths, feature pattern and folder uniqueness, which the stdlib validator does not cover), and `jsonschema` against the schema when it is installed (CI). Any error refuses.
 - More than 30 checks (the schema's `maxItems`) refuses: batching is not in this slice. Today's catalog has 21 owners.
+- `--out` in a WoW folder refuses first, before anything else (next section).
 - `--out` that is a symlink, reparse point, directory or special file, a credential/config file name, one of the input files, or in a directory that does not exist refuses. The parent directory is never created.
 - A file that already holds exactly the new bytes is not rewritten (mtime and inode kept). Otherwise the bytes go to a temp file in the same directory (`make_temp_file`, at most 16 names tried, the same code as `scripts/contract_digest.py`), are fsynced, given the old file's mode (or 0644), and `os.replace`d onto `--out` after a last `lstat` shows it unchanged. On any failure the temp file is removed and `--out` is left as it was.
 
+## Never in a WoW folder
+
+KITGUIDE §3 rules 2/3: WoW folders are read, never written. `--out` refuses (exit 2, no temp file, nothing written, `--out` untouched even when its bytes would be unchanged) when `in_wow_folder(path)` holds:
+
+- **A WoW path part.** Any part of the path, split on `/` and `\` on every OS, that equals (casefolded) `AddOns`, `Interface`, `WTF`, `SavedVariables` or `World of Warcraft`, or is a game-flavor folder name `_<letters, digits, _>_` (`_forever_`, `_retail_`, `_classic_`, `_classic_era_`, `_ptr_`, `_beta_`, ...). Windows spellings of the same folder count on every OS: trailing dots and spaces (`AddOns.`), and a `:` stream suffix (`Interface::$INDEX_ALLOCATION`). Similar names do not (`AddOns-backup`, `WTF2`, `my_forever_`, `_forever`).
+- **Checked on the resolved path.** The rule runs on the absolute path (`..` resolved lexically, a relative path against the working directory), on the path with its parent resolved by `os.path.realpath` (symlinks, junctions, a link to a link; on Windows also 8.3 short names of existing folders), and on the fully resolved path. So `plain/out.json`, where `plain` is a link into `...\_forever_\Interface\AddOns`, refuses. A parent that cannot be resolved refuses too.
+- **A renamed install folder.** The parent or any folder above it (lexical or resolved) holding a WoW marker refuses: `.build.info` or `.product.db` (Blizzard install metadata), `Wow.exe`, `WowClassic.exe`, `WowT.exe`, `WowB.exe`, `World of Warcraft Launcher.exe`, or a known game-flavor folder (`_retail_`, `_classic_`, `_classic_era_`, `_forever_`, `_ptr_`, `_beta_`, `_classic_ptr_`, `_xptr_`, `_anniversary_`). This catches `<WOW>\out.json` for an install folder of any name. It only `lstat`s those names.
+- **Checked twice.** Once before anything is read back or created, and again right before `os.replace` (the parent could have been swapped for a link meanwhile); a late hit removes the temp file.
+
+The refusal names `--out` and the rule, never the path or the matching part: `--out: refusing to write inside a WoW folder (a path part named AddOns, Interface, WTF, SavedVariables, World of Warcraft or _<flavor>_ in any case, or a folder holding a WoW install marker, checked after resolving links); WoW folders are only ever read; nothing written`. Reads are not limited: `--catalog`, `--toc-scan` and `--collection` may be files in a WoW folder (read-only).
+
 ## Limits
 
-- The catalog is box data; `why` copies catalog reason text, which may name the plan's owner (not a guildmate). It passes `private_findings` like every output text; the detector is pattern-based, so a private value in a shape it does not know is not caught.
+- `addon.name`, `url` and `folders` are copied from the catalog (they identify the addon, contract fields); they pass `private_findings`, which is pattern-based, so a private value in a shape it does not know is not caught. `why` copies nothing (template).
+- The WoW-folder rule is by name and marker: a WoW folder renamed and stripped of every marker, or reached through a hard link to a file (`os.replace` replaces the directory entry, so a hard-linked file elsewhere is not written through), is not detected. A rename of the parent between the second check and `os.replace` is a race the rule cannot close.
 - An owner whose publisher url changed (a moved repository) is not found in an older collection: `unknown`, never `fail`.
 - A case-insensitive match uses Python `casefold`, which is close to but not exactly NTFS's case table; Unicode normalization (NFC/NFD) is not applied.
 - `scripts/addonwell_export.py` is loaded from `scripts/` by file path (its validator is reused rather than copied), so the writer runs from a checkout, not from the PC bundle.

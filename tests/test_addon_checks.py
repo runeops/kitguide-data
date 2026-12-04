@@ -836,6 +836,14 @@ class WowFolderOut(TempCase):
                 self.assertEqual((after.st_ino, after.st_mtime_ns), (before.st_ino, before.st_mtime_ns))
                 self.assertEqual(read(target), data)
 
+    def test_relative_out_from_a_wow_working_directory(self):
+        directory = self.wow_dir("_forever_", "Interface", "AddOns")
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(directory)
+        self.refused_out("addon-checks.json")
+        os.chdir(self.wow_dir("plain"))
+        self.refused_out(os.path.join("..", "_forever_", "WTF-not-yet", "x.json"))  # '..' into a WoW folder
+
     def test_both_separators(self):
         """A backslash is a separator in the rule on every OS (on Linux it would be part of one
         file name: refusing it there too keeps the rule the same on both)."""
@@ -1146,7 +1154,7 @@ class SecretCatalogValues(TempCase):
 
     def refused_catalog(self, feats, field, private=True):
         target = write_bytes(self.path("out.json"), b"old\n")
-        says = ("--catalog", field, "nothing written") + (("private data",) if private else ())
+        says = ("--catalog", field) + (("private data", "nothing written") if private else ())
         with mock.patch.object(ac, "make_temp_file") as temp:
             err = self.refused("--catalog", write_json(self.path("cat.json"), {"features": feats}), "--out", target,
                                says=says)
@@ -1166,6 +1174,8 @@ class SecretCatalogValues(TempCase):
                     "owner name": ({**f0, "owner": {**f0["owner"], "name": f"A {value}"}}, "owner.name", True),
                     "owner url": ({**f0, "owner": {**f0["owner"], "url": f"https://github.com/x/a?{value}"}},
                                   "owner.url", False),
+                    "owner url path": ({**f0, "owner": {**f0["owner"], "url": "https://github.com/x/"
+                                                        + re.sub(r'[\s"]', "", value)}}, "owner.url", True),
                     "owner folder": ({**f0, "owner": {**f0["owner"], "folders": ["A", value.replace('"', "")]}},
                                      "owner.folders[1]", True),
                     "feature key": ({**f0, "feature": value}, "features[0].feature", False),

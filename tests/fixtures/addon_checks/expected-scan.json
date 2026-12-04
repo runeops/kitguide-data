@@ -18,7 +18,7 @@
       "kind": "presence",
       "observed": "installed: 1 of 1 folders",
       "status": "pass",
-      "why": "Catalog owner of auction_house. Auctionator is the auction house tool. EllesmereUI has no auction module. Polestar's /polestar ah list feeds it. Do not add TSM."
+      "why": "Owner of the auction_house feature in the catalog."
     },
     {
       "addon": {
@@ -38,7 +38,7 @@
       "kind": "presence",
       "observed": "installed: 1 of 1 folders",
       "status": "pass",
-      "why": "Catalog owner of error_capture. BugGrabber catches errors; BugSack displays them. One pair, no second error addon."
+      "why": "Owner of the error_capture feature in the catalog."
     },
     {
       "addon": {
@@ -58,7 +58,7 @@
       "kind": "presence",
       "observed": "installed: 1 of 1 folders",
       "status": "pass",
-      "why": "Catalog owner of camp_buffs. Camping Kit owns camp objects and timers. Polestar only tracks Boosted Rest and the sleeping-bag cooldown."
+      "why": "Owner of the camp_buffs feature in the catalog."
     },
     {
       "addon": {
@@ -78,7 +78,7 @@
       "kind": "presence",
       "observed": "installed: 1 of 1 folders",
       "status": "pass",
-      "why": "Catalog owner of dialogue_window. DialogueUI is the visual dialogue panel and officially works with Spoken. Polestar's accept and turn-in automation will skip this window if left on."
+      "why": "Owner of the dialogue_window feature in the catalog."
     },
     {
       "addon": {
@@ -98,7 +98,7 @@
       "kind": "presence",
       "observed": "installed: 1 of 1 folders",
       "status": "pass",
-      "why": "Catalog owner of dungeon_journal. ForeverDungeonJournal owns the journal. Turn Polestar's Dungeon Journal (dungeons.enabled) off. Keep Polestar's pick-up and hand-in dungeon quest steps; that is routing, not a journal."
+      "why": "Owner of the dungeon_journal feature in the catalog."
     },
     {
       "addon": {
@@ -131,7 +131,7 @@
       "kind": "presence",
       "observed": "installed: 14 of 14 folders",
       "status": "pass",
-      "why": "Catalog owner of buff_reminders, fishing, interface, quest_tracker. EllesmereUI AuraBuff Reminders already covers imbues, shields, food and flasks (code-verified in EllesmereUIAuraBuffReminders.lua). If Sonah Forever is added, turn off its Suggest buffs and pets and Buff reminder text."
+      "why": "Owner of the buff_reminders, fishing, interface and quest_tracker features in the catalog."
     },
     {
       "addon": {
@@ -151,7 +151,7 @@
       "kind": "presence",
       "observed": "missing 1 of 1 folders: EllesmereUIBags_Alts",
       "status": "fail",
-      "why": "Catalog owner of alt_inventory. Nathan chose EllesmereUI Bags: Alts and cut Syndicator. Leave Mastercraft's Alts page unopened; Bags: Alts owns the alt browser. Do not add Alts Forever."
+      "why": "Owner of the alt_inventory feature in the catalog."
     },
     {
       "addon": {
@@ -171,7 +171,7 @@
       "kind": "presence",
       "observed": "installed: 1 of 1 folders",
       "status": "pass",
-      "why": "Catalog owner of gear_upgrades. ForeverLevelingBiS is the Forever-specific gear source. Polestar should use it (gear.useFlbis) instead of its own Season of Discovery blend. GearQuestForever was cut."
+      "why": "Owner of the gear_upgrades feature in the catalog."
     },
     {
       "addon": {
@@ -191,7 +191,7 @@
       "kind": "presence",
       "observed": "installed: 1 of 1 folders",
       "status": "pass",
-      "why": "Catalog owner of node_history. GatherLite owns recorded node maps. Keep Mastercraft and NodeSight map icons off so only GatherLite paints history."
+      "why": "Owner of the node_history feature in the catalog."
     },
     {
       "addon": {
@@ -212,7 +212,7 @@
       "kind": "presence",
       "observed": "installed: 2 of 2 folders",
       "status": "pass",
-      "why": "Catalog owner of equipment_sets. ItemRack Universal owns gear sets. No other installed addon does this job."
+      "why": "Owner of the equipment_sets feature in the catalog."
     },
     {
       "addon": {
@@ -232,7 +232,7 @@
       "kind": "presence",
       "observed": "installed: 1 of 1 folders",
       "status": "pass",
-      "why": "Catalog owner of loot_triage. Loot Triage is not an auction house and does not replace Auctionator. Keep Mastercraft loot-advisor overlays off."
+      "why": "Owner of the loot_triage feature in the catalog."
     },
     {
       "addon": {
@@ -252,7 +252,7 @@
       "kind": "presence",
       "observed": "installed: 1 of 1 folders",
       "status": "pass",
-      "why": "Catalog owner of professions. Mastercraft owns professions, recipes, and cooldowns (Salt Shaker, Mooncloth, transmutes). Do not add DataStore_Crafts or a separate cooldown tracker. Turn off its gathering-node maps (GatherLite owns those), fishing bar (EUI owns fishing), and loot-advisor overlays (Loot Triage). Its Supplies scan looks for Waylaid Supplies, not Forever's Waylaid Crate names, so crate planning needs a different addon once installed."
+      "why": "Owner of the professions feature in the catalog."
     },
     {
       "addon": {
@@ -272,7 +272,7 @@
       "kind": "presence",
       "observed": "installed: 1 of 1 folders",
       "status": "pass",
-      "why": "Catalog owner of live_nodes. NodeSight owns live sparkles. Leave its Collecting map icons off so it does not also paint node maps. A 4.0.3.4 update is out; the installed collection still shows 3.2.1."
+      "why": "Owner of the live_nodes feature in the catalog."
     },
     {
       "addon": {
@@ -292,7 +292,7 @@
       "kind": "presence",
       "observed": "installed: 1 of 1 folders",
       "status": "pass",
-      "why": "Catalog owner of world_map. OpenMap owns the map. Turn off EllesmereUI map reveal, fade-while-moving, and travel pins, and leave Polestar unexplored areas Hidden. Leave OpenMap vendor/rare pins off unless you want them; the author still flags that part for performance."
+      "why": "Owner of the world_map feature in the catalog."
     },
     {
       "addon": {
@@ -312,7 +312,7 @@
       "kind": "presence",
       "observed": "installed: 1 of 1 folders",
       "status": "pass",
-      "why": "Catalog owner of arrow, dungeon_entry_limit, legacy_guides, leveling_guides, rare_alerts. Polestar's Nav arrow replaces TomTom. After TomTom was cut, set Polestar nav.answerTomTom on so other addons' waypoints land on this arrow. Do not add a second navigator."
+      "why": "Owner of the arrow, dungeon_entry_limit, legacy_guides, leveling_guides and rare_alerts features in the catalog."
     },
     {
       "addon": {
@@ -332,7 +332,7 @@
       "kind": "presence",
       "observed": "installed: 1 of 1 folders",
       "status": "pass",
-      "why": "Catalog owner of mail. Posty Forever owns mail. Keep Mastercraft mail and bank auto-actions off."
+      "why": "Owner of the mail feature in the catalog."
     },
     {
       "addon": {
@@ -353,7 +353,7 @@
       "kind": "presence",
       "observed": "installed: 2 of 2 folders",
       "status": "pass",
-      "why": "Catalog owner of quest_icons. Questie is icons only. Turn off its tracker, auto-accept, auto-complete, nameplate objectives, waypoints, instant quest text, and coordinates so it does not fight EllesmereUI, Polestar, OpenMap, or DialogueUI."
+      "why": "Owner of the quest_icons feature in the catalog."
     },
     {
       "addon": {
@@ -373,7 +373,7 @@
       "kind": "presence",
       "observed": "installed: 1 of 1 folders",
       "status": "pass",
-      "why": "Catalog owner of narration. Spoken is the voice pack. Use DialogueUI as the display; do not also use Spoken's large standalone window."
+      "why": "Owner of the narration feature in the catalog."
     },
     {
       "addon": {
@@ -392,7 +392,7 @@
       "kind": "presence",
       "observed": "installed: 1 of 1 folders",
       "status": "pass",
-      "why": "Catalog owner of chronicle. Wayfarer (Emberkeep) is Nathan's protected addon, installed outside Addonwell. Seed it as a protected feature so the plan records the owner. Never propose a later change, cut, or replacement."
+      "why": "Owner of the chronicle feature in the catalog."
     },
     {
       "addon": {
@@ -412,7 +412,7 @@
       "kind": "presence",
       "observed": "missing 1 of 1 folders: Wayscribe",
       "status": "fail",
-      "why": "Catalog owner of session_journal. Wayscribe is the automatic journal (/ws). It is now in the Addonwell collection. Waypoint will start reading it once its SavedVariables show up on the PC."
+      "why": "Owner of the session_journal feature in the catalog."
     },
     {
       "addon": {
@@ -432,7 +432,7 @@
       "kind": "presence",
       "observed": "installed: 1 of 1 folders",
       "status": "pass",
-      "why": "Catalog owner of trainer. What's Training owns the trainer plan. Polestar's spell cards complement it at level-up and do not replace it."
+      "why": "Owner of the trainer feature in the catalog."
     }
   ],
   "format": "addon-checks",
