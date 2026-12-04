@@ -23,13 +23,14 @@ validator in scripts/addonwell_export.py, this module's own limits, and jsonsche
 installed) before anything is written. Exit 0 ok, 2 refused (reason on stderr, nothing on stdout,
 --out untouched). Stdlib only, Python >= 3.11, Windows and Linux. Reads only the files it is given
 (each once, size-capped, never through a symlink) and the two schema files; writes only --out (a
-temp file in the same directory, then os.replace) or stdout. Details: docs/addon-checks.md.
+temp file in the same directory, then os.replace) or stdout. Every path an option names is opened,
+statted, resolved, created and renamed only through waypoint.guarded_fs, so a path that names or
+resolves into a credential, token or config location (waypoint.path_deny) refuses before any I/O on
+it. Details: docs/addon-checks.md.
 """
 from __future__ import annotations
 
-import contextlib
 import datetime
-import errno
 import hashlib
 import importlib.util
 import json
@@ -39,6 +40,7 @@ import stat
 import sys
 import unicodedata
 
+from waypoint import guarded_fs as gfs
 from waypoint import schema_check
 from waypoint import toc_reader as tr
 from waypoint.lua_sv import FORBIDDEN_NAMES
@@ -190,11 +192,10 @@ class Source:
 
 
 def read_input(path: str, flag: str, cap: int) -> tuple[bytes, os.stat_result]:
-    """The bytes of a regular file (never through a symlink or reparse point), at most cap bytes."""
-    if os.path.basename(path).lower() in FORBIDDEN_NAMES:
-        raise AddonChecksError(f"{flag}: refusing to open a credential/config file name")
+    """The bytes of a regular file (never through a symlink or reparse point), at most cap bytes.
+    The path goes through the shared check first (gfs.CredentialPathDenied, never caught here)."""
     try:
-        st = os.lstat(path)
+        st = gfs.lstat(path, what=flag)
     except OSError as exc:
         raise AddonChecksError(f"{flag}: cannot read: {_reason(exc)}") from None
     if tr.is_link(st):
@@ -205,7 +206,7 @@ def read_input(path: str, flag: str, cap: int) -> tuple[bytes, os.stat_result]:
     if st.st_size > cap:
         raise AddonChecksError(f"{flag}: {st.st_size} bytes is larger than the limit of {cap} bytes")
     try:
-        fd = os.open(path, tr.OPEN_FLAGS)
+        fd = gfs.os_open(path, tr.OPEN_FLAGS, what=flag)
     except OSError as exc:
         raise AddonChecksError(f"{flag}: cannot read: {_reason(exc)}") from None
     try:
@@ -374,7 +375,7 @@ def load_toc_scan(path: str, flag: str = "--toc-scan") -> Source:
 
 
 def load_collection(path: str, flag: str = "--collection") -> Source:
-    """An addonwell-collection v1 export for wow-forever."""
+    """An addonwell-collection v1 export for wow-forever; every row has a name and a url."""
     src = load(path, flag, MAX_INPUT_BYTES)
     expect(src.doc, "format", "addonwell-collection", flag)
     expect(src.doc, "schema_version", 1, flag)
@@ -387,9 +388,10 @@ def load_collection(path: str, flag: str = "--collection") -> Source:
         if not isinstance(row, dict):
             problems.append(f"{flag}: addons[{i}]: not an object")
             continue
-        for key in ("url", "name"):
-            if row.get(key) is not None and not isinstance(row[key], str):
-                problems.append(f"{flag}: addons[{i}].{key}: not a string")
+        for key in ("name", "url"):  # both required, non-empty and not only whitespace
+            if not isinstance(row.get(key), str) or not row[key].strip():
+                found = _kind(row[key]) if key in row else "nothing (the field is missing)"
+                problems.append(f"{flag}: addons[{i}].{key}: expected a non-empty string, found {found}")
     if problems:
         raise AddonChecksError(problems)
     return src
@@ -716,33 +718,10 @@ def render(doc: dict) -> bytes:
     return text.encode("ascii")
 
 
-TEMP_NAME_ATTEMPTS = 16  # tempfile.mkstemp would try tempfile.TMP_MAX (>= 10000) names; see make_temp_file
-TEMP_OPEN_FLAGS = (os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NOINHERIT", 0)
-                   | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
-
-
-def make_temp_file(directory: str, prefix: str = "", suffix: str = "") -> tuple[int, str]:
-    """(fd, absolute path) of a new empty file in `directory`, trying at most TEMP_NAME_ATTEMPTS
-    random names. The same code as scripts/contract_digest.make_temp_file (see its docstring;
-    tests/test_addon_checks.py checks the code is identical)."""
-    for _ in range(TEMP_NAME_ATTEMPTS):
-        path = os.path.abspath(os.path.join(directory, f"{prefix}{os.urandom(6).hex()}{suffix}"))
-        try:
-            return os.open(path, TEMP_OPEN_FLAGS, 0o600), path
-        except FileExistsError:
-            continue
-        except PermissionError:
-            if os.name == "nt" and os.path.isdir(directory) and os.access(directory, os.W_OK):
-                continue
-            raise
-    raise FileExistsError(errno.EEXIST, f"no usable temporary file name after {TEMP_NAME_ATTEMPTS} attempts: "
-                                        f"{directory} may not be writable")
-
-
 def _out_stat(path: str):
     """lstat of --out, or None if it does not exist; a link, directory or special file refuses."""
     try:
-        st = os.lstat(path)
+        st = gfs.lstat(path, what="--out")
     except FileNotFoundError:
         return None
     except OSError as exc:
@@ -799,20 +778,17 @@ def in_wow_folder(path: str) -> bool:
     """True when the output path is in a WoW folder: a WoW part in the absolute path, in the path
     with its parent resolved (symlinks, junctions; os.path.realpath) or in the fully resolved path,
     or a WoW marker in the parent or any folder above it (lexical or resolved). Read-only (lstat).
-    A parent that cannot be resolved refuses (AddonChecksError): fail closed, never a guess."""
+    Resolving goes through the shared check (parent, then path): a credential path, or a parent
+    that cannot be resolved, refuses (gfs.CredentialPathDenied): fail closed, never a guess."""
     lexical = os.path.abspath(path)
     if wow_path_parts(lexical):
         return True
-    try:
-        real_parent = os.path.realpath(os.path.dirname(lexical))
-        real = os.path.realpath(lexical)
-    except (OSError, ValueError) as exc:
-        raise AddonChecksError(f"--out: cannot resolve the output directory to check it is not a WoW folder: "
-                               f"{_reason(exc)}; nothing written") from None
+    real_parent = gfs.resolved(os.path.dirname(lexical), what="--out")
+    real = gfs.resolved(lexical, what="--out")
     if wow_path_parts(real_parent) or wow_path_parts(real):
         return True
     folders = dict.fromkeys([*_ancestors(os.path.dirname(lexical)), *_ancestors(real_parent)])
-    return any(os.path.lexists(os.path.join(folder, marker)) for folder in folders for marker in WOW_MARKERS)
+    return any(gfs.lexists(os.path.join(folder, marker), what="--out") for folder in folders for marker in WOW_MARKERS)
 
 
 def write_output(path: str, data: bytes, inputs: list[Source]) -> bool:
@@ -820,29 +796,25 @@ def write_output(path: str, data: bytes, inputs: list[Source]) -> bool:
     data. A temp file in the same directory is written, fsynced and os.replace'd onto path; on any
     failure it is removed and path is left as it was. A path in a WoW folder refuses before
     anything else (in_wow_folder), and again right before the replace."""
-    if in_wow_folder(path):
+    if in_wow_folder(path):  # also the shared credential check of path and its parent, before any stat
         raise AddonChecksError(WOW_RULE)
-    if os.path.basename(path).lower() in FORBIDDEN_NAMES:
-        raise AddonChecksError("--out: refusing to write to a credential/config file name")
     parent = os.path.dirname(os.path.abspath(path))
     try:
-        if not stat.S_ISDIR(os.stat(parent).st_mode):
+        if not stat.S_ISDIR(gfs.stat(parent, what="--out").st_mode):
             raise AddonChecksError("--out: the parent is not a directory")
     except OSError as exc:
         raise AddonChecksError(f"--out: the output directory: {_reason(exc)}") from None
     st = _out_stat(path)
     if st is not None:
-        for src in inputs:
-            with contextlib.suppress(OSError):
-                if os.path.samefile(path, src.path):
-                    raise AddonChecksError("--out: is one of the input files; nothing written")
+        if any(os.path.samestat(st, src.st) for src in inputs):  # both lstat()s of regular files: no I/O here
+            raise AddonChecksError("--out: is one of the input files; nothing written")
         if st.st_size == len(data) and read_input(path, "--out", len(data))[0] == data:
             return False
     try:
-        fd, tmp = make_temp_file(parent, prefix=".addon-checks.", suffix=".tmp")
-    except FileExistsError:  # make_temp_file's own: every name it tried exists (its text names the directory)
+        fd, tmp = gfs.mkstemp(parent, ".addon-checks.", ".tmp", what="--out")
+    except FileExistsError:  # mkstemp's own: every name it tried exists (its text names the directory)
         raise AddonChecksError(f"--out: cannot create a temporary file: no usable temporary file name after "
-                               f"{TEMP_NAME_ATTEMPTS} attempts; nothing written") from None
+                               f"{gfs.TEMP_NAME_ATTEMPTS} attempts; nothing written") from None
     except (OSError, ValueError) as exc:
         raise AddonChecksError(f"--out: cannot create a temporary file: {_reason(exc)}; nothing written") from None
     try:
@@ -856,7 +828,7 @@ def write_output(path: str, data: bytes, inputs: list[Source]) -> bool:
             raise AddonChecksError("--out: changed while it was being written; nothing written")
         if in_wow_folder(path):  # the parent could have been swapped for a link into a WoW folder
             raise AddonChecksError(WOW_RULE)
-        os.replace(tmp, path)
+        gfs.replace(tmp, path, what="--out")
     except BaseException as exc:
         left = None
         try:
@@ -866,6 +838,8 @@ def write_output(path: str, data: bytes, inputs: list[Source]) -> bool:
         except OSError:
             left = os.path.basename(tmp)
         note = f"; could not remove the temporary file {left}" if left else ""
+        if isinstance(exc, gfs.CredentialPathDenied):
+            exc = AddonChecksError(f"{gfs.refusal(exc)}; nothing written")
         if isinstance(exc, AddonChecksError):
             raise AddonChecksError(f"{exc}{note}") from None
         if not isinstance(exc, (OSError, ValueError)):
@@ -944,6 +918,9 @@ def main(argv: list[str] | None = None) -> int:
             tr.emit(data.decode("ascii"))
     except AddonChecksError as exc:
         tr.say(refusal(exc.problems))
+        return EXIT_REFUSED
+    except gfs.CredentialPathDenied as exc:  # an input or --out names or resolves into a credential path
+        tr.say(refusal([f"{gfs.refusal(exc)}; nothing written"]))
         return EXIT_REFUSED
     except tr.OutputFailed:
         tr.say("REFUSED (exit 2): cannot write to stdout")
