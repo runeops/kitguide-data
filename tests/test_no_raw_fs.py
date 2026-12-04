@@ -704,14 +704,32 @@ class Lint(ast.NodeVisitor):
         self.scopes.pop()
 
 
+MAX_DEPTH = 200  # AST levels the recursive walk takes (up to 3 frames a level, measured; the default limit is 1000)
+
+
+def _depth(tree):
+    deepest, stack = 0, [(tree, 1)]
+    while stack:
+        node, depth = stack.pop()
+        deepest = max(deepest, depth)
+        stack.extend((child, depth + 1) for child in ast.iter_child_nodes(node))
+    return deepest
+
+
 def lint_source(source, relpath):
-    """Counter of (function, symbol) for one file's source."""
+    """Counter of (function, symbol) for one file's source. A file deeper than MAX_DEPTH, or one the
+    walk still cannot finish, is only the symbol `<module>::unscannable`, which fails the baseline."""
     package = relpath.rsplit("/", 1)[0].replace("/", ".") if relpath.startswith("waypoint/") else ""
     tree = ast.parse(source, filename=relpath)
-    lint = Lint(tree, package)
-    for statement in tree.body:
-        lint.visit(statement)
-    return lint.found
+    try:
+        if _depth(tree) <= MAX_DEPTH:
+            lint = Lint(tree, package)
+            for statement in tree.body:
+                lint.visit(statement)
+            return lint.found
+    except RecursionError:
+        pass
+    return collections.Counter({("<module>", "<module>::unscannable"): 1})
 
 
 def all_modules(root=ROOT):
