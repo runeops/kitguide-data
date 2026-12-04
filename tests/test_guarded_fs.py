@@ -585,9 +585,12 @@ class BytesPaths(TempCase):
     """R2a fix 1 (review 1): a bytes path is checked and passed on as bytes, with no str mixed into
     it. The EXPORTS rows run with bytes paths, except glob (str pattern only, GlobBytes) and
     bundled_data (its row builds str folders; BundledData has the bytes module_file cases).
-    mkstemp's clean bytes call is in Mkstemp (its row matches a str name)."""
+    mkstemp's row takes bytes prefix and suffix here (a mix is a TypeError, Mkstemp); its clean
+    bytes call is in Mkstemp (the row's TempPath matches a str name)."""
 
-    ROWS = tuple(row for row in EXPORTS if row.export not in ("glob", "bundled_data"))
+    ROWS = tuple(row._replace(invoke=lambda p, other, **kw: gfs.mkstemp(p, prefix=b".x.", suffix=b".tmp", **kw))
+                 if row.export == "mkstemp" else row
+                 for row in EXPORTS if row.export not in ("glob", "bundled_data"))
     run_row = ExportTable.run_row
     assertRefusedFirst = ExportTable.assertRefusedFirst
 
