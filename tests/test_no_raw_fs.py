@@ -1569,6 +1569,70 @@ class Calls(unittest.TestCase):
         self.assertEqual(compare(baseline_entries(after), baseline_entries(before)),
                          (["waypoint/x.py::g::os.open::1"], []))
 
+    # R2c fix 1 (review 1 of R2c): the walk recurses, so a file Python parses but deeper than MAX_DEPTH
+    # AST levels is not walked. It is the one symbol `<module>::unscannable`, which fails the baseline test.
+    UNSCANNABLE = {("<module>", "<module>::unscannable"): 1}
+    DEEP = {  # n nested levels; ast.parse takes each at n = 700 (R2b's walk raised RecursionError there)
+        "unary": lambda n: "x = " + "+" * n + "1\nopen(p)\n",  # review 1's example
+        "binop": lambda n: "x = 1" + " + 1" * n + "\nopen(p)\n",
+        "attribute": lambda n: "x = a" + ".b" * n + "\nopen(p)\n",
+        "call": lambda n: "x = f" + "()" * n + "\nopen(p)\n",
+    }
+
+    @staticmethod
+    def from_deep_stack(frames, source):
+        """found(source), called with `frames` more frames on the stack."""
+        return Calls.from_deep_stack(frames - 1, source) if frames else found(source)
+
+    def test_a_file_too_deep_to_walk_is_unscannable_on_every_run(self):
+        for shape, make in self.DEEP.items():
+            with self.subTest(shape=shape):
+                ast.parse(make(700))  # Python parses it
+                self.assertEqual(found(make(700)), self.UNSCANNABLE)
+                self.assertEqual(found(make(700)), self.UNSCANNABLE)  # the same on a second run
+                self.assertEqual(self.from_deep_stack(250, make(700)), self.UNSCANNABLE)
+
+    def test_the_depth_bound_does_not_depend_on_the_callers_stack(self):
+        at_bound = self.DEEP["unary"](MAX_DEPTH - 3)  # Module, Assign, then n UnaryOps and a Constant
+        self.assertEqual(_depth(ast.parse(at_bound)), MAX_DEPTH)
+        beyond = self.DEEP["unary"](MAX_DEPTH - 2)
+        for frames in (0, 250):
+            with self.subTest(frames=frames):
+                self.assertEqual(self.from_deep_stack(frames, at_bound), {("<module>", "open"): 1})
+                self.assertEqual(self.from_deep_stack(frames, beyond), self.UNSCANNABLE)
+
+    def test_a_file_of_normal_depth_is_walked_as_before(self):
+        for shape, make in self.DEEP.items():
+            with self.subTest(shape=shape):
+                self.assertEqual(found(make(50)), {("<module>", "open"): 1})
+
+    def test_an_unscannable_file_fails_the_baseline_test(self):
+        actual = lint_lines()
+        self.assertEqual([line for line in actual if "unscannable" in line], [])  # none on this tree
+        self.assertEqual(baseline_entries(self.DEEP["unary"](700)),
+                         ["waypoint/x.py::<module>::<module>::unscannable::1"])
+        rel = "waypoint/addon_checks.py"  # a scanned module with baseline lines, made too deep to walk
+        with open(os.path.join(ROOT, *rel.split("/")), encoding="utf-8") as fh:
+            source = fh.read() + "\n" + self.DEEP["unary"](700)
+        extra = baseline_entries(source, rel)
+        self.assertEqual(extra, [f"{rel}::<module>::<module>::unscannable::1"])
+        self.assertTrue(LINE.match(f"{extra[0]}  # {OWNERS[rel]}"))
+        new, stale = compare([line for line in actual if not line.startswith(rel + "::")] + extra, actual)
+        self.assertEqual(new, extra)
+        self.assertEqual(stale, [line for line in actual if line.startswith(rel + "::")])
+        self.assertIn(f"  + {extra[0]}", describe(new, stale))
+
+    def test_a_file_python_cannot_parse_raises_as_before(self):
+        # As for a SyntaxError, ast.parse's own error is raised and fails the baseline test with it.
+        for source in ("x = " + "(" * 700 + "1" + ")" * 700,  # SyntaxError: too many nested parentheses
+                       "x = " + "+" * 100000 + "1",  # the parser's stack overflows
+                       "x = 1" + " + 1" * 100000):  # too deep for ast construction
+            with self.subTest(source=source[:12]):
+                with self.assertRaises((SyntaxError, MemoryError, RecursionError)) as parsed:
+                    ast.parse(source)
+                with self.assertRaises(type(parsed.exception)):
+                    lint_source(source, "waypoint/x.py")
+
 
 def baseline_entries(source, relpath="waypoint/x.py"):
     """The baseline entries one file's source gives."""
