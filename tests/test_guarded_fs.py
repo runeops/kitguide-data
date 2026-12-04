@@ -1,0 +1,723 @@
+"""KGD-rails-guarded-fs (R2): waypoint/guarded_fs.py, the guarded file-system calls.
+
+Every export runs waypoint.path_deny.check_path on the path it is given (the given path, then
+its resolved full path) BEFORE the real call. One table (EXPORTS) drives every export through
+the same four cases:
+
+- a denied name (a listed name as an ancestor, a word in the last component): refused;
+- a clean name that resolves into a denied folder through a symlink (skipped where symlinks
+  cannot be made, tests/_symlinks.py) and, on Windows, a junction: refused;
+- a clean path: the real call runs once, with the arguments passed through unchanged.
+
+The real call is replaced by a Recorder: calls made from waypoint.guarded_fs itself (the guarded
+real call) are recorded and answered by the row; any other caller (path_deny resolving the
+path, the interpreter, unittest) gets the real function, so the check runs on the real file
+system. A refusal must leave the Recorder empty. Scans (scandir, glob) are tested for their
+children: a denied child is refused, or reported as a DeniedEntry with reason
+CREDENTIAL_PATH_DENIED, and never statted or opened. exits_2_on_denial maps a refusal to one
+line on stderr and exit 2, without the path. Stdlib only; Linux and Windows.
+"""
+import builtins
+import collections
+import contextlib
+import importlib.util
+import io
+import os
+import pathlib
+import pkgutil
+import shutil
+import sqlite3
+import sys
+import tempfile
+import unittest
+import urllib.parse
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+sys.path.insert(0, HERE)
+
+from _symlinks import needs_symlinks, require_symlinks  # noqa: E402
+from waypoint import guarded_fs as gfs  # noqa: E402
+from waypoint import path_deny as pd  # noqa: E402
+
+WHAT = "--input"
+SENTINEL = object()
+TABLE_NAMES = ("open", "os_open", "stat", "lstat", "listdir", "isfile", "isdir", "exists", "lexists", "islink",
+               "getsize", "getmtime", "makedirs", "sqlite_connect", "resolved")
+HAND_NAMES = ("scandir", "glob", "bundled_data", "load_source", "replace", "mkstemp")
+
+
+def equals(name):
+    return f"a path component equals {name}"
+
+
+def contains(word):
+    return f"a path component contains {word}"
+
+
+class RowDenied(pd.CredentialPathDenied):
+    """A reader's own error class: every export passes `error` through to check_path."""
+
+
+def caller_module(depth=2):
+    return sys._getframe(depth).f_globals.get("__name__")
+
+
+class Recorder:
+    """Stands in for one real function. A call made directly by waypoint.guarded_fs is recorded
+    and answered by `respond(real, *args, **kwargs)`; every other caller gets the real function."""
+
+    def __init__(self, real, respond):
+        self.real, self.respond, self.calls = real, respond, []
+
+    def __call__(self, *args, **kwargs):
+        if caller_module() != gfs.__name__:
+            return self.real(*args, **kwargs)
+        self.calls.append((args, kwargs))
+        return self.respond(self.real, *args, **kwargs)
+
+
+class FakeScan:
+    """What os.scandir returns: an iterator and context manager over entries."""
+
+    def __init__(self, entries):
+        self.entries, self.closed = list(entries), False
+
+    def __iter__(self):
+        return iter(self.entries)
+
+    def __next__(self):
+        raise StopIteration
+
+    def close(self):
+        self.closed = True
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
+class TempPath(str):
+    """Equal to any path in `folder` named prefix<something>suffix (mkstemp's random name)."""
+
+    def __new__(cls, folder, prefix, suffix):
+        obj = super().__new__(cls, os.path.join(folder, prefix + "*" + suffix))
+        obj.folder, obj.prefix, obj.suffix = folder, prefix, suffix
+        return obj
+
+    def __eq__(self, other):
+        if not isinstance(other, str):
+            return NotImplemented
+        folder, name = os.path.split(other)
+        return (os.path.normcase(folder) == os.path.normcase(os.path.abspath(self.folder))
+                and name.startswith(self.prefix) and name.endswith(self.suffix)
+                and len(name) > len(self.prefix) + len(self.suffix))
+
+    __hash__ = str.__hash__
+
+
+def sentinel(real, *args, **kwargs):
+    return SENTINEL
+
+
+def is_sentinel(result, p, recorded):
+    return result is SENTINEL
+
+
+# One row per checked path position. invoke(p, other, **kw) calls the export with p where the
+# check must happen (other: a clean path for the second argument of replace); expect(p, other)
+# is the (args, kwargs) the real call must receive; respond answers the recorded call; check
+# judges the export's return value. kind is what p is on disk: a file or a folder.
+Row = collections.namedtuple("Row", "label export target kind leaf invoke expect respond check")
+
+
+def plain(export, owner, attr, kind="file", args=(), kwargs=None):
+    kwargs = dict(kwargs or {})
+    return Row(export, export, (owner, attr), kind, "data.lua" if kind == "file" else "folder",
+               lambda p, other, **kw: getattr(gfs, export)(p, *args, **kwargs, **kw),
+               lambda p, other: ((p, *args), kwargs), sentinel, is_sentinel)
+
+
+EXPORTS = (
+    plain("open", builtins, "open", args=("rb",)),
+    plain("os_open", os, "open", args=(os.O_RDONLY,)),
+    plain("stat", os, "stat"),
+    plain("lstat", os, "lstat"),
+    plain("listdir", os, "listdir", kind="dir"),
+    plain("isfile", os.path, "isfile"),
+    plain("isdir", os.path, "isdir", kind="dir"),
+    plain("exists", os.path, "exists"),
+    plain("lexists", os.path, "lexists"),
+    plain("islink", os.path, "islink"),
+    plain("getsize", os.path, "getsize"),
+    plain("getmtime", os.path, "getmtime"),
+    plain("makedirs", os, "makedirs", kind="dir", kwargs={"exist_ok": True}),
+    plain("sqlite_connect", sqlite3, "connect", kwargs={"timeout": 1}),
+    plain("resolved", os.path, "realpath"),
+    Row("scandir", "scandir", (os, "scandir"), "dir", "folder",
+        lambda p, other, **kw: gfs.scandir(p, **kw),
+        lambda p, other: ((p,), {}),
+        lambda real, *a, **k: FakeScan([]),
+        lambda result, p, recorded: list(result) == []),
+    Row("glob", "glob", (gfs._glob, "glob"), "dir", "folder",
+        lambda p, other, **kw: gfs.glob(os.path.join(p, "*.lua"), **kw),
+        lambda p, other: ((os.path.join(p, "*.lua"),), {}),
+        lambda real, *a, **k: [],
+        lambda result, p, recorded: result == []),
+    Row("bundled_data", "bundled_data", (pkgutil, "get_data"), "file", "data.json",
+        lambda p, other, **kw: gfs.bundled_data("waypoint", os.path.join(os.path.dirname(p), "mod.py"),
+                                                os.path.basename(p), **kw),
+        lambda p, other: (("waypoint", os.path.basename(p)), {}), sentinel, is_sentinel),
+    Row("load_source", "load_source", (importlib.util, "spec_from_file_location"), "file", "probe.py",
+        lambda p, other, **kw: gfs.load_source("guarded_fs_probe", p, **kw),
+        lambda p, other: (("guarded_fs_probe", p), {}),
+        lambda real, *a, **k: real(*a, **k),
+        lambda result, p, recorded: getattr(result, "VALUE", None) == 1),
+    Row("replace (source)", "replace", (os, "replace"), "file", "data.lua",
+        lambda p, other, **kw: gfs.replace(p, other, **kw),
+        lambda p, other: ((p, other), {}), sentinel, is_sentinel),
+    Row("replace (target)", "replace", (os, "replace"), "file", "data.lua",
+        lambda p, other, **kw: gfs.replace(other, p, **kw),
+        lambda p, other: ((other, p), {}), sentinel, is_sentinel),
+    Row("mkstemp", "mkstemp", (os, "open"), "dir", "folder",
+        lambda p, other, **kw: gfs.mkstemp(p, prefix=".x.", suffix=".tmp", **kw),
+        lambda p, other: ((TempPath(p, ".x.", ".tmp"), gfs.TEMP_OPEN_FLAGS, 0o600), {}),
+        sentinel,
+        lambda result, p, recorded: result == (SENTINEL, recorded[0][0][0])
+        and os.path.isabs(result[1])),
+)
+
+
+class TempCase(unittest.TestCase):
+    def setUp(self):
+        self.base = tempfile.mkdtemp(prefix="guarded-fs-")
+        self.addCleanup(shutil.rmtree, self.base, ignore_errors=True)
+
+    def p(self, *parts):
+        return os.path.join(self.base, *parts)
+
+    def make(self, kind, *parts):
+        path = self.p(*parts)
+        if kind == "dir":
+            os.makedirs(path, exist_ok=True)
+        else:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with builtins.open(path, "w", encoding="utf-8") as fh:
+                fh.write("VALUE = 1\n")
+        return path
+
+    def junction(self, target, link):
+        import _winapi
+        if not hasattr(_winapi, "CreateJunction"):
+            self.skipTest("_winapi.CreateJunction not available")
+        _winapi.CreateJunction(target, link)
+        self.addCleanup(os.rmdir, link)  # before the tree removal (cleanups are LIFO)
+        return link
+
+    def assertRefusal(self, exc, rule, resolved, what=WHAT):
+        self.assertIsInstance(exc, pd.CredentialPathDenied)
+        self.assertEqual((exc.code, exc.what, exc.rule, exc.resolved), (pd.CODE, what, rule, resolved))
+        for text in (str(exc), repr(exc.args)):
+            self.assertNotIn(self.base, text)
+            self.assertNotIn(os.path.basename(self.base), text)
+
+
+class ExportTable(TempCase):
+    """Each export: refused on a denied name and on a clean name resolving into a denied folder,
+    before the real call; a clean path passes through unchanged."""
+
+    def run_row(self, row, path, other):
+        """(result or raised exception, recorded real calls) for row on path."""
+        owner, attr = row.target
+        recorder = Recorder(getattr(owner, attr), row.respond)
+        with mock.patch.object(owner, attr, recorder):
+            try:
+                result = row.invoke(path, other, what=WHAT, error=RowDenied)
+            except pd.CredentialPathDenied as exc:
+                result = exc
+        return result, recorder.calls
+
+    def assertRefusedFirst(self, row, path, other, rule, resolved):
+        result, calls = self.run_row(row, path, other)
+        self.assertIsInstance(result, RowDenied, f"{row.label}: {path!r} was not refused")
+        self.assertRefusal(result, rule, resolved)
+        self.assertEqual(calls, [], f"{row.label}: the real call ran before the refusal")
+
+    def other(self):
+        return self.make("file", "elsewhere", "other.lua")
+
+    def test_rows_cover_every_export(self):
+        self.assertEqual(tuple(gfs.TABLE), TABLE_NAMES)
+        self.assertEqual({r.export for r in EXPORTS}, set(TABLE_NAMES) | set(HAND_NAMES))
+        for name in TABLE_NAMES + HAND_NAMES + ("exits_2_on_denial", "DeniedEntry", "CredentialPathDenied"):
+            self.assertIn(name, gfs.__all__)
+            self.assertTrue(callable(getattr(gfs, name)), name)
+        self.assertIs(gfs.CredentialPathDenied, pd.CredentialPathDenied)
+        for name in TABLE_NAMES:  # table-built: (owner, attribute) looked up at call time
+            owner, attr = gfs.TABLE[name]
+            self.assertTrue(callable(getattr(owner, attr)), name)
+
+    def test_denied_names_are_refused_before_the_real_call(self):
+        other = self.other()
+        for row in EXPORTS:
+            denied = ((self.p(".codex", row.leaf), equals(".codex")),
+                      (self.p("ok", "secret_" + row.leaf), contains("secret")),
+                      (self.p("my_TOKENS", row.leaf), contains("token")))
+            for path, rule in denied:
+                with self.subTest(row=row.label, path=os.path.relpath(path, self.base)):
+                    self.assertRefusedFirst(row, path, other, rule, False)
+
+    def test_a_clean_name_linked_into_a_denied_folder_is_refused_before_the_real_call(self):
+        other = self.other()
+        for row in EXPORTS:
+            with self.subTest(row=row.label):
+                require_symlinks(self)
+                self.make(row.kind, "Secrets", row.leaf)
+                link = self.p("plain")
+                if not os.path.lexists(link):
+                    os.symlink(self.p("Secrets"), link, target_is_directory=True)
+                self.assertRefusedFirst(row, os.path.join(link, row.leaf), other, contains("secret"), True)
+
+    def test_a_link_named_as_a_listed_file_is_refused_before_the_real_call(self):
+        other = self.other()
+        for row in EXPORTS:
+            with self.subTest(row=row.label):
+                require_symlinks(self)
+                target = self.make(row.kind, f"{row.kind}-targets", "auth.json")
+                link = self.p(f"{row.kind}-links", row.leaf)
+                os.makedirs(os.path.dirname(link), exist_ok=True)
+                if not os.path.lexists(link):
+                    os.symlink(target, link, target_is_directory=row.kind == "dir")
+                self.assertRefusedFirst(row, link, other, equals("auth.json"), True)
+
+    @unittest.skipUnless(os.name == "nt", "Windows junctions")
+    def test_a_junction_into_a_denied_folder_is_refused_before_the_real_call(self):
+        other = self.other()
+        self.make("dir", "Tokens")
+        junction = self.junction(self.p("Tokens"), self.p("plainj"))
+        for row in EXPORTS:
+            with self.subTest(row=row.label):
+                self.make(row.kind, "Tokens", row.leaf)
+                self.assertRefusedFirst(row, os.path.join(junction, row.leaf), other, contains("token"), True)
+
+    def test_a_clean_path_passes_through_unchanged(self):
+        other = self.other()
+        for row in EXPORTS:
+            with self.subTest(row=row.label):
+                path = self.make(row.kind, "clean", row.leaf)
+                result, calls = self.run_row(row, path, other)
+                self.assertNotIsInstance(result, BaseException, row.label)
+                self.assertEqual(calls, [row.expect(path, other)], row.label)
+                self.assertTrue(row.check(result, path, calls), f"{row.label}: {result!r}")
+
+    def test_what_is_a_required_keyword(self):
+        other = self.other()
+        for row in EXPORTS:
+            with self.subTest(row=row.label):
+                path = self.make(row.kind, "clean", row.leaf)
+                owner, attr = row.target
+                recorder = Recorder(getattr(owner, attr), row.respond)
+                with mock.patch.object(owner, attr, recorder), self.assertRaises(TypeError):
+                    row.invoke(path, other)
+                self.assertEqual(recorder.calls, [])
+
+    def test_the_default_error_is_credential_path_denied(self):
+        for row in EXPORTS:
+            with self.subTest(row=row.label):
+                owner, attr = row.target
+                recorder = Recorder(getattr(owner, attr), row.respond)
+                with mock.patch.object(owner, attr, recorder), \
+                        self.assertRaises(pd.CredentialPathDenied) as cm:
+                    row.invoke(self.p(".codex", row.leaf), self.p("x.lua"), what="--out")
+                self.assertIs(type(cm.exception), pd.CredentialPathDenied)
+                self.assertRefusal(cm.exception, equals(".codex"), False, what="--out")
+                self.assertEqual(recorder.calls, [])
+
+
+class CallShapes(TempCase):
+    """Arguments that would make the real call open something other than the checked path."""
+
+    def test_dir_fd_and_opener_are_refused(self):
+        path = self.make("file", "clean", "a.lua")
+        with mock.patch.object(os, "open") as real_open, mock.patch.object(builtins, "open") as real_bopen:
+            for call in (lambda: gfs.os_open(path, os.O_RDONLY, what=WHAT, dir_fd=None),
+                         lambda: gfs.stat(path, what=WHAT, dir_fd=None),
+                         lambda: gfs.lstat(path, what=WHAT, dir_fd=None),
+                         lambda: gfs.open(path, "rb", what=WHAT, opener=lambda *a: 3)):
+                with self.assertRaises(TypeError):
+                    call()
+        real_open.assert_not_called()
+        real_bopen.assert_not_called()
+
+    def test_a_file_descriptor_is_not_a_path(self):
+        with mock.patch.object(os, "stat") as real_stat:
+            with self.assertRaises(TypeError):
+                gfs.stat(0, what=WHAT)
+        real_stat.assert_not_called()
+
+    def test_sqlite_uri_is_checked_on_the_path_it_names(self):
+        # The raw URI names no denied component; the path sqlite opens (percent-decoded) does.
+        uri = pathlib.Path(self.p("db", "a")).as_uri() + "%75th.json?mode=ro"
+        self.assertNotIn("auth.json", uri)
+        with mock.patch.object(sqlite3, "connect") as real_connect:
+            with self.assertRaises(pd.CredentialPathDenied) as cm:
+                gfs.sqlite_connect(uri, uri=True, what="--db")
+            self.assertRefusal(cm.exception, equals("auth.json"), False, what="--db")
+            for uri in (pathlib.Path(self.p("db", ".codex", "w.db")).as_uri() + "?mode=ro",
+                        "FILE:" + pathlib.Path(self.p("db")).as_uri()[len("file:"):] + "/%74oken.db",
+                        "file:" + urllib.parse.quote(self.p("db", "secret.db").replace(os.sep, "/")),
+                        "file://localhost" + pathlib.Path(self.p("db", "Config.wtf")).as_uri()[len("file://"):],
+                        "file://tokenserver/share/w.db"):
+                with self.subTest(uri=uri), self.assertRaises(pd.CredentialPathDenied):
+                    gfs.sqlite_connect(uri, uri=True, what="--db")
+        real_connect.assert_not_called()
+
+    def test_sqlite_clean_uri_and_positional_options(self):
+        db = self.p("clean", "w.db")
+        os.makedirs(os.path.dirname(db))
+        con = gfs.sqlite_connect(pathlib.Path(db).as_uri() + "?mode=rwc", uri=True, what="--db")
+        con.close()
+        self.assertTrue(os.path.isfile(db))
+        with mock.patch.object(sqlite3, "connect") as real_connect:
+            with self.assertRaises(TypeError):
+                gfs.sqlite_connect(db, 5.0, what="--db")  # a positional uri= could follow
+        real_connect.assert_not_called()
+
+    def test_real_calls_on_a_clean_folder(self):
+        folder = self.make("dir", "clean")
+        path = self.make("file", "clean", "a.lua")
+        with gfs.open(path, encoding="utf-8", what=WHAT) as fh:
+            self.assertEqual(fh.read(), "VALUE = 1\n")
+        fd = gfs.os_open(path, os.O_RDONLY, what=WHAT)
+        os.close(fd)
+        self.assertEqual(gfs.listdir(folder, what=WHAT), ["a.lua"])
+        self.assertTrue(gfs.isfile(path, what=WHAT) and gfs.exists(path, what=WHAT) and gfs.isdir(folder, what=WHAT))
+        self.assertEqual(gfs.getsize(path, what=WHAT), len("VALUE = 1\n"))
+        self.assertEqual(gfs.stat(path, what=WHAT).st_size, gfs.lstat(path, what=WHAT).st_size)
+        self.assertFalse(gfs.islink(path, what=WHAT))
+        self.assertTrue(gfs.lexists(path, what=WHAT))
+        self.assertGreater(gfs.getmtime(path, what=WHAT), 0)
+        self.assertEqual(gfs.resolved(path, what=WHAT), os.path.realpath(path))
+        gfs.makedirs(os.path.join(folder, "sub"), exist_ok=True, what=WHAT)
+        gfs.replace(path, os.path.join(folder, "sub", "b.lua"), what=WHAT)
+        self.assertEqual(os.listdir(os.path.join(folder, "sub")), ["b.lua"])
+        self.assertEqual(gfs.bundled_data("waypoint", pd.__file__, "path_deny.py", what="bundled copy")[:3], b'"""')
+
+
+class Mkstemp(TempCase):
+    def test_new_private_file_in_the_folder(self):
+        folder = self.make("dir", "out")
+        fd, path = gfs.mkstemp(folder, prefix=".2026-12-03.", suffix=".tmp", what="--out")
+        os.close(fd)
+        self.assertTrue(os.path.isabs(path))
+        self.assertEqual(os.path.dirname(path), os.path.abspath(folder))
+        self.assertTrue(os.path.basename(path).startswith(".2026-12-03.") and path.endswith(".tmp"))
+        self.assertEqual(os.path.getsize(path), 0)
+        if os.name != "nt":
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
+    def test_bounded_attempts_like_make_temp_file(self):
+        from waypoint import raid_readiness
+        self.assertEqual(gfs.TEMP_NAME_ATTEMPTS, raid_readiness.TEMP_NAME_ATTEMPTS)
+        self.assertEqual(gfs.TEMP_OPEN_FLAGS, raid_readiness.TEMP_OPEN_FLAGS)
+        folder = self.make("dir", "out")
+        taken = mock.Mock(side_effect=FileExistsError(17, "File exists"))
+        with mock.patch.object(os, "open", taken), self.assertRaises(FileExistsError) as cm:
+            gfs.mkstemp(folder, what="--out")
+        self.assertEqual(taken.call_count, gfs.TEMP_NAME_ATTEMPTS)
+        self.assertIn(str(gfs.TEMP_NAME_ATTEMPTS), str(cm.exception))
+        # As make_temp_file: a PermissionError is raised at once, except on Windows while the folder
+        # exists and os.access calls it writable (retried, then the bound ends it).
+        other = mock.Mock(side_effect=PermissionError(13, "Permission denied"))
+        expected = FileExistsError if os.name == "nt" else PermissionError
+        with mock.patch.object(os, "open", other), self.assertRaises(expected):
+            gfs.mkstemp(folder, what="--out")
+        self.assertEqual(other.call_count, gfs.TEMP_NAME_ATTEMPTS if os.name == "nt" else 1)
+
+    def test_a_denied_name_in_prefix_or_suffix_is_refused_before_opening(self):
+        folder = self.make("dir", "out")
+        with mock.patch.object(os, "open") as real_open:
+            for kw in ({"prefix": "token."}, {"suffix": ".secret"}, {"prefix": ".codex" + os.sep}):
+                with self.subTest(kw=kw), self.assertRaises(pd.CredentialPathDenied):
+                    gfs.mkstemp(folder, what="--out", **kw)
+        real_open.assert_not_called()
+
+
+class FakeEntry:
+    """An os.DirEntry stand-in that records every method call (the file-system touches)."""
+
+    def __init__(self, folder, name, calls):
+        self.name, self.path, self._calls = name, os.path.join(folder, name), calls
+
+    def _touch(self, method):
+        self._calls.append((self.name, method))
+        return method
+
+    def stat(self, *, follow_symlinks=True):
+        return self._touch("stat")
+
+    def is_file(self, *, follow_symlinks=True):
+        return self._touch("is_file")
+
+    def is_dir(self, *, follow_symlinks=True):
+        return self._touch("is_dir")
+
+    def is_symlink(self):
+        return self._touch("is_symlink")
+
+    def inode(self):
+        return self._touch("inode")
+
+
+METHODS = ("stat", "is_file", "is_dir", "is_symlink", "inode")
+
+
+class Scans(TempCase):
+    """scandir and glob children: a denied child is refused, or reported as a DeniedEntry, and is
+    never statted or opened."""
+
+    def setUp(self):
+        super().setUp()
+        self.folder = self.make("dir", "scan")
+        self.make("file", "scan", "ok.lua")
+        self.make("dir", "scan", "Realm")
+        self.make("dir", "scan", ".codex")
+        self.make("dir", "scan", "my_tokens")
+        self.make("file", "scan", "Config.wtf")
+        self.make("file", "scan", "token.lua")
+        self.denied = {".codex": (equals(".codex"), False), "my_tokens": (contains("token"), False),
+                       "Config.wtf": (equals("config.wtf"), False), "token.lua": (contains("token"), False)}
+        self.clean = ["Realm", "ok.lua"]
+        self.make("file", "Secrets", "x.lua")
+        self.make("dir", "Secrets", "inner")
+
+    def add_links(self):
+        require_symlinks(self)
+        os.symlink(self.p("Secrets", "x.lua"), os.path.join(self.folder, "linked.lua"))
+        os.symlink(self.p("Secrets", "inner"), os.path.join(self.folder, "Char"), target_is_directory=True)
+        self.denied.update({"linked.lua": (contains("secret"), True), "Char": (contains("secret"), True)})
+
+    @contextlib.contextmanager
+    def fake_scandir(self):
+        calls, scans = [], []
+
+        def fake(path):
+            scan = FakeScan(FakeEntry(path, name, calls) for name in sorted(os.listdir(path)))
+            scans.append(scan)
+            return scan
+        with mock.patch.object(os, "scandir", fake):
+            yield calls, scans
+
+    def test_scandir_refuses_a_denied_child_on_stat_and_is(self):
+        for links in (False, True):
+            with self.subTest(links=links):
+                if links:
+                    self.add_links()
+                with self.fake_scandir() as (calls, scans), gfs.scandir(self.folder, what="--input") as scan:
+                    entries = {e.name: e for e in scan}
+                self.assertTrue(scans[0].closed)
+                self.assertEqual(sorted(entries), sorted(self.clean + list(self.denied)))
+                for name, (rule, resolved) in self.denied.items():
+                    entry = entries[name]
+                    self.assertEqual(entry.path, os.path.join(self.folder, name))
+                    for method in METHODS:
+                        with self.assertRaises(pd.CredentialPathDenied) as cm:
+                            getattr(entry, method)()
+                        self.assertRefusal(cm.exception, rule, resolved)
+                for name in self.clean:
+                    for method in METHODS:
+                        self.assertEqual(getattr(entries[name], method)(), method)
+                self.assertEqual(sorted({n for n, _ in calls}), sorted(self.clean))  # denied: never touched
+
+    def test_scandir_reports_denied_entries_and_carries_on(self):
+        for links in (False, True):
+            with self.subTest(links=links):
+                if links:
+                    self.add_links()
+                denied = []
+                with self.fake_scandir() as (calls, scans):
+                    entries = list(gfs.scandir(self.folder, what="--input", denied_entries=denied))
+                self.assertEqual(sorted(e.name for e in entries), sorted(self.clean))
+                self.assertEqual(sorted(denied), sorted(gfs.DeniedEntry(name, rule, resolved)
+                                                        for name, (rule, resolved) in self.denied.items()))
+                for d in denied:
+                    self.assertEqual(d.reason, "CREDENTIAL_PATH_DENIED")
+                    self.assertNotIn(self.base, repr(d))
+                self.assertEqual(calls, [])  # nothing was statted while scanning
+                for entry in entries:
+                    entry.is_dir()
+                self.assertEqual(sorted(n for n, _ in calls), sorted(self.clean))
+
+    def test_scandir_real_entries(self):
+        with gfs.scandir(self.folder, what="--input", denied_entries=[]) as scan:
+            entries = {e.name: e for e in scan}
+        self.assertEqual(sorted(entries), sorted(self.clean))
+        self.assertTrue(entries["Realm"].is_dir() and entries["ok.lua"].is_file())
+        self.assertFalse(entries["ok.lua"].is_symlink())
+        self.assertEqual(entries["ok.lua"].stat().st_size, len("VALUE = 1\n"))
+        self.assertEqual(os.fspath(entries["ok.lua"]), os.path.join(self.folder, "ok.lua"))
+        with gfs.open(entries["ok.lua"], "rb", what="--input") as fh:
+            self.assertEqual(fh.read(), b"VALUE = 1\n")
+        entries["ok.lua"].inode()
+
+    def test_scandir_of_a_denied_folder_lists_nothing(self):
+        with mock.patch.object(os, "scandir") as real_scandir:
+            with self.assertRaises(pd.CredentialPathDenied):
+                gfs.scandir(self.p("scan", "my_tokens"), what="--input", denied_entries=[])
+        real_scandir.assert_not_called()
+
+    @contextlib.contextmanager
+    def no_child_touch(self):
+        """Record any stat/lstat/open of a denied child that path_deny itself did not make."""
+        touched = []
+        denied = {os.path.normcase(os.path.join(self.folder, n)) for n in self.denied}
+
+        def guard(real):
+            def call(path, *args, **kwargs):
+                frame = sys._getframe(1)
+                ours = False
+                while frame is not None:
+                    if frame.f_globals.get("__name__") == pd.__name__:
+                        ours = True
+                        break
+                    frame = frame.f_back
+                if not ours and isinstance(path, (str, bytes, os.PathLike)) \
+                        and os.path.normcase(os.fsdecode(os.fspath(path))) in denied:
+                    touched.append((real.__name__, path))
+                return real(path, *args, **kwargs)
+            return call
+        with contextlib.ExitStack() as stack:
+            for owner, attr in ((os, "stat"), (os, "lstat"), (os, "open"), (builtins, "open")):
+                stack.enter_context(mock.patch.object(owner, attr, guard(getattr(owner, attr))))
+            yield touched
+
+    def test_glob_refuses_or_reports_a_denied_match_never_touching_it(self):
+        for links in (False, True):
+            with self.subTest(links=links):
+                if links:
+                    self.add_links()
+                pattern = os.path.join(self.folder, "*.lua")
+                with self.no_child_touch() as touched, self.assertRaises(pd.CredentialPathDenied) as cm:
+                    gfs.glob(pattern, what="--input")
+                self.assertEqual(touched, [])
+                self.assertNotIn(self.base, str(cm.exception))
+                denied = []
+                with self.no_child_touch() as touched:
+                    got = gfs.glob(pattern, what="--input", denied_entries=denied)
+                self.assertEqual(touched, [])
+                self.assertEqual(got, [os.path.join(self.folder, "ok.lua")])
+                expect = [gfs.DeniedEntry(n, r, res) for n, (r, res) in self.denied.items() if n.endswith(".lua")]
+                self.assertEqual(sorted(denied), sorted(expect))
+
+    def test_glob_checks_the_folder_and_a_plain_name_before_globbing(self):
+        with mock.patch.object(gfs._glob, "glob") as real_glob:
+            for pattern in (self.p("scan", "my_tokens", "*.lua"), self.p("scan", "token.lua"),
+                            self.p("scan", ".codex", "*")):
+                with self.subTest(pattern=pattern), self.assertRaises(pd.CredentialPathDenied):
+                    gfs.glob(pattern, what="--input", denied_entries=[])
+        real_glob.assert_not_called()
+
+    def test_glob_takes_wildcards_in_the_last_component_only(self):
+        with mock.patch.object(gfs._glob, "glob") as real_glob:
+            for pattern in (self.p("*", "x.lua"), self.p("scan", "**", "*.lua"), self.p("scan", "**"),
+                            self.p("scan", "[ab]", "x.lua"), self.p("scan") + os.sep):
+                with self.subTest(pattern=pattern), self.assertRaises(ValueError):
+                    gfs.glob(pattern, what="--input")
+            with self.assertRaises(TypeError):
+                gfs.glob(self.p("scan", "*.lua"), what="--input", recursive=True)
+        real_glob.assert_not_called()
+
+
+class ExitsTwo(TempCase):
+    PREFIX = "daily_snapshot: FAILED, nothing written"
+
+    def cli(self):
+        @gfs.exits_2_on_denial(self.PREFIX)
+        def main(argv=None):
+            """The CLI."""
+            with gfs.open(argv[0], "rb", what="--input") as fh:
+                fh.read()
+            return 0
+        return main
+
+    def run_cli(self, main, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_a_refusal_is_one_line_and_exit_2_without_the_path(self):
+        main = self.cli()
+        path = self.p("PrivateUserX", ".codex", "SecretName", "a.lua")
+        code, out, err = self.run_cli(main, [path])
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "")
+        self.assertEqual(err, f"{self.PREFIX}: refusing --input: CREDENTIAL_PATH_DENIED: "
+                              f"{equals('.codex')}\n")
+        for bit in (self.base, "PrivateUserX", "SecretName", "a.lua"):
+            self.assertNotIn(bit, err)
+
+    @needs_symlinks
+    def test_a_resolved_refusal_says_so(self):
+        main = self.cli()
+        target = self.make("file", "tokens", "a.lua")
+        os.symlink(target, self.p("plain.lua"))
+        code, out, err = self.run_cli(main, [self.p("plain.lua")])
+        self.assertEqual(code, 2)
+        self.assertEqual(err, f"{self.PREFIX}: refusing --input: CREDENTIAL_PATH_DENIED: {contains('token')} "
+                              "(in the resolved full path)\n")
+        self.assertNotIn(self.base, err)
+
+    def test_a_subclass_message_is_rebuilt_without_the_path(self):
+        class Leaky(pd.CredentialPathDenied):
+            def __str__(self):
+                return "leaked " + LEAK
+        LEAK = self.p("LeakyPathPart")
+
+        @gfs.exits_2_on_denial("x")
+        def main(argv=None):
+            raise Leaky("--out", equals("auth.json"))
+        code, _, err = self.run_cli(main, None)
+        self.assertEqual(code, 2)
+        self.assertEqual(err, f"x: refusing --out: CREDENTIAL_PATH_DENIED: {equals('auth.json')}\n")
+
+    def test_everything_else_passes_through(self):
+        main = self.cli()
+        path = self.make("file", "clean", "a.lua")
+        self.assertEqual(self.run_cli(main, [path]), (0, "", ""))
+        self.assertEqual(main.__name__, "main")
+        self.assertEqual(main.__doc__, "The CLI.")
+        self.assertTrue(callable(main.__wrapped__))
+        with self.assertRaises(FileNotFoundError):
+            main([self.p("clean", "missing.lua")])
+
+        @gfs.exits_2_on_denial("x")
+        def usage(argv=None):
+            raise SystemExit(2)
+        with self.assertRaises(SystemExit):
+            usage()
+
+        @gfs.exits_2_on_denial("x")
+        def value_error(argv=None):
+            raise ValueError("not a refusal")
+        with self.assertRaises(ValueError):
+            value_error()
+
+    def test_the_prefix_is_required(self):
+        with self.assertRaises(TypeError):
+            gfs.exits_2_on_denial()  # noqa
+        for bad in ("", None, 3):
+            with self.subTest(prefix=bad), self.assertRaises((TypeError, ValueError)):
+                gfs.exits_2_on_denial(bad)
+        with self.assertRaises(TypeError):
+            @gfs.exits_2_on_denial  # bare, without the prefix
+            def main(argv=None):
+                return 0
+
+
+if __name__ == "__main__":
+    unittest.main()

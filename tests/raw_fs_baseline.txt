@@ -1,0 +1,3 @@
+# Raw file-system reads not yet behind waypoint.guarded_fs (KGD-rails-guarded-fs, R2).
+# file::function::symbol::count  # owning slice. Tests: tests/test_no_raw_fs.py.
+# Never edit by hand; regenerate: python3 tests/test_no_raw_fs.py --write-baseline
