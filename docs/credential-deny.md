@@ -83,7 +83,7 @@ Windows was not observed locally. There the tests only assert that the side file
 
 ## No-raw-read lint
 
-`tests/test_no_raw_fs.py` (R2b, KGD-rails-raw-fs-lint) turns "read through `guarded_fs`" into a test: a new unguarded open or read in `waypoint/` or `scripts/` fails, and the baseline of existing ones can only shrink. It is a ratchet against ordinary code, not a proof. A deliberate dodge through one of the known limits below, or through a form nobody has listed yet, is a review finding, not a lint finding.
+`tests/test_no_raw_fs.py` (R2b, KGD-rails-raw-fs-lint) turns "read through `guarded_fs`" into a test: it fails when a function in `waypoint/` or `scripts/` has more unguarded opens or reads of a symbol than the baseline lists, and the baseline can only shrink. It counts per file, function and symbol, not per line (see Baseline). It is a ratchet against ordinary code, not a proof. A deliberate dodge through one of the known limits below, or through a form nobody has listed yet, is a review finding, not a lint finding.
 
 **What is scanned.** Every `waypoint/*.py` and `scripts/*.py`, parsed with `ast`, except two kinds of file:
 - `waypoint/guarded_fs.py` (`GUARDED`), the guarded module itself. It holds the real open, list and connect calls, and each runs only after `check_path` in the same call (`tests/test_guarded_fs.py`). A test pins the constant and its one-line reason (`GUARDED_REASON`).
@@ -99,7 +99,8 @@ There is no other exclusion. `waypoint/path_deny.py` is scanned (its only I/O is
 Resolve and metadata calls (`os.path.realpath`/`abspath`, `os.stat`/`lstat`, `os.path.exists`/`isfile`/`isdir`/`islink`/`getsize`/`getmtime`) are not flagged. A module-level `main` or `pc_main` not decorated with `exits_2_on_denial(...)` from `waypoint.guarded_fs` is listed as symbol `main::undecorated` (or `pc_main::undecorated`).
 
 **How names are resolved.** Each name is resolved through:
-- the import statements of its scope: `import os as o`, `import os.path as p`, `from os import listdir as ld`, `from importlib import util`, `from os import *`;
+- the bindings of its scope: the import statements (`import os as o`, `import os.path as p`, `from os import listdir as ld`, `from importlib import util`, `from os import *`), and assignments, `def`, `class`, parameters, `for`/`with`/`except`/`match` targets, `del` and `:=`, which bind a value the lint does not resolve. The bindings are flow-insensitive (review 1 of R2b): a name bound more than once in one scope may be any of them, whatever their order, branch (`if`/`else`, `try`/`except`) or a later `del`, and a reference is recorded once for each flagged candidate. So `from waypoint import guarded_fs as fs; import os as fs; fs.open(p, 0)` records `os.open` in either order, and `import os as fs; import io as fs; fs.open(p)` records `os.open` and `io.open`;
+- Python's scope rules for which scope that is. A scope's own names hide the outer ones, unless declared `global` or `nonlocal`, in which case its bindings count in the module or the enclosing function. Otherwise the name comes from the enclosing functions, then the module, then builtins. Methods skip their class body. Lambdas and comprehensions are scopes too, recorded under the enclosing function. So a function-local `from waypoint import guarded_fs as fs` hides a module-level `import os as fs` inside that function (there `fs` is never `os`), and a function-local `import os as fs` is `os` there whatever the module binds. A parameter or comprehension variable named `os` is local too: a module passed in is recorded where it is passed (`alias:os`);
 - builtins, `builtins.open` and `__builtins__`;
 - the other spellings of the same modules: `_io`, `_pyio`, `posix`, `nt`, `posixpath`, `ntpath`, `genericpath`, `sqlite3.dbapi2`, `_sqlite3`, `importlib._bootstrap_external`, `_frozen_importlib_external` and `_frozen_importlib`;
 - `getattr(<x>, "<literal>")`;
@@ -119,19 +120,22 @@ Two decisions:
 - `os.path` owns no flagged call, so `p = os.path` records nothing.
 - An import call with a non-literal name (`importlib.import_module(name)`), or an import function used as a value (`load = importlib.import_module`), is recorded as `import:<dynamic>`. The lint cannot tell which module it loads.
 
-**Known limits.** These are the forms the lint does not flag today. Each is a row of `KNOWN_LIMITS` in the test, pinned as not flagged, so that the lint learning one is a visible change. The list is not exhaustive.
+**Known limits.** These are the changes the lint does not catch today. Each is a row of `KNOWN_LIMITS` in the test, pinned as not flagged (or, for the swap, as no baseline change), so that the lint learning one is a visible change. The list is not exhaustive.
 - a module looked up in `sys.modules` (`sys.modules["os"].open(p, 0)`);
 - a name looked up in `globals()` or `locals()`;
 - code in text: `eval` and `exec`;
 - an attribute chain on an object the lint does not resolve as a module (`self.fs.open(p, 0)`);
 - a module or function reached at run time through another object's attributes: `os.path.os.open(p, 0)`, `len.__self__.open(p)`, `__loader__.get_data(p)`;
-- a local `def` or assignment that shadows a builtin. The lint takes the builtin, so a local `getattr` that returns its first argument is not seen.
+- a use in a module or class body that runs before that body binds the name: `open(p)` followed by `from waypoint.guarded_fs import open` at module level is taken as the guarded `open`, though the first call is the builtin;
+- a swap inside one function that keeps its count: a raw `open` replaced by a guarded call while a new raw `open` is added in the same function leaves the line `file::f::open::1` as it was. The baseline counts, it does not locate (see Baseline). This row is a (before, after) pair pinned as giving the same baseline lines.
+
+A local `def` or assignment that shadows a builtin was a known limit before R2b fix 1. It is now a binding like any other, so `def getattr(m, n): return m` followed by `getattr(os, "path")` records `alias:os`.
 
 **Baseline.** The lint result must equal `tests/raw_fs_baseline.txt` exactly:
-- the format is sorted `file::function::symbol::count  # <owner>` lines, one per site, with `/` in paths on every OS;
+- the format is sorted `file::function::symbol::count  # <owner>` lines, one per file, function and symbol, with `/` in paths on every OS;
 - `function` is the qualified name, or `<module>` at module level.
 
-A new line fails, and so does a stale one, so a migration must shrink the file. The failure prints both kinds of line and the command to regenerate. The test never writes the baseline (a structural test pins that only `write_baseline()` opens it for writing, from the `__main__` block). When a change is intended, regenerate it with `python3 tests/test_no_raw_fs.py --write-baseline`.
+A new line or a higher count fails, and so does a stale line or a lower count, so a migration must shrink the file. The ratchet is per file, function and symbol count, not per line (a Lead-accepted design). A raw read in a new function, a new symbol in a function, or one more of a symbol in a function fails. A swap inside one function at the same count does not: one raw read replaced by a guarded call while another raw read of the same symbol is added elsewhere in that function. That is a review item, and a known limit above. The failure prints both kinds of line and the command to regenerate. The test never writes the baseline (a structural test pins that only `write_baseline()` opens it for writing, from the `__main__` block). When a change is intended, regenerate it with `python3 tests/test_no_raw_fs.py --write-baseline`.
 
 Owners (`OWNERS` in the test) follow the re-plan's stack:
 
