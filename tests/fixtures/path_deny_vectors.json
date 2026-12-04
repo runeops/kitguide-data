@@ -1,0 +1,697 @@
+[
+ {
+  "path": "WTF/Config.wtf",
+  "rule": "a path component equals config.wtf",
+  "note": "listed name as the file (WTF not followed by Account)"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\WTF\\Account\\ACCT\\config-cache.wtf",
+  "rule": "a path component equals config-cache.wtf",
+  "note": "listed name as the file, inside the WTF account tree: rule 1 still applies"
+ },
+ {
+  "path": "/home/u/.codex",
+  "rule": "a path component equals .codex",
+  "note": "listed name as the file"
+ },
+ {
+  "path": "C:\\Users\\x\\AppData\\Local\\Addonwell\\auth.json",
+  "rule": "a path component equals auth.json",
+  "note": "listed name as the file"
+ },
+ {
+  "path": "/srv/box/.sandbox-secrets",
+  "rule": "a path component equals .sandbox-secrets",
+  "note": "listed name as the file; rule 1 is checked before the stem secret"
+ },
+ {
+  "path": "/opt/app/cap_sid",
+  "rule": "a path component equals cap_sid",
+  "note": "listed name as the file"
+ },
+ {
+  "path": "/home/u/.config/gcloud/credentials.json",
+  "rule": "a path component equals credentials.json",
+  "note": "listed name as the file; rule 1 before the stem credential"
+ },
+ {
+  "path": ".codex/config.toml",
+  "rule": "a path component equals .codex",
+  "note": "listed name as an ancestor folder (relative path)"
+ },
+ {
+  "path": ".codex/",
+  "rule": "a path component equals .codex",
+  "note": "listed folder with a trailing separator"
+ },
+ {
+  "path": "/a/auth.json/inner/x.lua",
+  "rule": "a path component equals auth.json",
+  "note": "listed name as an ancestor folder"
+ },
+ {
+  "path": "/a/.sandbox-secrets/x",
+  "rule": "a path component equals .sandbox-secrets",
+  "note": "listed name as an ancestor folder"
+ },
+ {
+  "path": "/a/cap_sid/x",
+  "rule": "a path component equals cap_sid",
+  "note": "listed name as an ancestor folder"
+ },
+ {
+  "path": "/a/config.wtf/x.lua",
+  "rule": "a path component equals config.wtf",
+  "note": "listed name as an ancestor folder"
+ },
+ {
+  "path": "/a/config-cache.wtf/x.lua",
+  "rule": "a path component equals config-cache.wtf",
+  "note": "listed name as an ancestor folder"
+ },
+ {
+  "path": "/a/credentials.json/x",
+  "rule": "a path component equals credentials.json",
+  "note": "listed name as an ancestor folder"
+ },
+ {
+  "path": "x/.CODEX/y.lua",
+  "rule": "a path component equals .codex",
+  "note": "case variant as an ancestor folder"
+ },
+ {
+  "path": "/a/CONFIG.WTF",
+  "rule": "a path component equals config.wtf",
+  "note": "case variant: compared casefolded"
+ },
+ {
+  "path": "/a/Auth.Json",
+  "rule": "a path component equals auth.json",
+  "note": "case variant: compared casefolded"
+ },
+ {
+  "path": "/a/.CODEX",
+  "rule": "a path component equals .codex",
+  "note": "case variant: compared casefolded"
+ },
+ {
+  "path": "/a/Config-Cache.WTF",
+  "rule": "a path component equals config-cache.wtf",
+  "note": "case variant: compared casefolded"
+ },
+ {
+  "path": "/a/CREDENTIALS.JSON",
+  "rule": "a path component equals credentials.json",
+  "note": "case variant: compared casefolded"
+ },
+ {
+  "path": "/a/Cap_Sid",
+  "rule": "a path component equals cap_sid",
+  "note": "case variant: compared casefolded"
+ },
+ {
+  "path": "/a/.Sandbox-Secrets",
+  "rule": "a path component equals .sandbox-secrets",
+  "note": "case variant: compared casefolded"
+ },
+ {
+  "path": "/a/.CoDeX",
+  "rule": "a path component equals .codex",
+  "note": "case variant: compared casefolded"
+ },
+ {
+  "path": "C:\\Users\\x\\.codex\\a.lua",
+  "rule": "a path component equals .codex",
+  "note": "Windows path, backslashes split on every OS"
+ },
+ {
+  "path": "\\\\server\\share\\tokens\\a",
+  "rule": "a path component contains token",
+  "note": "UNC path; server and share are ordinary components"
+ },
+ {
+  "path": "\\\\?\\C:\\WoW\\WTF\\Config.wtf",
+  "rule": "a path component equals config.wtf",
+  "note": "extended-length prefix: '?' and 'C:' are ordinary components"
+ },
+ {
+  "path": "C:/Users/x\\auth.json",
+  "rule": "a path component equals auth.json",
+  "note": "mixed separators"
+ },
+ {
+  "path": "D:relative\\cap_sid",
+  "rule": "a path component equals cap_sid",
+  "note": "drive-relative path"
+ },
+ {
+  "path": "C:auth.json",
+  "rule": "a path component equals auth.json",
+  "note": "drive-relative, the listed name in the drive component: each ':' segment is judged"
+ },
+ {
+  "path": "C:.codex\\a.lua",
+  "rule": "a path component equals .codex",
+  "note": "drive-relative folder"
+ },
+ {
+  "path": "C:\\x\\Config.wtf.",
+  "rule": "a path component equals config.wtf",
+  "note": "trailing dot: Win32 opens Config.wtf"
+ },
+ {
+  "path": "C:\\x\\Config.wtf ",
+  "rule": "a path component equals config.wtf",
+  "note": "trailing space: Win32 opens Config.wtf"
+ },
+ {
+  "path": "C:\\x\\.codex. \\a.lua",
+  "rule": "a path component equals .codex",
+  "note": "trailing dot and space on a folder"
+ },
+ {
+  "path": "C:\\x\\auth.json:stream",
+  "rule": "a path component equals auth.json",
+  "note": "NTFS stream of auth.json"
+ },
+ {
+  "path": "C:\\x\\auth.json::$DATA",
+  "rule": "a path component equals auth.json",
+  "note": "NTFS default data stream of auth.json"
+ },
+ {
+  "path": "C:\\x\\auth.json :s",
+  "rule": "a path component equals auth.json",
+  "note": "trailing space before the stream suffix"
+ },
+ {
+  "path": "C:\\x\\notes.txt:secret",
+  "rule": "a path component contains secret",
+  "note": "a stream named like a secret: the component as written contains secret"
+ },
+ {
+  "path": "C:\\Users\\x\\AppData\\Local\\credentials.json\\",
+  "rule": "a path component equals credentials.json",
+  "note": "trailing backslash"
+ },
+ {
+  "path": "token.json",
+  "rule": "a path component contains token",
+  "note": "token in a file name"
+ },
+ {
+  "path": "/a/my_tokens/x",
+  "rule": "a path component contains token",
+  "note": "token inside a longer name"
+ },
+ {
+  "path": "/a/TokenCache/x.lua",
+  "rule": "a path component contains token",
+  "note": "token at the start of a name, any case"
+ },
+ {
+  "path": "client-secret.txt",
+  "rule": "a path component contains secret",
+  "note": "secret in a file name"
+ },
+ {
+  "path": "/a/Secrets/x",
+  "rule": "a path component contains secret",
+  "note": "capitalised, with more letters after"
+ },
+ {
+  "path": "/home/u/.aws/credentials",
+  "rule": "a path component contains credential",
+  "note": "credentials (not the listed credentials.json) contains credential"
+ },
+ {
+  "path": "aws_credential",
+  "rule": "a path component contains credential",
+  "note": "credential at the end of a name"
+ },
+ {
+  "path": "ACCESS_TOKEN",
+  "rule": "a path component contains token",
+  "note": "upper case: compared casefolded"
+ },
+ {
+  "path": "x/refresh-token/y.lua",
+  "rule": "a path component contains token",
+  "note": "token in an ancestor folder"
+ },
+ {
+  "path": "myToken.dat",
+  "rule": "a path component contains token",
+  "note": "token inside a camelCase name"
+ },
+ {
+  "path": "apiSecret.txt",
+  "rule": "a path component contains secret",
+  "note": "secret inside a camelCase name"
+ },
+ {
+  "path": "/a/sandbox-secrets/x",
+  "rule": "a path component contains secret",
+  "note": "unlisted near-copy of .sandbox-secrets: contains secret"
+ },
+ {
+  "path": "credential.json",
+  "rule": "a path component contains credential",
+  "note": "singular credential.json: contains credential"
+ },
+ {
+  "path": "credentials.json.example",
+  "rule": "a path component contains credential",
+  "note": "not the listed name, but contains credential"
+ },
+ {
+  "path": "/a/TokenRealm/x",
+  "rule": "a path component contains token",
+  "note": "a realm-like name outside the WTF account tree is not exempt"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\Interface\\AddOns\\TokenTracker\\TokenTracker.toc",
+  "rule": null,
+  "note": "addon file in the Interface/AddOns tree: rule 2 does not apply there (Lead ruling 2)"
+ },
+ {
+  "path": "C:\\Users\\x\\tokens\\WoW\\_forever_\\WTF\\Account\\ACCT\\SavedVariables\\Mastercraft.lua",
+  "rule": "a path component contains token",
+  "note": "an ancestor before WTF still gets rule 2"
+ },
+ {
+  "path": "/a/\u017fecret/x",
+  "rule": "a path component contains secret",
+  "note": "compared casefolded, not lowercased: the long s folds to s"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\WTF\\Account\\ACCT\\TokenRealm\\Tokenhoof\\SavedVariables\\Mastercraft.lua",
+  "rule": null,
+  "note": "realm and character names in the tree never trigger rule 2"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\WTF\\Account\\ACCT\\Secretvale\\Credentia\\SavedVariables\\x.lua",
+  "rule": null,
+  "note": "realm and character names in the tree"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\WTF\\Account\\SECRETS\\Token\\Credentials\\SavedVariables\\TokenPrice.lua",
+  "rule": null,
+  "note": "every component after WTF/Account is exempt from rule 2: account, realm, character and SavedVariables file"
+ },
+ {
+  "path": "/x/wtf/account/acct/my_tokens/x.lua",
+  "rule": null,
+  "note": "WTF and Account matched casefolded"
+ },
+ {
+  "path": "WTF/Account/ACCT/TokenRealm/Config.wtf",
+  "rule": "a path component equals config.wtf",
+  "note": "rule 1 still applies in the tree"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\WTF\\Account\\ACCT\\TokenRealm\\Tokenhoof\\auth.json",
+  "rule": "a path component equals auth.json",
+  "note": "rule 1 still applies in the tree"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\WTF\\Account\\ACCT\\.codex\\x",
+  "rule": "a path component equals .codex",
+  "note": "rule 1 still applies in the tree"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\WTF\\Account\\ACCT\\TokenRealm\\cap_sid",
+  "rule": "a path component equals cap_sid",
+  "note": "rule 1 still applies in the tree"
+ },
+ {
+  "path": "WTF/Accounts/tokens",
+  "rule": "a path component contains token",
+  "note": "Accounts is not Account: no tree"
+ },
+ {
+  "path": "WTF/x/Account/tokens",
+  "rule": "a path component contains token",
+  "note": "Account must directly follow WTF"
+ },
+ {
+  "path": "Account/tokens",
+  "rule": "a path component contains token",
+  "note": "no WTF: no tree"
+ },
+ {
+  "path": "WTF/Account/ACCT/../../../tokens/x",
+  "rule": "a path component contains token",
+  "note": "'..' ends the tree exemption (fail closed)"
+ },
+ {
+  "path": "WTF\\Account\\ACCT\\..\\tokens",
+  "rule": "a path component contains token",
+  "note": "'..' ends the tree exemption, backslashes"
+ },
+ {
+  "path": "WTF/Account/ACCT/... /tokens",
+  "rule": "a path component contains token",
+  "note": "a dots-and-spaces component other than '.' ends the exemption too"
+ },
+ {
+  "path": "WTF/Account/./TokenRealm/x",
+  "rule": null,
+  "note": "'.' keeps the exemption"
+ },
+ {
+  "path": "WTF./Account/tokens",
+  "rule": "a path component contains token",
+  "note": "the tree needs WTF and Account exactly (casefolded); 'WTF.' does not start it (fail closed)"
+ },
+ {
+  "path": "WTF/Account/ACCT/x/WTF/Account/tokens/../Secrets",
+  "rule": "a path component contains secret",
+  "note": "a second WTF/Account restarts the tree; '..' ends it"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\Interface\\AddOns\\TokenTracker",
+  "rule": null,
+  "note": "addon folder in the Interface/AddOns tree"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\Interface\\AddOns\\TokenTracker\\TokenTracker.lua",
+  "rule": null,
+  "note": "addon Lua file in the Interface/AddOns tree"
+ },
+ {
+  "path": "Interface/AddOns/TokenTracker",
+  "rule": null,
+  "note": "addon folder in the Interface/AddOns tree, forward slashes"
+ },
+ {
+  "path": "Interface/AddOns/TokenTracker/TokenTracker.lua",
+  "rule": null,
+  "note": "addon Lua file in the Interface/AddOns tree"
+ },
+ {
+  "path": "/x/interface/addons/SecretSauce/credentials_ui.lua",
+  "rule": null,
+  "note": "Interface and AddOns matched casefolded; every component after Interface/AddOns is exempt from rule 2"
+ },
+ {
+  "path": "Interface/AddOns/x/auth.json",
+  "rule": "a path component equals auth.json",
+  "note": "rule 1 still applies in the AddOns tree"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\Interface\\AddOns\\x\\auth.json",
+  "rule": "a path component equals auth.json",
+  "note": "rule 1 still applies in the AddOns tree"
+ },
+ {
+  "path": "Interface/AddOns/x/.codex/y.lua",
+  "rule": "a path component equals .codex",
+  "note": "rule 1 still applies in the AddOns tree"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\Interface\\AddOns\\x\\.codex\\y.lua",
+  "rule": "a path component equals .codex",
+  "note": "rule 1 still applies in the AddOns tree"
+ },
+ {
+  "path": "Interface/AddOns/x/Config.wtf",
+  "rule": "a path component equals config.wtf",
+  "note": "rule 1 still applies in the AddOns tree"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\Interface\\AddOns\\x\\Config.wtf",
+  "rule": "a path component equals config.wtf",
+  "note": "rule 1 still applies in the AddOns tree"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\Interface\\AddOns\\TokenTracker\\credentials.json",
+  "rule": "a path component equals credentials.json",
+  "note": "rule 1 still applies in the AddOns tree"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\Interface\\AddOns\\TokenTracker\\auth.json:stream",
+  "rule": "a path component equals auth.json",
+  "note": "stream of a listed name in the AddOns tree"
+ },
+ {
+  "path": "AddOns/TokenTracker/TokenTracker.lua",
+  "rule": "a path component contains token",
+  "note": "AddOns without a preceding Interface: no tree"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\AddOns\\TokenTracker\\TokenTracker.lua",
+  "rule": "a path component contains token",
+  "note": "AddOns without a preceding Interface: no tree, backslashes"
+ },
+ {
+  "path": "Interface/x/AddOns/TokenTracker",
+  "rule": "a path component contains token",
+  "note": "AddOns must directly follow Interface"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\Interface\\x\\AddOns\\TokenTracker",
+  "rule": "a path component contains token",
+  "note": "AddOns must directly follow Interface, backslashes"
+ },
+ {
+  "path": "Interface/AddOn/TokenTracker",
+  "rule": "a path component contains token",
+  "note": "AddOn is not AddOns: no tree"
+ },
+ {
+  "path": "Interface./AddOns/TokenTracker",
+  "rule": "a path component contains token",
+  "note": "the tree needs Interface and AddOns exactly (casefolded); 'Interface.' does not start it (fail closed)"
+ },
+ {
+  "path": "Interface/AddOns/../tokens",
+  "rule": "a path component contains token",
+  "note": "'..' ends the AddOns tree exemption (fail closed)"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\Interface\\AddOns\\..\\tokens",
+  "rule": "a path component contains token",
+  "note": "'..' ends the AddOns tree exemption, backslashes"
+ },
+ {
+  "path": "Interface/AddOns/TokenTracker/../../../Secrets/x.lua",
+  "rule": "a path component contains secret",
+  "note": "'..' ends the AddOns tree exemption deeper in"
+ },
+ {
+  "path": "Interface/AddOns/./TokenTracker",
+  "rule": null,
+  "note": "'.' keeps the AddOns tree exemption"
+ },
+ {
+  "path": "C:\\Users\\x\\tokens\\WoW\\_forever_\\Interface\\AddOns\\TokenTracker\\TokenTracker.lua",
+  "rule": "a path component contains token",
+  "note": "an ancestor before Interface still gets rule 2"
+ },
+ {
+  "path": "Interface/AddOns/x/../Interface/AddOns/TokenTracker",
+  "rule": null,
+  "note": "a second Interface/AddOns restarts the tree after '..'"
+ },
+ {
+  "path": "/a/codex/x.lua",
+  "rule": null,
+  "note": "near miss: no leading dot"
+ },
+ {
+  "path": "/a/.codex2/x.lua",
+  "rule": null,
+  "note": "near miss: not equal"
+ },
+ {
+  "path": "/a/codex.lua/x.lua",
+  "rule": null,
+  "note": "near miss: not equal"
+ },
+ {
+  "path": "/a/auth.json.md/x.lua",
+  "rule": null,
+  "note": "near miss: decided: not equal to auth.json, so allowed"
+ },
+ {
+  "path": "/a/auth_json/x.lua",
+  "rule": null,
+  "note": "near miss: not equal"
+ },
+ {
+  "path": "/a/Configs/x.lua",
+  "rule": null,
+  "note": "near miss: not equal"
+ },
+ {
+  "path": "/a/config.wtf.lua/x.lua",
+  "rule": null,
+  "note": "near miss: not equal"
+ },
+ {
+  "path": "/a/config.wtf.bak/x.lua",
+  "rule": null,
+  "note": "near miss: not equal"
+ },
+ {
+  "path": "/a/configwtf/x.lua",
+  "rule": null,
+  "note": "near miss: not equal"
+ },
+ {
+  "path": "/a/cap_sid.txt/x.lua",
+  "rule": null,
+  "note": "near miss: not equal"
+ },
+ {
+  "path": "/a/cap_sid2/x.lua",
+  "rule": null,
+  "note": "near miss: not equal"
+ },
+ {
+  "path": "/a/tokenizer/x.lua",
+  "rule": "a path component contains token",
+  "note": "decided (Lead ruling 1): contains token; no file on a read path needs it"
+ },
+ {
+  "path": "/a/Secretariat/x.lua",
+  "rule": "a path component contains secret",
+  "note": "decided (Lead ruling 1): contains secret; no file on a read path needs it"
+ },
+ {
+  "path": "/a/secretary/x.lua",
+  "rule": "a path component contains secret",
+  "note": "contains secret (Lead ruling 1)"
+ },
+ {
+  "path": "/a/detokenize/x.lua",
+  "rule": "a path component contains token",
+  "note": "contains token (Lead ruling 1)"
+ },
+ {
+  "path": "/a/credentialing/x.lua",
+  "rule": "a path component contains credential",
+  "note": "contains credential (Lead ruling 1)"
+ },
+ {
+  "path": "/a/Credentia/x.lua",
+  "rule": null,
+  "note": "near miss: credentia does not contain credential"
+ },
+ {
+  "path": "/a/Tokenhoof/x.lua",
+  "rule": "a path component contains token",
+  "note": "a character-like name outside both trees contains token"
+ },
+ {
+  "path": "/a/tok-en/x.lua",
+  "rule": null,
+  "note": "near miss: does not contain token"
+ },
+ {
+  "path": "/a/t0ken/x.lua",
+  "rule": null,
+  "note": "near miss: does not contain token"
+ },
+ {
+  "path": "/a/tok_en/x.lua",
+  "rule": null,
+  "note": "near miss: does not contain token"
+ },
+ {
+  "path": "/a/Mastercraft.lua/x.lua",
+  "rule": null,
+  "note": "near miss: ordinary SavedVariables file"
+ },
+ {
+  "path": "/a/_forever_/x.lua",
+  "rule": null,
+  "note": "near miss: the WoW folder"
+ },
+ {
+  "path": "\\\\tokenserver\\share\\a.lua",
+  "rule": "a path component contains token",
+  "note": "UNC server name contains token (allowed in R1; Lead ruling 1)"
+ },
+ {
+  "path": "token2.json",
+  "rule": "a path component contains token",
+  "note": "contains token (an R1 gap: digits did not split words; Lead ruling 1)"
+ },
+ {
+  "path": "/a/TOKENCache/x",
+  "rule": "a path component contains token",
+  "note": "contains token (an R1 gap: no lower-to-upper boundary; Lead ruling 1)"
+ },
+ {
+  "path": "/a/accesstoken",
+  "rule": "a path component contains token",
+  "note": "contains token (an R1 gap: one word; Lead ruling 1)"
+ },
+ {
+  "path": "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\tmpab12cd_x\\WTF\\Account\\ACCT\\SavedVariables\\Mastercraft.lua",
+  "rule": null,
+  "note": "windows-latest runner temp dir (tempfile.mkdtemp) under a WTF tree"
+ },
+ {
+  "path": "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\deny-rule-q1w2e3\\SV\\Mastercraft.lua",
+  "rule": null,
+  "note": "windows-latest runner temp dir in 8.3 form, with this suite's prefix"
+ },
+ {
+  "path": "D:\\a\\kitguide-data\\kitguide-data\\tests\\fixtures\\path_deny_vectors.json",
+  "rule": null,
+  "note": "windows-latest runner checkout"
+ },
+ {
+  "path": "/home/runner/work/kitguide-data/kitguide-data/tests/test_path_deny_rule.py",
+  "rule": null,
+  "note": "ubuntu runner checkout"
+ },
+ {
+  "path": "/workspace/kitguide-data-wt/deny-rule/waypoint/path_deny.py",
+  "rule": null,
+  "note": "box worktree"
+ },
+ {
+  "path": "/workspace/kitguide-data-wt/tmp-deny-rule/deny-rule-q1w2e3/acct",
+  "rule": null,
+  "note": "box private TMPDIR with this suite's prefix"
+ },
+ {
+  "path": "/tmp/tmpq1w2_e3r/SV",
+  "rule": null,
+  "note": "default Linux temp dir"
+ },
+ {
+  "path": "/workspace/waypoint/pc/wtf/account",
+  "rule": null,
+  "note": "box PC-scan folder"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\WTF\\Account\\ACCT",
+  "rule": null,
+  "note": "the account folder itself"
+ },
+ {
+  "path": "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\tmpab12cd_x\\Interface\\AddOns\\TokenTracker\\TokenTracker.lua",
+  "rule": null,
+  "note": "windows-latest runner temp dir (tempfile.mkdtemp) under an AddOns tree"
+ },
+ {
+  "path": "D:\\a\\kitguide-data\\kitguide-data\\waypoint\\path_deny.py",
+  "rule": null,
+  "note": "windows-latest runner checkout, the module"
+ },
+ {
+  "path": "/workspace/kitguide-data-wt/deny-rule-b/waypoint/path_deny.py",
+  "rule": null,
+  "note": "box worktree (R1b)"
+ },
+ {
+  "path": "/workspace/kitguide-data-wt/tmp-deny-rule-b/deny-rule-q1w2e3/Interface/AddOns/TokenTracker/TokenTracker.lua",
+  "rule": null,
+  "note": "box private TMPDIR (R1b) with this suite's prefix, an AddOns tree under it"
+ }
+]
