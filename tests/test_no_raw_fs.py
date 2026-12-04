@@ -466,7 +466,7 @@ def _annotations(tree):
             yield node.annotation
 
 
-VALUE_PASSES = 20  # rounds of resolving bound values; a chain of names needs one per link out of order
+NAME_PARTS = 5  # a bound value keeps dotted names of at most this many parts (a longer one is unresolved)
 
 
 class Lint(ast.NodeVisitor):
@@ -481,10 +481,10 @@ class Lint(ast.NodeVisitor):
         self.handled = {}  # id(expression) -> its candidates already recorded through an attribute of it
         self.annotations = {id(part) for root in _annotations(tree) for part in ast.walk(root)}
         # What each bound value resolves to, to a fixed point (a value may name another bound name).
-        for _ in range(VALUE_PASSES):
+        while True:  # results only grow over a finite set of names of at most NAME_PARTS parts, so this ends
             changed = False
             for value in module.values:
-                names = self._resolve(value.expr, value.scope)
+                names = {None if n and n.count(".") >= NAME_PARTS else n for n in self._resolve(value.expr, value.scope)}
                 if not names <= value.result:
                     value.result |= names
                     changed = True
@@ -1533,6 +1533,29 @@ class Calls(unittest.TestCase):
     def test_a_name_bound_to_its_own_attribute_ends(self):
         # Each pass adds one part (datetime.datetime.datetime...); a fixed point with no bound never ends.
         self.assertEqual(found("import datetime\ndatetime = datetime.datetime\ndatetime.now()"), {})
+
+    TWO_BRANCHES = "import config\nc = config\nif x:\n    c = c.dev\nelse:\n    c = c.prod\nc.open(p)"
+
+    @staticmethod
+    def bound_names(source):
+        """Every name a bound value in the file holds after the lint's fixed point."""
+        return {name for value in Lint(ast.parse(source), "waypoint").scopes[0][1].values for name in value.result}
+
+    def test_a_name_bound_to_its_own_attributes_in_two_branches_ends(self):
+        # Not in R2c 1/3: at R2b's lint (20 passes, no bound) the names double each pass and exhaust memory.
+        self.assertEqual(found(self.TWO_BRANCHES), {})
+        # config, then each of .dev / .prod up to NAME_PARTS parts: 1 + 2 + 4 + 8 + 16 names.
+        self.assertEqual(len(self.bound_names(self.TWO_BRANCHES) - {None}), 2 ** NAME_PARTS - 1)
+
+    def test_no_value_holds_a_name_longer_than_name_parts(self):
+        for source in (self.TWO_BRANCHES, "import datetime\ndatetime = datetime.datetime", self.reverse_chain(200)):
+            with self.subTest(source=source[:40]):
+                names = self.bound_names(source) - {None}
+                self.assertTrue(names)
+                self.assertLessEqual(max(name.count(".") + 1 for name in names), NAME_PARTS)
+        # Kept up to exactly NAME_PARTS parts; the longer one is a value the lint does not resolve.
+        self.assertEqual(self.bound_names("import datetime\ndatetime = datetime.datetime"),
+                         {".".join(["datetime"] * parts) for parts in range(2, NAME_PARTS + 1)} | {None})
 
     def test_one_more_call_through_the_name_fails_the_baseline(self):
         before = "import os\ndef f(path, flags):\n    opener = os.open\n    a = opener(path, flags)\n    return a\n"
