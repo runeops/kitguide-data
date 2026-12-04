@@ -26,6 +26,9 @@ scripts/export_companion.py::_connect::sqlite3.connect::1  # R5b
 scripts/export_companion.py::export_from_db::open::1  # R5b
 scripts/export_companion.py::main::main::undecorated::1  # R5b
 scripts/write_snapshots.py::<module>::sqlite3.connect::1  # R5b
+waypoint/addon_checks.py::_load_export::importlib.util.spec_from_file_location::1  # R4
+waypoint/addon_checks.py::main::main::undecorated::1  # R4
+waypoint/addon_checks.py::write_output::open::1  # R4
 waypoint/addon_integrations.py::<module>::import:tempfile::1  # R3
 waypoint/addon_integrations.py::_account_docs::os.listdir::2  # R3
 waypoint/addon_integrations.py::_char_docs::os.listdir::2  # R3

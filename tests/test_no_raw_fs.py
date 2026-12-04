@@ -162,12 +162,11 @@ BUILTIN_NAMES = frozenset(name for name in dir(builtins) if not name.startswith(
 # Forms the lint does not flag today (the R2 re-plan's named limits, and the few found while
 # writing R2b). Each is pinned by Limits.test_known_limits_are_not_flagged, so it reads as a decision.
 KNOWN_LIMITS = (
-    ("a module looked up in sys.modules", 'import sys\nsys.modules["os"].open(p, 0)'),
-    ("a name looked up in globals() or locals()", 'import os\nglobals()["os"].open(p, 0)'),
-    ("code in text: eval, exec", 'eval("open")(p)\nexec("import os; os.listdir(p)")'),
+    ("a name looked up at run time: sys.modules, globals() or locals(), eval or exec of text",
+     'import os, sys\nsys.modules["os"].open(p, 0)\nlocals()["os"].open(p, 0)\neval("open")(p)\nexec("os.listdir(p)")'),
     # A flagged function or module kept in an object or a container is recorded where it is put
     # there (`d = {"o": os.open}` records os.open once); calls through the object are not counted.
-    ("an attribute chain on an object, a subscript or a call's result that the lint does not resolve",
+    ("a flagged function or module held outside a plain name: recorded where stored, calls through it not counted",
      "def f(self, d, p):\n    return self.fs.open(p, 0), self.opener(p), d['open'](p), make()(p)"),
     ("a module or function reached at run time through another object's attributes",
      'import os\nos.path.os.open(p, 0)\nlen.__self__.open(p)\n__loader__.get_data(p)'),
@@ -187,6 +186,9 @@ KNOWN_LIMITS = (
      "run by subprocess or os.system",
      "import os, subprocess, urllib.request\nurllib.request.urlopen('file://' + p)\nsubprocess.run(['cat', p])\n"
      "os.system('cat ' + p)"),
+    ("a reader the lists do not name: a third-party package, or a stdlib module they miss (searched on 3.12, 3.13)",
+     "import numpy, readline\nnumpy.load(p)\nreadline.read_history_file(p)"),
+    ("a flagged type called inside an annotation", "import sqlite3\ndef f(p, c: sqlite3.Connection(p)): pass"),
 )
 
 # The slice that migrates each file's lines (KGD-rails-credential-deny re-plan, "The stack").
@@ -204,9 +206,7 @@ OWNERS = {
     "waypoint/ah_prices.py": "R5b", "waypoint/itemdb.py": "R5b", "waypoint/leather_prices.py": "R5b",
     "waypoint/news_feed.py": "R5b", "scripts/bbb_crosscheck.py": "R5b", "scripts/blizzard_pull.py": "R5b",
     "scripts/export_companion.py": "R5b", "scripts/onyxia_attunement.py": "R5b", "scripts/write_snapshots.py": "R5b",
-    # waypoint/addon_checks.py is not on trunk. It arrives with C8 round 5 (PR #42) with one
-    # importlib.util.spec_from_file_location line, owned by R4 (it loads scripts/addonwell_export.py);
-    # C8r5 adds `"waypoint/addon_checks.py": "R4"` here and that line to the baseline. No C8r5 lines today.
+    "waypoint/addon_checks.py": "R4",  # C8 round 5 (PR #42): its three lines are R4's (Lead 2026-12-04 09:06 CT)
 }
 SLICES = ("R3", "R4", "R5a", "R5b", "C8r5")
 LINE = re.compile(r"^(?P<entry>(?P<file>[\w./-]+\.py)::(?P<function>[\w.<>]+)::(?P<symbol>[\w.:<>*]+)::"
@@ -1509,6 +1509,31 @@ class Calls(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertEqual(found(source), {})
 
+    # R2c (review 3 of R2b, Fable's re-plan): bound values resolve to a true fixed point over a bounded
+    # domain, so any chain of names is followed to its end and the lint ends on every file.
+    @staticmethod
+    def reverse_chain(n):
+        """f calls a0; a0 = a1, ..., a<n-1> = open, in the source order that needs one pass per name."""
+        return ("def f(p):\n    return a0(p)\n" + "".join(f"a{i} = a{i + 1}\n" for i in range(n - 1))
+                + f"a{n - 1} = open\n")
+
+    def test_a_reverse_order_chain_of_names_ending_in_open_records_the_call(self):
+        # Review 3's example is 21 names; R2b stopped after 20 passes and recorded nothing in f.
+        for n in (21, 50, 200):
+            with self.subTest(names=n):
+                self.assertEqual(found(self.reverse_chain(n)), {("f", "open"): 1, ("<module>", "open"): n})
+
+    def test_name_parts_leaves_two_parts_below_every_flagged_name(self):
+        names = (FLAGGED_CALLS | set(FLAGGED_MODULES) | set(OWNER_MODULES) | IMPORTERS | ATTR_FUNCS | {DECORATOR}
+                 | {name for pair in SPELLINGS for name in pair if name})
+        longest = max(name.count(".") + 1 for name in names)
+        self.assertEqual(longest, 3)
+        self.assertLessEqual(longest + 2, NAME_PARTS)
+
+    def test_a_name_bound_to_its_own_attribute_ends(self):
+        # Each pass adds one part (datetime.datetime.datetime...); a fixed point with no bound never ends.
+        self.assertEqual(found("import datetime\ndatetime = datetime.datetime\ndatetime.now()"), {})
+
     def test_one_more_call_through_the_name_fails_the_baseline(self):
         before = "import os\ndef f(path, flags):\n    opener = os.open\n    a = opener(path, flags)\n    return a\n"
         self.assertEqual(baseline_entries(before), ["waypoint/x.py::f::os.open::2"])
@@ -1558,6 +1583,90 @@ class Limits(unittest.TestCase):
         self.assertEqual(compare(baseline_entries(before.replace("guarded_fs.open(q, what='q')", "open(q)")),
                                  baseline_entries(before)),
                          (["waypoint/x.py::f::open::2"], ["waypoint/x.py::f::open::1"]))
+
+    # R2c (Fable's "The cap", Lead 2026-12-04 08:41 CT): exactly 8 rows, each shown by its own test below
+    # (row 5, the swap, by test_a_swap_inside_one_function_is_a_known_limit above).
+    def row(self, number, *words):
+        label, source = KNOWN_LIMITS[number - 1]
+        for word in words:
+            self.assertIn(word, label)
+        return source
+
+    def test_the_table_has_exactly_the_eight_rows_of_the_cap(self):
+        self.assertEqual(len(KNOWN_LIMITS), 8)
+        self.assertEqual([isinstance(source, tuple) for _, source in KNOWN_LIMITS], [False] * 4 + [True] + [False] * 3)
+
+    def test_row_1_a_name_looked_up_at_run_time(self):
+        source = self.row(1, "run time", "sys.modules", "globals()", "locals()", "eval", "exec")
+        self.assertEqual(found(source), {})
+        for lookup in ('import sys\nsys.modules["os"].open(p, 0)', 'import os\nglobals()["os"].open(p, 0)',
+                       'import os\nlocals()["os"].open(p, 0)', 'eval("open")(p)', 'exec("import os; os.listdir(p)")'):
+            with self.subTest(lookup=lookup):
+                self.assertEqual(found(lookup), {})
+        # The same reads written as names are recorded.
+        self.assertEqual(found("import os\nos.open(p, 0)\nopen(p)\nos.listdir(p)"),
+                         {("<module>", "os.open"): 1, ("<module>", "open"): 1, ("<module>", "os.listdir"): 1})
+
+    def test_row_2_a_flagged_function_or_module_held_outside_a_plain_name(self):
+        source = self.row(2, "outside a plain name", "recorded where stored", "calls through it not counted")
+        self.assertEqual(found(source), {})
+        # Recorded once where it is stored; each call through the holder adds nothing.
+        for store, call in (("import os\nobj.opener = os.open\n", "obj.opener(p, 0)\n"),  # an object attribute
+                            ("import os\nd = {'o': os.open}\n", "d['o'](p, 0)\n"),  # a container
+                            ("import os, functools\nopener = functools.partial(os.open)\n", "opener(p, 0)\n"),  # a call
+                            ("import os\nfor opener in (os.open,):\n    pass\n", "opener(p, 0)\n"),  # a for target
+                            ("import os, contextlib\nwith contextlib.nullcontext(os.open) as opener:\n    pass\n",
+                             "opener(p, 0)\n")):  # a with target
+            with self.subTest(store=store):
+                self.assertEqual(found(store), {("<module>", "os.open"): 1})
+                self.assertEqual(found(store + call + call), {("<module>", "os.open"): 1})
+        # The for target as Fable's re-plan wrote it: nothing is stored there, so nothing at all.
+        self.assertEqual(found("import os\nfor opener in openers:\n    opener(p, 0)"), {})
+        # A plain name counts each call (Calls).
+        self.assertEqual(found("import os\nopener = os.open\nopener(p, 0)\nopener(p, 0)"), {("<module>", "os.open"): 3})
+
+    def test_row_3_reached_through_another_objects_attributes(self):
+        source = self.row(3, "another object's attributes")
+        self.assertEqual(found(source), {})
+        for path in ("import os\nos.path.os.open(p, 0)", "len.__self__.open(p)", "__loader__.get_data(p)"):
+            with self.subTest(path=path):
+                self.assertEqual(found(path), {})
+        self.assertEqual(found("import os\nos.open(p, 0)"), {("<module>", "os.open"): 1})
+
+    def test_row_4_a_use_before_its_module_or_class_body_binds_the_name(self):
+        source = self.row(4, "before that body binds the name")
+        self.assertEqual(found(source), {})
+        # The first call runs the builtin open; without the later import it is recorded.
+        self.assertEqual(found("open(p)"), {("<module>", "open"): 1})
+        self.assertEqual(found("class A:\n    open(p)"), {("A", "open"): 1})
+
+    def test_row_6_a_reader_the_lint_cannot_tell_from_a_network_call_or_a_command(self):
+        source = self.row(6, "network call", "command", "urlopen", "subprocess", "os.system")
+        self.assertEqual(found(source), {})
+        # The same call trunk makes for HTTP records the same: nothing.
+        self.assertEqual(found("import urllib.request\nurllib.request.urlopen('https://example.invalid/x')"), {})
+
+    def test_row_7_a_reader_the_lists_do_not_name(self):
+        source = self.row(7, "the lists do not name", "third-party", "stdlib")
+        self.assertIn("numpy.load(p)", source)
+        self.assertIn("readline.read_history_file(p)", source)
+        self.assertEqual(found(source), {})
+        for module in ("numpy", "readline"):
+            self.assertNotIn(module, FLAGGED_MODULES)
+            self.assertNotIn(module, OWNER_MODULES)
+        # A listed reader module is recorded on import.
+        self.assertEqual(found("import gzip\ngzip.open(p)"), {("<module>", "import:gzip"): 1})
+
+    def test_row_8_a_flagged_type_called_inside_an_annotation(self):
+        source = self.row(8, "flagged type", "annotation")
+        self.assertIn("sqlite3.Connection(p)", source)
+        self.assertEqual(found(source), {})
+        self.assertEqual(found("import sqlite3\nx: sqlite3.Connection(p) = None"), {})
+        # The same call as a default value, or anywhere outside an annotation, is recorded.
+        self.assertEqual(found("import sqlite3\ndef f(p, c=sqlite3.Connection(p)): pass"),
+                         {("<module>", "sqlite3.Connection"): 1})
+        self.assertEqual(found("import sqlite3\ndef f(p):\n    return sqlite3.Connection(p)"),
+                         {("f", "sqlite3.Connection"): 1})
 
     def test_the_docstring_does_not_claim_aliases_cannot_dodge_it(self):
         self.assertNotIn("cannot dodge it", __doc__)
