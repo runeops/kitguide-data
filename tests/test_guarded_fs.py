@@ -24,7 +24,10 @@ opens; SqliteGuard shows the guard checks each of them before connect. OpenerPos
 opener= against builtins.open's real signature. NoCodeLoading pins (AST) that the module has no
 exec, eval, compile, __import__ or importlib. Fix 1 (review 1): BytesPaths and the bytes cases in
 Mkstemp, BundledData, Scans and SqliteGuard: a bytes path is checked and used as bytes, never
-mixed with str (mkstemp: dir, prefix and suffix all str or all bytes). Denied fixtures are temp folders such as
+mixed with str (mkstemp: dir, prefix and suffix all str or all bytes). R2a-fix (KGD-rails-guarded-fs-uri):
+SqliteUriBytes: a 'file:' URI's path and host are checked as the bytes SQLite opens (%FF, a link named
+with that byte into a fake .codex), and a name that does not decode is refused before connect.
+Denied fixtures are temp folders such as
 vault-N/auth.json holding dummy text; nothing here opens a real credential path.
 Fixtures are written in binary mode, so their bytes and sizes are the same on Windows.
 Stdlib only; Linux and Windows.
@@ -1497,6 +1500,115 @@ class SqliteGuard(SqliteCase):
                 result, calls = self.connect_refused(f"{uri}?{query}", uri=True)
                 self.assertIs(result, SENTINEL)
                 self.assertEqual(calls, [((f"{uri}?{query}",), {"uri": True})])
+
+
+NOT_A_POSIX_NAME = "a Windows file name cannot hold the byte 0xFF (names are UTF-16)"
+
+
+class SqliteUriBytes(SqliteCase):
+    """R2a-fix (KGD-rails-guarded-fs-uri): a 'file:' URI's path and host are checked as the bytes
+    SQLite opens. SQLite turns each %HH into that byte; urllib.parse.unquote replaced a byte that is
+    not UTF-8 (%FF) with U+FFFD, so the guard checked a name that does not exist while SQLite
+    opened the real one. The fake .codex below is a folder this test makes in its temp folder,
+    holding a database it writes; nothing here opens a real credential path."""
+
+    def database(self, *parts, marker):
+        db = self.p(*parts)
+        os.makedirs(os.path.dirname(db), exist_ok=True)
+        con = sqlite3.connect(db)
+        try:
+            con.execute("create table t(x)")
+            con.execute("insert into t values (?)", (marker,))
+            con.commit()
+        finally:
+            con.close()
+        return db
+
+    def link(self, name, target):
+        """A symlink named `name` (bytes) in the temp folder, pointing at target; skipped where the
+        file system does not take that name."""
+        require_symlinks(self)
+        link = os.path.join(os.fsencode(self.base), name)
+        try:
+            os.symlink(os.fsencode(target), link)
+        except (OSError, UnicodeError) as exc:
+            self.skipTest(f"this file system does not take the name {name!r}: {exc}")
+        return link
+
+    def read(self, uri):
+        """The marker SQLite really reads through uri (the real sqlite3.connect, no guard)."""
+        con = sqlite3.connect(uri, uri=True)
+        try:
+            return con.execute("select x from t").fetchone()[0]
+        finally:
+            con.close()
+
+    def forms(self, link):
+        """The URI of <link>/w.db as Path.as_uri() writes it (path form), and with a localhost host."""
+        uri = pathlib.Path(os.fsdecode(link + b"/w.db")).as_uri() + "?mode=ro"
+        return {"path": uri, "host": "file://localhost" + uri[len("file://"):]}
+
+    def assertNoConnect(self, uri, folder):
+        """Refused with the guard's error before connect: the recorded connect is empty, and with the
+        real connect the database's folder gains no side file and the database is unchanged."""
+        result, calls = self.connect_refused(uri, uri=True)
+        self.assertIsInstance(result, RowDenied, f"{uri!r} was not refused")
+        self.assertEqual(calls, [], "sqlite3.connect ran before the refusal")
+        before = sorted(os.listdir(folder)), os.stat(os.path.join(folder, "w.db")).st_mtime_ns
+        with self.assertRaises(pd.CredentialPathDenied):
+            gfs.sqlite_connect(uri, uri=True, what="--db")
+        self.assertEqual((sorted(os.listdir(folder)), os.stat(os.path.join(folder, "w.db")).st_mtime_ns), before)
+        return result
+
+    @unittest.skipIf(os.name == "nt", NOT_A_POSIX_NAME)
+    def test_a_link_named_with_byte_ff_into_a_fake_codex_is_refused_before_connect(self):
+        self.database(".codex", "w.db", marker="fake-codex")
+        link = self.link(b"\xfflink", self.p(".codex"))
+        for form, uri in self.forms(link).items():
+            with self.subTest(form=form):
+                self.assertIn("%FFlink/w.db", uri)
+                self.assertNotIn(".codex", uri)
+                result = self.assertNoConnect(uri, self.p(".codex"))
+                self.assertRefusal(result, equals(".codex"), True, what="--db")
+                # What the guard stands in front of: SQLite itself opens the fake .codex through it.
+                self.assertEqual(self.read(uri), "fake-codex")
+
+    @unittest.skipIf(os.name == "nt", NOT_A_POSIX_NAME)
+    def test_the_same_database_through_a_clean_folder_still_connects(self):
+        self.database("data", "w.db", marker="clean")
+        for name in (b"plainlink", b"\xffdata"):
+            link = self.link(name, self.p("data"))
+            for form, uri in self.forms(link).items():
+                with self.subTest(name=name, form=form):
+                    con = gfs.sqlite_connect(uri, uri=True, what="--db")
+                    try:
+                        self.assertEqual(con.execute("select x from t").fetchone()[0], "clean")
+                    finally:
+                        con.close()
+
+    def test_a_name_that_does_not_decode_is_refused_before_connect(self):
+        # On POSIX os.fsdecode never fails (surrogateescape), so the error Windows gives for %FF
+        # (not UTF-8) is forced here for a decoded name holding that byte; on Windows it is real.
+        db = self.database("data", "w.db", marker="clean")
+        uri = pathlib.Path(db).as_uri()[:-len("w.db")] + "%FFw.db?mode=ro"
+        real_fsdecode = os.fsdecode
+
+        def fsdecode(value):
+            if isinstance(value, bytes) and b"\xff" in value:
+                raise UnicodeDecodeError("utf-8", value, value.index(b"\xff"), value.index(b"\xff") + 1,
+                                         "invalid start byte")
+            return real_fsdecode(value)
+        runs = [("forced", mock.patch.object(os, "fsdecode", fsdecode))]
+        if os.name == "nt":
+            runs.append(("real", contextlib.nullcontext()))
+        for run, patch in runs:
+            for form, text in (("path", uri), ("host", "file://localhost" + uri[len("file://"):]),
+                               ("other host", "file://h%FFst/share/w.db")):
+                with self.subTest(run=run, form=form), patch:
+                    result = self.assertNoConnect(text, self.p("data"))
+                    self.assertRefusal(result, gfs.UNDECODABLE, False, what="--db")
+                    self.assertNotIn("%FF", str(result))
+                    self.assertNotIsInstance(result, UnicodeError)
 
 
 if __name__ == "__main__":
