@@ -169,3 +169,7 @@ If `unreported` prints nothing, send nothing. The routine should stop appending 
 First run: `python3 -m waypoint.news_feed seed --db waypoint.db` polls page 1 and marks every current feed item reported without listing it, so the first digest skips the backlog. Running it again changes nothing.
 
 Any error exits 2 with a `news_feed:` line on stderr: a missing `--db` file (it is never created), an empty or oversized feed (over 2 MB), an unparsable URL, a redirect off the official host, bad `--ids` or bad `--now`. Podcasts and livestream transcripts are still the routine's own job.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE); NOTICE explains which third-party material is not covered.

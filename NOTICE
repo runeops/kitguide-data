@@ -1,0 +1,12 @@
+Kitguide data layer
+Copyright 2026 Nathan Merritt
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The license covers only original code and docs in this repo. Quoted
+third-party material (Wowhead and other sites quoted in research/ notes,
+game data, and fixture shapes copied from other addons' SavedVariables)
+stays with its owners and is not licensed here.
+
+World of Warcraft is a trademark of Blizzard Entertainment, and this
+project is not affiliated with or endorsed by Blizzard.
