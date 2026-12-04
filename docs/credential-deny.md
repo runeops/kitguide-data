@@ -1,4 +1,4 @@
-# Credential, token and config path deny rule (KGD-rails-deny-rule, R1 and R1b; guarded file system, R2a)
+# Credential, token and config path deny rule (KGD-rails-deny-rule, R1 and R1b; guarded file system, R2a; no-raw-read lint, R2b)
 
 `waypoint/path_deny.py` decides whether a path names, or resolves into, a credential, token or config location. It serves KITGUIDE §3 hard rule 3 (agents never open credential, token or config files: `auth.json`, `.sandbox-secrets`, `cap_sid`, `Config.wtf`, `config-cache.wtf`, `.codex/`, anything named like a secret) and §1 (read-only extraction). Stdlib only, Python 3.11 or newer, Windows and Linux. The expected verdicts are in `tests/fixtures/path_deny_vectors.json` (path, expected rule or `null`, note), driven by `tests/test_path_deny_rule.py` on every OS.
 
@@ -81,9 +81,93 @@ Windows was not observed locally. There the tests only assert that the side file
 - **Races.** It checks, then calls. A link made or changed in between is not seen.
 - **A deny list only.** It does not limit readers to the three allowed folders of the PC hard rule, and it does not limit where `makedirs`, `replace` or `mkstemp` write.
 
+## No-raw-read lint
+
+`tests/test_no_raw_fs.py` (R2b, KGD-rails-raw-fs-lint) turns "read through `guarded_fs`" into a test: a new unguarded open or read in `waypoint/` or `scripts/` fails, and the baseline of existing ones can only shrink. It is a ratchet against ordinary code, not a proof. A deliberate dodge through one of the known limits below, or through a form nobody has listed yet, is a review finding, not a lint finding.
+
+**What is scanned.** Every `waypoint/*.py` and `scripts/*.py`, parsed with `ast`, except two kinds of file:
+- `waypoint/guarded_fs.py` (`GUARDED`), the guarded module itself. It holds the real open, list and connect calls, and each runs only after `check_path` in the same call (`tests/test_guarded_fs.py`). A test pins the constant and its one-line reason (`GUARDED_REASON`).
+- the three allowlisted scripts (below).
+
+There is no other exclusion. `waypoint/path_deny.py` is scanned (its only I/O is `os.path.realpath`), and a test pins that it has no lines. The scan is flat, so a test fails if a `.py` or `.pyw` file (any case) sits anywhere under `waypoint/` or `scripts/` that the scan does not list, a subfolder for example. Today the only subfolder entry is `scripts/pc/source-health-collect.ps1`, which is not Python.
+
+**What is flagged.** Only calls that open or read a path's contents (Lead ruling of 2026-12-03 21:56 CT), each reference to one (a call, the function passed as a value, a `from os import listdir`):
+- builtin `open`, `io.open`, `os.open`, `os.listdir`, `os.scandir`, `os.walk`, `sqlite3.connect`, `pkgutil.get_data`, `importlib.util.spec_from_file_location`;
+- the other stdlib openers `io.open_code`, `io.FileIO`, `codecs.open`, `os.fwalk`, `runpy.run_path`, `importlib.machinery.SourceFileLoader`, and the import and run paths `runpy.run_module`, `importlib.machinery.SourcelessFileLoader`, `zipimport.zipimporter` (none is used on trunk);
+- imports of `glob`, `pathlib`, `shutil`, `tempfile`, `zipfile`, `fileinput` and `linecache` (symbol `import:<module>`).
+
+Resolve and metadata calls (`os.path.realpath`/`abspath`, `os.stat`/`lstat`, `os.path.exists`/`isfile`/`isdir`/`islink`/`getsize`/`getmtime`) are not flagged. A module-level `main` or `pc_main` not decorated with `exits_2_on_denial(...)` from `waypoint.guarded_fs` is listed as symbol `main::undecorated` (or `pc_main::undecorated`).
+
+**How names are resolved.** Each name is resolved through:
+- the import statements of its scope: `import os as o`, `import os.path as p`, `from os import listdir as ld`, `from importlib import util`, `from os import *`;
+- builtins, `builtins.open` and `__builtins__`;
+- the other spellings of the same modules: `_io`, `_pyio`, `posix`, `nt`, `posixpath`, `ntpath`, `genericpath`, `sqlite3.dbapi2`, `_sqlite3`, `importlib._bootstrap_external`, `_frozen_importlib_external` and `_frozen_importlib`;
+- `getattr(<x>, "<literal>")`;
+- import calls with a literal name: `__import__`, `importlib.import_module`, `importlib.__import__` and `pkgutil.resolve_name`. Each resolves to the module it returns, so `__import__("os").open` is `os.open`.
+
+**Aliases** (Lead ruling of 2026-12-03 23:21 CT: an alias of an open is still an open). The modules that own a flagged call are `os`, `io`, `builtins`, `sqlite3`, `pkgutil`, `importlib`, `importlib.util`, `importlib.machinery`, `runpy`, `zipimport` and `codecs`, under any spelling above. Such a module may appear in only two places:
+- as the base of `module.name`;
+- as the first argument of `getattr` or `hasattr` with a literal name. `getattr(os, "open")` is `os.open` and is flagged as such; `getattr(os, "O_BINARY", 0)` and `hasattr(os, "fchmod")` are nothing.
+
+Anything else is recorded as `alias:<module>`, whether or not a flagged call follows. Recorded forms:
+- assignment (`fs = os; fs.open(p, 0)`), function argument, default value (`def f(m=os)`), container, return value;
+- `getattr` or `hasattr` with a non-literal name, and `vars(os)`;
+- a module that a literal import call returns, kept or passed on (`m = __import__("os")`);
+- a private or dunder name under the module: `os.__dict__`, `os.stat.__self__`, `importlib._bootstrap`. Under `builtins` this counts only directly (`builtins.__dict__`), since calls such as `Exception.__init__` are ordinary code.
+
+Two decisions:
+- `os.path` owns no flagged call, so `p = os.path` records nothing.
+- An import call with a non-literal name (`importlib.import_module(name)`), or an import function used as a value (`load = importlib.import_module`), is recorded as `import:<dynamic>`. The lint cannot tell which module it loads.
+
+**Known limits.** These are the forms the lint does not flag today. Each is a row of `KNOWN_LIMITS` in the test, pinned as not flagged, so that the lint learning one is a visible change. The list is not exhaustive.
+- a module looked up in `sys.modules` (`sys.modules["os"].open(p, 0)`);
+- a name looked up in `globals()` or `locals()`;
+- code in text: `eval` and `exec`;
+- an attribute chain on an object the lint does not resolve as a module (`self.fs.open(p, 0)`);
+- a module or function reached at run time through another object's attributes: `os.path.os.open(p, 0)`, `len.__self__.open(p)`, `__loader__.get_data(p)`;
+- a local `def` or assignment that shadows a builtin. The lint takes the builtin, so a local `getattr` that returns its first argument is not seen.
+
+**Baseline.** The lint result must equal `tests/raw_fs_baseline.txt` exactly:
+- the format is sorted `file::function::symbol::count  # <owner>` lines, one per site, with `/` in paths on every OS;
+- `function` is the qualified name, or `<module>` at module level.
+
+A new line fails, and so does a stale one, so a migration must shrink the file. The failure prints both kinds of line and the command to regenerate. The test never writes the baseline (a structural test pins that only `write_baseline()` opens it for writing, from the `__main__` block). When a change is intended, regenerate it with `python3 tests/test_no_raw_fs.py --write-baseline`.
+
+Owners (`OWNERS` in the test) follow the re-plan's stack:
+
+| Owner | Files |
+|---|---|
+| R3 (PC bundle readers) | `addon_integrations`, `ah_writs`, `daily_snapshot`, `inventory`, `lua_sv`, `schema_check`, `tracked_items`, `wayscribe` |
+| R4 | `waypoint/toc_reader.py`, `scripts/toc_reader.py`, `scripts/addonwell_export.py` |
+| R5a | `day_diff`, `gear_upgrades`, `import_snapshot`, `lockouts`, `raid_readiness`, `source_health` |
+| R5b | `ah_prices`, `itemdb`, `leather_prices`, `news_feed`, `scripts/bbb_crosscheck.py`, `scripts/blizzard_pull.py`, `scripts/export_companion.py`, `scripts/onyxia_attunement.py`, `scripts/write_snapshots.py` |
+
+At R2b the baseline has 113 lines: R3 35, R4 10, R5a 31, R5b 37, C8r5 0. By symbol:
+
+| Symbol | Lines |
+|---|---|
+| `open` | 44 |
+| `main::undecorated` / `pc_main::undecorated` | 20 |
+| `os.listdir` | 13 |
+| `import:` (`tempfile` 8, `pathlib` 3, `shutil` 1, `glob` 1) | 13 |
+| `sqlite3.connect` | 11 |
+| `pkgutil.get_data` | 4 |
+| `importlib.util.spec_from_file_location` | 4 |
+| `os.open` | 3 |
+| `os.scandir` | 1 |
+
+No trunk line is an `alias:` or `import:<dynamic>`. The only `getattr` calls on these modules on trunk are `getattr(os, "O_…", 0)` flag lookups, which record nothing. The four `spec_from_file_location` lines are trunk's four dynamic loads, which the R2 re-plan left to their owners when it dropped `load_source`; each owner retires its own line.
+
+`waypoint/addon_checks.py` (PR #42, C8 round 5) is not on trunk, so it is not in this baseline. Its own `spec_from_file_location` gets one line, owned by R4 (it loads `scripts/addonwell_export.py`), when C8r5 lands. C8r5 adds `waypoint/addon_checks.py` to `OWNERS` with that line.
+
+**Allowlist, exactly three scripts by name** (they cannot import `waypoint`; Lead ruling of 2026-12-03 21:09 CT, ruling 5). A test asserts exactly these three, each with a non-empty one-line reason. If `path_deny` ever needs an exemption it goes here with a reason and the test asserts four; there is never a separate skip.
+- `scripts/build_pc_bundle.py`: builds the PC zip from repo files and must run with no `waypoint` import side effects.
+- `scripts/contract_digest.py`: self-contained contract digest guard that hashes this repo's tree, a git revision, or the App's vendored copy, with no `waypoint` import.
+- `scripts/slice_guard.py`: self-contained D-015 slice gate that reads slice files and git state and must not depend on the package it guards.
+
 ## Status
 
-R1 and R1b of the credential-deny re-plan (PR #43 closed unmerged; this module is its `path_deny.py` minus `bundled_data`, with a stem rule and the WTF account tree exception added in R1; R1b replaced the stem rule with the substring word rule and added the AddOns tree). **No reader calls it yet.** Only `waypoint/guarded_fs.py` (R2a, above) imports `waypoint.path_deny`; no reader imports either, and neither is in the PC bundle (`scripts/build_pc_bundle.py` is unchanged). Existing reader checks such as `lua_sv.FORBIDDEN_NAMES` and `daily_snapshot` path checks stay as they are. Wiring follows in later slices: R2a (the guarded file system calls, above), R2b (a raw-call ratchet), then R3 (PC bundle readers), R4 (TOC reader and Addonwell export), R6 (the PowerShell collector), and R5a/R5b (box readers). Scan readers will record denied entries with reason `CREDENTIAL_PATH_DENIED` and the rule.
+R1 and R1b of the credential-deny re-plan (PR #43 closed unmerged; this module is its `path_deny.py` minus `bundled_data`, with a stem rule and the WTF account tree exception added in R1; R1b replaced the stem rule with the substring word rule and added the AddOns tree). R2a added `waypoint/guarded_fs.py` (above), and R2b the no-raw-read lint and its 113-line baseline (above). **No reader calls either module yet.** Only `waypoint/guarded_fs.py` imports `waypoint.path_deny`. No reader imports either module, and neither is in the PC bundle (`scripts/build_pc_bundle.py` is unchanged). Existing reader checks such as `lua_sv.FORBIDDEN_NAMES` and `daily_snapshot` path checks stay as they are. Wiring follows in later slices: C8 round 5 (`addon_checks`, adding the one R4 line above), then R3 (PC bundle readers), R4 (TOC reader and Addonwell export), R6 (the PowerShell collector), and R5a/R5b (box readers). Scan readers will record denied entries with reason `CREDENTIAL_PATH_DENIED` and the rule.
 
 ## Threat model
 
