@@ -1738,12 +1738,39 @@ class Limits(unittest.TestCase):
                 self.assertEqual(found(path), {})
         self.assertEqual(found("import os\nos.open(p, 0)"), {("<module>", "os.open"): 1})
 
+    def builtin_opens(self, source):
+        """Runs source as Python does, with a recording builtin open and a stub waypoint.guarded_fs,
+        and returns how many calls ran the builtin open. Nothing is opened."""
+        calls = []
+        guarded_fs = type("guarded_fs", (), {"open": staticmethod(lambda *args: None)})
+
+        def stub_import(name, globals=None, locals=None, fromlist=(), level=0):
+            self.assertEqual((name, tuple(fromlist or ())), ("waypoint.guarded_fs", ("open",)))
+            return guarded_fs
+        exec(source, {"__builtins__": {"open": lambda *args: calls.append(args), "__import__": stub_import,
+                                       "__build_class__": builtins.__build_class__}, "__name__": "x", "p": "p"})
+        return len(calls)
+
     def test_row_4_a_use_before_its_module_or_class_body_binds_the_name(self):
-        source = self.row(4, "before that body binds the name")
-        self.assertEqual(found(source), {})
-        # The first call runs the builtin open; without the later import it is recorded.
+        # Review 2 (R2c fix 2): each body calls open, then imports the guarded open, and no outer body
+        # binds it first. Python runs the builtin open for each early call; the lint records none.
+        source = self.row(4, "module or class body", "before that body binds the name")
+        module_form = "open(p)\nfrom waypoint.guarded_fs import open"
+        class_form = "class A:\n    open(p)\n    from waypoint.guarded_fs import open"
+        for form, raw in ((source, 2), (module_form, 1), (class_form, 1)):
+            with self.subTest(form=form):
+                self.assertEqual(self.builtin_opens(form), raw)
+                self.assertEqual(found(form), {})
+        self.assertEqual(source, class_form + "\n" + module_form)
+        # Without the later import, the same calls are recorded.
         self.assertEqual(found("open(p)"), {("<module>", "open"): 1})
         self.assertEqual(found("class A:\n    open(p)"), {("A", "open"): 1})
+        # With the import first, the calls are guarded: Python runs no builtin open, and the lint records nothing.
+        for form in ("from waypoint.guarded_fs import open\nopen(p)",
+                     "class A:\n    from waypoint.guarded_fs import open\n    open(p)"):
+            with self.subTest(form=form):
+                self.assertEqual(self.builtin_opens(form), 0)
+                self.assertEqual(found(form), {})
 
     def test_row_6_a_reader_the_lint_cannot_tell_from_a_network_call_or_a_command(self):
         source = self.row(6, "network call", "command", "urlopen", "subprocess", "os.system")
