@@ -171,7 +171,7 @@ KNOWN_LIMITS = (
     ("a module or function reached at run time through another object's attributes",
      'import os\nos.path.os.open(p, 0)\nlen.__self__.open(p)\n__loader__.get_data(p)'),
     ("a use in a module or class body that runs before that body binds the name (it sees the builtin or outer name)",
-     "open(p)\nfrom waypoint.guarded_fs import open\nclass A:\n    open(p)\n    from waypoint.guarded_fs import open"),
+     "class A:\n    open(p)\n    from waypoint.guarded_fs import open\nopen(p)\nfrom waypoint.guarded_fs import open"),
     # A (before, after) pair: the baseline counts per file, function and symbol, so a raw read
     # swapped for a guarded one while another raw read of the same symbol is added in the same
     # function keeps the line as it was. The lint does not see the swap; review does.
