@@ -23,6 +23,7 @@ import builtins
 import errno
 import functools
 import glob as _glob
+import importlib.machinery
 import importlib.util
 import os
 import pkgutil
@@ -239,21 +240,40 @@ def glob(pattern, *, what: str, error: type[CredentialPathDenied] = CredentialPa
 def bundled_data(package: str, module_file, name: str, *, what: str,
                  error: type[CredentialPathDenied] = CredentialPathDenied) -> bytes:
     """pkgutil.get_data(package, name) (a copy shipped inside the package or the PC zip), after
-    checking the path that call reads: <folder of module_file>/<name>. Pass the calling module's
-    __file__."""
-    check_path(os.path.join(os.path.dirname(os.path.abspath(module_file)), name), what=what, error=error)
+    checking the path that call reads: <folder of the imported package>/<name split on '/'>. The
+    package must already be imported (get_data would otherwise find and import it, reading and
+    writing caches on the way) and module_file (pass the calling module's __file__) must be in its
+    folder, so the checked path is the one read."""
+    origin = getattr(sys.modules.get(package), "__file__", None)
+    if origin is None:
+        raise ImportError(f"bundled_data: package {package!r} is not imported from a folder")
+    folder = os.path.dirname(os.path.abspath(origin))
+    check_path(os.path.join(folder, *name.split("/")), what=what, error=error)
+    if os.path.normcase(folder) != os.path.normcase(os.path.dirname(os.path.abspath(module_file))):
+        raise ValueError(f"bundled_data: module_file is not in package {package!r}'s folder, which get_data reads")
     return pkgutil.get_data(package, name)
 
 
 def load_source(name: str, path, *, what: str, error: type[CredentialPathDenied] = CredentialPathDenied):
-    """The module at path, loaded under `name` (spec_from_file_location, module_from_spec,
-    exec_module) after the check. The module is not added to sys.modules."""
+    """The module at path (a .py source file), loaded under `name` after the check: the source
+    bytes are read through the guarded open and compiled and run in memory, in a module whose
+    spec has no loader, so no bytecode cache (__pycache__) is read or written (with
+    sys.dont_write_bytecode set while it runs, for imports the module makes). Not added to
+    sys.modules; ImportError for a path that is not a source file."""
     check_path(path, what=what, error=error)
-    spec = importlib.util.spec_from_file_location(name, path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"cannot load {name} from its source file")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    filename = os.path.abspath(os.fsdecode(os.fspath(path)))
+    if not filename.endswith(tuple(importlib.machinery.SOURCE_SUFFIXES)):
+        raise ImportError(f"cannot load {name}: not a source file")
+    with open(path, "rb", what=what, error=error) as fh:
+        source = fh.read()
+    module = importlib.util.module_from_spec(importlib.machinery.ModuleSpec(name, None, origin=filename))
+    module.__file__ = filename
+    saved = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        exec(compile(source, filename, "exec", dont_inherit=True), module.__dict__)
+    finally:
+        sys.dont_write_bytecode = saved
     return module
 
 

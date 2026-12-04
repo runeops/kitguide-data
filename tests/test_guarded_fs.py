@@ -156,14 +156,16 @@ def bundled(p, other, **kw):
 # Audit events that name a path the process opens, makes, renames or removes. The "open" event is
 # raised by builtins.open, io.open, os.open, io.FileIO and io.open_code (the import system reads
 # source and bytecode with open_code and writes a cache with os.open, os.mkdir and os.replace).
-FILE_EVENTS = frozenset({"open", "os.mkdir", "os.rename", "os.remove", "os.symlink", "os.truncate"})
+# event -> how many leading arguments are paths ("open" is (path, mode, flags); a rename and a
+# symlink name two paths).
+FILE_EVENTS = {"open": 1, "os.mkdir": 1, "os.rename": 2, "os.remove": 1, "os.symlink": 2, "os.truncate": 1}
 _AUDIT = {"installed": False, "log": None}
 
 
 def _audit(event, args):
     log = _AUDIT["log"]
     if log is not None and event in FILE_EVENTS:
-        for arg in args[:2]:
+        for arg in args[:FILE_EVENTS[event]]:
             if isinstance(arg, (str, bytes)):
                 log.append((event, arg))
 
