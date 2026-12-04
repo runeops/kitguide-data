@@ -43,8 +43,12 @@ A refusal raises `CredentialPathDenied` (a `ValueError`; `code` = `CREDENTIAL_PA
 
 `<what>` is a flag or a role (`--input`, `SavedVariables file`, `the TOC file`), never the path,
 and nothing is read from the file. Readers with their own error type raise a subclass of both, so
-existing handling holds: `lua_sv.CredentialFileRefused` (a `SavedVariablesError`) and
-`daily_snapshot.InputCredentialDenied` (an `InputRefused`). A reader that turns unreadable
+existing handling holds: `lua_sv.CredentialFileRefused` (a `SavedVariablesError`),
+`daily_snapshot.InputCredentialDenied` (an `InputRefused`) and `toc_reader.TocCredentialDenied` (a
+`TocError`). The shared check runs before every older name guard, so a name both match is refused
+with this status (`file auth.json` included); the older guards (`toc_reader`'s use of
+`FORBIDDEN_NAMES`) stay only as backstops behind it. A path only `daily_snapshot`'s broader list
+matches (`secret`, `credential`) keeps its own `InputRefused` refusal, without this status. A reader that turns unreadable
 optional files into warnings re-raises `CredentialPathDenied`, so a denial is never only a warning.
 Every CLI exits 2 with its usual prefix (`daily_snapshot: FAILED`, `waypoint-pc: FAILED`,
 `waypoint-pc --inventory: FAILED`, `waypoint-pc --addons: FAILED`, `REFUSED (exit 2)` for
@@ -61,8 +65,9 @@ Every CLI exits 2 with its usual prefix (`daily_snapshot: FAILED`, `waypoint-pc:
 | `inventory.read_input` | `--input`, `SavedVariables/`, each SV file | refused (never a `crosscheck_unreadable` warning) |
 | `addon_integrations` (`_account_docs`, `_char_docs`, `_open_sv`) | `--input`, `SavedVariables/`, each account file; tracked character folders and files | realm-level entry: skipped, like `SavedVariables` and `*.wtf`; anything on the way to a file: refused (never a warning) |
 | `tracked_items.load` / `load_characters` | a caller-named config file | n/a |
-| `toc_reader` (file, addon, scan) | the scanned directory, each addon folder, the folder holding a TOC, the TOC | scan entry: counted in `skipped_entries` like a plain file, never stat'ed or read; TOC candidate: refused |
-| `scripts/addonwell_export.py` | `--catalog`, `--collection` (or the newest `pc/addonwell-collection-*.json`), `--plan`, `--trends` | n/a |
+| `inventory.latest` (box: gear_upgrades, raid_readiness) | the inventory folder, before it is listed; each dated file, before it is opened | refused (never skipped like an unusable file) |
+| `toc_reader` (file, addon, scan) | the scanned directory, each addon folder, the folder holding a TOC, the TOC (the given path before the `..` rule, the resolved path after it) | scan entry: counted in `skipped_entries` like a plain file, never stat'ed or read; TOC candidate: refused |
+| `scripts/addonwell_export.py` | `--catalog`, `--collection`, `--plan`, `--trends`; with no `--collection`, the `pc/` folder before it is listed, then the newest `pc/addonwell-collection-*.json` before it is opened | refused |
 
 Not a PC reader: `sv_characters` (only transforms parsed tables; a test checks it has no file
 I/O). Box-side modules that read only repo, cache or database files, or the network, are listed

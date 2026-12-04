@@ -76,6 +76,17 @@ class TocError(Exception):
         super().__init__("; ".join(self.problems))
 
 
+class TocCredentialDenied(TocError, path_deny.CredentialPathDenied):
+    """The shared credential path rule refused (waypoint/path_deny.py): a TocError (exit 2, one problem)
+    and a CredentialPathDenied with the stable ``code`` CREDENTIAL_PATH_DENIED, like every other reader."""
+
+    def __init__(self, what: str, rule: str, resolved: bool = False):
+        denial = path_deny.CredentialPathDenied(what, rule, resolved)
+        self.what, self.rule, self.resolved = what, rule, resolved
+        self.problems = [str(denial)]
+        Exception.__init__(self, str(denial))
+
+
 def why(exc: BaseException) -> str:
     return (exc.strerror if isinstance(exc, OSError) else None) or str(exc) or type(exc).__name__
 
@@ -258,11 +269,12 @@ def is_candidate(name: str) -> bool:  # judged by toc_name_problem, so '.toc' al
 
 def toc_name_problem(name: str) -> str | None:
     """Why a TOC file name is refused, or None. The one name rule for the file given in file mode,
-    the selected TOC and every other candidate."""
-    if name.lower() in FORBIDDEN_NAMES:
-        return "refusing to open a credential/config file"
+    the selected TOC and every other candidate. The shared credential rule first (its refusal names
+    CREDENTIAL_PATH_DENIED); the older FORBIDDEN_NAMES guard stays behind it as a backstop."""
     if rule := path_deny.component_rule(name):
         return f"refusing to open a credential/config file ({path_deny.CODE}: {rule})"
+    if name.lower() in FORBIDDEN_NAMES:
+        return "refusing to open a credential/config file"
     if not is_candidate(name):
         return "not a *.toc file name"
     if len(name) == 4:
@@ -287,12 +299,18 @@ def toc_stat_problem(st) -> str | None:
 
 def _deny(path: str, what: str) -> None:
     """The shared credential path rule (waypoint/path_deny.py: every component of the given and the
-    resolved full path), before any stat, listing or open of path. A refusal is a TocError naming
-    `what` and the rule, never the path."""
-    try:
-        path_deny.check_path(path, what=what)
-    except path_deny.CredentialPathDenied as exc:
-        raise TocError(str(exc)) from None
+    resolved full path), before any other check and before any stat, listing or open of path. A refusal
+    is a TocCredentialDenied (a TocError, code CREDENTIAL_PATH_DENIED) naming `what` and the rule, never
+    the path."""
+    path_deny.check_path(path, what=what, error=TocCredentialDenied)
+
+
+def _deny_given(path: str, what: str) -> None:
+    """The shared rule on the path AS GIVEN only (no file system call, not even getcwd): run before
+    every other check, so a credential name is refused with CREDENTIAL_PATH_DENIED first, while a '..'
+    path is still refused before anything resolves it. _deny (given and resolved) follows."""
+    if rule := path_deny.path_rule(path):
+        raise TocCredentialDenied(what, rule)
 
 
 def _guarded(what: str, fn, *args, **kwargs):
@@ -335,11 +353,12 @@ def _read_toc_file(path: str, listed=None) -> tuple[str, bytes, dict]:
     entry's stat). Any change seen by the fstat after the read, the lstat after it or the holder
     folder's recheck refuses."""
     name = os.path.basename(path)
+    _deny_given(path, "the TOC file")  # first: a credential name or folder is refused with CREDENTIAL_PATH_DENIED
     if dotdot(path):
         raise TocError(f"{name!r}: the path has a '..' segment (refused, never collapsed)")
-    if problem := toc_name_problem(name):
+    _deny(path, "the TOC file")  # the resolved full path too, before any stat or open
+    if problem := toc_name_problem(name):  # its credential-name check is now only a backstop
         raise TocError(f"{name!r}: {problem}")
-    _deny(path, "the TOC file")
     holder = f"the folder holding {name}"
     holder_path, holder_st = _check_dir(os.path.dirname(path) or os.curdir, holder)
     folder, data, before = _then_recheck(lambda: _read_in_holder(path, name, holder, listed),
@@ -425,10 +444,11 @@ def _check_dir(path: str, what: str) -> tuple[str, os.stat_result]:
     """(path without trailing separators and '<sep>.', its lstat) if it is a directory that is not a
     symlink or reparse point. The stripping (this OS's separators only) makes lstat see the directory
     itself, never a link target. Pass both to _recheck_dir once the directory has been used."""
+    _deny_given(path, what)  # first, on the path as given: CREDENTIAL_PATH_DENIED wins
     if dotdot(path):
         raise TocError(f"{what}: the path has a '..' segment (refused, never collapsed)")
     path = strip_trailing_separators(path)
-    _deny(path, what)
+    _deny(path, what)  # given and resolved, before any stat or listing
     st = _guarded(f"{what}: cannot stat", os.lstat, path)
     if is_link(st):
         raise TocError(f"{what}: is a symlink or reparse point")

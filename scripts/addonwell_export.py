@@ -15,7 +15,8 @@ exchange/outbox/<date>/ (or --out). Does not write to Nathan's PC.
 
 Every input file (catalog, collection, plan, trends; these can be Addonwell
 app-data exports) passes the shared credential path check
-(waypoint/path_deny.py) before it is opened: a denied path exits 2
+(waypoint/path_deny.py) before it is opened, and the default pc/ folder is
+checked before it is listed: a denied path exits 2
 ("addonwell_export: REFUSED (exit 2): ..."), naming the rule, never the path.
 Installs stay Nathan's click in Addonwell.
 
@@ -118,8 +119,13 @@ def url_allowed(url):
 def newest_collection(root=ROOT, explicit=None):
     if explicit:
         return explicit
-    paths = sorted(glob(os.path.join(root, "pc", "addonwell-collection-*.json")))
-    return paths[-1] if paths else None
+    pc_dir = os.path.join(root, "pc")
+    check_path(pc_dir, what="the default --collection folder (pc/)")  # given and resolved, before the listing
+    paths = sorted(glob(os.path.join(pc_dir, "addonwell-collection-*.json")))
+    if not paths:
+        return None
+    check_path(paths[-1], what="--collection")  # the discovered file, before it is opened
+    return paths[-1]
 
 
 def installed_urls(collection):

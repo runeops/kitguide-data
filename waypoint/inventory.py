@@ -65,7 +65,7 @@ import tempfile
 
 from . import sv_characters as svc
 from .lua_sv import SavedVariablesError, parse_bytes, read_capped
-from .path_deny import CredentialPathDenied
+from .path_deny import CredentialPathDenied, check_path
 from .schema_check import SchemaError, validate_or_raise
 
 FORMAT, VERSION, SCHEMA = "waypoint-inventory", 1, "v1/inventory.schema.json"
@@ -504,13 +504,17 @@ def write(doc, out_dir):
 
 def latest(out_dir, on_or_before):
     """Newest usable inventory file (pc_status ok) dated on or before the given date -> path or None.
-    Offline / no_data days are skipped, so they never hide the last good scan."""
+    Offline / no_data days are skipped, so they never hide the last good scan. The folder (given and
+    resolved) is checked with waypoint/path_deny.py before it is stat'ed or listed, and each file before
+    it is opened: a denial raises CredentialPathDenied (never skipped like an unusable file)."""
+    check_path(out_dir, what="inventory folder")
     if not os.path.isdir(out_dir):
         return None
     names = sorted((n for n in os.listdir(out_dir)
                     if re.fullmatch(r"\d{4}-\d{2}-\d{2}\.json", n) and n[:10] <= on_or_before), reverse=True)
     for n in names:
         path = os.path.join(out_dir, n)
+        check_path(path, what="inventory file")  # outside the try: a ValueError there is a skip
         try:
             if load_doc(path, n[:10])["pc_status"] == "ok":  # also skips invalid or misdated files
                 return path
