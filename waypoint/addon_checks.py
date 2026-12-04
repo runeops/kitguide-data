@@ -6,10 +6,14 @@ and the evidence supplied (an ``addon-toc`` scan and/or an Addonwell collection)
 
 One ``presence`` check per distinct catalog owner addon (same owner: same normalized url, else same
 name). Status rules: with a scan, every owner folder listed in it (any record status) is ``pass``,
-any folder absent is ``fail``; without a scan, an owner listed in the collection is ``pass`` and any
-other is ``unknown`` (the collection lists only Addonwell-managed addons); with neither, ``unknown``.
+any folder absent is ``fail``; without a scan, an owner whose publisher url is listed in the
+collection is ``pass`` and any other is ``unknown`` (the collection lists only Addonwell-managed
+addons; a row with the same name but another url proves nothing); with neither, ``unknown``.
 Never 0, never false. Evidence names the source kind and the first 12 hex digits of the sha256 of
-the input bytes, never a path.
+the input bytes, never a path. Every output text goes through private_findings (PC paths,
+waypoint.db, secret-like key names, GUIDs and account ids, machine names): a catalog value that
+looks private refuses. No refusal names an input value or path (only the option, the JSON field
+path, and a value's type or length).
 
 Output: sorted-key, 2-space, ASCII JSON with \\n newlines on every OS, validated (the stdlib
 validator in scripts/addonwell_export.py, this module's own limits, and jsonschema when it is
@@ -87,8 +91,85 @@ def clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit - 3] + "..."
 
 
-def _shown(value) -> str:
-    return clip(repr(value), 80)
+def _kind(value) -> str:
+    """A value described by its type and size only (refusals never show an input value)."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "a boolean"
+    if isinstance(value, (int, float)):
+        return "a number"
+    if isinstance(value, str):
+        return f"a string (length {len(value)})"
+    if isinstance(value, list):
+        return f"an array ({len(value)} items)"
+    if isinstance(value, dict):
+        return "an object"
+    return type(value).__name__
+
+
+def _reason(exc: BaseException) -> str:
+    """Why an operation failed, without any path or value: the C library text for the errno of an
+    OSError (never its strerror/filename, which can hold a path), else the exception type."""
+    errnum = getattr(exc, "errno", None) if isinstance(exc, OSError) else None
+    if isinstance(errnum, int) and errnum > 0:
+        return os.strerror(errnum)
+    return type(exc).__name__
+
+
+# ---------------------------------------------------------------- private data
+
+PATH_KIND = "a PC path"
+PRIVATE_PATTERNS = (
+    (PATH_KIND, re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:[\\/]")),  # a drive letter, a colon, a slash
+    (PATH_KIND, re.compile(r"\\\\[^\\\s]+\\")),  # UNC \\host\share
+    (PATH_KIND, re.compile(r"[\\/](?:home|Users|root)[\\/]", re.I)),
+    (PATH_KIND, re.compile(r"/workspace|/tmp/|~[\\/]", re.I)),
+    ("a WoW account folder", re.compile(r"WTF[\\/]+Account", re.I)),
+    ("a database file name", re.compile(r"waypoint\.db", re.I)),
+    ("a credential file name", re.compile("|".join(re.escape(n) for n in sorted(FORBIDDEN_NAMES)), re.I)),
+    ("a secret-like key name", re.compile(r"blizzard_client|client_secret|api[_-]?key|"
+                                          r"\b(?:access_|refresh_)?token\s*=|\b(?:password|secret)\s*=", re.I)),
+    ("a GUID", re.compile(r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}")),
+    ("an account id", re.compile(r"\bPlayer-\d+-[0-9A-Fa-f]+|#\d{3,}|\b\d{5,}#\d+")),
+    ("a machine name", re.compile(r"\b(?:DESKTOP|LAPTOP|WIN)-[A-Z0-9]{5,}\b", re.I)),
+)
+# sha256 of lowercased tokens: the Windows user name and PC hostname (tests/test_no_pc_identifiers_docs)
+# and guildmate names (tests/test_no_third_party_ids); hashes only, so no file spells them.
+PC_IDENTIFIER_SHA256 = frozenset({
+    "c2170caea9f699a06fa500b6678f9b7ba2b491638fdb8ced5c7b257abc432561",
+    "dea609cfafd8236102340a6cd5cf24e4955fdac136c9ec00f35af495451726fc",
+})
+GUILDMATE_SHA256 = frozenset({
+    "c8d2bd2688c9385243a7436f6909811d788bfdfd33acc6ae2e24ce673b9a7fda",
+    "57da862ad2470151045a99c7e6247120b0b130722115222c31360ffa744b745d",
+    "22bbd8b4d023eed7fd07ff93f60ea03325a66f1b529332b693f7857a6218ffb2",
+    "4e6aa841d90a86f175c1298cc23c1ade8b644b70d088adb0ad253ac66fbcd022",
+    "64f25197057b351721da772c3448b7c59cbcc774843566afd6f5a442fe189e27",
+    "204b1e7cbf83054c40ea71b3ebab45be2e081f7d9e9e732e8901d5c051836bb2",
+    "74012866a78f38df50695eac28920f24aea5f18164d294095b56cbd0d54ba253",
+})
+HASHED_TOKENS = (re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{2,}"), re.compile(r"[A-Za-z0-9]+"))
+
+
+def private_findings(text: str) -> list[str]:
+    """The kinds of private data text appears to hold (sorted, empty when clean); never the text."""
+    found = {kind for kind, pattern in PRIVATE_PATTERNS if pattern.search(text)}
+    for tokens in HASHED_TOKENS:
+        for token in set(tokens.findall(text)):
+            digest = hashlib.sha256(token.lower().encode("utf-8")).hexdigest()
+            if digest in PC_IDENTIFIER_SHA256:
+                found.add("a PC identifier")
+            elif digest in GUILDMATE_SHA256:
+                found.add("a guildmate name")
+    return sorted(found)
+
+
+def _private_problem(text: str, where: str) -> str | None:
+    kinds = private_findings(text)
+    if not kinds:
+        return None
+    return f"{where}: looks like private data ({', '.join(kinds)}); the value is not shown; nothing written"
 
 
 def _names(names: list[str]) -> str:
@@ -117,7 +198,7 @@ def read_input(path: str, flag: str, cap: int) -> tuple[bytes, os.stat_result]:
     try:
         st = os.lstat(path)
     except OSError as exc:
-        raise AddonChecksError(f"{flag}: cannot read: {tr.why(exc)}") from None
+        raise AddonChecksError(f"{flag}: cannot read: {_reason(exc)}") from None
     if tr.is_link(st):
         raise AddonChecksError(f"{flag}: is a symlink or reparse point (never followed)")
     if not stat.S_ISREG(st.st_mode):
@@ -128,7 +209,7 @@ def read_input(path: str, flag: str, cap: int) -> tuple[bytes, os.stat_result]:
     try:
         fd = os.open(path, tr.OPEN_FLAGS)
     except OSError as exc:
-        raise AddonChecksError(f"{flag}: cannot read: {tr.why(exc)}") from None
+        raise AddonChecksError(f"{flag}: cannot read: {_reason(exc)}") from None
     try:
         fst = os.fstat(fd)
         if not stat.S_ISREG(fst.st_mode) or not _same_identity(st, fst):
@@ -141,7 +222,7 @@ def read_input(path: str, flag: str, cap: int) -> tuple[bytes, os.stat_result]:
             chunks.append(chunk)
             total += len(chunk)
     except OSError as exc:
-        raise AddonChecksError(f"{flag}: cannot read: {tr.why(exc)}") from None
+        raise AddonChecksError(f"{flag}: cannot read: {_reason(exc)}") from None
     finally:
         os.close(fd)
     data = b"".join(chunks)
@@ -155,17 +236,21 @@ def _same_identity(a, b) -> bool:
     return all(x == y for x, y in ((a.st_dev, b.st_dev), (a.st_ino, b.st_ino)) if x and y)
 
 
+class _StrictJSON(ValueError):
+    """A strict-parse refusal whose message holds no input value."""
+
+
 def _no_duplicate_keys(pairs):
     out = {}
     for key, value in pairs:
         if key in out:
-            raise ValueError(f"duplicate key {_shown(key)}")
+            raise _StrictJSON("an object has a duplicate key")
         out[key] = value
     return out
 
 
 def _no_constant(name):
-    raise ValueError(f"{name} is not JSON")
+    raise _StrictJSON("NaN and Infinity are not JSON")
 
 
 def parse_json(data: bytes, flag: str) -> dict:
@@ -178,8 +263,14 @@ def parse_json(data: bytes, flag: str) -> dict:
         raise AddonChecksError(f"{flag}: not valid UTF-8 (byte {exc.start})") from None
     try:
         doc = json.loads(text, object_pairs_hook=_no_duplicate_keys, parse_constant=_no_constant)
-    except (ValueError, RecursionError) as exc:
-        raise AddonChecksError(f"{flag}: not JSON ({clip(str(exc), 200)})") from None
+    except json.JSONDecodeError as exc:  # msg is json's own fixed text, never the input
+        raise AddonChecksError(f"{flag}: not JSON ({exc.msg} at line {exc.lineno} column {exc.colno})") from None
+    except _StrictJSON as exc:
+        raise AddonChecksError(f"{flag}: not JSON ({exc.args[0]})") from None
+    except RecursionError:
+        raise AddonChecksError(f"{flag}: not JSON (nested too deeply)") from None
+    except ValueError:
+        raise AddonChecksError(f"{flag}: not JSON") from None
     if not isinstance(doc, dict):
         raise AddonChecksError(f"{flag}: not a JSON object")
     return doc
@@ -191,10 +282,76 @@ def load(path: str, flag: str, cap: int) -> Source:
 
 
 def expect(doc: dict, key: str, want, flag: str) -> None:
-    """Refuse unless doc[key] is exactly want (type included: true is not 1), naming both."""
+    """Refuse unless doc[key] is exactly want (type included: true is not 1), naming the expected
+    value and the found value's type and length only (the found value is input: never echoed)."""
     found = doc.get(key)
     if type(found) is not type(want) or found != want:
-        raise AddonChecksError(f"{flag}: {key}: expected {want!r}, found {_shown(found)}")
+        if key not in doc:
+            shape = "nothing (the field is missing)"
+        elif type(found) is type(want):
+            shape = "a different " + _kind(found).removeprefix("a ")
+        else:
+            shape = _kind(found)
+        raise AddonChecksError(f"{flag}: {key}: expected {want!r}, found {shape}")
+
+
+def _property_names(schema) -> frozenset:
+    """Every property name a JSON schema declares (its "properties" keys, at any depth)."""
+    names, stack = set(), [schema]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            names.update(node.get("properties", {}) if isinstance(node.get("properties"), dict) else ())
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    return frozenset(names)
+
+
+def _schema_names(schema: str) -> frozenset:
+    if schema not in _SCHEMA_NAMES:
+        doc = (schema_check.load_schema(TOC_SCHEMA) if schema == "addon-toc"
+               else ae.load_json(ae.schema_path(schema)))
+        _SCHEMA_NAMES[schema] = _property_names(doc)
+    return _SCHEMA_NAMES[schema]
+
+
+_SCHEMA_NAMES: dict[str, frozenset] = {}
+
+
+def _error_paths(errors: list[str], schema: str) -> list[str]:
+    """Validator errors ("<path>: <message>") as "<path>: does not match the <schema> schema".
+    The message is dropped (validators quote the offending value) and a path is shown only when
+    every part is $, an index or a property name the schema itself declares, else "a field"."""
+    names, out = _schema_names(schema), []
+    for error in errors:
+        where = str(error).split(": ", 1)[0].strip()
+        parts = [part for part in re.split(r"[/.\[\]]+", where) if part]
+        if not (parts and len(where) <= 120
+                and all(part == "$" or part.isdigit() and len(part) <= 6 or part in names for part in parts)):
+            where = "a field"
+        out.append(f"{where}: {_safe_message(str(error), names) or f'does not match the {schema} schema'}")
+    return out
+
+
+SAFE_MESSAGES = (  # validator message shapes that hold no input value (stdlib schema_check, jsonschema)
+    re.compile(r"missing required '(?P<name>[a-z_]{1,40})'"),
+    re.compile(r"'(?P<name>[a-z_]{1,40})' is a required property"),
+    re.compile(r"expected [a-z/]{1,60}, got [a-z]{1,20}"),
+    re.compile(r"(?:longer|shorter) than \d{1,6}"),
+    re.compile(r"matches \d{1,3} of oneOf \(needs exactly 1\)"),
+)
+
+
+def _safe_message(error: str, names: frozenset) -> str | None:
+    """The validator's message when it has a value-free shape (a required property the schema
+    declares, a JSON type, a length limit), else None."""
+    message = error.split(": ", 1)[1].strip() if ": " in error else ""
+    for pattern in SAFE_MESSAGES:
+        match = pattern.fullmatch(message)
+        if match and (match.groupdict().get("name") is None or match["name"] in names):
+            return message
+    return None
 
 
 def load_toc_scan(path: str, flag: str = "--toc-scan") -> Source:
@@ -203,17 +360,16 @@ def load_toc_scan(path: str, flag: str = "--toc-scan") -> Source:
     expect(src.doc, "format", tr.FORMAT, flag)
     expect(src.doc, "schema_version", tr.SCHEMA_VERSION, flag)
     expect(src.doc, "mode", "scan", flag)
-    try:
-        schema_check.validate_or_raise(src.doc, TOC_SCHEMA)
-    except schema_check.SchemaError as exc:
-        lines = [clip(line.strip(), 200) for line in str(exc).splitlines()[1:4]]
-        raise AddonChecksError([f"{flag}: not a valid addon-toc v1 document"] + lines) from None
-    folded: dict[str, list[str]] = {}
-    for record in src.doc["addons"]:
-        folded.setdefault(record["folder"].casefold(), []).append(record["folder"])
-    clashes = [sorted(names) for names in folded.values() if len(names) > 1]
+    errors = schema_check.errors_for(src.doc, schema_check.load_schema(TOC_SCHEMA))
+    if errors:
+        raise AddonChecksError([f"{flag}: not a valid addon-toc v1 document"]
+                               + [f"{flag}: {where}" for where in _error_paths(errors, "addon-toc")[:3]])
+    folded: dict[str, list[int]] = {}
+    for i, record in enumerate(src.doc["addons"]):
+        folded.setdefault(record["folder"].casefold(), []).append(i)
+    clashes = [" and ".join(f"addons[{i}].folder" for i in rows) for rows in folded.values() if len(rows) > 1]
     if clashes:
-        raise AddonChecksError(f"{flag}: folder names differ only by case: {clip(str(sorted(clashes)), 200)}")
+        raise AddonChecksError([f"{flag}: folder names differ only by case: {c}" for c in clashes[:3]])
     return src
 
 
@@ -262,42 +418,60 @@ def slug(name: str) -> str:
     return text or "addon-" + hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]
 
 
+def _label(flag: str, i: int, key) -> str:
+    """How a refusal names features[i]: its key when that is a valid, clean feature key (keys match
+    [a-z0-9_-]{1,80}, so they cannot hold a path), else only the index."""
+    if isinstance(key, str) and ae.FEATURE_RE.match(key) and not private_findings(key):
+        return f"{flag}: feature {key!r} (features[{i}])"
+    return f"{flag}: features[{i}]"
+
+
 def load_catalog(path: str, flag: str = "--catalog") -> tuple[Source, list[dict]]:
     """(source, owners): one owner per distinct owner addon, in no particular order:
-    {"ref": addon_ref, "features": sorted feature keys, "reason": reason of the first feature}."""
+    {"ref": addon_ref, "features": sorted feature keys, "reason": reason of the first feature}.
+    Every catalog text the writer reads (feature key, reason, owner name, url, folders) goes
+    through private_findings; a refusal names the feature and the field, never the value."""
     src = load(path, flag, MAX_INPUT_BYTES)
     features = src.doc.get("features")
     if not isinstance(features, list):
-        raise AddonChecksError(f"{flag}: features: expected an array")
-    problems, groups, seen = [], {}, set()
+        raise AddonChecksError(f"{flag}: features: expected an array, found {_kind(features)}")
+    problems, groups, seen = [], {}, {}
     for i, feat in enumerate(features):
-        where = f"{flag}: features[{i}]"
         if not isinstance(feat, dict):
-            problems.append(f"{where}: not an object")
+            problems.append(f"{flag}: features[{i}]: expected an object, found {_kind(feat)}")
             continue
         key = feat.get("feature")
         if not isinstance(key, str) or not ae.FEATURE_RE.match(key):
-            problems.append(f"{where}.feature: expected a feature key [a-z0-9_-]{{1,80}}, found {_shown(key)}")
+            problems.append(f"{flag}: features[{i}].feature: expected a feature key matching [a-z0-9_-]{{1,80}}, "
+                            f"found {_kind(key)}")
+            continue
+        if problem := _private_problem(key, f"{flag}: features[{i}].feature"):
+            problems.append(problem)
             continue
         if key in seen:
-            problems.append(f"{where}.feature: {key!r} appears more than once")
+            problems.append(f"{flag}: features[{i}].feature: the same key as features[{seen[key]}].feature")
             continue
-        seen.add(key)
+        seen[key] = i
         owner = feat.get("owner")
         if owner is None:
-            continue  # no owner addon: nothing to check
+            continue  # no owner addon: nothing to check (and nothing of it is read)
+        label = _label(flag, i, key)
         reason = feat.get("reason")
         if reason is not None and not isinstance(reason, str):
-            problems.append(f"{where}.reason: not a string")
+            problems.append(f"{label}: reason: expected a string, found {_kind(reason)}")
             continue
-        owner_problems = _owner_problems(owner, f"{where}.owner")
+        owner_problems = _owner_problems(owner, "owner")
+        if not owner_problems:
+            texts = [("reason", reason or ""), ("owner.name", owner["name"]), ("owner.url", owner.get("url") or "")]
+            texts += [(f"owner.folders[{j}]", folder) for j, folder in enumerate(owner["folders"])]
+            owner_problems = [p for field, text in texts if (p := _private_problem(text, field))]
         if owner_problems:
-            problems += owner_problems
+            problems += [f"{label}: {p}" for p in owner_problems]
             continue
         ref = ae.addon_ref(owner)
         group = groups.setdefault(owner_key(owner), {"ref": ref, "features": [], "reasons": {}})
         if group["ref"] != ref:
-            problems.append(f"{where}: feature {key!r} names the same owner as {group['features'][0]!r} "
+            problems.append(f"{label}: names the same owner as feature {group['features'][0]!r} "
                             f"with a different name, url or folder list")
             continue
         group["features"].append(key)
@@ -312,13 +486,29 @@ def load_catalog(path: str, flag: str = "--catalog") -> tuple[Source, list[dict]
 
 
 def _owner_problems(owner, where: str) -> list[str]:
+    """Strict types first (the reused addonwell_export.validate_addon_ref treats any truthy value as
+    external, e.g. the string "false"), then the addon-reference rules, then folder names."""
     if not isinstance(owner, dict):
-        return [f"{where}: expected an object or null"]
+        return [f"{where}: expected an object or null, found {_kind(owner)}"]
     errors: list[str] = []
-    ae.validate_addon_ref(owner, where, errors)
+    if "external" in owner and not isinstance(owner["external"], bool):
+        errors.append(f"{where}.external: expected true or false (a JSON boolean), found {_kind(owner['external'])}")
+    if not isinstance(owner.get("name"), str):
+        errors.append(f"{where}.name: expected a string, found {_kind(owner.get('name'))}")
+    if owner.get("url") is not None and not isinstance(owner["url"], str):
+        errors.append(f"{where}.url: expected a string, found {_kind(owner['url'])}")
+    folders = owner.get("folders")
+    if not isinstance(folders, list):
+        errors.append(f"{where}.folders: expected an array of folder names, found {_kind(folders)}")
+    else:
+        for j, folder in enumerate(folders):
+            if not isinstance(folder, str) or not folder:
+                errors.append(f"{where}.folders[{j}]: expected a non-empty string, found {_kind(folder)}")
     if errors:
         return errors
-    folders = owner.get("folders") or []
+    ae.validate_addon_ref(owner, where, errors)  # its messages name the field, never the value
+    if errors:
+        return errors
     if not folders:
         return [f"{where}.folders: a presence check needs at least one folder"]
     folded = [f.casefold() for f in folders]
@@ -358,29 +548,29 @@ def _scan_part(folders: list[str], scan: Source) -> tuple[str, str, list[str]]:
     return "pass", f"installed: {n} of {n} folders{note}", parts
 
 
-def _listed(ref: dict, index: tuple[set, set]) -> str | None:
+NAME_ONLY = "name matched but the publisher url did not"
+EXTERNAL_NAME_ONLY = "name matched; external addon with no publisher url, so the collection cannot establish presence"
+
+
+def _collection_text(ref: dict, index: tuple[set, set]) -> tuple[bool, str]:
+    """(listed, evidence text) for one owner against a collection. Only the owner's own publisher
+    url (normalized) establishes presence: another project with the same name is not this addon,
+    and an external owner without a url has nothing the collection can match."""
     urls, names = index
     if ref.get("url") and ae.normalize_url(ref["url"]) in urls:
-        return "listed by url"
+        return True, "listed by url"
     if ref["name"].strip().casefold() in names:
-        return "listed by name"
-    return None
+        return False, NAME_ONLY if ref.get("url") else EXTERNAL_NAME_ONLY
+    if ref.get("external"):
+        return False, "not listed (external addon, not managed by Addonwell)"
+    return False, f"not listed ({NOT_MANAGED})"
 
 
 def build_check(owner: dict, scan: Source | None, collection: Source | None, index=None) -> dict:
     ref = owner["ref"]
     if collection is not None and index is None:
         index = collection_index(collection)
-    listed = _listed(ref, index) if collection is not None else None
-    external = bool(ref.get("external"))
-    if collection is None:
-        coll_text = None
-    elif listed:
-        coll_text = listed
-    elif external:
-        coll_text = "not listed (external addon, not managed by Addonwell)"
-    else:
-        coll_text = f"not listed ({NOT_MANAGED})"
+    listed, coll_text = _collection_text(ref, index) if collection is not None else (False, None)
     if scan is not None:
         status, observed, parts = _scan_part(ref["folders"], scan)
         if collection is not None:
@@ -393,7 +583,7 @@ def build_check(owner: dict, scan: Source | None, collection: Source | None, ind
         parts = ["no evidence: no addon-toc scan or Addonwell collection supplied"]
     reason = " ".join(owner["reason"].split())
     why = f"Catalog owner of {', '.join(owner['features'])}." + (f" {reason}" if reason else "")
-    return {
+    check = {
         "id": ID_PREFIX + slug(ref["name"]),
         "kind": "presence",
         "addon": ref,
@@ -406,6 +596,29 @@ def build_check(owner: dict, scan: Source | None, collection: Source | None, ind
         "why": clip(why, 500),
         "deadline": None,
     }
+    _refuse_private(check)
+    return check
+
+
+def _texts(check: dict) -> list[tuple[str, str]]:
+    """(field, text) of every string of one check that reaches the output."""
+    addon = check["addon"]
+    texts = [("feature", check["feature"]), ("addon.name", addon["name"]), ("addon.url", addon.get("url") or "")]
+    texts += [(f"addon.folders[{j}]", folder) for j, folder in enumerate(addon["folders"])]
+    texts += [(key, check[key]) for key in ("id", "kind", "character", "expect", "observed", "evidence", "why")]
+    return texts
+
+
+def _refuse_private(check: dict) -> None:
+    """Refuse a check any of whose output texts looks private, naming its feature and the fields."""
+    hits = [(field, private_findings(text)) for field, text in _texts(check)]
+    hits = [(field, kinds) for field, kinds in hits if kinds]
+    if hits:
+        kinds = sorted({kind for _, found in hits for kind in found})
+        key = check["feature"]
+        label = f"feature {key!r}" if ae.FEATURE_RE.match(key) and not private_findings(key) else "a feature"
+        raise AddonChecksError(f"--catalog: the check for {label}: {', '.join(field for field, _ in hits)}: "
+                               f"looks like private data ({', '.join(kinds)}); the value is not shown; nothing written")
 
 
 def build_document(owners: list[dict], *, generated_at: str, scan: Source | None = None,
@@ -417,9 +630,10 @@ def build_document(owners: list[dict], *, generated_at: str, scan: Source | None
     checks = [build_check(owner, scan, collection, index) for owner in owners]
     by_id: dict[str, list[str]] = {}
     for check in checks:
-        by_id.setdefault(check["id"], []).append(check["addon"]["name"])
-    clashes = [f"owners {', '.join(repr(n) for n in sorted(names))} all get the id {cid!r}"
-               for cid, names in sorted(by_id.items()) if len(names) > 1]
+        by_id.setdefault(check["id"], []).append(check["feature"])
+    clashes = [f"the owners of features {', '.join(repr(k) for k in sorted(keys))} get the same check id "
+               f"(their names differ only in punctuation, case or accents)"
+               for _, keys in sorted(by_id.items()) if len(keys) > 1]
     if clashes:
         raise AddonChecksError([f"--catalog: {c}" for c in clashes])
     return {"format": "addon-checks", "schema_version": 1, "generated_by": "waypoint",
@@ -428,7 +642,7 @@ def build_document(owners: list[dict], *, generated_at: str, scan: Source | None
 
 def check_generated_at(value: str) -> str:
     bad = AddonChecksError(f"--generated-at: expected ISO-8601 UTC like 2026-12-03T23:40:00Z "
-                           f"(Z, +00:00 or -00:00), found {_shown(value)}")
+                           f"(Z, +00:00 or -00:00), found {_kind(value)}")
     if not isinstance(value, str) or len(value) > 40 or not ae.ISO_RE.match(value):
         raise bad
     try:
@@ -478,10 +692,11 @@ def own_errors(doc: dict) -> list[str]:
 def render(doc: dict) -> bytes:
     """The exact output bytes, after every validator passed (AddonChecksError otherwise)."""
     text = json.dumps(doc, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
-    errors = list(ae.validate_document(doc, text)) + own_errors(doc)
-    errors += ae.validate_with_jsonschema(doc, "addon-checks") or []
+    errors = own_errors(doc)  # fixed texts: field paths and limits, never a value
+    found = list(ae.validate_document(doc, text)) + list(ae.validate_with_jsonschema(doc, "addon-checks") or [])
+    errors += _error_paths(found, "addon-checks")  # these quote values: paths only
     if errors:
-        raise AddonChecksError(["output failed its schema; nothing written"] + [clip(e, 200) for e in errors[:10]])
+        raise AddonChecksError(["output failed its schema; nothing written"] + errors[:10])
     return text.encode("ascii")
 
 
@@ -515,7 +730,7 @@ def _out_stat(path: str):
     except FileNotFoundError:
         return None
     except OSError as exc:
-        raise AddonChecksError(f"--out: cannot inspect: {tr.why(exc)}") from None
+        raise AddonChecksError(f"--out: cannot inspect: {_reason(exc)}") from None
     if tr.is_link(st):
         raise AddonChecksError("--out: is a symlink or reparse point (never followed); nothing written")
     if stat.S_ISDIR(st.st_mode):
@@ -536,7 +751,7 @@ def write_output(path: str, data: bytes, inputs: list[Source]) -> bool:
         if not stat.S_ISDIR(os.stat(parent).st_mode):
             raise AddonChecksError("--out: the parent is not a directory")
     except OSError as exc:
-        raise AddonChecksError(f"--out: the output directory: {tr.why(exc)}") from None
+        raise AddonChecksError(f"--out: the output directory: {_reason(exc)}") from None
     st = _out_stat(path)
     if st is not None:
         for src in inputs:
@@ -547,9 +762,11 @@ def write_output(path: str, data: bytes, inputs: list[Source]) -> bool:
             return False
     try:
         fd, tmp = make_temp_file(parent, prefix=".addon-checks.", suffix=".tmp")
+    except FileExistsError:  # make_temp_file's own: every name it tried exists (its text names the directory)
+        raise AddonChecksError(f"--out: cannot create a temporary file: no usable temporary file name after "
+                               f"{TEMP_NAME_ATTEMPTS} attempts; nothing written") from None
     except (OSError, ValueError) as exc:
-        reason = tr.why(exc).replace(parent, "the output directory")
-        raise AddonChecksError(f"--out: cannot create a temporary file: {reason}; nothing written") from None
+        raise AddonChecksError(f"--out: cannot create a temporary file: {_reason(exc)}; nothing written") from None
     try:
         with open(fd, "wb") as fh:
             fh.write(data)
@@ -573,7 +790,7 @@ def write_output(path: str, data: bytes, inputs: list[Source]) -> bool:
             raise AddonChecksError(f"{exc}{note}") from None
         if not isinstance(exc, (OSError, ValueError)):
             raise
-        raise AddonChecksError(f"--out: write failed: {tr.why(exc)}; the file was left as it was{note}") from None
+        raise AddonChecksError(f"--out: write failed: {_reason(exc)}; the file was left as it was{note}") from None
     return True
 
 
@@ -590,9 +807,9 @@ def parse_args(argv: list[str]) -> dict:
         arg = argv[i]
         name, eq, value = arg.partition("=") if arg.startswith("--") else (arg, "", "")
         if not name.startswith("-"):
-            raise AddonChecksError(f"positional arguments are not accepted: {_shown(arg)}. {USAGE}")
+            raise AddonChecksError(f"argument {i + 1}: positional arguments are not accepted. {USAGE}")
         if name not in OPTIONS:
-            raise AddonChecksError(f"unknown option {_shown(name)}. {USAGE}")
+            raise AddonChecksError(f"argument {i + 1}: unknown option. {USAGE}")
         if not eq:
             if i + 1 >= len(argv):
                 raise AddonChecksError(f"{name} needs a value. {USAGE}")
@@ -603,7 +820,8 @@ def parse_args(argv: list[str]) -> dict:
         if not value.strip():
             raise AddonChecksError(f"{name}: empty value")
         if value.startswith("-"):
-            raise AddonChecksError(f"{name}: the value {_shown(value)} looks like an option (write ./{value} for a file)")
+            raise AddonChecksError(f"{name}: the value looks like an option (for a file name starting with -, "
+                                   f"write it as ./-name)")
         opts[name] = value
         i += 1
     if "--generated-at" not in opts:
@@ -647,11 +865,11 @@ def main(argv: list[str] | None = None) -> int:
     except AddonChecksError as exc:
         tr.say(refusal(exc.problems))
         return EXIT_REFUSED
-    except tr.OutputFailed as exc:
-        tr.say(f"REFUSED (exit 2): cannot write to stdout: {exc}")
+    except tr.OutputFailed:
+        tr.say("REFUSED (exit 2): cannot write to stdout")
         return EXIT_REFUSED
-    except Exception as exc:  # last resort: never a traceback, never exit 0/1
-        tr.say(f"REFUSED (exit 2): internal error: {type(exc).__name__}: {clip(tr.why(exc), 200)}")
+    except Exception as exc:  # last resort: never a traceback, never exit 0/1, never the message
+        tr.say(f"REFUSED (exit 2): internal error: {type(exc).__name__}")
         return EXIT_REFUSED
     return EXIT_OK
 
