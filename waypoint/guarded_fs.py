@@ -71,8 +71,8 @@ class DeniedEntry(NamedTuple):
 
 def _guarded(name, targets=None):
     """The export `name`: the path converted once (os.fspath), check_path on it (or on what
-    targets(path, args, kwargs) says the real call opens), then TABLE[name]'s function on that same
-    value, looked up now so a test can stand in for it."""
+    targets(path, args, kwargs, what, error) says the real call opens), then TABLE[name]'s function
+    on that same value, looked up now so a test can stand in for it."""
     owner, attr = TABLE[name]
 
     def call(path, *args, what: str, error: type[CredentialPathDenied] = CredentialPathDenied, **kwargs):
@@ -80,7 +80,7 @@ def _guarded(name, targets=None):
             if key in kwargs or ((name, key) == ("open", "opener") and len(args) >= _OPENER_AT):
                 raise TypeError(f"guarded {name}() does not take {key}=: the checked path must be the one used")
         path = os.fspath(path)  # once: this value is checked and used
-        for target in targets(path, args, kwargs) if targets else (path,):  # each checked before the next is made
+        for target in targets(path, args, kwargs, what, error) if targets else (path,):  # each checked, then the next
             check_path(target, what=what, error=error)
         return getattr(owner, attr)(path, *args, **kwargs)
 
@@ -92,35 +92,40 @@ def _guarded(name, targets=None):
 
 _SIDE_FILES = ("-journal", "-wal", "-shm")
 _URI_PARAMS = frozenset({"mode", "cache", "immutable", "nolock", "psow"})  # none names a file
+UNDECODABLE = "a SQLite file name that does not decode as SQLite would open it"
 
 
 def _uri_path(text):
-    """The file a 'file:' URI names, as SQLite decodes it: the percent-decoded path (a host other
-    than localhost kept as a leading //host component; '/C:/' drive form on Windows). ValueError
-    for a query parameter outside _URI_PARAMS (vfs= picks other files such as <db>.lock, modeof=
-    stats another file)."""
+    """The file a 'file:' URI names, as SQLite opens it: each %HH of the path (and of a host other than
+    localhost, kept as a leading //host) is that byte, then os.fsdecode (UnicodeError if it cannot);
+    '/C:/' drive form on Windows. ValueError for a query parameter outside _URI_PARAMS (vfs= picks
+    other files such as <db>.lock, modeof= stats another file)."""
     parts = urllib.parse.urlsplit(text)
     for key, _ in urllib.parse.parse_qsl(parts.query, keep_blank_values=True):
         if key not in _URI_PARAMS:
             raise ValueError(f"guarded sqlite_connect() does not take the URI parameter {key!r}")
-    path = urllib.parse.unquote(parts.path)
+    path = os.fsdecode(urllib.parse.unquote_to_bytes(os.fsencode(parts.path)))  # not unquote: no U+FFFD
     if parts.netloc and parts.netloc.casefold() != "localhost":
-        return f"//{urllib.parse.unquote(parts.netloc)}{path}"
+        return f"//{os.fsdecode(urllib.parse.unquote_to_bytes(os.fsencode(parts.netloc)))}{path}"
     if os.name == "nt" and re.match(r"/[A-Za-z]:", path):
         path = path[1:]
     return path
 
 
-def _sqlite_targets(database, args, kwargs):
+def _sqlite_targets(database, args, kwargs, what, error):
     """Each file sqlite3.connect may open or create (tests/test_guarded_fs.py SqliteObserved), in
     order. Only a lowercase 'file:' name is a URI: always under uri=True, and under uri=False on a
     SQLite built with SQLITE_USE_URI, so there the URI's path and the literal name are both
     checked. For each: the name, its -journal, -wal and -shm, and those three beside its resolved
-    full path (SQLite on Linux puts them beside a linked database's target)."""
+    full path (SQLite on Linux puts them beside a linked database's target). A name that does not
+    decode is refused (error, UNDECODABLE) before any check, so before connect."""
     if args:
         raise TypeError("guarded sqlite_connect() takes its options as keywords (a positional uri= could follow)")
-    text = os.fsdecode(database)  # already converted once by the factory
-    names = [_uri_path(text)] if text.startswith("file:") else []
+    try:  # e.g. %FF on Windows (not UTF-8): refused, never guessed
+        text = os.fsdecode(database)  # already converted once by the factory
+        names = [_uri_path(text)] if text.startswith("file:") else []
+    except UnicodeError:
+        raise error(what, UNDECODABLE) from None
     if not (names and kwargs.get("uri")):
         names.append(database)
     for name in names:
