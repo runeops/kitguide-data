@@ -1,4 +1,5 @@
-"""The credential/token/config path deny rule (KGD-rails-deny-rule, R1). Pure; nothing wired yet.
+"""The credential/token/config path deny rule (KGD-rails-deny-rule R1, tightened by R1b). Pure;
+nothing wired yet.
 
 KITGUIDE section 3 hard rule 3: agents never open credential, token or config files. Details,
 status and threat model: docs/credential-deny.md. Expected verdicts: tests/fixtures/path_deny_vectors.json.
@@ -9,13 +10,12 @@ empty parts skipped). Every component (the file and every ancestor) is judged, c
 1. Listed names, anywhere: a component equals one of DENY_NAMES as written or as Win32 opens it.
    Each ':'-separated segment is compared (an NTFS stream 'auth.json:s', drive-relative
    'C:auth.json'), as written and with trailing dots and spaces stripped.
-2. Stems: one of the component's words, minus one trailing plural 's', is in DENY_STEMS. Words:
-   the component split on non-alphanumeric characters and at lower-to-upper case boundaries
-   (my_tokens, TokenCache, client-secret.txt, credentials). 'tokenizer' and 'Secretariat' are one
-   word each, so they pass.
-3. WTF account tree: rule 2 does not apply to components after a 'WTF' component directly followed
-   by 'Account' (exact, casefolded), so realm and character names like TokenRealm pass there. A
-   component of only dots and spaces other than '.' (such as '..') ends the exemption.
+2. Words: the component, casefolded and as written, contains one of DENY_WORDS anywhere
+   (token2.json, TOKENCache, accesstoken, tokenizer, Secretariat, client-secret.txt).
+3. Trees: rule 2 does not apply to components after a 'WTF' component directly followed by
+   'Account', or an 'Interface' component directly followed by 'AddOns' (exact, casefolded), so
+   realm, character and addon names like TokenRealm or TokenTracker pass there; rule 1 still does.
+   A component of only dots and spaces other than '.' (such as '..') ends the exemption.
 
 check_path judges the given path first, with no file system call, then its resolved full path
 (os.path.realpath, which follows symlinks and Windows junctions). A resolve failure is refused.
@@ -29,11 +29,11 @@ import re
 CODE = "CREDENTIAL_PATH_DENIED"
 DENY_NAMES = frozenset({".codex", "auth.json", ".sandbox-secrets", "cap_sid", "config.wtf", "config-cache.wtf",
                         "credentials.json"})
-DENY_STEMS = ("token", "secret", "credential")
+DENY_WORDS = ("token", "secret", "credential")
 UNRESOLVED = "the full path could not be resolved"
 
 _SPLIT = re.compile(r"[\\/]+")
-_WORD = re.compile(r"[^\W_]+")  # runs of letters and digits (Unicode)
+_TREES = frozenset({("wtf", "account"), ("interface", "addons")})
 
 
 class CredentialPathDenied(ValueError):
@@ -61,21 +61,11 @@ def _listed(name: str) -> str | None:
     return None
 
 
-def _words(name: str):
-    for run in _WORD.findall(name):
-        start = 0
-        for i in range(1, len(run)):
-            if run[i - 1].islower() and run[i].isupper():
-                yield run[start:i].casefold()
-                start = i
-        yield run[start:].casefold()
-
-
-def _stem(name: str) -> str | None:
-    for word in _words(name):
-        base = word[:-1] if word.endswith("s") else word
-        if base in DENY_STEMS:
-            return f"a path component has the stem {base}"
+def _word(name: str) -> str | None:
+    folded = name.casefold()
+    for word in DENY_WORDS:
+        if word in folded:
+            return f"a path component contains {word}"
     return None
 
 
@@ -84,12 +74,12 @@ def path_rule(path) -> str | None:
     parts = components(path)
     in_tree = False
     for i, part in enumerate(parts):
-        rule = _listed(part) or (None if in_tree else _stem(part))
+        rule = _listed(part) or (None if in_tree else _word(part))
         if rule:
             return rule
         if part != "." and not part.rstrip(" ."):
             in_tree = False
-        elif part.casefold() == "wtf" and i + 1 < len(parts) and parts[i + 1].casefold() == "account":
+        elif i + 1 < len(parts) and (part.casefold(), parts[i + 1].casefold()) in _TREES:
             in_tree = True
     return None
 
