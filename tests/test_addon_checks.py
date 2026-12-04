@@ -7,6 +7,7 @@ over a temp AddOns tree of the real folder names with synthetic TOCs. No network
 waypoint.db, nothing written outside temp dirs.
 """
 import ast
+import builtins
 import contextlib
 import errno
 import hashlib
@@ -36,7 +37,10 @@ from _tempfail import refuse_creating  # noqa: E402
 from test_no_pc_identifiers_docs import findings as pc_identifier_findings  # noqa: E402
 from test_no_third_party_ids import BANNED_SHA256 as GUILDMATE_SHA256, TOKEN as NAME_TOKEN  # noqa: E402
 from waypoint import addon_checks as ac  # noqa: E402
+from waypoint import guarded_fs as gfs  # noqa: E402
+from waypoint import path_deny  # noqa: E402
 from waypoint import toc_reader as tr  # noqa: E402
+from waypoint.lua_sv import FORBIDDEN_NAMES  # noqa: E402
 
 FIX = os.path.join(HERE, "fixtures", "addon_checks")
 CATALOG = os.path.join(FIX, "feature-catalog-2026-12-03.json")
@@ -462,7 +466,8 @@ class StatusRules(TempCase):
         # review 1 #1: a different project with the owner's name (the Questie case) proves nothing
         path = self.collection_without("https://github.com/Questie/Questie", "https://github.com/openmap-world/openmap",
                                        add=[{"name": "Questie", "url": "https://github.com/someone-else/Questie"},
-                                            {"name": "openmap"}])  # a row without a url, name differs by case
+                                            # round 5: every row has a url (strict rows); name differs by case
+                                            {"name": "openmap", "url": "https://github.com/someone-else/openmap"}])
         digest = sha12(read(path))
         checks = by_id(self.ok("--catalog", CATALOG, "--collection", path)[0])
         for cid in ("presence.questie", "presence.openmap"):
@@ -920,7 +925,7 @@ class Refusals(TempCase):
         self.refused("--catalog", CATALOG, "--collection", self.path("missing.json"), says=("--collection",))
         forbidden = self.path("config.wtf")
         write_bytes(forbidden, b"{}")
-        self.refused("--catalog", CATALOG, "--collection", forbidden, says=("credential",))
+        self.refused("--catalog", CATALOG, "--collection", forbidden, says=("--collection", "CREDENTIAL_PATH_DENIED"))
 
     @needs_symlinks
     def test_input_symlink(self):
@@ -1017,13 +1022,19 @@ class OutFile(TempCase):
             self.refused(*self.argv(target), says=("no usable temporary file name",))
         self.assertEqual(len(attempts), 16)
 
-    def test_make_temp_file_is_the_contract_digest_code(self):
-        def body(fn):
-            tree = ast.parse(textwrap.dedent(inspect.getsource(fn))).body[0]
-            tree.body = tree.body[1:]  # drop the docstring
-            return ast.dump(tree)
-        self.assertEqual(body(ac.make_temp_file), body(cd.make_temp_file))
-        self.assertEqual((ac.TEMP_NAME_ATTEMPTS, ac.TEMP_OPEN_FLAGS), (cd.TEMP_NAME_ATTEMPTS, cd.TEMP_OPEN_FLAGS))
+    def test_temp_file_is_the_guarded_mkstemp(self):
+        """Round 5: the private make_temp_file copy is gone; guarded_fs.mkstemp has the same bound,
+        flags (O_EXCL, O_NOFOLLOW where it exists), mode 0600 and Windows retry, and checks the
+        folder and each candidate name first."""
+        self.assertFalse(hasattr(ac, "make_temp_file"))
+        self.assertEqual((gfs.TEMP_NAME_ATTEMPTS, gfs.TEMP_OPEN_FLAGS), (cd.TEMP_NAME_ATTEMPTS, cd.TEMP_OPEN_FLAGS))
+        target = self.path("addon-checks.json")
+        with mock.patch.object(gfs, "mkstemp", wraps=gfs.mkstemp) as temp:
+            code, _, err = run("--generated-at", GEN, *self.argv(target))
+        self.assertEqual(code, 0, err)
+        temp.assert_called_once_with(self.tmp, ".addon-checks.", ".tmp", what="--out")
+        if os.name != "nt":
+            self.assertEqual(os.stat(target).st_mode & 0o777, 0o644, "a new --out keeps the 0644 chmod")
 
 
 # Review 2 #1: never write in a WoW folder. Path parts that make a folder a WoW folder (any case).
@@ -1053,7 +1064,7 @@ class WowFolderOut(TempCase):
 
     def refused_out(self, target):
         before = self.tree()
-        with mock.patch.object(ac, "make_temp_file", wraps=ac.make_temp_file) as temp, \
+        with mock.patch.object(gfs, "mkstemp", wraps=gfs.mkstemp) as temp, \
                 mock.patch.object(ac.os, "replace", wraps=ac.os.replace) as replace:
             err = self.refused(*self.argv(target), says=("--out", "WoW folder", "nothing written"))
         temp.assert_not_called()
@@ -1196,8 +1207,14 @@ class WowFolderOut(TempCase):
         self.assertEqual(os.listdir(self.tmp), [])
 
     def test_unresolvable_parent_refuses(self):
-        with mock.patch.object(ac.os.path, "realpath", side_effect=OSError(errno.EINVAL, self.tmp)), \
-                mock.patch.object(ac, "make_temp_file") as temp:
+        real = os.path.realpath
+
+        def realpath(path, *a, **kw):  # only --out's folder fails to resolve (the inputs still read)
+            if os.fsdecode(os.fspath(path)).startswith(self.tmp):
+                raise OSError(errno.EINVAL, self.tmp)
+            return real(path, *a, **kw)
+        with mock.patch.object(ac.os.path, "realpath", realpath), \
+                mock.patch.object(gfs, "mkstemp") as temp:
             err = self.refused(*self.argv(self.path("addon-checks.json")), says=("--out", "nothing written"))
         temp.assert_not_called()
         self.assertEqual(os.listdir(self.tmp), [])
@@ -1211,6 +1228,275 @@ class WowFolderOut(TempCase):
         for path in ("C:\\Games\\out.json", "/home/x/addon-checks.json", "D:/Battle.net/x.json"):
             with self.subTest(clean=path):
                 self.assertFalse(ac.wow_path_parts(path), path)
+
+
+# ------------------------------------------------------------------ round 5: the shared credential check
+
+# Review 4 High: a credential, token or config path named by --catalog, --toc-scan, --collection
+# or --out is refused through waypoint.guarded_fs (path_deny.check_path on the given path, then
+# on its resolved full path) before any open or stat. Each path is a tuple of parts under the temp
+# dir; its first part is the denied component. Fake files only, made here inside the temp dir.
+DENIED_FILES = tuple((name,) for name in sorted(FORBIDDEN_NAMES | {n.upper() for n in FORBIDDEN_NAMES})) + (
+    ("credentials.json",), ("Credentials.JSON",), ("token.json",), ("my-secrets.json",), ("api-token",),
+    (".codex", "config.toml"), (".codex", "auth.json"), (".Codex", "collection.json"))
+RECORDED = ((os, "open"), (os, "lstat"), (os, "stat"), (os, "replace"), (os, "listdir"), (os, "scandir"),
+            (builtins, "open"))
+
+
+@contextlib.contextmanager
+def recorded_fs():
+    """Every path (an int fd is not one) given to the RECORDED calls while the block runs, as
+    (call, path); the real calls still run."""
+    calls = []
+    with contextlib.ExitStack() as stack:
+        for owner, name in RECORDED:
+            def fake(*args, _real=getattr(owner, name), _call=f"{owner.__name__}.{name}", **kw):
+                for arg in args[:2] if _call == "os.replace" else args[:1]:
+                    if isinstance(arg, (str, bytes, os.PathLike)):
+                        calls.append((_call, os.fsdecode(os.fspath(arg))))
+                return _real(*args, **kw)
+            stack.enter_context(mock.patch.object(owner, name, fake))
+        yield calls
+
+
+def touching(calls, part):
+    return [call for call in calls if part.casefold() in call[1].casefold()]
+
+
+class CredentialPaths(TempCase):
+    """Round 5: every input and --out goes through the shared check (exit 2, nothing written, the
+    rule named, never the path), refused before anything opens or stats the path."""
+
+    def tree(self):
+        out = []
+        for root, dirs, files in os.walk(self.tmp):
+            out += [os.path.relpath(os.path.join(root, n), self.tmp) for n in dirs + files]
+        return sorted(out)
+
+    def inputs(self):
+        """Valid bytes per input flag, so a reader that skipped the check would succeed."""
+        return {"--catalog": read(CATALOG), "--collection": read(COLLECTION),
+                "--toc-scan": scan_bytes(self.tmp, real_folders())}
+
+    def denied(self, argv, path, part, says=()):
+        before = self.tree()
+        with recorded_fs() as calls:
+            err = self.refused(*argv, says=("CREDENTIAL_PATH_DENIED", "nothing written") + says)
+        self.assertEqual(touching(calls, part), [], "refused before any open or stat")
+        self.assertEqual(self.tree(), before, "nothing written, no temp file")
+        self.assertNotIn(path, err)
+        self.assertEqual(err.count("\n"), 1, "one stderr line")
+        return err
+
+    def test_the_shared_rule_covers_every_old_basename(self):
+        """The private basename checks (lua_sv.FORBIDDEN_NAMES) are gone; path_deny covers each name."""
+        for name in sorted(FORBIDDEN_NAMES):
+            for spelled in (name, name.upper(), os.path.join("x", name)):
+                with self.subTest(name=spelled):
+                    self.assertIsNotNone(path_deny.path_rule(spelled))
+        with open(ac.__file__, encoding="utf-8") as fh:
+            self.assertNotRegex(fh.read(), r"basename\([^)]*\)\.lower\(\) in FORBIDDEN_NAMES")
+
+    def test_inputs_are_refused_before_any_open(self):
+        for flag, data in self.inputs().items():
+            pre = () if flag == "--catalog" else ("--catalog", CATALOG)
+            for parts in DENIED_FILES:
+                with self.subTest(flag=flag, path=parts):
+                    os.makedirs(os.path.dirname(self.path(*parts)), exist_ok=True)
+                    path = write_bytes(self.path(*parts), data)
+                    self.denied((*pre, flag, path), path, parts[0], says=(f"refusing {flag}:",))
+                    os.remove(path)
+
+    def test_out_is_refused_before_any_open_or_write(self):
+        for parts in DENIED_FILES:
+            for existing in (False, True):
+                with self.subTest(path=parts, existing=existing):
+                    target = self.path(*parts)
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    if existing:
+                        write_bytes(target, b"old\n")
+                    self.denied(("--catalog", CATALOG, "--collection", COLLECTION, "--out", target), target,
+                                parts[0], says=("refusing --out:",))
+                    if existing:
+                        self.assertEqual(read(target), b"old\n")
+                        os.remove(target)
+                    else:
+                        self.assertFalse(os.path.lexists(target))
+
+    @needs_symlinks
+    def test_links_resolving_into_a_codex_folder(self):
+        """A plain name in a linked folder, and a file link, that resolve into .codex/: refused on the
+        resolved full path; nothing opens the given path or anything in .codex (resolving a path
+        lstat()s its components, which is how the link is seen)."""
+        codex = self.path("home", ".codex")
+        os.makedirs(codex)
+        linked = self.path("linked")
+        os.symlink(codex, linked, target_is_directory=True)
+        for flag, data in self.inputs().items():
+            name = flag.strip("-") + ".json"
+            write_bytes(os.path.join(codex, name), data)
+            file_link = self.path(flag.strip("-") + "-link.json")
+            os.symlink(os.path.join(codex, name), file_link)
+            pre = () if flag == "--catalog" else ("--catalog", CATALOG)
+            for path in (os.path.join(linked, name), file_link):
+                with self.subTest(flag=flag, path=os.path.relpath(path, self.tmp)):
+                    with recorded_fs() as calls:
+                        err = self.refused(*pre, flag, path, says=(f"refusing {flag}:", "CREDENTIAL_PATH_DENIED",
+                                                                   "(in the resolved full path)", "nothing written"))
+                    opened = [c for c in calls if c[0] != "os.lstat"]
+                    self.assertEqual(touching(opened, ".codex") + [c for c in opened if c[1] == path], [])
+                    if path != file_link:
+                        self.assertNotIn(("os.lstat", path), calls)
+                    self.assertNotIn(path, err)
+        listing = sorted(os.listdir(codex))
+        for target in (os.path.join(linked, "out.json"), os.path.join(linked, "catalog.json")):
+            with self.subTest(out=os.path.relpath(target, self.tmp)):
+                with recorded_fs() as calls:
+                    err = self.refused("--catalog", CATALOG, "--out", target,
+                                       says=("refusing --out:", "CREDENTIAL_PATH_DENIED", "nothing written"))
+                self.assertEqual(touching([c for c in calls if c[0] != "os.lstat"], ".codex"), [])
+                self.assertEqual(sorted(os.listdir(codex)), listing, "nothing written in .codex")
+                self.assertNotIn(target, err)
+        self.assertEqual(read(os.path.join(codex, "catalog.json")), read(CATALOG))
+
+
+class NoRawFileSystemCalls(unittest.TestCase):
+    """Round 5: waypoint/addon_checks.py and scripts/addon_checks.py reach a path only through
+    waypoint.guarded_fs. Allowed: open(fd, ...) on the int fd guarded_fs.mkstemp returned, and in
+    _load_export (which loads our own scripts/addonwell_export.py) its spec_from_file_location and
+    the two realpath calls that compare the module file (R4 owns its lint baseline line)."""
+
+    RAW = frozenset({
+        "open", "io.open", "os.open", "os.lstat", "os.stat", "os.replace", "os.rename", "os.listdir", "os.scandir",
+        "os.walk", "os.mkdir", "os.makedirs", "os.path.realpath", "os.path.exists", "os.path.lexists",
+        "os.path.isdir", "os.path.isfile", "os.path.islink", "os.path.samefile", "os.path.getsize",
+        "os.path.getmtime", "glob.glob", "tempfile.mkstemp", "pkgutil.get_data", "sqlite3.connect",
+        "importlib.util.spec_from_file_location"})
+    ALLOWED_IN_LOAD_EXPORT = ("importlib.util.spec_from_file_location", "os.path.realpath", "os.path.realpath")
+    GUARDED = frozenset({"lstat", "os_open", "stat", "resolved", "lexists", "mkstemp", "replace"})
+
+    @staticmethod
+    def dotted(node):
+        parts = []
+        while isinstance(node, ast.Attribute):
+            parts.append(node.attr)
+            node = node.value
+        return ".".join([node.id, *reversed(parts)]) if isinstance(node, ast.Name) else None
+
+    def calls(self, path):
+        """(function name or None, dotted call, call node) for every call in the file."""
+        with open(path, encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), path)
+        out = []
+
+        def visit(node, where):
+            for child in ast.iter_child_nodes(node):
+                inner = child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) else where
+                if isinstance(child, ast.Call):
+                    out.append((where, self.dotted(child.func), child))
+                visit(child, inner)
+        visit(tree, None)
+        return tree, out
+
+    def test_no_raw_path_calls(self):
+        for path in (ac.__file__, SCRIPT):
+            with self.subTest(file=os.path.basename(os.path.dirname(path))):
+                tree, calls = self.calls(path)
+                raw, allowed = [], []
+                for where, name, call in calls:
+                    if name not in self.RAW:
+                        continue
+                    if name == "open" and call.args and isinstance(call.args[0], ast.Name) and call.args[0].id == "fd":
+                        continue  # the int fd from guarded_fs.mkstemp
+                    (allowed if where == "_load_export" else raw).append((name, call.lineno))
+                self.assertEqual(raw, [])
+                self.assertEqual(sorted(n for n, _ in allowed),
+                                 sorted(self.ALLOWED_IN_LOAD_EXPORT) if path == ac.__file__ else [])
+                for node in ast.walk(tree):  # no way around the names above: no aliases or other file modules
+                    if isinstance(node, ast.ImportFrom):
+                        self.assertNotIn(node.module, ("os", "os.path", "io", "builtins", "shutil", "glob",
+                                                       "tempfile", "pathlib", "pkgutil", "sqlite3"))
+                    if isinstance(node, ast.Import):
+                        for alias in node.names:
+                            self.assertNotIn(alias.name, ("io", "builtins", "shutil", "glob", "tempfile", "pathlib",
+                                                          "pkgutil", "sqlite3"))
+                            self.assertIsNone(alias.asname if alias.name in ("os", "os.path") else None)
+
+    def test_guarded_calls_name_their_flag(self):
+        _, calls = self.calls(ac.__file__)
+        used = {}
+        for _, name, call in calls:
+            if name and name.startswith("gfs.") and name not in ("gfs.refusal", "gfs.CredentialPathDenied"):
+                what = [k.value for k in call.keywords if k.arg == "what"]
+                self.assertEqual(len(what), 1, f"line {call.lineno}: {name} without what=")
+                used.setdefault(name[4:], set()).add(ast.unparse(what[0]))
+        self.assertEqual(set(used), self.GUARDED)
+        for name in ("resolved", "lexists", "mkstemp", "replace", "stat"):
+            self.assertEqual(used[name], {"'--out'"}, name)
+        self.assertEqual((used["os_open"], used["lstat"]), ({"flag"}, {"flag", "'--out'"}))  # read_input, _out_stat
+
+
+class StrictCollectionRows(TempCase):
+    """Round 5 (review 4 Medium): every row of a collection's addons has "name" and "url", each a
+    non-empty string that is not only whitespace. Anything else refuses (exit 2, nothing written),
+    naming addons[i].key and the found type or length, never the value."""
+
+    def collection(self, change):
+        with open(COLLECTION, encoding="utf-8") as fh:
+            coll = json.load(fh)
+        change(coll["addons"])
+        return write_json(self.path("coll.json"), coll)
+
+    def test_bad_rows_refuse(self):
+        good = {"name": "Zq Addon", "url": "https://github.com/x/zq", "channel": "stable"}
+        cases = {
+            "missing name": ({"url": good["url"]}, ["name: expected a non-empty string, found nothing (the field "
+                                                    "is missing)"]),
+            "missing url": ({"name": "Zq"}, ["url: expected a non-empty string, found nothing (the field is missing)"]),
+            "missing both": ({"channel": MARK}, ["name: expected a non-empty string, found nothing",
+                                                 "url: expected a non-empty string, found nothing"]),
+            "null name": ({**good, "name": None}, ["name: expected a non-empty string, found null"]),
+            "null url": ({**good, "url": None}, ["url: expected a non-empty string, found null"]),
+            "number name": ({**good, "name": 5}, ["name: expected a non-empty string, found a number"]),
+            "boolean url": ({**good, "url": True}, ["url: expected a non-empty string, found a boolean"]),
+            "array url": ({**good, "url": [MARK]}, ["url: expected a non-empty string, found an array (1 items)"]),
+            "object name": ({**good, "name": {MARK: MARK}}, ["name: expected a non-empty string, found an object"]),
+            "empty name": ({**good, "name": ""}, ["name: expected a non-empty string, found a string (length 0)"]),
+            "empty url": ({**good, "url": ""}, ["url: expected a non-empty string, found a string (length 0)"]),
+            "blank name": ({**good, "name": " \t "}, ["name: expected a non-empty string, found a string (length 3)"]),
+            "blank url": ({**good, "url": "  "}, ["url: expected a non-empty string, found a string (length 2)"]),
+        }
+        scan = self.scan()
+        for what, (row, says) in cases.items():
+            for flags in ((), ("--toc-scan", scan)):  # also when a scan would decide every status
+                with self.subTest(case=what, scan=bool(flags)):
+                    path = self.collection(lambda rows: rows.append(row))
+                    target = write_bytes(self.path("out.json"), b"old\n")
+                    err = self.refused("--catalog", CATALOG, *flags, "--collection", path, "--out", target,
+                                       says=[f"--collection: addons[21].{s}" for s in says])
+                    self.assertNotIn(MARK, err.lower())
+                    self.assertNotIn("Zq", err)
+                    self.assertEqual(read(target), b"old\n")
+                    self.assertEqual(sorted(os.listdir(self.tmp)), ["coll.json", "out.json", "scan.json"])
+
+    def test_review_4_row_with_only_a_matching_url(self):
+        """Before round 5 this row made presence.questie pass; now it is malformed input."""
+        def only_url(rows):
+            i = next(i for i, row in enumerate(rows) if row["name"] == "Questie")
+            rows[i] = {"url": rows[i]["url"]}
+            self.index = i
+        path = self.collection(only_url)
+        self.refused("--catalog", CATALOG, "--collection", path,
+                     says=(f"--collection: addons[{self.index}].name: expected a non-empty string, found nothing",))
+
+    def test_real_collections_have_strict_rows(self):
+        for path in (COLLECTION, os.path.join(ROOT, "pc", "addonwell-collection-2026-11-23-0919.json")):
+            with self.subTest(path=os.path.relpath(path, ROOT)):
+                rows = ac.load_collection(path).doc["addons"]
+                self.assertEqual(len(rows), 21)
+                self.assertTrue(all(isinstance(r[k], str) and r[k].strip() for r in rows for k in ("name", "url")))
+        path = self.collection(lambda rows: rows.append({"name": " Padded ", "url": "https://github.com/x/padded "}))
+        self.ok("--catalog", CATALOG, "--collection", path)  # surrounding spaces are not blank
 
 
 # ------------------------------------------------------------------ private data
@@ -1416,7 +1702,7 @@ class SecretCatalogValues(TempCase):
     def refused_catalog(self, feats, field, private=True):
         target = write_bytes(self.path("out.json"), b"old\n")
         says = ("--catalog", field) + (("private data", "nothing written") if private else ())
-        with mock.patch.object(ac, "make_temp_file") as temp:
+        with mock.patch.object(gfs, "mkstemp") as temp:
             err = self.refused("--catalog", write_json(self.path("cat.json"), {"features": feats}), "--out", target,
                                says=says)
         temp.assert_not_called()
@@ -1615,9 +1901,9 @@ class NoValuesInMessages(TempCase):
         target = self.path(MARK + "-out.json")
         with mock.patch.object(ac.os, "replace", side_effect=OSError(errno.EIO, f"I/O error on {target}", target)):
             self.bad("--catalog", CATALOG, "--out", target, says=("--out", "write failed"))
-        with mock.patch.object(ac, "make_temp_file", side_effect=PermissionError(errno.EACCES, target, target)):
+        with mock.patch.object(gfs, "mkstemp", side_effect=PermissionError(errno.EACCES, target, target)):
             self.bad("--catalog", CATALOG, "--out", target, says=("--out", "temporary file"))
-        with mock.patch.object(ac, "make_temp_file", side_effect=ValueError(target)):
+        with mock.patch.object(gfs, "mkstemp", side_effect=ValueError(target)):
             self.bad("--catalog", CATALOG, "--out", target, says=("--out", "temporary file"))
         with mock.patch.object(ac.os, "fsync", side_effect=OSError(f"no errno, {target}")):
             self.bad("--catalog", CATALOG, "--out", target, says=("--out", "write failed"))
