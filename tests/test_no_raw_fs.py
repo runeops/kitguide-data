@@ -167,11 +167,11 @@ KNOWN_LIMITS = (
      'import os, sys\nsys.modules["os"].open(p, 0)\nlocals()["os"].open(p, 0)\neval("open")(p)\nexec("os.listdir(p)")'),
     # A flagged function or module kept in an object or a container is recorded where it is put
     # there (`d = {"o": os.open}` records os.open once); calls through the object are not counted.
-    ("a flagged function or module held outside a plain name: recorded where stored, calls through it not counted",
+    ("a flagged function or module held outside a plain name: recorded where stored, calls through it not counted, including a function parameter (`def f(o, p): o(p)` then `f(open, p)`)",
      "def f(self, d, p):\n    return self.fs.open(p, 0), self.opener(p), d['open'](p), make()(p)"),
     ("a module or function reached at run time through another object's attributes",
      'import os\nos.path.os.open(p, 0)\nlen.__self__.open(p)\n__loader__.get_data(p)'),
-    ("a use in a module or class body that runs before that body binds the name or after it runs `del` on it",
+    ("a use in a module or class body that runs before that body binds the name or after it runs `del` on it; a module-level `global open; open(p)` is recorded as unscannable (fails closed)",
      "class A:\n    open(p)\n    from waypoint.guarded_fs import open\nopen(p)\nfrom waypoint.guarded_fs import open"
      "\ndel open\nopen(p)"),
     # A (before, after) pair: the baseline counts per file, function and symbol, so a raw read
