@@ -11,9 +11,9 @@ no exec, compile or importlib here (tests/test_guarded_fs.py NoCodeLoading).
 `what` (a required keyword) names the refused input for the message, which never carries the
 path; `error` is CredentialPathDenied or a reader's subclass. Each path argument is converted once
 with os.fspath (str or bytes, else os.fspath's TypeError) and that one value is checked and passed
-to the real call. TABLE's exports come from one factory; scandir, glob, bundled_data, replace and
-mkstemp are written by hand. exits_2_on_denial(prefix) maps a refusal in a CLI main to exit 2.
-Per-export table, threat model and limits: docs/credential-deny.md, "Guarded file system".
+to the real call (a bytes path is never joined with str). Factory-built: TABLE's exports; by hand:
+scandir, glob, bundled_data, replace, mkstemp. exits_2_on_denial(prefix) maps a refusal in a CLI
+main to exit 2. Per-export table, threat model and limits: docs/credential-deny.md, "Guarded file system".
 """
 from __future__ import annotations
 
@@ -29,8 +29,7 @@ import sys
 import urllib.parse
 from typing import NamedTuple
 
-from . import path_deny
-from .path_deny import CODE, CredentialPathDenied, check_path
+from .path_deny import CODE, CredentialPathDenied, _verdict, check_path  # _verdict: (rule, resolved), as check_path
 
 __all__ = ["CredentialPathDenied", "DeniedEntry", "GuardedEntry", "Scan", "TABLE", "bundled_data",
            "exists", "exits_2_on_denial", "getmtime", "getsize", "glob", "isdir", "isfile", "islink", "lexists",
@@ -68,14 +67,6 @@ class DeniedEntry(NamedTuple):
     rule: str
     resolved: bool
     reason: str = CODE
-
-
-def _verdict(path) -> tuple[str | None, bool]:
-    rule = path_deny.path_rule(path)
-    if rule:
-        return rule, False
-    rule = path_deny.rule_for(path)
-    return rule, rule is not None
 
 
 def _guarded(name, targets=None):
@@ -210,7 +201,7 @@ class Scan:
             if self._denied is not None:
                 rule, resolved_match = _verdict(entry.path)
                 if rule:
-                    self._denied.append(DeniedEntry(entry.name, rule, resolved_match))
+                    self._denied.append(DeniedEntry(os.fsdecode(entry.name), rule, resolved_match))
                     continue
             return GuardedEntry(entry, self._what, self._error)
 
@@ -268,7 +259,7 @@ def bundled_data(package: str, module_file, name: str, *, what: str,
     package must already be imported (get_data would otherwise find and import it, reading and
     writing caches on the way) and module_file (pass the calling module's __file__) must be in its
     folder, so the checked path is the one read."""
-    module_file = os.fspath(module_file)  # once: this value is matched to the folder
+    module_file = os.fsdecode(os.fspath(module_file))  # once: this value (as str) is matched to the folder
     origin = getattr(sys.modules.get(package), "__file__", None)
     if origin is None:
         raise ImportError(f"bundled_data: package {package!r} is not imported from a folder")
@@ -292,15 +283,21 @@ TEMP_OPEN_FLAGS = (os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW"
                    | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
 
 
-def mkstemp(dir, prefix: str = "", suffix: str = "", *, what: str,  # noqa: A002 (tempfile.mkstemp's name)
-            error: type[CredentialPathDenied] = CredentialPathDenied) -> tuple[int, str]:
+def mkstemp(dir, prefix=None, suffix=None, *, what: str,  # noqa: A002 (tempfile.mkstemp's name)
+            error: type[CredentialPathDenied] = CredentialPathDenied) -> tuple[int, str | bytes]:
     """(fd, absolute path) of a new empty file in `dir`, as tempfile.mkstemp gives (mode 0600 on
-    POSIX, not inherited, binary), after checking the folder and each candidate name; at most
-    TEMP_NAME_ATTEMPTS names, retried as waypoint.raid_readiness.make_temp_file retries them."""
+    POSIX, not inherited, binary; dir, prefix and suffix all str or all bytes, the path in that type),
+    after checking the folder and each candidate name; at most TEMP_NAME_ATTEMPTS names, retried as
+    waypoint.raid_readiness.make_temp_file retries them."""
     dir = os.fspath(dir)  # once: this value is checked and joined
+    kind = bytes if isinstance(dir, bytes) else str
+    prefix, suffix = (kind() if part is None else part for part in (prefix, suffix))
+    if not (isinstance(prefix, kind) and isinstance(suffix, kind)):
+        raise TypeError("guarded mkstemp() takes dir, prefix and suffix all str or all bytes, as tempfile.mkstemp")
     check_path(dir, what=what, error=error)
     for _ in range(TEMP_NAME_ATTEMPTS):
-        path = os.path.abspath(os.path.join(dir, f"{prefix}{os.urandom(6).hex()}{suffix}"))
+        token = os.urandom(6).hex()
+        path = os.path.abspath(os.path.join(dir, prefix + (token.encode() if kind is bytes else token) + suffix))
         check_path(path, what=what, error=error)
         try:
             return os.open(path, TEMP_OPEN_FLAGS, 0o600), path
@@ -311,7 +308,7 @@ def mkstemp(dir, prefix: str = "", suffix: str = "", *, what: str,  # noqa: A002
                 continue
             raise
     raise FileExistsError(errno.EEXIST, f"no usable temporary file name after {TEMP_NAME_ATTEMPTS} attempts: "
-                                        f"{dir} may not be writable")
+                                        f"{os.fsdecode(dir)} may not be writable")
 
 
 def refusal(exc: CredentialPathDenied) -> str:
