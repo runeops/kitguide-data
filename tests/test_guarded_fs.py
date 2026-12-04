@@ -22,7 +22,9 @@ SQLite (R2a): SqliteObserved runs the real sqlite3 in a temp folder and pins wha
 interpreter's SQLite treats as a URI and which side files (-journal, -wal, -shm) it creates or
 opens; SqliteGuard shows the guard checks each of them before connect. OpenerPositional checks
 opener= against builtins.open's real signature. NoCodeLoading pins (AST) that the module has no
-exec, eval, compile, __import__ or importlib. Denied fixtures are temp folders such as
+exec, eval, compile, __import__ or importlib. Fix 1 (review 1): BytesPaths and the bytes cases in
+Mkstemp, BundledData, Scans and SqliteGuard: a bytes path is checked and used as bytes, never
+mixed with str (mkstemp: dir, prefix and suffix all str or all bytes). Denied fixtures are temp folders such as
 vault-N/auth.json holding dummy text; nothing here opens a real credential path.
 Fixtures are written in binary mode, so their bytes and sizes are the same on Windows.
 Stdlib only; Linux and Windows.
@@ -579,6 +581,65 @@ class GlobBytes(TempCase):
         self.assertEqual(gfs.glob(os.path.join(folder, "*.lua"), what=WHAT), [os.path.join(folder, "a.lua")])
 
 
+class BytesPaths(TempCase):
+    """R2a fix 1 (review 1): a bytes path is checked and passed on as bytes, with no str mixed into
+    it. The EXPORTS rows run with bytes paths, except glob (str pattern only, GlobBytes) and
+    bundled_data (its row builds str folders; BundledData has the bytes module_file cases).
+    mkstemp's clean bytes call is in Mkstemp (its row matches a str name)."""
+
+    ROWS = tuple(row for row in EXPORTS if row.export not in ("glob", "bundled_data"))
+    run_row = ExportTable.run_row
+    assertRefusedFirst = ExportTable.assertRefusedFirst
+
+    def other(self):
+        return os.fsencode(self.make("file", "elsewhere", "other.lua"))
+
+    def test_denied_bytes_names_are_refused_before_the_real_call(self):
+        other = self.other()
+        for row in self.ROWS:
+            for path, rule in ((self.p(".codex", row.leaf), equals(".codex")),
+                               (self.p("my_TOKENS", row.leaf), contains("token"))):
+                with self.subTest(row=row.label, path=os.path.relpath(path, self.base)):
+                    self.assertRefusedFirst(row, os.fsencode(path), other, rule, False)
+
+    def test_a_bytes_name_linked_into_a_denied_folder_is_refused_before_the_real_call(self):
+        other = self.other()
+        for row in self.ROWS:
+            with self.subTest(row=row.label):
+                require_symlinks(self)
+                self.make(row.kind, "Secrets", row.leaf)
+                link = self.p("plain")
+                if not os.path.lexists(link):
+                    os.symlink(self.p("Secrets"), link, target_is_directory=True)
+                self.assertRefusedFirst(row, os.fsencode(os.path.join(link, row.leaf)), other,
+                                        contains("secret"), True)
+
+    def test_a_clean_bytes_path_passes_through_unchanged(self):
+        other = self.other()
+        for row in self.ROWS:
+            if row.export == "mkstemp":
+                continue
+            with self.subTest(row=row.label):
+                path = os.fsencode(self.make(row.kind, "clean", row.leaf))
+                result, calls = self.run_row(row, path, other)
+                self.assertNotIsInstance(result, BaseException, row.label)
+                self.assertEqual(calls, [row.expect(path, other)], row.label)  # bytes in, bytes out (b"x" != "x")
+
+    def test_real_bytes_calls(self):
+        folder = os.fsencode(self.make("dir", "clean"))
+        path = os.fsencode(self.make("file", "clean", "a.lua"))
+        self.assertEqual(gfs.listdir(folder, what=WHAT), [b"a.lua"])
+        self.assertEqual(gfs.resolved(path, what=WHAT), os.path.realpath(path))
+        gfs.makedirs(os.path.join(folder, b"sub"), exist_ok=True, what=WHAT)
+        gfs.replace(path, os.path.join(folder, b"sub", b"b.lua"), what=WHAT)
+        self.assertEqual(os.listdir(os.path.join(folder, b"sub")), [b"b.lua"])
+        with gfs.open(os.path.join(folder, b"sub", b"b.lua"), "rb", what=WHAT) as fh:
+            self.assertEqual(fh.read(), b"VALUE = 1\n")
+        con = gfs.sqlite_connect(os.path.join(folder, b"w.db"), what="--db")
+        con.close()
+        self.assertTrue(os.path.isfile(os.path.join(folder, b"w.db")))
+
+
 class Mkstemp(TempCase):
     def test_new_private_file_in_the_folder(self):
         folder = self.make("dir", "out")
@@ -617,6 +678,67 @@ class Mkstemp(TempCase):
                     gfs.mkstemp(folder, what="--out", **kw)
         real_open.assert_not_called()
 
+    # R2a fix 1 (review 1 Medium): tempfile.mkstemp's type rule. dir, prefix and suffix are all str
+    # or all bytes; a bytes dir with the default prefix and suffix gives a bytes path.
+
+    def test_a_bytes_dir_gives_a_bytes_path_in_it(self):
+        folder = os.fsencode(self.make("dir", "out"))
+        for kw in ({}, {"prefix": b".2026-12-03.", "suffix": b".tmp"}):
+            with self.subTest(**{k: v.decode() for k, v in kw.items()}):
+                fd, path = gfs.mkstemp(folder, what="--out", **kw)
+                os.close(fd)
+                self.assertIsInstance(path, bytes)
+                self.assertTrue(os.path.isabs(path))
+                self.assertEqual(os.path.dirname(path), os.path.abspath(folder))
+                name = os.path.basename(path)
+                self.assertTrue(name.startswith(kw.get("prefix", b"")) and name.endswith(kw.get("suffix", b"")))
+                self.assertEqual(os.path.getsize(path), 0)
+                if os.name != "nt":
+                    self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
+    def test_the_checked_name_is_the_opened_name(self):
+        for folder, kw in ((self.make("dir", "out"), {"prefix": ".x."}),
+                           (os.fsencode(self.make("dir", "out")), {"suffix": b".tmp"})):
+            with self.subTest(type=type(folder).__name__):
+                check = mock.Mock(wraps=pd.check_path)
+                real_open = Recorder(os.open, lambda real, *a, **k: real(*a, **k))
+                with mock.patch.object(gfs, "check_path", check), mock.patch.object(os, "open", real_open):
+                    fd, path = gfs.mkstemp(folder, what="--out", **kw)
+                os.close(fd)
+                opened = real_open.calls[0][0][0]
+                self.assertIs(check.call_args_list[-1].args[0], opened)
+                self.assertIs(opened, path)
+                self.assertIsInstance(opened, type(folder))
+
+    def test_mixed_str_and_bytes_are_refused_before_any_check_or_io(self):
+        folder = self.make("dir", "out")
+        for dir_, kw in ((os.fsencode(folder), {"prefix": "x."}), (os.fsencode(folder), {"suffix": ".tmp"}),
+                         (folder, {"prefix": b"x."}), (folder, {"suffix": b".tmp"}),
+                         (os.fsencode(folder), {"prefix": b"x.", "suffix": ".tmp"}),
+                         (pathlib.Path(folder), {"prefix": b"x."})):
+            with self.subTest(dir=type(dir_).__name__, kw=kw):
+                with mock.patch.object(gfs, "check_path") as check, mock.patch.object(os, "open") as real_open, \
+                        mock.patch.object(os.path, "realpath") as realpath, self.assertRaises(TypeError) as cm:
+                    gfs.mkstemp(dir_, what="--out", **kw)
+                self.assertIn("all str or all bytes", str(cm.exception))
+                check.assert_not_called()
+                real_open.assert_not_called()
+                realpath.assert_not_called()
+        self.assertEqual(os.listdir(folder), [])
+
+    def test_a_bytes_dir_linked_into_a_denied_folder_is_refused(self):
+        require_symlinks(self)
+        secrets = self.make("dir", "Secrets")
+        link = self.p("plain")
+        os.symlink(secrets, link, target_is_directory=True)
+        with mock.patch.object(os, "open") as real_open:
+            for kw in ({}, {"prefix": b"x.", "suffix": b".tmp"}):
+                with self.subTest(kw=kw), self.assertRaises(pd.CredentialPathDenied) as cm:
+                    gfs.mkstemp(os.fsencode(link), what="--out", **kw)
+                self.assertRefusal(cm.exception, contains("secret"), True, what="--out")
+        real_open.assert_not_called()
+        self.assertEqual(os.listdir(secrets), [])
+
 
 class BundledData(TempCase):
     """bundled_data checks the path pkgutil.get_data reads: <imported package's folder>/<name>.
@@ -653,6 +775,21 @@ class BundledData(TempCase):
                 gfs.bundled_data(FAKE_PACKAGE, os.path.join(clean, "mod.py"), "my_tokens/data.json", what=WHAT)
             self.assertRefusal(cm.exception, contains("token"), False)
         real_get_data.assert_not_called()
+
+    def test_a_bytes_module_file_is_matched_to_the_folder(self):
+        # R2a fix 1 (review 1 Low): the folders are compared as str (os.fsdecode of the bytes).
+        folder = self.make("dir", "pkg")
+        with registered(FAKE_PACKAGE, folder), \
+                mock.patch.object(pkgutil, "get_data", return_value=b"DATA") as real_get_data:
+            self.assertEqual(gfs.bundled_data(FAKE_PACKAGE, os.fsencode(os.path.join(folder, "mod.py")), "data.json",
+                                              what=WHAT), b"DATA")
+            real_get_data.assert_called_once_with(FAKE_PACKAGE, "data.json")
+            real_get_data.reset_mock()
+            with self.assertRaises(ValueError):  # a bytes module_file elsewhere: still refused
+                gfs.bundled_data(FAKE_PACKAGE, os.fsencode(self.p("other", "mod.py")), "data.json", what=WHAT)
+            real_get_data.assert_not_called()
+        self.assertEqual(gfs.bundled_data("waypoint", os.fsencode(pd.__file__), "path_deny.py", what="bundled copy")[:3],
+                         b'"""')
 
 
 class FakeEntry:
@@ -759,6 +896,27 @@ class Scans(TempCase):
                 for entry in entries:
                     entry.is_dir()
                 self.assertEqual(sorted(n for n, _ in calls), sorted(self.clean))
+
+    def test_a_bytes_folder(self):
+        # R2a fix 1: os.scandir's children are bytes (GuardedEntry keeps them, as os.DirEntry has them);
+        # a DeniedEntry's name is os.fsdecode of the listed name, a str like glob's.
+        self.add_links()
+        folder = os.fsencode(self.folder)
+        denied = []
+        with gfs.scandir(folder, what="--input", denied_entries=denied) as scan:
+            entries = {e.name: e for e in scan}
+        self.assertEqual(sorted(entries), sorted(os.fsencode(n) for n in self.clean))
+        self.assertEqual(sorted(denied), sorted(gfs.DeniedEntry(name, rule, resolved)
+                                                for name, (rule, resolved) in self.denied.items()))
+        self.assertTrue(all(isinstance(d.name, str) for d in denied))
+        self.assertEqual(entries[b"ok.lua"].path, os.path.join(folder, b"ok.lua"))
+        self.assertEqual(entries[b"ok.lua"].stat().st_size, len(b"VALUE = 1\n"))
+        with gfs.scandir(folder, what="--input") as scan:
+            entries = {e.name: e for e in scan}
+        for name, (rule, resolved) in self.denied.items():
+            with self.subTest(name=name), self.assertRaises(pd.CredentialPathDenied) as cm:
+                entries[os.fsencode(name)].stat()
+            self.assertRefusal(cm.exception, rule, resolved)
 
     def test_scandir_real_entries(self):
         with gfs.scandir(self.folder, what="--input", denied_entries=[]) as scan:
@@ -1296,6 +1454,27 @@ class SqliteGuard(SqliteCase):
                     check.reset_mock()
                     gfs.sqlite_connect(database, what="--db", **kwargs)
                     self.assertEqual([c.args[0] for c in check.call_args_list], expected)
+
+    def test_a_bytes_name(self):
+        # R2a fix 1: the bytes name itself is checked and passed to connect; its side files and
+        # resolved name are built from os.fsdecode of it (no str + bytes).
+        db = self.make("file", "clean", "w.db")
+        bdb = os.fsencode(db)
+        with mock.patch.object(gfs, "check_path") as check, mock.patch.object(sqlite3, "connect") as real_connect:
+            gfs.sqlite_connect(bdb, what="--db")
+        self.assertEqual([c.args[0] for c in check.call_args_list],
+                         [bdb] + [db + side for side in SIDES] + [os.path.realpath(db) + side for side in SIDES])
+        self.assertIs(check.call_args_list[0].args[0], real_connect.call_args.args[0])
+        for i, side in enumerate(SIDES):
+            with self.subTest(side=side):
+                require_symlinks(self)
+                target = self.make("file", f"vault-b{i}", "auth.json")
+                linked = self.p(f"db-b{i}", "w.db")
+                os.makedirs(os.path.dirname(linked))
+                os.symlink(target, linked + side)
+                self.assertRefusedBeforeConnect(os.fsencode(linked), equals("auth.json"), True)
+                self.assertRefusedBeforeConnect(os.fsencode(pathlib.Path(linked).as_uri()), equals("auth.json"), True,
+                                                uri=True)
 
     def test_uri_parameters_other_than_the_known_ones_are_refused(self):
         db = self.make("file", "clean", "w.db")
