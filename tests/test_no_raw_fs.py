@@ -171,8 +171,9 @@ KNOWN_LIMITS = (
      "def f(self, d, p):\n    return self.fs.open(p, 0), self.opener(p), d['open'](p), make()(p)"),
     ("a module or function reached at run time through another object's attributes",
      'import os\nos.path.os.open(p, 0)\nlen.__self__.open(p)\n__loader__.get_data(p)'),
-    ("a use in a module or class body that runs before that body binds the name (it sees the builtin or outer name)",
-     "class A:\n    open(p)\n    from waypoint.guarded_fs import open\nopen(p)\nfrom waypoint.guarded_fs import open"),
+    ("a use in a module or class body that runs before that body binds the name or after it runs `del` on it",
+     "class A:\n    open(p)\n    from waypoint.guarded_fs import open\nopen(p)\nfrom waypoint.guarded_fs import open"
+     "\ndel open\nopen(p)"),
     # A (before, after) pair: the baseline counts per file, function and symbol, so a raw read
     # swapped for a guarded one while another raw read of the same symbol is added in the same
     # function keeps the line as it was. The lint does not see the swap; review does.
@@ -189,7 +190,8 @@ KNOWN_LIMITS = (
      "os.system('cat ' + p)"),
     ("a reader the lists do not name: a third-party package, or a stdlib module they miss (searched on 3.12, 3.13)",
      "import numpy, readline\nnumpy.load(p)\nreadline.read_history_file(p)"),
-    ("a flagged type called inside an annotation", "import sqlite3\ndef f(p, c: sqlite3.Connection(p)): pass"),
+    ("a call inside a type expression: a flagged type in an annotation, or any call in a def's or class's type parameters",
+     "import sqlite3\ndef f(p, c: sqlite3.Connection(p)): pass\ndef g[T: open(p)](): pass\nclass C[T: (open(p), int)]: pass"),
 )
 
 # The slice that migrates each file's lines (KGD-rails-credential-deny re-plan, "The stack").
@@ -706,6 +708,7 @@ class Lint(ast.NodeVisitor):
 
 
 MAX_DEPTH = 200  # AST levels the recursive walk takes (up to 3 frames a level, measured; the default limit is 1000)
+REASONS = {}  # an unscannable line -> why its file is unscannable, shown by describe() and baseline_text() (R2c fix 3)
 
 
 def _depth(tree):
@@ -718,18 +721,19 @@ def _depth(tree):
 
 
 def lint_source(source, relpath):
-    """Counter of (function, symbol) for one file's source. A file deeper than MAX_DEPTH, or one the
-    walk still cannot finish, is only the symbol `<module>::unscannable`, which fails the baseline."""
+    """Counter of (function, symbol) for one file: its text, bytes, or Path (read as bytes, which ast.parse decodes as
+    Python does). Any error reading, parsing or walking it, or more than MAX_DEPTH levels, gives `<module>::unscannable`."""
     package = relpath.rsplit("/", 1)[0].replace("/", ".") if relpath.startswith("waypoint/") else ""
-    tree = ast.parse(source, filename=relpath)
     try:
+        tree = ast.parse(source.read_bytes() if isinstance(source, pathlib.Path) else source, filename=relpath)
         if _depth(tree) <= MAX_DEPTH:
             lint = Lint(tree, package)
             for statement in tree.body:
                 lint.visit(statement)
             return lint.found
-    except RecursionError:
-        pass
+        raise RecursionError(f"more than MAX_DEPTH ({MAX_DEPTH}) AST levels")
+    except Exception as error:  # fails closed: the line fails the baseline test, and baseline_text() refuses it
+        REASONS[f"{relpath}::<module>::<module>::unscannable::1"] = f"  ({type(error).__name__}: {error})"
     return collections.Counter({("<module>", "<module>::unscannable"): 1})
 
 
@@ -746,8 +750,7 @@ def lint_lines(root=ROOT):
     """The sorted `file::function::symbol::count` entries for the tree at root."""
     lines = []
     for rel in scanned_files(root):
-        with open(os.path.join(root, *rel.split("/")), encoding="utf-8") as fh:
-            found = lint_source(fh.read(), rel)
+        found = lint_source(pathlib.Path(root, rel), rel)
         lines.extend(f"{rel}::{function}::{symbol}::{count}" for (function, symbol), count in found.items())
     return sorted(lines)
 
@@ -776,7 +779,7 @@ def describe(new, stale):
     if new:
         out.append("new or a higher count (read through waypoint.guarded_fs instead, or decorate the CLI main with "
                    "exits_2_on_denial):")
-        out.extend(f"  + {line}" for line in new)
+        out.extend(f"  + {line}{REASONS.get(line, '')}" for line in new)
     if stale:
         out.append("stale (the call is gone or its count changed; shrink the baseline):")
         out.extend(f"  - {line}" for line in stale)
@@ -785,6 +788,9 @@ def describe(new, stale):
 
 
 def baseline_text(lines):
+    unscannable = [line + REASONS.get(line, "") for line in lines if "::<module>::unscannable::" in line]
+    if unscannable:
+        raise SystemExit(f"the lint cannot scan, so the baseline is not written: {'; '.join(unscannable)}")
     missing = sorted({line.split("::", 1)[0] for line in lines} - set(OWNERS))
     if missing:
         raise SystemExit(f"add an owning slice to OWNERS in tests/test_no_raw_fs.py for: {', '.join(missing)}")
@@ -846,11 +852,10 @@ class Baseline(unittest.TestCase):
                   ("    opener = os.open\n    opener(p, 0)\n    return opener(p, 1)\n", "os.open", 3),
                   ("    import gzip\n    return gzip.open(p).read()\n", "import:gzip", 1))
         for rel in scanned_files():
-            with open(os.path.join(ROOT, *rel.split("/")), encoding="utf-8") as fh:
-                source = fh.read()
+            source = pathlib.Path(ROOT, rel).read_bytes()  # as the lint reads it (R2c fix 3)
             for probe, symbol, count in probes:
                 with self.subTest(module=rel, probe=probe):
-                    found = lint_source(source + f"\n\ndef _r2_probe(p):\n    import os\n{probe}", rel)
+                    found = lint_source(source + f"\n\ndef _r2_probe(p):\n    import os\n{probe}".encode(), rel)
                     self.assertEqual(found[("_r2_probe", symbol)], count)
                     extra = [f"{rel}::{f}::{s}::{c}" for (f, s), c in found.items()]
                     others = [line for line in actual if not line.startswith(rel + "::")]
@@ -918,8 +923,7 @@ class Scope(unittest.TestCase):
 
     def test_path_deny_is_scanned_and_has_no_baseline_lines(self):
         self.assertIn("waypoint/path_deny.py", scanned_files())
-        with open(os.path.join(ROOT, "waypoint", "path_deny.py"), encoding="utf-8") as fh:
-            self.assertEqual(lint_source(fh.read(), "waypoint/path_deny.py"), collections.Counter())
+        self.assertEqual(lint_source(pathlib.Path(ROOT, "waypoint", "path_deny.py"), "waypoint/path_deny.py"), {})
         self.assertEqual([raw for entry, _, raw in read_baseline() if raw.startswith("waypoint/path_deny.py::")], [])
         self.assertEqual([line for line in lint_lines() if line.startswith("waypoint/path_deny.py::")], [])
 
@@ -1630,8 +1634,7 @@ class Calls(unittest.TestCase):
         self.assertEqual(baseline_entries(self.DEEP["unary"](700)),
                          ["waypoint/x.py::<module>::<module>::unscannable::1"])
         rel = "waypoint/addon_checks.py"  # a scanned module with baseline lines, made too deep to walk
-        with open(os.path.join(ROOT, *rel.split("/")), encoding="utf-8") as fh:
-            source = fh.read() + "\n" + self.DEEP["unary"](700)
+        source = pathlib.Path(ROOT, rel).read_bytes() + b"\n" + self.DEEP["unary"](700).encode()
         extra = baseline_entries(source, rel)
         self.assertEqual(extra, [f"{rel}::<module>::<module>::unscannable::1"])
         self.assertTrue(LINE.match(f"{extra[0]}  # {OWNERS[rel]}"))
