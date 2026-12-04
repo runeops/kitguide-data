@@ -172,6 +172,7 @@ def load_roster(path: str | None):
         check_input_path(path, "--tracked-characters")
     chars = load_characters(path)
     src = path or os.path.join(ROOT, "config", "tracked_characters.json")
+    check_input_path(src, "--tracked-characters")  # the default too: given and resolved, before the open
     with open(src, "rb") as fh:
         raw = fh.read()
     slugs = [f"{n}-{s}".lower() for n, s in chars]
@@ -221,6 +222,7 @@ def read_changes_dir(path: str):
     entries, digest = [], hashlib.sha256()
     for n in names:
         full = os.path.join(path, n)
+        check_input_path(full, "--changes-dir file")  # a listed child: given and resolved, before any stat / open
         if os.path.islink(full) or not os.path.isfile(full):
             raise SourceHealthError(f"changes file {n}: not a regular file (symlink or folder)")
         if os.path.getsize(full) > MAX_CHANGES_BYTES:
@@ -386,6 +388,7 @@ def pinned_rows(cfg, repo_root, catalog):
     root = os.path.realpath(repo_root)
     for pin in cfg["pinned_builds"]:
         path = os.path.join(root, pin["file"])
+        check_input_path(path, f"pinned build file {pin['file']}")  # given and resolved, before the isfile
         real = os.path.realpath(path)
         if not real.startswith(root + os.sep) or not os.path.isfile(real):
             raise SourceHealthError(f"pinned build file {pin['file']} not found in the repo")
@@ -463,8 +466,11 @@ def _load_snapshot(path: str, flag: str, want_date: str):
     if not isinstance(doc, dict) or doc.get("format") != "waypoint-daily-snapshot":
         raise SourceHealthError(f"{flag}: {os.path.basename(path)} is not a waypoint-daily-snapshot")
     v = doc.get("schema_version")
-    from .schema_check import CONTRACT_DIR
-    if type(v) is not int or not os.path.isfile(os.path.join(CONTRACT_DIR, f"v{v}", "daily-snapshot.schema.json")):
+    from . import schema_check
+    schema_path = os.path.join(schema_check.CONTRACT_DIR, f"v{v}", "daily-snapshot.schema.json")
+    if type(v) is int:
+        check_input_path(schema_path, "schema")  # given and resolved, before the isfile
+    if type(v) is not int or not os.path.isfile(schema_path):
         raise SourceHealthError(f"{flag}: {os.path.basename(path)} has unsupported schema_version {v!r}")
     if v < 3:
         raise SourceHealthError(f"{flag}: {os.path.basename(path)} is schema_version {v}; need 3 or later")
@@ -480,12 +486,14 @@ def _load_snapshot(path: str, flag: str, want_date: str):
 def history_block(hist_dir, day: _date, today_doc):
     """-> (history, today's doc read from --history or None, inputs). A missing day is unknown:
     it is listed in missing_days and ends a no-data run as "at least N", never as ok."""
+    check_input_path(hist_dir, "--history")  # given and resolved, before any stat
     if os.path.islink(hist_dir) or not os.path.isdir(hist_dir):
         raise SourceHealthError("--history is not a folder")
     inputs, statuses, missing = [], {}, []
 
     def load(d):
         p = os.path.join(hist_dir, f"{d}.json")
+        check_input_path(p, "--history")  # before the lexists (and _read_file checks again before the open)
         if not os.path.lexists(p):
             return None
         doc, raw = _load_snapshot(p, "--history", d)
@@ -771,8 +779,10 @@ def check_out(args) -> None:
 
 
 def write_out(out_dir: str, doc) -> str:
+    check_input_path(out_dir, "--out")  # given and resolved, before the folder or the old report is touched
     os.makedirs(out_dir, exist_ok=True)
     path = out_path(out_dir, doc["date"])
+    check_input_path(path, "--out")  # the previous report is read to compare
     data = _dump(doc).encode("utf-8")
     if os.path.isfile(path) and not os.path.islink(path):
         with open(path, "rb") as fh:
@@ -797,6 +807,7 @@ def print_collector(tracked_characters=None) -> str:
     for name in names:
         if not re.match(r"^[^\\/.\s'-]+-[^\\/.\s'-]+$", name):
             raise SourceHealthError("tracked character name not usable in the collector")
+    check_input_path(PS1, "collector script")  # given and resolved, before the open
     with open(PS1, encoding="utf-8") as fh:
         text = fh.read()
     if text.count(CHARACTERS_PLACEHOLDER) != 1:

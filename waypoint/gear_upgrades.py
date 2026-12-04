@@ -50,6 +50,7 @@ import sys
 
 from . import inventory as inv_mod
 from .itemdb import STAT_NAMES, ItemDB, load_config
+from .path_deny import check_path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIVE_ROOT = "/workspace/waypoint"
@@ -150,6 +151,7 @@ def db_characters(db_path, report_date=None):
     from .daily_snapshot import _companion
     slug_of = _companion().slug_of
     cutoff = f"{report_date} 23:59:59" if report_date else "9999-12-31 23:59:59"
+    check_path(db_path, what="--db")  # given and resolved, before the connect
     con = sqlite3.connect(_db_uri(db_path), uri=True)
     try:
         out = {}
@@ -175,6 +177,7 @@ def api_observed(raw_dir, slug, taken_at, notes):
     if not taken_at:
         return {}
     path = os.path.join(raw_dir, taken_at[:10], slug, "equipment.json")
+    check_path(path, what="--raw equipment file")  # given and resolved, before the isfile / open; never a note
     if not os.path.isfile(path):
         return {}
     try:
@@ -267,6 +270,7 @@ def owned_items(inv_row):
 
 
 def load_rewards(path=REWARDS):
+    check_path(path, what="reward candidates")  # given and resolved, before the isfile / open
     if not os.path.isfile(path):
         return []
     with open(path, encoding="utf-8") as fh:
@@ -277,6 +281,8 @@ def load_ah(path):
     """-> (prices {id: row}, as_of) or (None, None) when there is no cache. Validated like the main
     price file (ah_prices.load_prices: us-111 house id and key, schema, as_of)."""
     from . import ah_prices
+    if path:
+        check_path(path, what="--ah")  # given and resolved, before the isfile / open; a refusal, not GearError
     if not path or not os.path.isfile(path):
         return None, None
     try:

@@ -50,6 +50,7 @@ if ROOT not in sys.path:
 
 from waypoint import ah_prices  # noqa: E402
 from waypoint.leather_prices import money  # noqa: E402
+from waypoint.path_deny import CredentialPathDenied, check_path  # noqa: E402
 
 HOSTS = frozenset({"bootybaybroker.com", "www.bootybaybroker.com"})
 ITEM_PATH = re.compile(r"^/forever/item/(\d+)(/[a-z0-9-]+)?/?$")
@@ -89,6 +90,10 @@ class CrosscheckError(ValueError):
 
 class HouseMismatch(CrosscheckError):
     """The page is readable but is not US PvE Alliance (realm 438096, house 2)."""
+
+
+class CacheDenied(CrosscheckError, CredentialPathDenied):
+    """path_deny refused a cached item page path (code CREDENTIAL_PATH_DENIED); exit like any CrosscheckError."""
 
 
 class ParseError(CrosscheckError):
@@ -367,6 +372,8 @@ def fetch_item_html(item_id: int, opener, sleep, cache_dir: str | None,
                     use_cache: bool) -> str:
     """GET the public item page, or read it from cache. Never calls /api/."""
     path = cache_path(cache_dir, item_id) if cache_dir else None
+    if path:
+        check_path(path, what="--cache-dir file", error=CacheDenied)  # given and resolved, before any stat / open
     if use_cache:
         if not path or not os.path.isfile(path):
             raise CrosscheckError(f"item {item_id}: no cached HTML at {path}")

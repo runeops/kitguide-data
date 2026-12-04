@@ -215,7 +215,7 @@ class TrackedItemsDefaults(Case):
         from waypoint import tracked_items as ti
         for denied in RULES:
             with self.subTest(denied=denied):
-                link, root = self.link_file(f"{denied}-cfg/tracked_items.json", denied,
+                link, root = self.link_file(f"cfg-{list(RULES).index(denied)}/tracked_items.json", denied,
                                             real_text("config", "tracked_items.json"))
                 with mock.patch.object(ti, "DEFAULT_PATH", link):
                     self.assertRefused(ti.load, root, denied, also=ti.TrackedConfigError,
@@ -225,7 +225,7 @@ class TrackedItemsDefaults(Case):
         from waypoint import roster, tracked_items as ti
         for denied in RULES:
             with self.subTest(denied=denied):
-                link, root = self.link_file(f"{denied}-cfg/tracked_characters.json", denied,
+                link, root = self.link_file(f"cfg-{list(RULES).index(denied)}/tracked_characters.json", denied,
                                             real_text("config", "tracked_characters.json"))
                 with mock.patch.object(ti, "CHARACTERS_DEFAULT_PATH", link):
                     self.assertRefused(ti.load_characters, root, denied, also=ti.TrackedConfigError,
@@ -267,7 +267,7 @@ class AddonIntegrationsConfig(Case):
         os.makedirs(self.p("acct", "SavedVariables"))
         for denied in RULES:
             with self.subTest(denied=denied):
-                link, root = self.link_file(f"{denied}-cfg/addon_integrations.json", denied,
+                link, root = self.link_file(f"cfg-{list(RULES).index(denied)}/addon_integrations.json", denied,
                                             real_text("config", "addon_integrations.json"))
                 with mock.patch.object(ai, "ADDON_CONFIG", link):
                     self.assertRefused(lambda: ai.build(DATE, self.p("acct"), roster=self.ROSTER), root, denied)
@@ -653,6 +653,8 @@ class BoxReaders(Case):
             self.assertRefused(lambda: ec._attunement(None), root, ".codex")
 
     def test_blizzard_pull_companion_script(self):
+        if importlib.util.find_spec("requests") is None:  # blizzard_pull imports it (CI installs it)
+            self.skipTest("requests is not installed")
         bp = load_script("blizzard_pull")
         here, root = self.link_dir("repo/scripts", "tokens", {"export_companion.py": "x = 1\n"})
         with mock.patch.object(bp, "__file__", os.path.join(here, "blizzard_pull.py")):

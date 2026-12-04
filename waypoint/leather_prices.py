@@ -28,6 +28,7 @@ from datetime import date as _date
 
 from . import ah_prices, ah_writs, sv_characters, tracked_items
 from .daily_compat import READ_SCHEMAS, read_schema
+from .path_deny import check_path
 from .schema_check import DAILY_FORMAT, SchemaError, validate_or_raise
 
 LEATHER_ID, HIDE_ID = 8170, 15407
@@ -146,6 +147,7 @@ def main(argv=None) -> int:
     ap.add_argument("--json", action="store_true", help="print the full result as JSON")
     args = ap.parse_args(argv)
     try:
+        check_path(args.snapshot, what="--snapshot")  # given and resolved, before the open
         with open(args.snapshot, encoding="utf-8") as fh:
             snap = json.load(fh)
     except (OSError, ValueError) as exc:

@@ -27,6 +27,7 @@ import re
 from datetime import date as _date
 
 from .daily_compat import read_schema
+from .path_deny import CredentialPathDenied, check_path
 from .schema_check import DAILY_FORMAT, DAILY_SCHEMA, DAILY_VERSION, SchemaError, errors_for, load_schema
 
 FORMAT, VERSION, SCHEMA = DAILY_FORMAT, DAILY_VERSION, DAILY_SCHEMA
@@ -38,7 +39,12 @@ class DiffError(ValueError):
     """The previous snapshot cannot be used (unreadable, other version, invalid)."""
 
 
+class DiffDenied(DiffError, CredentialPathDenied):
+    """path_deny refused the history folder or a snapshot in it (code CREDENTIAL_PATH_DENIED); a DiffError."""
+
+
 def _load(path):
+    check_path(path, what="previous snapshot", error=DiffDenied)  # given and resolved, before the open
     try:
         with open(path, "rb") as fh:
             raw = fh.read()
@@ -65,6 +71,7 @@ def _load(path):
 
 def find_previous(history_dir, report_date):
     """-> (doc, raw, date, skipped_dates) or (None, None, None, skipped_dates)."""
+    check_path(history_dir, what="--history", error=DiffDenied)  # given and resolved, before the listing
     try:
         names = os.listdir(history_dir)
     except FileNotFoundError:

@@ -69,6 +69,7 @@ DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 # --- helpers ---
 
 def load_json(path):
+    check_path(path, what="input file")  # given and resolved, before the open (every input goes through here)
     with open(path, encoding="utf-8") as f:
         return json.load(f)
 
@@ -82,6 +83,7 @@ def dump_json(path, data):
 
 
 def sha256_file(path):
+    check_path(path, what="input file")  # given and resolved, before the open
     h = hashlib.sha256()
     with open(path, "rb") as f:
         h.update(f.read())
@@ -513,6 +515,8 @@ def catalog_suggestion_to_item(raw):
 
 
 def load_trends(path):
+    if path:
+        check_path(path, what="--trends")  # given and resolved, before the isfile / open
     if not path or not os.path.isfile(path):
         return []
     data = load_json(path)

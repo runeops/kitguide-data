@@ -45,6 +45,7 @@ from datetime import date as _date
 
 from . import roster, tracked_items
 from .daily_compat import READ_SCHEMAS, read_schema
+from .path_deny import CredentialPathDenied, check_path
 from .schema_check import DAILY_FORMAT, SchemaError, validate_or_raise
 
 LIVE_ROOT = "/workspace/waypoint"
@@ -61,12 +62,17 @@ class SnapshotImportError(ValueError):
     """Snapshot file or database unusable; nothing written."""
 
 
+class SnapshotImportDenied(SnapshotImportError, CredentialPathDenied):
+    """path_deny refused the snapshot or database path (code CREDENTIAL_PATH_DENIED); exit 2 like the rest."""
+
+
 def _j(v):
     return None if v is None else json.dumps(v, sort_keys=True, ensure_ascii=False)
 
 
 def load_snapshot(snap_dir: str, day: str) -> tuple[dict, str]:
     name = f"{day}.json"
+    check_path(os.path.join(snap_dir, name), what="snapshot", error=SnapshotImportDenied)  # before the open
     try:
         with open(os.path.join(snap_dir, name), "rb") as fh:
             raw = fh.read()
@@ -92,6 +98,7 @@ def load_snapshot(snap_dir: str, day: str) -> tuple[dict, str]:
 
 def open_db(path: str):
     name = os.path.basename(path)
+    check_path(path, what="--db", error=SnapshotImportDenied)  # given and resolved, before the isfile / connect
     if not os.path.isfile(path):
         raise SnapshotImportError(f"database {name} not found (set --db or WAYPOINT_DB); not creating one")
     try:

@@ -13,6 +13,8 @@ import json
 import os
 import re
 
+from .path_deny import CredentialPathDenied, bundled_data, check_path
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONTRACT_DIR = os.path.join(ROOT, "contract")
 # The daily snapshot format: (format, schema_version, schema). Bump the version on any change after merge.
@@ -38,14 +40,19 @@ class SchemaError(ValueError):
     """The document does not match its schema."""
 
 
+class SchemaPathDenied(SchemaError, CredentialPathDenied):
+    """path_deny refused a schema path (code CREDENTIAL_PATH_DENIED): a SchemaError too (exit 2 everywhere)."""
+
+
 def load_schema(name: str) -> dict:
     path = os.path.join(CONTRACT_DIR, name)
+    check_path(path, what="schema", error=SchemaPathDenied)  # given and resolved, before the isfile / open
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as fh:
             return json.load(fh)
-    # PC bundle (a zip): the schema ships inside the package.
-    import pkgutil
-    data = pkgutil.get_data(__package__ or "waypoint", os.path.basename(name))
+    # PC bundle (a zip): the schema ships inside the package (that path is checked too).
+    data = bundled_data(__package__ or "waypoint", __file__, os.path.basename(name), what="schema",
+                        error=SchemaPathDenied)
     if data is None:
         raise SchemaError(f"schema {name} not found")
     return json.loads(data.decode("utf-8"))

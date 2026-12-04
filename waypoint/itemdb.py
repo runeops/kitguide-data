@@ -47,6 +47,8 @@ import sys
 import time
 import urllib.request
 
+from .path_deny import check_path
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG = os.path.join(ROOT, "config", "gear.json")
 CONNECTOR_FILE = os.path.join(ROOT, "data", "gear", "items-forever.json")
@@ -74,6 +76,7 @@ class ItemDataError(ValueError):
 
 
 def load_config(path=CONFIG):
+    check_path(path, what="gear config")  # given and resolved, before the open
     with open(path, encoding="utf-8") as fh:
         return json.load(fh)
 
@@ -84,9 +87,11 @@ def download(build, cache_dir=CACHE_DIR, opener=urllib.request.urlopen, approved
     if approved is None:
         approved = (load_config().get("client_tables_download") or {}).get("approved") is True  # literal true only
     out = os.path.join(cache_dir, f"wago-{build}")
+    check_path(out, what="client table cache")  # given and resolved, before the folder is made or stat'ed
     os.makedirs(out, exist_ok=True)
     for table in TABLES:
         path = os.path.join(out, f"{table}.csv")
+        check_path(path, what="client table")  # before the isfile / getsize
         if os.path.isfile(path) and os.path.getsize(path) > 0:
             continue
         if approved is not True:  # a literal true only, from config or the caller
@@ -104,6 +109,8 @@ def download(build, cache_dir=CACHE_DIR, opener=urllib.request.urlopen, approved
 
 def compute_index(table_dir):
     """Client tables -> {id: record} for equippable items with quality >= 1."""
+    for table in ("RandPropPoints", "Item", "ItemSparse"):  # given and resolved, before any open
+        check_path(os.path.join(table_dir, f"{table}.csv"), what="client table")
     with open(os.path.join(table_dir, "RandPropPoints.csv"), encoding="utf-8") as fh:
         rpp = {int(r["ID"]): r for r in csv.DictReader(fh)}
     with open(os.path.join(table_dir, "Item.csv"), encoding="utf-8") as fh:
@@ -141,13 +148,15 @@ def compute_sets(table_dir):
     """ItemSet + ItemSetSpell -> {set id: {"name", "items", "thresholds"}} (bonus piece counts)."""
     sets = {}
     path = os.path.join(table_dir, "ItemSet.csv")
+    spell_path = os.path.join(table_dir, "ItemSetSpell.csv")
+    for table in (path, spell_path):  # given and resolved, before any isfile / open
+        check_path(table, what="client table")
     if not os.path.isfile(path):
         return sets
     with open(path, encoding="utf-8") as fh:
         for r in csv.DictReader(fh):
             items = sorted(int(v) for k, v in r.items() if k.startswith("ItemID_") and v not in ("", "0"))
             sets[int(r["ID"])] = {"name": r["Name_lang"], "items": items, "thresholds": []}
-    spell_path = os.path.join(table_dir, "ItemSetSpell.csv")
     if os.path.isfile(spell_path):
         with open(spell_path, encoding="utf-8") as fh:
             for r in csv.DictReader(fh):
@@ -207,6 +216,10 @@ class ItemDB:
         computed, sets = {}, {}
         idx = os.path.join(cache_dir, f"itemdb-{build}.json")
         connector, notes = {}, []
+        # Both optional sources (given and resolved) before any isfile / open: a denial is a refusal
+        # (CredentialPathDenied), never one of the "unreadable: not used" notes below.
+        check_path(idx, what="client index")
+        check_path(connector_path, what="connector export")
         # Each source is optional and loaded on its own: one broken file never hides the other.
         if os.path.isfile(idx):
             try:
@@ -256,6 +269,8 @@ def merge_connector(path, connector_path=CONNECTOR_FILE, client_build=None):
     """Add a get_records answer (JSON, possibly wrapped in other text) to the committed export.
     The answer's build must be the pinned client build; records from an older build in the file
     are dropped (never mixed). Written atomically."""
+    check_path(path, what="--merge-connector")  # given and resolved, before the open
+    check_path(connector_path, what="connector export")  # read back below before it is rewritten
     with open(path, encoding="utf-8") as fh:
         raw = fh.read()
     ans = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])

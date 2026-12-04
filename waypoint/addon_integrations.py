@@ -42,7 +42,7 @@ from datetime import date, timedelta
 
 from . import sv_characters as svc
 from .lua_sv import SavedVariablesError, parse_bytes, read_capped
-from .path_deny import CredentialPathDenied, check_path, is_denied
+from .path_deny import CredentialPathDenied, bundled_data, check_path, is_denied
 from .schema_check import SchemaError, validate_or_raise
 from .tracked_items import TrackedConfigError, load_characters
 
@@ -104,7 +104,12 @@ def load_addon_config(path=None, planned=None, retired=None):
         return
     doc = None
     for candidate in (path, ADDON_CONFIG):
-        if candidate and os.path.isfile(candidate):
+        if not candidate:
+            continue
+        # Every candidate (given and resolved) before its isfile / open: a denial raises
+        # CredentialPathDenied (exit 2 through _errors()), never a silent fall-through to the next one.
+        check_path(candidate, what="addon integrations config")
+        if os.path.isfile(candidate):
             try:
                 with open(candidate, encoding="utf-8") as fh:
                     doc = json.load(fh)
@@ -113,10 +118,12 @@ def load_addon_config(path=None, planned=None, retired=None):
                 doc = None
     if doc is None:
         try:
-            import pkgutil
-            raw = pkgutil.get_data(__package__ or "waypoint", ADDON_CONFIG_BUNDLED)
+            raw = bundled_data(__package__ or "waypoint", __file__, ADDON_CONFIG_BUNDLED,
+                               what="addon integrations config")
             if raw:
                 doc = json.loads(raw.decode("utf-8"))
+        except CredentialPathDenied:
+            raise
         except (ValueError, TypeError, OSError):
             doc = None
     if not isinstance(doc, dict):
@@ -843,8 +850,10 @@ def dumps(doc) -> str:
 
 
 def write(doc, out_dir):
+    check_path(out_dir, what="--out")  # given and resolved, before the folder or the old report is touched
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, f"{doc['date']}.json")
+    check_path(path, what="--out report")  # the previous report is read to compare
     text = dumps(doc)
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as fh:

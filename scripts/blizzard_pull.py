@@ -47,6 +47,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from onyxia_attunement import attunement_from_docs, label as attune_label, slim_completed_quests
 from waypoint import roster as roster_seed, tracked_items
 from waypoint.daily_snapshot import InputRefused, check_input_path
+from waypoint.path_deny import check_path
 
 CT = ZoneInfo('America/Chicago')
 
@@ -684,6 +685,7 @@ def cleanup(con, days=RETENTION_DAYS, now=None, keep_raw=None):
 
 def _export_companion(con):
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'export_companion.py')
+    check_path(path, what='the companion script')  # given and resolved, before the isfile / import
     if not os.path.isfile(path):
         return
     import importlib.util

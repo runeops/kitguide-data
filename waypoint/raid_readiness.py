@@ -53,6 +53,7 @@ from datetime import date as _date
 from urllib.parse import urlsplit
 
 from .daily_snapshot import InputRefused, check_input_path
+from .path_deny import CredentialPathDenied, check_path
 from .schema_check import DAILY_FORMAT, SchemaError, validate_or_raise
 from .tracked_items import TrackedConfigError, load_characters
 
@@ -92,6 +93,9 @@ def _attunement_reason():
     """The reason text from scripts/onyxia_attunement.py (one source of truth), else a copy."""
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts",
                         "onyxia_attunement.py")
+    # given and resolved, before the isfile / import. Runs at import time: a refusal stops the import
+    # (fails closed, CredentialPathDenied) rather than falling back silently.
+    check_path(path, what="the attunement script")
     if os.path.isfile(path):
         import importlib.util
         spec = importlib.util.spec_from_file_location("onyxia_attunement", path)
@@ -128,6 +132,10 @@ class RaidReadinessError(ValueError):
     """Input that cannot be read exactly: exit 2, nothing written."""
 
 
+class RaidReadinessDenied(RaidReadinessError, CredentialPathDenied):
+    """path_deny refused a file the report reads (code CREDENTIAL_PATH_DENIED): exit 2, nothing written."""
+
+
 ERRORS = (RaidReadinessError, InputRefused, SchemaError, TrackedConfigError)
 
 
@@ -148,6 +156,7 @@ def slug_of(name, surname):
 
 
 def _read_capped(path, what):
+    check_path(path, what=what, error=RaidReadinessDenied)  # given and resolved, before the open
     try:
         with open(path, "rb") as fh:
             raw = fh.read(MAX_INPUT_BYTES + 1)
@@ -679,8 +688,10 @@ def make_temp_file(directory: str, prefix: str = "", suffix: str = "") -> tuple[
 
 
 def write(doc, out_dir):
+    check_path(out_dir, what="--out", error=RaidReadinessDenied)  # before the folder or old report is touched
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, f"{doc['date']}.json")
+    check_path(path, what="--out", error=RaidReadinessDenied)  # the previous report is read to compare
     data = dumps(doc)
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as fh:

@@ -98,6 +98,7 @@ class _BundledCompanion:
 def _companion():
     """Reuse slug_of/_dump from scripts/export_companion.py (one naming + JSON style)."""
     path = os.path.join(ROOT, "scripts", "export_companion.py")
+    check_path(path, what="the companion script")  # given and resolved, before the isfile / import
     if not os.path.isfile(path):
         return _BundledCompanion
     spec = importlib.util.spec_from_file_location("export_companion", path)
@@ -196,6 +197,7 @@ def section_ah_writs(ctx):
     path = ctx.get("prices_path")
     if not path:
         return "unavailable", ah_writs.unavailable("No --prices file given.")
+    check_input_path(path, "--prices")  # given and resolved, before the isfile / open (build() is a library call too)
     if not os.path.isfile(path):
         raise ah_writs.PricesInvalid(f"--prices file not found: {os.path.basename(path)} "
                                      "(fix the path, or leave --prices / WAYPOINT_AH_PRICES unset for 'unavailable')")
@@ -216,6 +218,7 @@ def section_day_diff(ctx):
 
 def load_pc_json(path, report_date):
     """A snapshot the PC bundle printed (characters only). Validated, same date."""
+    check_input_path(path, "--pc-json")  # given and resolved, before the open
     try:
         with open(path, encoding="utf-8") as fh:
             doc = json.load(fh)
@@ -339,8 +342,10 @@ def dumps(doc) -> str:
 
 def write(doc, out_dir) -> tuple[str, bool]:
     """Atomic write; returns (path, changed). Unchanged content is left alone."""
+    check_input_path(out_dir, "--out")  # given and resolved, before the folder or the old snapshot is touched
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, f"{doc['date']}.json")
+    check_input_path(path, "--out")  # the previous snapshot is read to compare
     text = dumps(doc)
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as fh:

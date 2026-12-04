@@ -50,12 +50,23 @@ def _load_json(value):
 _ONYXIA = []
 
 
+def _path_deny():
+    """waypoint/path_deny.py (the shared credential path rule), imported when first needed: this file is
+    also loaded on its own (daily_snapshot._companion), where only slug_of/_dump are used."""
+    if BASE not in sys.path:
+        sys.path.insert(0, BASE)
+    from waypoint import path_deny
+    return path_deny
+
+
 def _attunement(value):
     """T-008: show stored attunement through onyxia_attunement.display(), so an
     unverified-id count (including the false zero "0 of 16") exports as unknown."""
     if not _ONYXIA:
         import importlib.util
-        spec = importlib.util.spec_from_file_location('onyxia_attunement', os.path.join(HERE, 'onyxia_attunement.py'))
+        path = os.path.join(HERE, 'onyxia_attunement.py')
+        _path_deny().check_path(path, what='the attunement script')  # given and resolved, before the import
+        spec = importlib.util.spec_from_file_location('onyxia_attunement', path)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         _ONYXIA.append(mod)
@@ -436,11 +447,20 @@ def main(argv=None):
     ap.add_argument('--db', default=DEFAULT_DB)
     ap.add_argument('--out', default=DEFAULT_OUT)
     args = ap.parse_args(argv)
+    path_deny = _path_deny()
+    try:
+        path_deny.check_path(args.db, what='--db')  # given and resolved, before the isfile / connect
+    except path_deny.CredentialPathDenied as exc:
+        print(f'export_companion: REFUSED (exit 2): {exc}', file=sys.stderr)
+        sys.exit(2)
     if not os.path.isfile(args.db):
         sys.exit(f'database not found: {args.db}')
     con = _connect(args.db)
     try:
         dest, _ = export_from_db(con, args.out)
+    except path_deny.CredentialPathDenied as exc:  # e.g. the attunement script resolving into a denied path
+        print(f'export_companion: REFUSED (exit 2): {exc}', file=sys.stderr)
+        sys.exit(2)
     finally:
         con.close()
     print(dest)

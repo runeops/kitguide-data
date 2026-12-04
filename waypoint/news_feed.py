@@ -50,6 +50,8 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+from .path_deny import CredentialPathDenied, check_path
+
 FEED_URL = "https://news.blizzard.com/en-us/api/news/blizzard?feedCxpProductIds[]=world-of-warcraft-forever"
 OFFICIAL_HOSTS = {"news.blizzard.com", "worldofwarcraft.blizzard.com"}
 KIND = "official"            # 'community' is reserved for the daily report's trend scan
@@ -72,6 +74,10 @@ UNSAFE_URL = re.compile(r"[\s\\]")
 
 class FeedError(ValueError):
     """Feed unreachable or malformed, news_seen missing, or a refused update."""
+
+
+class FeedPathDenied(FeedError, CredentialPathDenied):
+    """path_deny refused --db or --from-file (code CREDENTIAL_PATH_DENIED); exit 2 like any FeedError."""
 
 
 # ---------- fetch ----------
@@ -209,6 +215,7 @@ def content_hash(p: dict) -> str:
 
 def connect(path: str) -> sqlite3.Connection:
     """Open an existing database read-write; never create one."""
+    check_path(path, what="--db", error=FeedPathDenied)  # given and resolved, before the isfile / connect
     if not os.path.isfile(path):
         raise FeedError(f"database {os.path.basename(path)!r} does not exist (create it from db/schema.sql)")
     con = sqlite3.connect(f"file:{urllib.parse.quote(os.path.abspath(path))}?mode=rw", uri=True)
@@ -339,6 +346,7 @@ def seed(con: sqlite3.Connection, urls, now: str | None = None, ids=()) -> int:
 
 def _load(args) -> tuple[list[dict], bool]:
     if args.from_file:
+        check_path(args.from_file, what="--from-file", error=FeedPathDenied)  # before the open
         with open(args.from_file, "rb") as fh:
             doc = parse_page(read_capped(fh, MAX_BYTES), os.path.basename(args.from_file))
         entries, more = items_from_page(doc), has_next_page(doc)

@@ -15,6 +15,7 @@ import os
 from datetime import date as _date, datetime, timezone
 
 from . import sv_characters
+from .path_deny import CredentialPathDenied, bundled_data, check_path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WRITS_PATH = os.path.join(ROOT, "research", "writs-data-craftmanshelper-1.11.1.json")
@@ -53,6 +54,11 @@ class WritsDataError(ValueError):
     """The writ mapping file is missing or malformed."""
 
 
+class WritsDataDenied(WritsDataError, CredentialPathDenied):
+    """path_deny refused the writ data path (code CREDENTIAL_PATH_DENIED): a WritsDataError too, so every
+    caller's existing mapping (exit 2) applies."""
+
+
 class PricesInvalid(ValueError):
     """A prices document build() must not use (wrong house, bad as_of)."""
 
@@ -73,16 +79,19 @@ def check_house(doc) -> None:
 
 
 def load_writs(path=WRITS_PATH) -> tuple[list, dict]:
+    check_path(path, what="writ data", error=WritsDataDenied)  # given and resolved, before the isfile / open
     try:
         if path == WRITS_PATH and not os.path.isfile(path):  # PC bundle: shipped inside the zip
-            import pkgutil
-            raw = pkgutil.get_data(__package__ or "waypoint", os.path.basename(path))
+            raw = bundled_data(__package__ or "waypoint", __file__, os.path.basename(path), what="writ data",
+                               error=WritsDataDenied)
             if raw is None:
                 raise OSError(f"{os.path.basename(path)} not bundled")
             data = json.loads(raw.decode("utf-8"))
         else:
             with open(path, encoding="utf-8") as fh:
                 data = json.load(fh)
+    except CredentialPathDenied:
+        raise
     except (OSError, ValueError) as exc:
         raise WritsDataError(f"{os.path.basename(path)}: {exc}") from exc
     writs, turnins = data.get("writs"), data.get("turnins")

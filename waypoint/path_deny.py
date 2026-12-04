@@ -93,6 +93,17 @@ def check_path(path, *, what: str = "path", error: type[CredentialPathDenied] = 
         raise error(what, rule, True)
 
 
+def bundled_data(package: str, module_file: str, name: str, *, what: str,
+                 error: type[CredentialPathDenied] = CredentialPathDenied):
+    """pkgutil.get_data(package, name) (a copy shipped inside the package or the PC zip), after
+    check_path on the path that call reads: <folder of module_file>/<name> (pkgutil joins the package
+    folder and name the same way; inside a zip that path runs through the zip file itself). Pass the
+    calling module's __file__ (looked up at call time)."""
+    check_path(os.path.join(os.path.dirname(os.path.abspath(module_file)), name), what=what, error=error)
+    import pkgutil
+    return pkgutil.get_data(package, name)
+
+
 def is_denied(path) -> bool:
     """True where check_path would refuse: for readers that skip (never touch) a denied entry."""
     try:

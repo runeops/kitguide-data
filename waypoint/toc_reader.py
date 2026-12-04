@@ -512,6 +512,12 @@ def _addon_record(path: str, folder: str) -> dict:
         if problem := toc_name_problem(entry.name):
             problems.append(f"{folder}/{entry.name!r}: {problem}")
             continue
+        try:  # the shared rule on the candidate's resolved full path, before its lstat (a clean name
+            # that links into a denied location is refused with CREDENTIAL_PATH_DENIED, not as a link)
+            _deny(os.path.join(path, entry.name), "the TOC candidate")
+        except TocCredentialDenied as exc:
+            problems += [f"{folder}/{entry.name}: {p}" for p in exc.problems]
+            continue
         candidates.append(entry.name)
         try:
             st = _entry_lstat(entry, f"{folder}/{entry.name}")
@@ -569,9 +575,13 @@ def _scan_records(path: str) -> tuple[list, int]:
     for entry in _list_dir(path, "scan directory"):
         if path_deny.component_rule(entry.name):
             # A credential/token/config name: counted like a plain file, never stat'ed, listed or read.
-            # (Its resolved path is judged by _check_dir before an addon folder is listed; a link is
-            # refused as before.)
             skipped += 1
+            continue
+        try:  # a clean name whose resolved full path is denied: refused with CREDENTIAL_PATH_DENIED before
+            # its lstat (never reported as a mere link)
+            _deny(os.path.join(path, entry.name), f"scan entry {entry.name!r}")
+        except TocCredentialDenied as exc:
+            problems += exc.problems
             continue
         try:
             st = _entry_lstat(entry, f"entry {entry.name!r}")

@@ -58,6 +58,7 @@ import sys
 from zoneinfo import ZoneInfo
 
 from waypoint.daily_snapshot import InputRefused, check_input_path
+from waypoint.path_deny import CredentialPathDenied, check_path
 
 CT = ZoneInfo("America/Chicago")
 ITEM = "raid_lockouts"
@@ -81,6 +82,14 @@ class LockoutInputError(Exception):
 
 class DbError(Exception):
     """The database append failed; nothing was appended (exit 3)."""
+
+
+class LockoutInputDenied(LockoutInputError, CredentialPathDenied):
+    """path_deny refused a file under --raw (code CREDENTIAL_PATH_DENIED); exit 2 like any bad --raw input."""
+
+
+class DbDenied(DbError, CredentialPathDenied):
+    """path_deny refused the database path (code CREDENTIAL_PATH_DENIED)."""
 
 
 class _Malformed(Exception):
@@ -250,6 +259,8 @@ def probe_raw(raw_dir, reset_start=None) -> dict:
         raise LockoutInputError(str(exc)) from None
     if not os.path.isdir(raw_dir):
         raise LockoutInputError("--raw folder not found")
+    # given and resolved, before the open (outside the try: a refusal is never "missing or unreadable")
+    check_path(os.path.join(raw_dir, "summary.json"), what="--raw summary.json", error=LockoutInputDenied)
     try:
         summary = _read_json(os.path.join(raw_dir, "summary.json"))
     except (OSError, ValueError, UnicodeDecodeError):
@@ -280,6 +291,7 @@ def probe_raw(raw_dir, reset_start=None) -> dict:
         body = None
         if st == 200:
             path = os.path.join(raw_dir, slug, RAW_DOC)
+            check_path(path, what="--raw character file", error=LockoutInputDenied)  # before the isfile / open
             if not os.path.isfile(path):
                 out.append({"slug": slug, **_result("unavailable", "file_missing", 200)})
                 continue
@@ -295,6 +307,7 @@ def probe_raw(raw_dir, reset_start=None) -> dict:
 
 def _open_db(db_path):
     name = os.path.basename(db_path)
+    check_path(db_path, what="--db", error=DbDenied)  # given and resolved, before the isfile / connect
     if not os.path.isfile(db_path):
         raise DbError(f"database {name} not found; not creating one")
     uri = pathlib.Path(os.path.abspath(db_path)).as_uri() + "?mode=rw"

@@ -19,7 +19,7 @@ import os
 from datetime import date as _date
 
 from . import sv_characters as svc
-from .path_deny import check_path
+from .path_deny import CredentialPathDenied, bundled_data, check_path
 from .schema_check import SchemaError, validate_or_raise
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -40,14 +40,22 @@ class TrackedConfigError(ValueError):
     """A tracked-items or tracked-characters config is missing or malformed."""
 
 
+class TrackedConfigDenied(TrackedConfigError, CredentialPathDenied):
+    """The shared credential path rule (waypoint/path_deny.py) refused a config path: a CredentialPathDenied
+    (code CREDENTIAL_PATH_DENIED) that every caller's existing TrackedConfigError mapping (exit 2) catches."""
+
+
 def _load_json(path, default_path, bundled_name, schema, label):
+    """The caller-named file, else the default (config/...), else the copy bundled in the package / PC zip.
+    Every one of the three is checked with path_deny (given and resolved) before it is stat'ed or opened."""
     name = os.path.basename(path) if path else bundled_name
-    if path:  # a caller-named file (--tracked-characters / --tracked-items, on the PC too): CredentialPathDenied
-        check_path(path, what=f"{label} config")
+    what = f"{label} config"
+    # A caller-named file (--tracked-*, on the PC too) or the default config: before the isfile / open.
+    check_path(path or default_path, what=what, error=TrackedConfigDenied)
     try:
         if path is None and not os.path.isfile(default_path):  # PC bundle
-            import pkgutil
-            raw = pkgutil.get_data(__package__ or "waypoint", bundled_name)
+            raw = bundled_data(__package__ or "waypoint", __file__, bundled_name, what=what,
+                               error=TrackedConfigDenied)
             if raw is None:
                 raise OSError("not bundled")
             doc = json.loads(raw.decode("utf-8"))
@@ -55,6 +63,8 @@ def _load_json(path, default_path, bundled_name, schema, label):
             with open(path or default_path, encoding="utf-8") as fh:
                 doc = json.load(fh)
         validate_or_raise(doc, schema)
+    except CredentialPathDenied:
+        raise
     except OSError as exc:  # strerror only: str(exc) carries the full path (a Windows user name on the PC)
         raise TrackedConfigError(f"{label} config {name}: {exc.strerror or type(exc).__name__}") from None
     except (ValueError, SchemaError) as exc:

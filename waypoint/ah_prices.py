@@ -52,6 +52,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
+from .path_deny import CredentialPathDenied, check_path
 from .schema_check import SchemaError, validate_or_raise
 
 API = "https://forever-ah.com/v1"
@@ -79,6 +80,14 @@ class DbError(PricesError):
     """The database is missing, locked, read-only, or lacks ah_prices."""
 
 
+class PricesDenied(PricesError, CredentialPathDenied):
+    """path_deny refused a prices file path (code CREDENTIAL_PATH_DENIED); a PricesError for every caller."""
+
+
+class DbDenied(DbError, CredentialPathDenied):
+    """path_deny refused the database path (code CREDENTIAL_PATH_DENIED); a DbError for every caller."""
+
+
 def parse_as_of(value) -> datetime:
     """'YYYY-MM-DDTHH:MM:SS[.fff]Z' (UTC, 0-9 fraction digits) -> aware UTC datetime, whole seconds.
     The fraction is checked, then dropped. Anything else (no Z, an offset, lowercase t/z, an empty
@@ -104,6 +113,7 @@ def load_prices(path: str) -> tuple[dict, bytes]:
     zip, not changed here) still parses that shape only, and daily_snapshot --prices, gear_upgrades,
     addon_integrations and bbb_crosscheck all get their doc from here. The file and the returned
     raw bytes (prices_sha256) stay exactly as forever-ah sent them."""
+    check_path(path, what="prices file", error=PricesDenied)  # given and resolved, before the open
     try:
         with open(path, "rb") as fh:
             raw = fh.read()
@@ -160,6 +170,7 @@ def _db_uri(db_path: str) -> str:
 def _open_db(db_path: str):
     """Open an existing database read-write; never create one. Raises DbError."""
     name = os.path.basename(db_path)
+    check_path(db_path, what="--db", error=DbDenied)  # given and resolved, before the isfile / connect
     if not os.path.isfile(db_path):
         raise DbError(f"database {name} not found (set --db or WAYPOINT_DB); not creating one")
     try:

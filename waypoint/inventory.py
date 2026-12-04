@@ -459,6 +459,7 @@ def _slug(name, surname):
 
 
 def load_doc(path, report_date=None):
+    check_path(path, what="inventory file")  # given and resolved, before the open (latest, --pc-json, callers)
     with open(path, encoding="utf-8") as fh:
         doc = json.load(fh)
     if not isinstance(doc, dict) or (doc.get("format"), doc.get("schema_version")) != (FORMAT, VERSION):
@@ -475,8 +476,10 @@ def dumps(doc):
 
 
 def write(doc, out_dir):
+    check_path(out_dir, what="--out")  # given and resolved, before the folder or the old file is touched
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, f"{doc['date']}.json")
+    check_path(path, what="--out")  # the previous file is read to compare
     data = dumps(doc)
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as fh:
@@ -551,6 +554,7 @@ def import_db(doc, db_path, file_sha):
     """-> (written, already_there, changed_names). Insert-only: a row whose (character, taken_at,
     source) exists is never updated; when its content differs it is reported in changed_names."""
     from . import roster
+    check_path(db_path, what="--db")  # given and resolved, before the isfile / connect
     if not os.path.isfile(db_path):
         raise InventoryError("database not found (it is never created here)")
     con = sqlite3.connect(db_path, timeout=10)
@@ -594,6 +598,8 @@ def owned_rows(doc, tracked_characters_path=None, db_path=None):
     from . import roster, tracked_items
     keep = {f"{n} {s}" for n, s in tracked_items.load_characters(tracked_characters_path)}
     owners = {}
+    if db_path:
+        check_path(db_path, what="--db")  # given and resolved, before the isfile / connect
     if db_path and os.path.isfile(db_path):
         con = sqlite3.connect(f"file:{_quote_path(db_path)}?mode=ro", uri=True)
         try:
