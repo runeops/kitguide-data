@@ -135,6 +135,47 @@ def owner_catalog(owners):
     return {"source": "synthetic test catalog", "features": feats}
 
 
+# Fix 3 (review 3): evidence is built only from fixed phrases, counts, TOC status codes and 12-hex
+# digests; never a folder name, never shortened (docs/addon-checks.md "Evidence").
+SHA12 = r"sha256:[0-9a-f]{12}"
+COLLECTION_CODES = ("listed by url", "name matched but the publisher url did not",
+                    "name matched, external addon with no publisher url",
+                    "not listed (external addon, not managed by Addonwell)",
+                    "not listed (it lists only Addonwell-managed addons, not every installed folder)")
+_CODE = "(?:" + "|".join(map(re.escape, COLLECTION_CODES)) + ")"
+_N = r"[1-9][0-9]*"
+_TOC = (rf"(?:{_N} no_toc(?:, {_N} no_selected_toc)?(?:, {_N} toc_too_large)?"
+        rf"|{_N} no_selected_toc(?:, {_N} toc_too_large)?|{_N} toc_too_large)")
+EVIDENCE_GRAMMAR = re.compile(
+    rf"addon-toc scan {SHA12}; found (?:0|{_N}) of {_N} folders(?:; matched by case only: {_N})?"
+    rf"(?:; without a readable TOC: {_TOC})?(?:; addonwell-collection {SHA12}: {_CODE})?"
+    rf"|addonwell-collection {SHA12}; {_CODE}; no addon-toc scan supplied"
+    r"|no evidence: no addon-toc scan or Addonwell collection supplied")
+SCAN_COUNTS = re.compile(r"addon-toc scan \S+; found (\d+) of (\d+) folders(?:; matched by case only: (\d+))?"
+                         r"(?:; without a readable TOC: ([^;]+))?")
+MISSING = re.compile(r"missing (\d+) of (\d+) folders: (.+?)(?: and (\d+) more)?")
+
+
+def evidence_problems(check):
+    """Why one check's evidence breaks the fix-3 grammar (empty when it holds): the full match, then
+    the counts (found <= N = the owner's folder count, case-only and unreadable <= found, status)."""
+    evidence = check["evidence"]
+    if not EVIDENCE_GRAMMAR.fullmatch(evidence):
+        return [f"{check['id']}: evidence outside the grammar: {evidence!r}"]
+    m = SCAN_COUNTS.match(evidence)
+    if not m:
+        return []
+    found, n = int(m[1]), int(m[2])
+    case = int(m[3] or 0)
+    toc = sum(int(term.split()[0]) for term in (m[4] or "").split(", ") if term)
+    problems = []
+    if n != len(check["addon"]["folders"]) or found > n or case > found or toc > found:
+        problems.append(f"{check['id']}: counts do not add up: {evidence!r}")
+    if check["status"] != ("pass" if found == n else "fail"):
+        problems.append(f"{check['id']}: status {check['status']} for {evidence!r}")
+    return problems
+
+
 def walk(value):
     yield value
     if isinstance(value, dict):
@@ -160,7 +201,9 @@ class TempCase(unittest.TestCase):
         code, out, err = run("--generated-at", GEN, *argv)
         self.assertEqual(code, 0, err)
         self.assertEqual(err, "")
-        return json.loads(out), out
+        doc = json.loads(out)
+        self.assertEqual([p for c in doc["checks"] for p in evidence_problems(c)], [])
+        return doc, out
 
     def refused(self, *argv, says=(), gen=True):
         code, out, err = run(*(("--generated-at", GEN) if gen else ()), *argv)
@@ -371,8 +414,9 @@ class StatusRules(TempCase):
         c = checks["presence.openmap"]
         self.assertEqual(c["status"], "pass")
         self.assertEqual(c["observed"], "installed: 1 of 1 folders (1 by case-insensitive name)")
-        self.assertIn("case-insensitive: openmap for OpenMap", c["evidence"])
-        self.assertNotIn("case-insensitive", checks["presence.questie"]["evidence"])
+        self.assertTrue(c["evidence"].endswith("; found 1 of 1 folders; matched by case only: 1"), c["evidence"])
+        self.assertNotIn("openmap;", c["evidence"])
+        self.assertNotIn("matched by case only", checks["presence.questie"]["evidence"])
 
     def test_folder_without_readable_toc_still_counts_and_is_not_hidden(self):
         scan = self.scan(no_toc=("Spoken",))
@@ -381,7 +425,8 @@ class StatusRules(TempCase):
         c = by_id(self.ok("--catalog", CATALOG, "--toc-scan", scan)[0])["presence.spoken"]
         self.assertEqual(c["status"], "pass")
         self.assertIn("installed", c["observed"])
-        self.assertIn("without a readable TOC: Spoken (no_toc)", c["evidence"])
+        self.assertTrue(c["evidence"].endswith("; found 1 of 1 folders; without a readable TOC: 1 no_toc"), c["evidence"])
+        self.assertNotIn("Spoken", c["evidence"])
 
     def test_collection_only_pass_or_unknown_never_fail(self):
         checks = by_id(self.ok("--catalog", CATALOG, "--collection", COLLECTION)[0])
@@ -492,6 +537,206 @@ class StatusRules(TempCase):
         self.assertEqual(len(doc["checks"]), 1)
 
 
+# ------------------------------------------------------------------ evidence grammar (fix 3)
+
+def contract_limits():
+    """(folder maxItems, folder maxLength, evidence maxLength, observed maxLength) from the vendored schema."""
+    with open(SCHEMA_PATH, encoding="utf-8") as fh:
+        schema = json.load(fh)
+    folders = schema["$defs"]["addonRef"]["properties"]["folders"]
+    props = schema["properties"]["checks"]["items"]["properties"]
+    return folders["maxItems"], folders["items"]["maxLength"], props["evidence"]["maxLength"], props["observed"]["maxLength"]
+
+
+def mem_source(doc):
+    """An in-memory input (build_check reads only .doc and .short)."""
+    return ac.Source("<memory>", doc, "0" * 64, None)
+
+
+def mem_owner(folders, *, name="Worst", url="https://github.com/x/worst", external=False):
+    raw = {"name": name, "url": url, "folders": list(folders)}
+    if external:
+        raw["external"] = True
+    return {"ref": ae.addon_ref(raw), "features": ["f000"]}
+
+
+WORST_URL = "https://github.com/x/worst"
+# (collection rows, owner keywords) that give each collection code, in COLLECTION_CODES order
+CODE_CASES = (([{"name": "renamed", "url": WORST_URL}], {}),
+              ([{"name": "Worst", "url": "https://github.com/y/other"}], {}),
+              ([{"name": "worst"}], {"url": None, "external": True}),
+              ([], {"url": None, "external": True}),
+              ([], {}))
+
+
+class EvidenceGrammar(TempCase):
+    """Review 3: evidence and observed hold only fixed phrases, counts, TOC status codes and 12-hex
+    digests (observed on fail: whole catalog folder names); nothing is clipped, and an over-long
+    field refuses instead (exit 2, nothing written)."""
+
+    def setUp(self):
+        super().setUp()
+        self.max_folders, self.folder_len, self.evidence_max, self.observed_max = contract_limits()
+        with open(os.path.join(ROOT, "contract", "v1", "addon-toc.schema.json"), encoding="utf-8") as fh:
+            enums = [v for v in walk(json.load(fh)) if isinstance(v, list) and "no_toc" in v]
+        self.unreadable = [s for s in enums[0] if s != "ok"]
+
+    def long_folders(self, n=None, length=None):
+        n, length = n or self.max_folders, length or self.folder_len
+        return [f"{i:02d}".ljust(length, "Q") for i in range(n)]
+
+    def test_module_has_no_clipping(self):
+        with open(ac.__file__, encoding="utf-8") as fh:
+            src = fh.read()
+        for text in ("clip(", "...", "_names("):
+            self.assertNotIn(text, src)
+        self.assertFalse(hasattr(ac, "clip") or hasattr(ac, "_names"))
+
+    def test_module_limits_are_the_contract(self):
+        self.assertEqual((ac.TEXT_LIMITS["evidence"], ac.TEXT_LIMITS["observed"]), (self.evidence_max, self.observed_max))
+        self.assertEqual(self.unreadable, ["no_toc", "no_selected_toc", "toc_too_large"])
+
+    def test_goldens_match_the_grammar(self):
+        for path in (GOLDEN_SCAN, GOLDEN_COLLECTION, GOLDEN_NONE):
+            with self.subTest(golden=os.path.basename(path)):
+                for c in json.loads(read(path))["checks"]:
+                    self.assertEqual(evidence_problems(c), [])
+                    self.assertTrue(c["observed"] in ("unknown", "in Addonwell collection")
+                                    or re.fullmatch(r"installed: (\d+) of \1 folders", c["observed"])
+                                    or MISSING.fullmatch(c["observed"]), c["observed"])
+
+    def test_review_3_case_keeps_every_fact(self):
+        """Three 80-character folders matched by case only, all without a TOC, plus a collection: the
+        scan digest, both counts and the collection digest and code are all there, unshortened."""
+        url = "https://github.com/x/long"
+        names = [f"EllesmereUIAuraBuffReminders{i}".ljust(self.folder_len, "x") for i in range(3)]
+        disk = [n.upper() for n in names]
+        scan = self.scan(disk, no_toc=disk)
+        coll = write_json(self.path("coll.json"), {"format": "addonwell-collection", "schema_version": 1,
+                                                   "game": "wow-forever", "addons": [{"name": "Long", "url": url}]})
+        cat = write_json(self.path("cat.json"), owner_catalog([("Long", url, names)]))
+        doc, out = self.ok("--catalog", cat, "--toc-scan", scan, "--collection", coll)
+        c = doc["checks"][0]
+        self.assertEqual(c["status"], "pass")
+        self.assertEqual(c["observed"], "installed: 3 of 3 folders (3 by case-insensitive name)")
+        self.assertEqual(c["evidence"], f"addon-toc scan sha256:{sha12(read(scan))}; found 3 of 3 folders; "
+                                        f"matched by case only: 3; without a readable TOC: 3 no_toc; "
+                                        f"addonwell-collection sha256:{sha12(read(coll))}: listed by url")
+        for name in disk:
+            self.assertNotIn(name, out)
+
+    def test_every_collection_code(self):
+        folders = self.long_folders(1)
+        for code, (rows, kw) in zip(COLLECTION_CODES, CODE_CASES):
+            with self.subTest(code=code):
+                coll = mem_source({"addons": rows})
+                c = ac.build_check(mem_owner(folders, **kw), None, coll)
+                self.assertEqual(c["evidence"], f"addonwell-collection sha256:{'0' * 12}; {code}; no addon-toc scan supplied")
+                scan = mem_source({"addons": [{"folder": folders[0], "status": "ok"}]})
+                c = ac.build_check(mem_owner(folders, **kw), scan, coll)
+                self.assertEqual(c["evidence"], f"addon-toc scan sha256:{'0' * 12}; found 1 of 1 folders; "
+                                                f"addonwell-collection sha256:{'0' * 12}: {code}")
+                self.assertEqual(evidence_problems(c), [])
+
+    def test_toc_terms_have_a_fixed_order_and_omit_zero(self):
+        folders = self.long_folders(5, 8)
+        statuses = ["toc_too_large", "ok", "no_toc", "toc_too_large", "ok"]
+        scan = mem_source({"addons": [{"folder": f, "status": s} for f, s in zip(folders, statuses)]})
+        c = ac.build_check(mem_owner(folders), scan, None)
+        self.assertEqual(c["evidence"], f"addon-toc scan sha256:{'0' * 12}; found 5 of 5 folders; "
+                                        "without a readable TOC: 1 no_toc, 2 toc_too_large")
+        scan = mem_source({"addons": [{"folder": folders[0].lower(), "status": "no_selected_toc"}]})
+        c = ac.build_check(mem_owner(folders), scan, None)
+        self.assertEqual((c["status"], c["evidence"]),
+                         ("fail", f"addon-toc scan sha256:{'0' * 12}; found 1 of 5 folders; matched by case only: 1; "
+                                  "without a readable TOC: 1 no_selected_toc"))
+
+    def worst_check(self, split, rows, kw):
+        """Every folder (max count, max length) found by case only, the unreadable statuses in counts
+        `split`, the rest ok; a collection with rows."""
+        folders = self.long_folders()
+        statuses = [s for s, k in zip(self.unreadable, split) for _ in range(k)]
+        statuses += ["ok"] * (len(folders) - len(statuses))
+        scan = mem_source({"addons": [{"folder": f.lower(), "status": s} for f, s in zip(folders, statuses)]})
+        return ac.build_check(mem_owner(folders, **kw), scan, mem_source({"addons": rows}))
+
+    def test_worst_case_fits_without_clipping(self):
+        """The bound, computed: 32 folders of 80 characters (the contract's maxima), all matched by case
+        only, every unreadable status, each collection code. Every term's length is non-decreasing in its
+        count (a zero term is omitted), so the longest evidence has all folders unreadable: every split
+        of all 32 is tried with the longest code."""
+        n = self.max_folders
+        for code, (rows, kw) in zip(COLLECTION_CODES, CODE_CASES):
+            with self.subTest(code=code):
+                c = self.worst_check((10, 11, 11), rows, kw)
+                self.assertTrue(c["evidence"].endswith(": " + code), c["evidence"])
+                self.assertIn(f"; found {n} of {n} folders; matched by case only: {n}; ", c["evidence"])
+                self.assertLessEqual(len(c["evidence"]), self.evidence_max)
+                self.assertEqual(evidence_problems(c), [])
+        rows, kw = CODE_CASES[max(range(len(COLLECTION_CODES)), key=lambda i: len(COLLECTION_CODES[i]))]
+        splits = [(a, b, n - a - b) for a in range(n + 1) for b in range(n + 1 - a)]
+        worst = max((self.worst_check(split, rows, kw)["evidence"] for split in splits), key=len)
+        self.assertLessEqual(len(worst), self.evidence_max, worst)
+        self.assertEqual(evidence_problems(self.worst_check((10, 11, 11), rows, kw)), [])
+        c = ac.build_check(mem_owner(self.long_folders()), mem_source({"addons": []}), mem_source({"addons": []}))
+        self.assertEqual(c["status"], "fail")
+        self.assertLessEqual(len(c["observed"]), self.observed_max, c["observed"])
+        self.assertLessEqual(len(c["evidence"]), self.evidence_max, c["evidence"])
+
+    def test_missing_names_are_whole_and_counted(self):
+        for length in (2, 30, self.folder_len):
+            for n in (1, 2, 3, 4, self.max_folders):
+                for m in range(1, n + 1):
+                    with self.subTest(length=length, n=n, m=m):
+                        folders = self.long_folders(n, length)
+                        gone = set(folders[::-1][:m])
+                        expected = [f for f in folders if f in gone]  # catalog order
+                        scan = mem_source({"addons": [{"folder": f, "status": "ok"} for f in folders if f not in gone]})
+                        c = ac.build_check(mem_owner(folders), scan, None)
+                        self.assertEqual(c["status"], "fail")
+                        observed = c["observed"]
+                        self.assertLessEqual(len(observed), self.observed_max)
+                        match = MISSING.fullmatch(observed)
+                        self.assertTrue(match, observed)
+                        self.assertEqual((int(match[1]), int(match[2])), (m, n))
+                        shown, more = match[3].split(", "), int(match[4] or 0)
+                        self.assertEqual(shown, expected[:len(shown)], "whole names, in catalog order")
+                        self.assertTrue(1 <= len(shown) <= 3, observed)
+                        self.assertEqual(len(shown) + more, m)
+                        if len(shown) < min(3, m):  # the next whole name would not have fit
+                            k = len(shown) + 1
+                            tail = f" and {m - k} more" if m > k else ""
+                            longer = f"missing {m} of {n} folders: {', '.join(expected[:k])}{tail}"
+                            self.assertGreater(len(longer), self.observed_max)
+
+    def test_over_long_field_refuses_with_nothing_written(self):
+        with open(COLLECTION, encoding="utf-8") as fh:
+            coll = json.load(fh)
+        coll["addons"] = [a for a in coll["addons"] if a["name"] != "Questie"]  # Questie: not listed
+        path = write_json(self.path("coll.json"), coll)
+        target = write_bytes(self.path("out.json"), b"old\n")
+        with mock.patch.object(ac, "NOT_LISTED", "not listed (" + "x" * self.evidence_max + ")"):
+            self.refused("--catalog", CATALOG, "--collection", path, "--out", target,
+                         says=("evidence", "up to 300 characters", "nothing written"))
+        self.assertEqual(read(target), b"old\n")
+        self.assertEqual(sorted(os.listdir(self.tmp)), ["coll.json", "out.json"])
+
+    def test_scan_spelled_folder_names_never_reach_the_output(self):
+        spelled = {"OpenMap": "oPENmAP", "Spoken": "sPOKEN", "EllesmereUIChat": "ellesmereuichat"}
+        folders = [spelled.get(f, f) for f in real_folders() if f != "Questie"]
+        scan = self.scan(folders, no_toc=("oPENmAP", "sPOKEN"))
+        for argv in ((), ("--collection", COLLECTION)):
+            with self.subTest(collection=bool(argv)):
+                doc, out = self.ok("--catalog", CATALOG, "--toc-scan", scan, *argv)
+                for name in spelled.values():
+                    self.assertNotIn(name, out)
+                checks = by_id(doc)
+                self.assertTrue(checks["presence.openmap"]["evidence"].startswith(
+                    f"addon-toc scan sha256:{sha12(read(scan))}; found 1 of 1 folders; matched by case only: 1; "
+                    "without a readable TOC: 1 no_toc"), checks["presence.openmap"]["evidence"])
+                self.assertEqual(checks["presence.questie"]["observed"], "missing 1 of 2 folders: Questie")
+
+
 # ------------------------------------------------------------------ refusals
 
 class Refusals(TempCase):
@@ -532,8 +777,23 @@ class Refusals(TempCase):
         err = self.refused("--catalog", CATALOG, "--collection", write_json(self.path("s.json"), scan_doc),
                            says=("--collection: format", "'addonwell-collection'", "found a different string (length 9)"))
         self.assertNotIn("'addon-toc'", err)
-        self.refused("--catalog", CATALOG, "--collection", write_json(self.path("c.json"), {**coll, "schema_version": 2}),
-                     says=("schema_version", "expected 1", "found a different number"))
+        # fix 3: a found schema_version that is an integer 0..9999 is named (MODULE §2 rule 3); a bool,
+        # string, float or out-of-range number still only by its type
+        for flag, doc in (("--collection", coll), ("--toc-scan", scan_doc)):
+            with self.subTest(flag=flag):
+                self.refused("--catalog", CATALOG, flag, write_json(self.path("v.json"), {**doc, "schema_version": 2}),
+                             says=(f"{flag}: schema_version: expected 1, found 2",))
+                self.refused("--catalog", CATALOG, flag, write_json(self.path("v.json"), {**doc, "schema_version": 0}),
+                             says=(f"{flag}: schema_version: expected 1, found 0",))
+                self.refused("--catalog", CATALOG, flag, write_json(self.path("v.json"), {**doc, "schema_version": 9999}),
+                             says=(f"{flag}: schema_version: expected 1, found 9999",))
+                for value, shape in ((10000, "found a different number"), (-1, "found a different number"),
+                                     (True, "found a boolean"), (1.0, "found a number"), ("2", "found a string (length 1)")):
+                    err = self.refused("--catalog", CATALOG, flag,
+                                       write_json(self.path("v.json"), {**doc, "schema_version": value}),
+                                       says=("schema_version", "expected 1", shape))
+                    self.assertNotIn(f"found {value}", err)
+                    self.assertNotIn(f"found {value!r}", err)
         self.refused("--catalog", CATALOG, "--toc-scan", write_json(self.path("t.json"), {**scan_doc, "schema_version": "1"}),
                      says=("schema_version", "expected 1", "found a string (length 1)"))
         err = self.refused("--catalog", CATALOG, "--collection", write_json(self.path("g.json"), {**coll, "game": "retail"}),
