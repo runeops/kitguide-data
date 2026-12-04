@@ -9,16 +9,20 @@ character's `<realm>\<Name>-<Surname>\SavedVariables\Wayscribe.lua`
 journal, read in place (it lists the realm folders to find them; the
 account-level `SavedVariables\Wayscribe.lua` is never opened). The roster and tracked-items
 configs are read from inside the zip; the only other file it opens is one you
-name with `--tracked-characters` / `--tracked-items`. It refuses any
-`--input`, `--tracked-characters` or `--tracked-items` path with a
-credential/config name in it (Config.wtf, config-cache.wtf, auth.json, cap_sid, .sandbox-secrets,
-.codex, token, secret, credential), and prints one JSON document to stdout.
+name with `--tracked-characters` / `--tracked-items`. Before it stats, lists
+or opens anything it refuses (exit 2, `CREDENTIAL_PATH_DENIED`) a path whose
+given or resolved full path (symlinks and junctions followed) has a component
+equal to .codex, auth.json, .sandbox-secrets, cap_sid, Config.wtf,
+config-cache.wtf or credentials.json, or containing "token" (any case; see
+docs/credential-deny.md in the repo); `--input`, `--tracked-characters` and
+`--tracked-items` are also refused when any part of them contains secret or
+credential. It prints one JSON document to stdout.
 The output names input files only (`SavedVariables/Mastercraft.lua`), never
 the folder path. It writes no files: run from the zip it compiles in memory,
 and `-B` stops `.pyc` files in any case.
 
-- File: `waypoint-pc.zip` (293480 bytes, stored, not compressed)
-- sha256: `f83551800ab2ef4aa092b93e27a140cf850c7e7a06aebb2317fc61b84ee0724e`
+- File: `waypoint-pc.zip` (301014 bytes, stored, not compressed)
+- sha256: `c212b7ca2923462da5b863147409e196add3bcdd806ab13c690e07859f6d67fe`
 - Install location: `$env:USERPROFILE\Waypoint\engine\waypoint-pc.zip` (copy the zip only; do not unzip)
 - Built by `python3 scripts/build_pc_bundle.py` (reproducible; `--check` verifies).
 
