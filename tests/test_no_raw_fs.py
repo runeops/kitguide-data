@@ -1817,7 +1817,7 @@ class Limits(unittest.TestCase):
         # The docs row names both forms.
         with open(os.path.join(ROOT, "docs", "credential-deny.md"), encoding="utf-8") as fh:
             [docs_row] = [line for line in fh if line.startswith("4. a use in a module or class body")]
-        for words in ("`open(p)` followed by `from waypoint.guarded_fs import open` at module level", "class body",
+        for words in ("`open(p)` followed by `from waypoint.guarded_fs import open` at module level", "runs `del` on the name",
                       "`class A:` whose body calls `open(p)` and then runs `from waypoint.guarded_fs import open`"):
             self.assertIn(words, docs_row)
 
