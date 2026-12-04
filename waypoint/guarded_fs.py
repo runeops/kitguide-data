@@ -95,18 +95,18 @@ _URI_PARAMS = frozenset({"mode", "cache", "immutable", "nolock", "psow"})  # non
 UNDECODABLE = "a SQLite file name that does not decode as SQLite would open it"
 
 
-def _uri_path(text):
-    """The file a 'file:' URI names, as SQLite opens it: each %HH of the path (and of a host other than
-    localhost, kept as a leading //host) is that byte, then os.fsdecode (UnicodeError if it cannot);
-    '/C:/' drive form on Windows. ValueError for a query parameter outside _URI_PARAMS (vfs= picks
-    other files such as <db>.lock, modeof= stats another file)."""
-    parts = urllib.parse.urlsplit(text)
-    for key, _ in urllib.parse.parse_qsl(parts.query, keep_blank_values=True):
+def _uri_path(raw):
+    """The file SQLite opens for a 'file:' URI, from raw (the bytes it gets) split as SQLite does, not as
+    urlsplit (which drops tabs, CR, LF): path up to '?' or '#', each %HH that byte (unquote put U+FFFD),
+    os.fsdecode (UnicodeError if it cannot; '/C:/' form on Windows). ValueError for a query parameter
+    outside _URI_PARAMS (vfs= picks other files such as <db>.lock, modeof= stats another file)."""
+    path, _, query = raw[len(b"file:"):].split(b"#")[0].partition(b"?")
+    for key, _ in urllib.parse.parse_qsl(query.decode("latin-1"), keep_blank_values=True):
         if key not in _URI_PARAMS:
             raise ValueError(f"guarded sqlite_connect() does not take the URI parameter {key!r}")
-    path = os.fsdecode(urllib.parse.unquote_to_bytes(os.fsencode(parts.path)))  # not unquote: no U+FFFD
-    if parts.netloc and parts.netloc.casefold() != "localhost":
-        return f"//{os.fsdecode(urllib.parse.unquote_to_bytes(os.fsencode(parts.netloc)))}{path}"
+    if (host := re.match(rb"//([^/]*)", path)) and host[1].lower() in (b"", b"localhost"):
+        path = path[host.end():]  # an empty or localhost authority is dropped; another stays as //host
+    path = os.fsdecode(urllib.parse.unquote_to_bytes(path).split(b"\0")[0])  # SQLite ends the name at %00
     if os.name == "nt" and re.match(r"/[A-Za-z]:", path):
         path = path[1:]
     return path
@@ -117,14 +117,12 @@ def _sqlite_targets(database, args, kwargs, what, error):
     order. Only a lowercase 'file:' name is a URI: always under uri=True, and under uri=False on a
     SQLite built with SQLITE_USE_URI, so there the URI's path and the literal name are both
     checked. For each: the name, its -journal, -wal and -shm, and those three beside its resolved
-    full path (SQLite on Linux puts them beside a linked database's target). A name that does not
-    decode is refused (error, UNDECODABLE) before any check, so before connect."""
+    full path (SQLite on Linux puts them beside a linked database's target)."""
     if args:
         raise TypeError("guarded sqlite_connect() takes its options as keywords (a positional uri= could follow)")
-    try:  # e.g. %FF on Windows (not UTF-8): refused, never guessed
-        text = os.fsdecode(database)  # already converted once by the factory
-        names = [_uri_path(text)] if text.startswith("file:") else []
-    except UnicodeError:
+    try:  # raw: what sqlite3.connect hands SQLite (its PyUnicode_FSConverter is os.fsencode)
+        names = [_uri_path(raw)] if (raw := os.fsencode(database)).startswith(b"file:") else []
+    except UnicodeError:  # a name that does not decode (%FF on Windows, not UTF-8): refused before connect
         raise error(what, UNDECODABLE) from None
     if not (names and kwargs.get("uri")):
         names.append(database)

@@ -26,7 +26,8 @@ exec, eval, compile, __import__ or importlib. Fix 1 (review 1): BytesPaths and t
 Mkstemp, BundledData, Scans and SqliteGuard: a bytes path is checked and used as bytes, never
 mixed with str (mkstemp: dir, prefix and suffix all str or all bytes). R2a-fix (KGD-rails-guarded-fs-uri):
 SqliteUriBytes: a 'file:' URI's path and host are checked as the bytes SQLite opens (%FF, a link named
-with that byte into a fake .codex), and a name that does not decode is refused before connect.
+with that byte into a fake .codex; a raw tab, CR or LF; %00), and a name that does not decode is refused
+before connect.
 Denied fixtures are temp folders such as
 vault-N/auth.json holding dummy text; nothing here opens a real credential path.
 Fixtures are written in binary mode, so their bytes and sizes are the same on Windows.
@@ -1509,8 +1510,10 @@ class SqliteUriBytes(SqliteCase):
     """R2a-fix (KGD-rails-guarded-fs-uri): a 'file:' URI's path and host are checked as the bytes
     SQLite opens. SQLite turns each %HH into that byte; urllib.parse.unquote replaced a byte that is
     not UTF-8 (%FF) with U+FFFD, so the guard checked a name that does not exist while SQLite
-    opened the real one. The fake .codex below is a folder this test makes in its temp folder,
-    holding a database it writes; nothing here opens a real credential path."""
+    opened the real one. Siblings (3/3): the URI is split as SQLite splits it, so a raw tab, CR or
+    LF stays in the name (urllib.parse.urlsplit drops them), and the name ends at %00 as in SQLite.
+    The fake .codex below is a folder this test makes in its temp folder, holding a database it
+    writes; nothing here opens a real credential path."""
 
     def database(self, *parts, marker):
         db = self.p(*parts)
@@ -1610,6 +1613,46 @@ class SqliteUriBytes(SqliteCase):
                     self.assertNotIn("%FF", str(result))
                     self.assertNotIsInstance(result, UnicodeError)
 
+    @unittest.skipIf(os.name == "nt", "a Windows file name cannot hold a tab, CR or LF")
+    def test_a_raw_tab_cr_or_lf_is_part_of_the_name_sqlite_opens(self):
+        # Sibling (R2a-fix 3/3): urllib.parse.urlsplit drops every tab, CR and LF in a URL; SQLite
+        # keeps them in the name it opens. Here they are written raw into the URI (as_uri would
+        # write %09, %0D, %0A, which the decode already covers).
+        self.database(".codex", "w.db", marker="fake-codex")
+        self.database("data", "w.db", marker="clean")
+        base = "file:" + urllib.parse.quote(os.fsdecode(self.base))
+        for i, char in enumerate("\t\r\n"):
+            with self.subTest(char=char):
+                self.link(f"a{char}b".encode(), self.p(".codex"))
+                self.link(f"c{char}d".encode(), self.p("data"))
+                uri = f"{base}/a{char}b/w.db?mode=ro"
+                result = self.assertNoConnect(uri, self.p(".codex"))
+                self.assertRefusal(result, equals(".codex"), True, what="--db")
+                self.assertEqual(self.read(uri), "fake-codex")
+                con = gfs.sqlite_connect(f"{base}/c{char}d/w.db?mode=ro", uri=True, what="--db")
+                try:
+                    self.assertEqual(con.execute("select x from t").fetchone()[0], "clean")
+                finally:
+                    con.close()
+
+    def test_an_encoded_nul_ends_the_name_as_in_sqlite(self):
+        # Sibling (R2a-fix 3/3): SQLite ends the name at %00 (it opened <data>/w.db for
+        # '<data>/w.db%00/x.db', seen 2026-12-04); the guard checks that same name.
+        self.database("data", "w.db", marker="clean")
+        clean = pathlib.Path(self.p("data", "w.db")).as_uri() + "%00/.codex/x.db?mode=ro"
+        self.assertEqual(self.read(clean), "clean")
+        con = gfs.sqlite_connect(clean, uri=True, what="--db")
+        try:
+            self.assertEqual(con.execute("select x from t").fetchone()[0], "clean")
+        finally:
+            con.close()
+        require_symlinks(self)
+        self.database(".codex", "w.db", marker="fake-codex")
+        os.symlink(self.p(".codex"), self.p("lnk"), target_is_directory=True)
+        denied = pathlib.Path(self.p("lnk", "w.db")).as_uri() + "%00/x.db?mode=ro"
+        result = self.assertNoConnect(denied, self.p(".codex"))
+        self.assertRefusal(result, equals(".codex"), True, what="--db")
+        self.assertEqual(self.read(denied), "fake-codex")
 
 if __name__ == "__main__":
     unittest.main()
