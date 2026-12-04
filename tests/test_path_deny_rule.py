@@ -1,4 +1,5 @@
-"""KGD-rails-deny-rule (R1): the credential/token/config path deny rule (waypoint/path_deny.py).
+"""KGD-rails-deny-rule (R1, tightened by R1b): the credential/token/config path deny rule
+(waypoint/path_deny.py).
 
 The rule (docs/credential-deny.md) is driven from tests/fixtures/path_deny_vectors.json: a list of
 {"path", "rule" (the expected rule text, or null for allowed), "note"}. path_rule is pure, so every
@@ -31,21 +32,24 @@ with open(VECTORS_FILE, encoding="utf-8") as _fh:
 
 NAMES = (".codex", "auth.json", ".sandbox-secrets", "cap_sid", "config.wtf", "config-cache.wtf",
          "credentials.json")
-STEMS = ("token", "secret", "credential")
+WORDS = ("token", "secret", "credential")
+TREES = ("wtf/account/", "interface/addons/")
 
 
 def equals(name):
     return f"a path component equals {name}"
 
 
-def stem(word):
-    return f"a path component has the stem {word}"
+def contains(word):
+    return f"a path component contains {word}"
 
 
-# Verdicts the packet fixes, checked here independently of the JSON so the file cannot drift.
+ADDONS = "C:\\WoW\\_forever_\\Interface\\AddOns"
+
+# Verdicts the packets (R1, R1b) fix, checked here independently of the JSON so the file cannot drift.
 REQUIRED = {
     "C:\\Users\\x\\.codex\\a.lua": equals(".codex"),
-    "\\\\server\\share\\tokens\\a": stem("token"),
+    "\\\\server\\share\\tokens\\a": contains("token"),
     "C:\\x\\auth.json:stream": equals("auth.json"),
     "C:\\x\\Config.wtf.": equals("config.wtf"),
     "D:relative\\cap_sid": equals("cap_sid"),
@@ -53,27 +57,52 @@ REQUIRED = {
     "/a/Auth.Json": equals("auth.json"),
     "/a/.CODEX": equals(".codex"),
     ".codex/": equals(".codex"),
-    "token.json": stem("token"),
-    "/a/my_tokens/x": stem("token"),
-    "/a/TokenCache/x.lua": stem("token"),
-    "client-secret.txt": stem("secret"),
-    "/a/Secrets/x": stem("secret"),
-    "aws_credential": stem("credential"),
+    "token.json": contains("token"),
+    "/a/my_tokens/x": contains("token"),
+    "/a/TokenCache/x.lua": contains("token"),
+    "client-secret.txt": contains("secret"),
+    "/a/Secrets/x": contains("secret"),
+    "aws_credential": contains("credential"),
     "C:\\WoW\\_forever_\\WTF\\Account\\ACCT\\TokenRealm\\Tokenhoof\\SavedVariables\\Mastercraft.lua": None,
     "C:\\WoW\\_forever_\\WTF\\Account\\ACCT\\Secretvale\\Credentia\\SavedVariables\\x.lua": None,
     "C:\\WoW\\_forever_\\WTF\\Account\\ACCT\\config-cache.wtf": equals("config-cache.wtf"),
     "WTF/Account/ACCT/TokenRealm/Config.wtf": equals("config.wtf"),
     "C:\\WoW\\_forever_\\WTF\\Account\\ACCT\\TokenRealm\\Tokenhoof\\auth.json": equals("auth.json"),
-    "C:\\Users\\x\\tokens\\WoW\\_forever_\\WTF\\Account\\ACCT\\SavedVariables\\Mastercraft.lua": stem("token"),
+    "C:\\Users\\x\\tokens\\WoW\\_forever_\\WTF\\Account\\ACCT\\SavedVariables\\Mastercraft.lua": contains("token"),
     "/a/codex/x.lua": None,
     "/a/auth.json.md/x.lua": None,
     "/a/Configs/x.lua": None,
-    "/a/tokenizer/x.lua": None,
-    "/a/Secretariat/x.lua": None,
     "/a/tok-en/x.lua": None,
     "/a/cap_sid2/x.lua": None,
     "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\tmpab12cd_x\\WTF\\Account\\ACCT\\SavedVariables"
     "\\Mastercraft.lua": None,
+    # R1b, Lead ruling 1: a name containing token/secret/credential anywhere (outside the trees).
+    "token2.json": contains("token"),
+    "/a/TOKENCache/x": contains("token"),
+    "/a/accesstoken": contains("token"),
+    "\\\\tokenserver\\share\\a.lua": contains("token"),
+    "/a/tokenizer/x.lua": contains("token"),
+    "/a/Secretariat/x.lua": contains("secret"),
+    # R1b, Lead ruling 2: Interface/AddOns is a tree like WTF/Account.
+    "Interface/AddOns/TokenTracker": None,
+    "Interface/AddOns/TokenTracker/TokenTracker.lua": None,
+    ADDONS + "\\TokenTracker": None,
+    ADDONS + "\\TokenTracker\\TokenTracker.lua": None,
+    ADDONS + "\\TokenTracker\\TokenTracker.toc": None,
+    "Interface/AddOns/x/auth.json": equals("auth.json"),
+    ADDONS + "\\x\\auth.json": equals("auth.json"),
+    "Interface/AddOns/x/.codex/y.lua": equals(".codex"),
+    ADDONS + "\\x\\.codex\\y.lua": equals(".codex"),
+    "Interface/AddOns/x/Config.wtf": equals("config.wtf"),
+    ADDONS + "\\x\\Config.wtf": equals("config.wtf"),
+    "AddOns/TokenTracker/TokenTracker.lua": contains("token"),
+    "C:\\WoW\\_forever_\\AddOns\\TokenTracker\\TokenTracker.lua": contains("token"),
+    "Interface/AddOns/../tokens": contains("token"),
+    ADDONS + "\\..\\tokens": contains("token"),
+    "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\tmpab12cd_x\\Interface\\AddOns\\TokenTracker"
+    "\\TokenTracker.lua": None,
+    "D:\\a\\kitguide-data\\kitguide-data\\tests\\fixtures\\path_deny_vectors.json": None,
+    "/home/runner/work/kitguide-data/kitguide-data/tests/test_path_deny_rule.py": None,
 }
 
 
@@ -111,7 +140,7 @@ class Vectors(Base):
             self.assertEqual(set(v), {"path", "rule", "note"}, v)
             self.assertIsInstance(v["path"], str)
             self.assertTrue(v["note"].strip(), v)
-            self.assertTrue(v["rule"] is None or v["rule"] in {equals(n) for n in NAMES} | {stem(s) for s in STEMS},
+            self.assertTrue(v["rule"] is None or v["rule"] in {equals(n) for n in NAMES} | {contains(w) for w in WORDS},
                             v)
 
     def test_packet_verdicts_are_in_the_file(self):
@@ -121,16 +150,24 @@ class Vectors(Base):
                 self.assertIn(path, table)
                 self.assertEqual(table[path], rule)
 
-    def test_every_name_as_file_and_as_ancestor_and_every_stem(self):
+    def test_every_name_as_file_and_as_ancestor_and_every_word(self):
         def last(p):
             return pd.components(p)[-1].casefold()
+
+        def joined(p):
+            return "/".join(pd.components(p)).casefold()
         for name in NAMES:
             rows = [v["path"] for v in VECTORS if v["rule"] == equals(name)]
             self.assertTrue(any(last(p) == name for p in rows), f"{name} as the file")
             self.assertTrue(any(last(p) != name for p in rows), f"{name} as an ancestor folder")
-        for s in STEMS:
-            self.assertTrue(any(v["rule"] == stem(s) for v in VECTORS), s)
-            self.assertTrue(any(v["rule"] is None and s in v["path"].casefold() for v in VECTORS), f"{s} allowed")
+        for w in WORDS:
+            self.assertTrue(any(v["rule"] == contains(w) for v in VECTORS), w)
+            for tree in TREES:
+                self.assertTrue(any(v["rule"] is None and tree in joined(v["path"]) and w in joined(v["path"])
+                                    for v in VECTORS), f"{w} allowed in {tree}")
+        for tree in TREES:  # a listed name is denied in both trees
+            self.assertTrue(any(v["rule"] in {equals(n) for n in NAMES} and tree in joined(v["path"])
+                                for v in VECTORS), tree)
 
     def test_path_rule_matches_every_vector(self):
         for v in VECTORS:
@@ -153,10 +190,22 @@ class Api(Base):
     def test_constants(self):
         self.assertEqual(pd.CODE, "CREDENTIAL_PATH_DENIED")
         self.assertEqual(pd.DENY_NAMES, frozenset(NAMES))
-        self.assertEqual(pd.DENY_STEMS, STEMS)
+        self.assertEqual(pd.DENY_WORDS, WORDS)
         self.assertEqual(pd.UNRESOLVED, "the full path could not be resolved")
         self.assertFalse(hasattr(pd, "bundled_data"))
         self.assertFalse(hasattr(pd, "DENY_SUBSTRINGS"))
+        self.assertFalse(hasattr(pd, "DENY_STEMS"))  # R1's word-stem rule is replaced, not kept beside
+
+    def test_a_word_anywhere_in_a_component_outside_the_trees_only(self):
+        for w in WORDS:
+            for name in (w, w.upper(), f"x{w}y", f"{w.capitalize()}2", f"ACCESS{w.upper()}Cache", f"de{w}ize.lua"):
+                with self.subTest(name=name):
+                    self.assertEqual(pd.path_rule(f"/a/{name}/x.lua"), contains(w))
+                    self.assertEqual(pd.path_rule(f"C:\\a\\{name}"), contains(w))
+                    self.assertIsNone(pd.path_rule(f"/a/Interface/AddOns/{name}/x.lua"))
+                    self.assertIsNone(pd.path_rule(f"C:\\a\\WTF\\Account\\{name}"))
+                    self.assertEqual(pd.path_rule(f"/a/AddOns/{name}/x.lua"), contains(w))
+                    self.assertEqual(pd.path_rule(f"/a/Interface/AddOns/../{name}"), contains(w))
 
     def test_components(self):
         self.assertEqual(pd.components("\\\\srv\\share\\a//b\\\\c"), ["srv", "share", "a", "b", "c"])
@@ -183,7 +232,7 @@ class Api(Base):
     def test_pathlike_and_bytes(self):
         with identity_realpath():
             self.assertDenied(pathlib.PurePath("a", "auth.json"), equals("auth.json"), resolved=False)
-            self.assertDenied(os.fsencode(os.path.join("a", "my_token")), stem("token"), resolved=False)
+            self.assertDenied(os.fsencode(os.path.join("a", "my_token")), contains("token"), resolved=False)
             self.assertAllowed(pathlib.PurePath("a", "ok.lua"))
 
     def test_message_never_names_the_path(self):
@@ -295,7 +344,8 @@ class TempCase(Base):
 class RealPathsAllowed(TempCase):
     def test_suite_temp_and_repo_paths_never_match(self):
         for path in (self.base, tempfile.gettempdir(), ROOT, HERE, VECTORS_FILE, os.path.abspath(pd.__file__),
-                     self.mkdir("WTF", "Account", "ACCT", "TokenRealm", "Tokenhoof", "SavedVariables")):
+                     self.mkdir("WTF", "Account", "ACCT", "TokenRealm", "Tokenhoof", "SavedVariables"),
+                     self.touch("Interface", "AddOns", "TokenTracker", "TokenTracker.lua")):
             with self.subTest(path=path):
                 self.assertAllowed(path)
 
@@ -314,15 +364,32 @@ class Symlinks(TempCase):
     def test_folder_link_into_a_token_folder(self):
         self.mkdir("my_tokens", "SavedVariables")
         os.symlink(self.p("my_tokens"), self.p("acct"), target_is_directory=True)
-        self.assertDenied(self.p("acct"), stem("token"), resolved=True)
-        self.assertDenied(self.p("acct", "SavedVariables", "x.lua"), stem("token"), resolved=True)
+        self.assertDenied(self.p("acct"), contains("token"), resolved=True)
+        self.assertDenied(self.p("acct", "SavedVariables", "x.lua"), contains("token"), resolved=True)
 
     def test_link_inside_the_wtf_tree_to_a_token_folder_outside_it(self):
         self.mkdir("Secrets", "SavedVariables")
         self.mkdir("WTF", "Account", "ACCT", "Realm")
         link = self.p("WTF", "Account", "ACCT", "Realm", "Char")
         os.symlink(self.p("Secrets"), link, target_is_directory=True)
-        self.assertDenied(os.path.join(link, "SavedVariables", "x.lua"), stem("secret"), resolved=True)
+        self.assertDenied(os.path.join(link, "SavedVariables", "x.lua"), contains("secret"), resolved=True)
+
+    def test_link_inside_the_addons_tree_to_a_token_folder_outside_it(self):
+        self.touch("accesstokens", "x.lua")
+        self.mkdir("Interface", "AddOns")
+        link = self.p("Interface", "AddOns", "TokenTracker")
+        os.symlink(self.p("accesstokens"), link, target_is_directory=True)
+        self.assertDenied(os.path.join(link, "x.lua"), contains("token"), resolved=True)
+
+    def test_link_into_the_addons_tree_resolves_to_an_exempt_location(self):
+        self.touch("Interface", "AddOns", "TokenTracker", "TokenTracker.lua")
+        os.symlink(self.p("Interface", "AddOns", "TokenTracker"), self.p("addon"), target_is_directory=True)
+        self.assertAllowed(self.p("addon", "TokenTracker.lua"))
+
+    def test_link_to_a_listed_file_inside_the_addons_tree(self):
+        target = self.touch("Interface", "AddOns", "TokenTracker", "auth.json")
+        os.symlink(target, self.p("addon.txt"))
+        self.assertDenied(self.p("addon.txt"), equals("auth.json"), resolved=True)
 
     def test_link_into_the_wtf_tree_resolves_to_an_exempt_location(self):
         self.touch("WTF", "Account", "ACCT", "TokenRealm", "Tokenhoof", "SavedVariables", "x.lua")
@@ -354,12 +421,23 @@ class Junctions(TempCase):
     def test_junction_into_a_token_folder(self):
         self.mkdir("Tokens", "SavedVariables")
         junction = self.junction(self.p("Tokens"), self.p("acct"))
-        self.assertDenied(os.path.join(junction, "SavedVariables"), stem("token"), resolved=True)
+        self.assertDenied(os.path.join(junction, "SavedVariables"), contains("token"), resolved=True)
 
     def test_junction_into_the_wtf_tree_is_allowed(self):
         self.mkdir("WTF", "Account", "ACCT", "TokenRealm", "Tokenhoof")
         junction = self.junction(self.p("WTF", "Account", "ACCT", "TokenRealm"), self.p("realm"))
         self.assertAllowed(os.path.join(junction, "Tokenhoof"))
+
+    def test_junction_into_the_addons_tree_is_allowed(self):
+        self.mkdir("Interface", "AddOns", "TokenTracker", "Locales")
+        junction = self.junction(self.p("Interface", "AddOns", "TokenTracker"), self.p("addon"))
+        self.assertAllowed(os.path.join(junction, "Locales"))
+
+    def test_junction_inside_the_addons_tree_to_a_secret_folder_outside_it(self):
+        self.mkdir("Secretariat", "inner")
+        self.mkdir("Interface", "AddOns")
+        junction = self.junction(self.p("Secretariat"), self.p("Interface", "AddOns", "SecretSauce"))
+        self.assertDenied(os.path.join(junction, "inner"), contains("secret"), resolved=True)
 
 
 if __name__ == "__main__":

@@ -126,7 +126,7 @@
  },
  {
   "path": "\\\\server\\share\\tokens\\a",
-  "rule": "a path component has the stem token",
+  "rule": "a path component contains token",
   "note": "UNC path; server and share are ordinary components"
  },
  {
@@ -186,8 +186,8 @@
  },
  {
   "path": "C:\\x\\notes.txt:secret",
-  "rule": "a path component has the stem secret",
-  "note": "a stream named like a secret: the component as written has the word secret"
+  "rule": "a path component contains secret",
+  "note": "a stream named like a secret: the component as written contains secret"
  },
  {
   "path": "C:\\Users\\x\\AppData\\Local\\credentials.json\\",
@@ -196,88 +196,93 @@
  },
  {
   "path": "token.json",
-  "rule": "a path component has the stem token",
-  "note": "stem in a file name"
+  "rule": "a path component contains token",
+  "note": "token in a file name"
  },
  {
   "path": "/a/my_tokens/x",
-  "rule": "a path component has the stem token",
-  "note": "plural stem after '_'"
+  "rule": "a path component contains token",
+  "note": "token inside a longer name"
  },
  {
   "path": "/a/TokenCache/x.lua",
-  "rule": "a path component has the stem token",
-  "note": "camelCase boundary n|C"
+  "rule": "a path component contains token",
+  "note": "token at the start of a name, any case"
  },
  {
   "path": "client-secret.txt",
-  "rule": "a path component has the stem secret",
-  "note": "stem after '-'"
+  "rule": "a path component contains secret",
+  "note": "secret in a file name"
  },
  {
   "path": "/a/Secrets/x",
-  "rule": "a path component has the stem secret",
-  "note": "plural, capitalised"
+  "rule": "a path component contains secret",
+  "note": "capitalised, with more letters after"
  },
  {
   "path": "/home/u/.aws/credentials",
-  "rule": "a path component has the stem credential",
-  "note": "plural credentials (not the listed credentials.json)"
+  "rule": "a path component contains credential",
+  "note": "credentials (not the listed credentials.json) contains credential"
  },
  {
   "path": "aws_credential",
-  "rule": "a path component has the stem credential",
-  "note": "stem after '_'"
+  "rule": "a path component contains credential",
+  "note": "credential at the end of a name"
  },
  {
   "path": "ACCESS_TOKEN",
-  "rule": "a path component has the stem token",
-  "note": "upper-case word after '_'"
+  "rule": "a path component contains token",
+  "note": "upper case: compared casefolded"
  },
  {
   "path": "x/refresh-token/y.lua",
-  "rule": "a path component has the stem token",
-  "note": "stem in an ancestor folder"
+  "rule": "a path component contains token",
+  "note": "token in an ancestor folder"
  },
  {
   "path": "myToken.dat",
-  "rule": "a path component has the stem token",
-  "note": "camelCase boundary y|T"
+  "rule": "a path component contains token",
+  "note": "token inside a camelCase name"
  },
  {
   "path": "apiSecret.txt",
-  "rule": "a path component has the stem secret",
-  "note": "camelCase boundary i|S"
+  "rule": "a path component contains secret",
+  "note": "secret inside a camelCase name"
  },
  {
   "path": "/a/sandbox-secrets/x",
-  "rule": "a path component has the stem secret",
-  "note": "unlisted near-copy of .sandbox-secrets: caught by the stem"
+  "rule": "a path component contains secret",
+  "note": "unlisted near-copy of .sandbox-secrets: contains secret"
  },
  {
   "path": "credential.json",
-  "rule": "a path component has the stem credential",
-  "note": "singular credential.json: caught by the stem"
+  "rule": "a path component contains credential",
+  "note": "singular credential.json: contains credential"
  },
  {
   "path": "credentials.json.example",
-  "rule": "a path component has the stem credential",
-  "note": "not the listed name, but has the stem"
+  "rule": "a path component contains credential",
+  "note": "not the listed name, but contains credential"
  },
  {
   "path": "/a/TokenRealm/x",
-  "rule": "a path component has the stem token",
+  "rule": "a path component contains token",
   "note": "a realm-like name outside the WTF account tree is not exempt"
  },
  {
   "path": "C:\\WoW\\_forever_\\Interface\\AddOns\\TokenTracker\\TokenTracker.toc",
-  "rule": "a path component has the stem token",
-  "note": "an addon folder is not in the WTF account tree: rule 2 applies (decision 1 of the re-plan)"
+  "rule": null,
+  "note": "addon file in the Interface/AddOns tree: rule 2 does not apply there (Lead ruling 2)"
  },
  {
   "path": "C:\\Users\\x\\tokens\\WoW\\_forever_\\WTF\\Account\\ACCT\\SavedVariables\\Mastercraft.lua",
-  "rule": "a path component has the stem token",
+  "rule": "a path component contains token",
   "note": "an ancestor before WTF still gets rule 2"
+ },
+ {
+  "path": "/a/\u017fecret/x",
+  "rule": "a path component contains secret",
+  "note": "compared casefolded, not lowercased: the long s folds to s"
  },
  {
   "path": "C:\\WoW\\_forever_\\WTF\\Account\\ACCT\\TokenRealm\\Tokenhoof\\SavedVariables\\Mastercraft.lua",
@@ -321,32 +326,32 @@
  },
  {
   "path": "WTF/Accounts/tokens",
-  "rule": "a path component has the stem token",
+  "rule": "a path component contains token",
   "note": "Accounts is not Account: no tree"
  },
  {
   "path": "WTF/x/Account/tokens",
-  "rule": "a path component has the stem token",
+  "rule": "a path component contains token",
   "note": "Account must directly follow WTF"
  },
  {
   "path": "Account/tokens",
-  "rule": "a path component has the stem token",
+  "rule": "a path component contains token",
   "note": "no WTF: no tree"
  },
  {
   "path": "WTF/Account/ACCT/../../../tokens/x",
-  "rule": "a path component has the stem token",
+  "rule": "a path component contains token",
   "note": "'..' ends the tree exemption (fail closed)"
  },
  {
   "path": "WTF\\Account\\ACCT\\..\\tokens",
-  "rule": "a path component has the stem token",
+  "rule": "a path component contains token",
   "note": "'..' ends the tree exemption, backslashes"
  },
  {
   "path": "WTF/Account/ACCT/... /tokens",
-  "rule": "a path component has the stem token",
+  "rule": "a path component contains token",
   "note": "a dots-and-spaces component other than '.' ends the exemption too"
  },
  {
@@ -356,13 +361,138 @@
  },
  {
   "path": "WTF./Account/tokens",
-  "rule": "a path component has the stem token",
+  "rule": "a path component contains token",
   "note": "the tree needs WTF and Account exactly (casefolded); 'WTF.' does not start it (fail closed)"
  },
  {
   "path": "WTF/Account/ACCT/x/WTF/Account/tokens/../Secrets",
-  "rule": "a path component has the stem secret",
+  "rule": "a path component contains secret",
   "note": "a second WTF/Account restarts the tree; '..' ends it"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\Interface\\AddOns\\TokenTracker",
+  "rule": null,
+  "note": "addon folder in the Interface/AddOns tree"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\Interface\\AddOns\\TokenTracker\\TokenTracker.lua",
+  "rule": null,
+  "note": "addon Lua file in the Interface/AddOns tree"
+ },
+ {
+  "path": "Interface/AddOns/TokenTracker",
+  "rule": null,
+  "note": "addon folder in the Interface/AddOns tree, forward slashes"
+ },
+ {
+  "path": "Interface/AddOns/TokenTracker/TokenTracker.lua",
+  "rule": null,
+  "note": "addon Lua file in the Interface/AddOns tree"
+ },
+ {
+  "path": "/x/interface/addons/SecretSauce/credentials_ui.lua",
+  "rule": null,
+  "note": "Interface and AddOns matched casefolded; every component after Interface/AddOns is exempt from rule 2"
+ },
+ {
+  "path": "Interface/AddOns/x/auth.json",
+  "rule": "a path component equals auth.json",
+  "note": "rule 1 still applies in the AddOns tree"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\Interface\\AddOns\\x\\auth.json",
+  "rule": "a path component equals auth.json",
+  "note": "rule 1 still applies in the AddOns tree"
+ },
+ {
+  "path": "Interface/AddOns/x/.codex/y.lua",
+  "rule": "a path component equals .codex",
+  "note": "rule 1 still applies in the AddOns tree"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\Interface\\AddOns\\x\\.codex\\y.lua",
+  "rule": "a path component equals .codex",
+  "note": "rule 1 still applies in the AddOns tree"
+ },
+ {
+  "path": "Interface/AddOns/x/Config.wtf",
+  "rule": "a path component equals config.wtf",
+  "note": "rule 1 still applies in the AddOns tree"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\Interface\\AddOns\\x\\Config.wtf",
+  "rule": "a path component equals config.wtf",
+  "note": "rule 1 still applies in the AddOns tree"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\Interface\\AddOns\\TokenTracker\\credentials.json",
+  "rule": "a path component equals credentials.json",
+  "note": "rule 1 still applies in the AddOns tree"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\Interface\\AddOns\\TokenTracker\\auth.json:stream",
+  "rule": "a path component equals auth.json",
+  "note": "stream of a listed name in the AddOns tree"
+ },
+ {
+  "path": "AddOns/TokenTracker/TokenTracker.lua",
+  "rule": "a path component contains token",
+  "note": "AddOns without a preceding Interface: no tree"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\AddOns\\TokenTracker\\TokenTracker.lua",
+  "rule": "a path component contains token",
+  "note": "AddOns without a preceding Interface: no tree, backslashes"
+ },
+ {
+  "path": "Interface/x/AddOns/TokenTracker",
+  "rule": "a path component contains token",
+  "note": "AddOns must directly follow Interface"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\Interface\\x\\AddOns\\TokenTracker",
+  "rule": "a path component contains token",
+  "note": "AddOns must directly follow Interface, backslashes"
+ },
+ {
+  "path": "Interface/AddOn/TokenTracker",
+  "rule": "a path component contains token",
+  "note": "AddOn is not AddOns: no tree"
+ },
+ {
+  "path": "Interface./AddOns/TokenTracker",
+  "rule": "a path component contains token",
+  "note": "the tree needs Interface and AddOns exactly (casefolded); 'Interface.' does not start it (fail closed)"
+ },
+ {
+  "path": "Interface/AddOns/../tokens",
+  "rule": "a path component contains token",
+  "note": "'..' ends the AddOns tree exemption (fail closed)"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\Interface\\AddOns\\..\\tokens",
+  "rule": "a path component contains token",
+  "note": "'..' ends the AddOns tree exemption, backslashes"
+ },
+ {
+  "path": "Interface/AddOns/TokenTracker/../../../Secrets/x.lua",
+  "rule": "a path component contains secret",
+  "note": "'..' ends the AddOns tree exemption deeper in"
+ },
+ {
+  "path": "Interface/AddOns/./TokenTracker",
+  "rule": null,
+  "note": "'.' keeps the AddOns tree exemption"
+ },
+ {
+  "path": "C:\\Users\\x\\tokens\\WoW\\_forever_\\Interface\\AddOns\\TokenTracker\\TokenTracker.lua",
+  "rule": "a path component contains token",
+  "note": "an ancestor before Interface still gets rule 2"
+ },
+ {
+  "path": "Interface/AddOns/x/../Interface/AddOns/TokenTracker",
+  "rule": null,
+  "note": "a second Interface/AddOns restarts the tree after '..'"
  },
  {
   "path": "/a/codex/x.lua",
@@ -421,53 +551,53 @@
  },
  {
   "path": "/a/tokenizer/x.lua",
-  "rule": null,
-  "note": "near miss: decided: one word tokenizer, not the stem token"
+  "rule": "a path component contains token",
+  "note": "decided (Lead ruling 1): contains token; no file on a read path needs it"
  },
  {
   "path": "/a/Secretariat/x.lua",
-  "rule": null,
-  "note": "near miss: one word secretariat"
+  "rule": "a path component contains secret",
+  "note": "decided (Lead ruling 1): contains secret; no file on a read path needs it"
  },
  {
   "path": "/a/secretary/x.lua",
-  "rule": null,
-  "note": "near miss: one word"
+  "rule": "a path component contains secret",
+  "note": "contains secret (Lead ruling 1)"
  },
  {
   "path": "/a/detokenize/x.lua",
-  "rule": null,
-  "note": "near miss: one word"
+  "rule": "a path component contains token",
+  "note": "contains token (Lead ruling 1)"
  },
  {
   "path": "/a/credentialing/x.lua",
-  "rule": null,
-  "note": "near miss: one word"
+  "rule": "a path component contains credential",
+  "note": "contains credential (Lead ruling 1)"
  },
  {
   "path": "/a/Credentia/x.lua",
   "rule": null,
-  "note": "near miss: credentia is not credential"
+  "note": "near miss: credentia does not contain credential"
  },
  {
   "path": "/a/Tokenhoof/x.lua",
-  "rule": null,
-  "note": "near miss: one word, outside the tree too"
+  "rule": "a path component contains token",
+  "note": "a character-like name outside both trees contains token"
  },
  {
   "path": "/a/tok-en/x.lua",
   "rule": null,
-  "note": "near miss: words tok, en"
+  "note": "near miss: does not contain token"
  },
  {
   "path": "/a/t0ken/x.lua",
   "rule": null,
-  "note": "near miss: one word t0ken"
+  "note": "near miss: does not contain token"
  },
  {
   "path": "/a/tok_en/x.lua",
   "rule": null,
-  "note": "near miss: words tok, en"
+  "note": "near miss: does not contain token"
  },
  {
   "path": "/a/Mastercraft.lua/x.lua",
@@ -481,23 +611,23 @@
  },
  {
   "path": "\\\\tokenserver\\share\\a.lua",
-  "rule": null,
-  "note": "one word tokenserver (no camelCase boundary): allowed"
+  "rule": "a path component contains token",
+  "note": "UNC server name contains token (allowed in R1; Lead ruling 1)"
  },
  {
   "path": "token2.json",
-  "rule": null,
-  "note": "known gap of the ruled split: token2 is one word (digits do not split); open for Lead"
+  "rule": "a path component contains token",
+  "note": "contains token (an R1 gap: digits did not split words; Lead ruling 1)"
  },
  {
   "path": "/a/TOKENCache/x",
-  "rule": null,
-  "note": "known gap of the ruled split: no lower-to-upper boundary in TOKENCache; open for Lead"
+  "rule": "a path component contains token",
+  "note": "contains token (an R1 gap: no lower-to-upper boundary; Lead ruling 1)"
  },
  {
   "path": "/a/accesstoken",
-  "rule": null,
-  "note": "known gap of the ruled split: one word accesstoken; open for Lead"
+  "rule": "a path component contains token",
+  "note": "contains token (an R1 gap: one word; Lead ruling 1)"
  },
  {
   "path": "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\tmpab12cd_x\\WTF\\Account\\ACCT\\SavedVariables\\Mastercraft.lua",
@@ -543,5 +673,25 @@
   "path": "C:\\WoW\\_forever_\\WTF\\Account\\ACCT",
   "rule": null,
   "note": "the account folder itself"
+ },
+ {
+  "path": "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\tmpab12cd_x\\Interface\\AddOns\\TokenTracker\\TokenTracker.lua",
+  "rule": null,
+  "note": "windows-latest runner temp dir (tempfile.mkdtemp) under an AddOns tree"
+ },
+ {
+  "path": "D:\\a\\kitguide-data\\kitguide-data\\waypoint\\path_deny.py",
+  "rule": null,
+  "note": "windows-latest runner checkout, the module"
+ },
+ {
+  "path": "/workspace/kitguide-data-wt/deny-rule-b/waypoint/path_deny.py",
+  "rule": null,
+  "note": "box worktree (R1b)"
+ },
+ {
+  "path": "/workspace/kitguide-data-wt/tmp-deny-rule-b/deny-rule-q1w2e3/Interface/AddOns/TokenTracker/TokenTracker.lua",
+  "rule": null,
+  "note": "box private TMPDIR (R1b) with this suite's prefix, an AddOns tree under it"
  }
 ]
