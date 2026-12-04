@@ -68,6 +68,7 @@ import ast
 import builtins
 import collections
 import os
+import pathlib
 import re
 import sys
 import unittest
@@ -1605,7 +1606,6 @@ class Calls(unittest.TestCase):
     def test_a_file_too_deep_to_walk_is_unscannable_on_every_run(self):
         for shape, make in self.DEEP.items():
             with self.subTest(shape=shape):
-                ast.parse(make(700))  # Python parses it
                 self.assertEqual(found(make(700)), self.UNSCANNABLE)
                 self.assertEqual(found(make(700)), self.UNSCANNABLE)  # the same on a second run
                 self.assertEqual(self.from_deep_stack(250, make(700)), self.UNSCANNABLE)
@@ -1640,16 +1640,55 @@ class Calls(unittest.TestCase):
         self.assertEqual(stale, [line for line in actual if line.startswith(rel + "::")])
         self.assertIn(f"  + {extra[0]}", describe(new, stale))
 
-    def test_a_file_python_cannot_parse_raises_as_before(self):
-        # As for a SyntaxError, ast.parse's own error is raised and fails the baseline test with it.
-        for source in ("x = " + "(" * 700 + "1" + ")" * 700,  # SyntaxError: too many nested parentheses
-                       "x = " + "+" * 100000 + "1",  # the parser's stack overflows
-                       "x = 1" + " + 1" * 100000):  # too deep for ast construction
-            with self.subTest(source=source[:12]):
-                with self.assertRaises((SyntaxError, MemoryError, RecursionError)) as parsed:
-                    ast.parse(source)
-                with self.assertRaises(type(parsed.exception)):
-                    lint_source(source, "waypoint/x.py")
+    # R2c fix 3 (review 3 of R2c): a file is read as bytes and parsed as Python reads it; any error is `unscannable`.
+    UNSCANNABLE_LINE = ["waypoint/x.py::<module>::<module>::unscannable::1"]
+
+    @staticmethod
+    def scan(data):
+        """lint_lines() of a temporary tree whose one scanned file, waypoint/x.py, holds data (bytes)."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:  # the only place a test writes
+            for folder in SCAN_DIRS:
+                os.mkdir(os.path.join(root, folder))
+            pathlib.Path(root, "waypoint", "x.py").write_bytes(data)
+            return lint_lines(root)
+
+    def test_a_file_is_scanned_from_its_bytes_as_python_reads_it(self):
+        for name, data in (("UTF-8 BOM", b"\xef\xbb\xbfopen(p)\n"), ("latin-1", b"# coding: latin-1\nx = '\xe9'\nopen(p)\n"),
+                           ("shebang, then a coding line",
+                            b"#!/usr/bin/env python3\n# -*- coding: latin-1 -*-\nx = '\xe9'\nopen(p)\n"),
+                           ("CRLF", b"x = 1\r\nopen(p)\r\n")):
+            with self.subTest(file=name):
+                compile(data, "x.py", "exec")  # Python takes it
+                self.assertEqual(self.scan(data), ["waypoint/x.py::<module>::open::1"])
+
+    def test_a_file_python_refuses_is_unscannable_on_every_run(self):
+        for name, data in (("bad UTF-8", b"x = '\xff'\n"), ("unknown coding", b"# coding: no-such-codec\nopen(p)\n"),
+                           ("NUL byte", b"x = 1\x00\nopen(p)\n"), ("def f(:", b"def f(:\nopen(p)\n"),
+                           ("700 parentheses", ("x = " + "(" * 700 + "1" + ")" * 700 + "\nopen(p)\n").encode()),
+                           ("100000 unary", ("x = " + "+" * 100000 + "1\nopen(p)\n").encode()),
+                           ("100000 binop", ("x = 1" + " + 1" * 100000 + "\nopen(p)\n").encode())):
+            with self.subTest(file=name):
+                with self.assertRaises((SyntaxError, MemoryError, RecursionError)):
+                    compile(data, "x.py", "exec")  # Python refuses it
+                self.assertEqual(self.scan(data), self.UNSCANNABLE_LINE)
+                self.assertEqual(self.scan(data), self.UNSCANNABLE_LINE)  # the same on a second run
+
+    def test_any_error_reading_parsing_or_walking_a_file_is_unscannable(self):
+        from unittest import mock
+        for target, name, error in ((pathlib.Path, "read_bytes", PermissionError(13, "denied")),
+                                    (ast, "parse", ValueError("injected")), (Lint, "visit", KeyError("injected"))):
+            with self.subTest(fails=name), mock.patch.object(target, name, side_effect=error):
+                self.assertEqual(self.scan(b"open(p)\n"), self.UNSCANNABLE_LINE)
+        # ast.parse takes `nonlocal` at module level (compile refuses it); R2c's walk raised AttributeError on it.
+        self.assertEqual(self.scan(b"nonlocal open\nopen(p)\n"), self.UNSCANNABLE_LINE)
+
+    def test_an_unscannable_file_is_never_written_to_the_baseline_and_the_failure_says_why(self):
+        lines = self.scan(b"x = '\xff'\n")
+        with self.assertRaises(SystemExit) as refused:
+            baseline_text(lines)
+        self.assertIn("waypoint/x.py::<module>::<module>::unscannable::1  (SyntaxError: ", str(refused.exception))
+        self.assertIn("  + waypoint/x.py::<module>::<module>::unscannable::1  (SyntaxError: ", describe(lines, []))
 
 
 def baseline_entries(source, relpath="waypoint/x.py"):
@@ -1754,14 +1793,15 @@ class Limits(unittest.TestCase):
     def test_row_4_a_use_before_its_module_or_class_body_binds_the_name(self):
         # Review 2 (R2c fix 2): each body calls open, then imports the guarded open, and no outer body
         # binds it first. Python runs the builtin open for each early call; the lint records none.
-        source = self.row(4, "module or class body", "before that body binds the name")
+        source = self.row(4, "module or class body", "before that body binds the name", "after it runs `del` on it")
         module_form = "open(p)\nfrom waypoint.guarded_fs import open"
         class_form = "class A:\n    open(p)\n    from waypoint.guarded_fs import open"
-        for form, raw in ((source, 2), (module_form, 1), (class_form, 1)):
+        del_form = "from waypoint.guarded_fs import open\ndel open\nopen(p)"  # review 3 of R2c: a use after `del`
+        for form, raw in ((source, 3), (module_form, 1), (class_form, 1), (del_form, 1)):
             with self.subTest(form=form):
                 self.assertEqual(self.builtin_opens(form), raw)
                 self.assertEqual(found(form), {})
-        self.assertEqual(source, class_form + "\n" + module_form)
+        self.assertEqual(source, class_form + "\n" + module_form + "\ndel open\nopen(p)")
         # Without the later import, the same calls are recorded.
         self.assertEqual(found("open(p)"), {("<module>", "open"): 1})
         self.assertEqual(found("class A:\n    open(p)"), {("A", "open"): 1})
@@ -1795,9 +1835,23 @@ class Limits(unittest.TestCase):
         # A listed reader module is recorded on import.
         self.assertEqual(found("import gzip\ngzip.open(p)"), {("<module>", "import:gzip"): 1})
 
-    def test_row_8_a_flagged_type_called_inside_an_annotation(self):
-        source = self.row(8, "flagged type", "annotation")
+    def test_row_8_a_call_inside_a_type_expression(self):
+        source = self.row(8, "type expression", "flagged type", "annotation", "def's or class's type parameters")
         self.assertIn("sqlite3.Connection(p)", source)
+        # Review 3 of R2c: a call in a def's or class's type parameters runs only when its bound, constraints or
+        # default is read, and the lint does not walk them. A `type` statement's are walked.
+        for form, name, attr in (("def g[T: open(p)](): pass", "g", "__bound__"),
+                                 ("class C[T: (open(p), int)]: pass", "C", "__constraints__")):
+            with self.subTest(form=form):
+                self.assertIn(form, source)
+                self.assertEqual(found(form), {})
+                for code, raw in ((form, 0), (f"{form}\n{name}.__type_params__[0].{attr}", 1)):
+                    calls = []  # defining it opens nothing; reading its bound runs the builtin open
+                    exec(code, {"p": "p", "__builtins__": dict(vars(builtins), open=lambda *args: calls.append(args))})
+                    self.assertEqual(len(calls), raw)
+        self.assertEqual(found("type X[T: open(p)] = int"), {("<module>", "open"): 1})
+        # A default (`T = open(p)`, Python 3.13 syntax) is not walked on 3.13; Python 3.12 cannot parse it.
+        self.assertEqual(found("def f[T = open(p)](): pass"), {} if sys.version_info >= (3, 13) else Calls.UNSCANNABLE)
         self.assertEqual(found(source), {})
         self.assertEqual(found("import sqlite3\nx: sqlite3.Connection(p) = None"), {})
         # The same call as a default value, or anywhere outside an annotation, is recorded.
