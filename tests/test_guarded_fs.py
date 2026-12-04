@@ -402,7 +402,7 @@ class CallShapes(TempCase):
                 gfs.sqlite_connect(uri, uri=True, what="--db")
             self.assertRefusal(cm.exception, equals("auth.json"), False, what="--db")
             for uri in (pathlib.Path(self.p("db", ".codex", "w.db")).as_uri() + "?mode=ro",
-                        "FILE:" + pathlib.Path(self.p("db")).as_uri()[len("file:"):] + "/%74oken.db",
+                        pathlib.Path(self.p("db")).as_uri() + "/%74oken.db",  # FILE: is a literal name (SqliteObserved)
                         "file:" + urllib.parse.quote(self.p("db", "secret.db").replace(os.sep, "/")),
                         "file://localhost" + pathlib.Path(self.p("db", "Config.wtf")).as_uri()[len("file://"):],
                         "file://tokenserver/share/w.db"):
