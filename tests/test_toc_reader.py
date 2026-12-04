@@ -58,6 +58,33 @@ LIST_NAMES = {"required_deps", "optional_deps", "saved_variables", "saved_variab
 FIELD_NAMES = set(SCALARS.values()) | LIST_NAMES | {"interface", "interface_by_flavor", "load_on_demand"}
 IS_ROOT = hasattr(os, "geteuid") and os.geteuid() == 0
 
+# KGD-rails-credential-deny: the reader runs the shared credential path check (waypoint/path_deny.py)
+# first, and its os.path.realpath lstat()s the path being judged. The tests below script the READER'S
+# OWN lstat sequence (the nth lstat of a path reports a change, or a change happens right before it), so
+# while this module runs, os.path.realpath resolves with the real os.lstat: its calls are neither counted
+# nor altered by those scripts. Nothing else changes: realpath still resolves the real file system.
+_REAL_LSTAT, _REAL_REALPATH = os.lstat, os.path.realpath
+
+
+def _realpath_with_real_lstat(path, *args, **kwargs):
+    scripted = os.lstat
+    os.lstat = _REAL_LSTAT
+    try:
+        return _REAL_REALPATH(path, *args, **kwargs)
+    finally:
+        os.lstat = scripted
+
+
+_REALPATH_PATCH = mock.patch("os.path.realpath", _realpath_with_real_lstat)
+
+
+def setUpModule():
+    _REALPATH_PATCH.start()
+
+
+def tearDownModule():
+    _REALPATH_PATCH.stop()
+
 
 def write(path, data: bytes):
     os.makedirs(os.path.dirname(path), exist_ok=True)

@@ -28,6 +28,7 @@ import os
 from datetime import date as _date, datetime, timedelta, timezone
 
 from .lua_sv import parse_bytes, read_capped
+from .path_deny import check_path, is_denied
 from .sv_characters import SKILL_LINES, DataError, ct_datetime, ct_time
 
 KNOWN_SCHEMA = 1
@@ -263,7 +264,10 @@ def _is_link(path):
 def find_journals(input_dir, characters):
     """-> {"Name Surname": path or None}. Only <realm>/<Name>-<Surname>/SavedVariables/Wayscribe.lua
     for the given characters; symlinks are never followed. Two realms with one folder: the newest file wins
-    (ties: the first realm folder by name)."""
+    (ties: the first realm folder by name). Credential paths (waypoint/path_deny.py): an --input folder
+    that is denied (as given or resolved) raises CredentialPathDenied before it is listed; a realm entry
+    that is denied is skipped like the other unrelated entries (never stat'ed or listed); a tracked
+    character's folder, SavedVariables folder or journal that is denied raises before any stat or open."""
     for n, sn in characters:
         for part in (n, sn):
             if not isinstance(part, str) or not part or "/" in part or "\\" in part or ".." in part:
@@ -271,18 +275,22 @@ def find_journals(input_dir, characters):
                                      f"name (it becomes a folder name)")
     wanted = {f"{n}-{sn}": f"{n} {sn}" for n, sn in characters}
     found = {}
+    check_path(input_dir, what="--input")
     try:
         realms = sorted(os.listdir(input_dir))
     except OSError:
         return {full: None for full in wanted.values()}
     for realm in realms:
         rpath = os.path.join(input_dir, realm)
-        if realm.lower() in _SKIP_DIRS or realm.lower().endswith(".wtf") or _is_link(rpath) or not os.path.isdir(rpath):
+        if realm.lower() in _SKIP_DIRS or realm.lower().endswith(".wtf") or is_denied(rpath) \
+                or _is_link(rpath) or not os.path.isdir(rpath):
             continue
         for folder, full in wanted.items():
             cdir = os.path.join(rpath, folder)
             sv = os.path.join(cdir, "SavedVariables")
             path = os.path.join(sv, FILE)
+            for target in (cdir, sv, path):
+                check_path(target, what="Wayscribe journal")
             if _is_link(cdir) or _is_link(sv) or _is_link(path) or not os.path.isfile(path):
                 continue
             mtime = os.path.getmtime(path)

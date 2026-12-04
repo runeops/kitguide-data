@@ -19,6 +19,7 @@ import os
 from datetime import date as _date
 
 from . import sv_characters as svc
+from .path_deny import check_path
 from .schema_check import SchemaError, validate_or_raise
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -41,6 +42,8 @@ class TrackedConfigError(ValueError):
 
 def _load_json(path, default_path, bundled_name, schema, label):
     name = os.path.basename(path) if path else bundled_name
+    if path:  # a caller-named file (--tracked-characters / --tracked-items, on the PC too): CredentialPathDenied
+        check_path(path, what=f"{label} config")
     try:
         if path is None and not os.path.isfile(default_path):  # PC bundle
             import pkgutil

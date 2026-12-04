@@ -12,6 +12,11 @@ Reads (all optional except the catalog):
 
 Writes waypoint-suggestions and feature-plan-proposals batches under
 exchange/outbox/<date>/ (or --out). Does not write to Nathan's PC.
+
+Every input file (catalog, collection, plan, trends; these can be Addonwell
+app-data exports) passes the shared credential path check
+(waypoint/path_deny.py) before it is opened: a denied path exits 2
+("addonwell_export: REFUSED (exit 2): ..."), naming the rule, never the path.
 Installs stay Nathan's click in Addonwell.
 
 When no plan export is available, based_on_plan_revision and every
@@ -26,6 +31,10 @@ from datetime import datetime, timezone
 from glob import glob
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+from waypoint.path_deny import CredentialPathDenied, check_path  # noqa: E402
+
 CONTRACT_DIR = os.path.join(ROOT, "contract", "v1")
 CATALOG_PATH = os.path.join(CONTRACT_DIR, "seed", "feature-catalog.json")
 TRENDS_PATH = os.path.join(ROOT, "research", "addon-trends", "suggestions-latest.json")
@@ -576,8 +585,14 @@ def generate(
     trends_path=None,
 ):
     catalog_path = catalog_path or os.path.join(root, "contract", "v1", "seed", "feature-catalog.json")
+    for flag, path in (("--catalog", catalog_path), ("--collection", collection_path), ("--plan", plan_path),
+                       ("--trends", trends_path)):
+        if path:  # every input before anything is opened or written (CredentialPathDenied)
+            check_path(path, what=flag)
     catalog = load_json(catalog_path)
     collection_path = newest_collection(root, collection_path)
+    if collection_path:
+        check_path(collection_path, what="--collection")
     collection = load_json(collection_path) if collection_path else {"addons": []}
     urls, names = installed_urls(collection)
     digest = sha256_file(collection_path) if collection_path else None
@@ -606,6 +621,7 @@ def generate(
     default_trends = trends_path
     if default_trends is None:
         candidate = os.path.join(root, "research", "addon-trends", "suggestions-latest.json")
+        check_path(candidate, what="--trends")
         default_trends = candidate if os.path.isfile(candidate) else None
     trend_items = load_trends(default_trends)
     suggestions = merge_suggestions(catalog_suggestions, trend_items)
@@ -664,16 +680,20 @@ def main(argv=None):
     p.add_argument("--plan", default=None, help="feature-owner-map export from Addonwell")
     p.add_argument("--trends", default=None, help="waypoint-suggestions or suggestions-latest.json")
     args = p.parse_args(argv)
-    result = generate(
-        root=args.root,
-        out_dir=args.out,
-        date=args.date,
-        generated_at=args.generated_at,
-        catalog_path=args.catalog,
-        collection_path=args.collection,
-        plan_path=args.plan,
-        trends_path=args.trends,
-    )
+    try:
+        result = generate(
+            root=args.root,
+            out_dir=args.out,
+            date=args.date,
+            generated_at=args.generated_at,
+            catalog_path=args.catalog,
+            collection_path=args.collection,
+            plan_path=args.plan,
+            trends_path=args.trends,
+        )
+    except CredentialPathDenied as exc:
+        print(f"addonwell_export: REFUSED (exit 2): {exc}", file=sys.stderr)
+        return 2
     print(f"Wrote {result['proposal_count']} plan proposals and "
           f"{result['suggestion_count']} suggestions to {result['out_dir']}")
     for path in result["proposal_paths"] + result["suggestion_paths"]:

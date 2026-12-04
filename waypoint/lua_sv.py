@@ -19,17 +19,25 @@ from __future__ import annotations
 import os
 import re
 
+from .path_deny import DENY_NAMES, CredentialPathDenied, check_path
+
 MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_DEPTH = 64
 
-# Files this pipeline must never open, even if a caller passes them.
-FORBIDDEN_NAMES = frozenset({
-    "config.wtf", "config-cache.wtf", "auth.json", "cap_sid", ".sandbox-secrets",
-})
+# Names this pipeline must never open, even if a caller passes them: the shared deny list
+# (waypoint/path_deny.py). Kept as a public name (toc_reader imports it). The full rule, on every
+# component of the given and the resolved path, is path_deny.check_path, run before every open.
+FORBIDDEN_NAMES = DENY_NAMES
 
 
 class SavedVariablesError(ValueError):
     """Malformed or unreadable SavedVariables input."""
+
+
+class CredentialFileRefused(SavedVariablesError, CredentialPathDenied):
+    """path_deny refused the path (code CREDENTIAL_PATH_DENIED); a SavedVariablesError too, so every
+    caller's existing exit-2 mapping holds. Callers that turn SavedVariablesError into a warning
+    re-raise CredentialPathDenied first."""
 
 
 _TOKEN = re.compile(r"""
@@ -211,10 +219,9 @@ def parse_text(text: str) -> dict:
 
 
 def read_capped(path: str) -> bytes:
-    """Read one SavedVariables file once (credential-name refusal and byte cap enforced on the
-    open file), so a caller can hash and parse the same bytes. Raises SavedVariablesError."""
-    if os.path.basename(path).lower() in FORBIDDEN_NAMES:
-        raise SavedVariablesError(f"refusing to open {os.path.basename(path)} (credential/config file)")
+    """Read one SavedVariables file once (credential path refusal before the open, byte cap enforced
+    on the open file), so a caller can hash and parse the same bytes. Raises SavedVariablesError."""
+    check_path(path, what="SavedVariables file", error=CredentialFileRefused)
     try:
         with open(path, "rb") as fh:
             size = os.fstat(fh.fileno()).st_size
@@ -242,8 +249,7 @@ def parse_bytes(raw: bytes, name: str) -> dict:
 
 def parse_file(path: str) -> dict:
     """Read and parse one SavedVariables file. Raises SavedVariablesError."""
-    if os.path.basename(path).lower() in FORBIDDEN_NAMES:
-        raise SavedVariablesError(f"refusing to open {os.path.basename(path)} (credential/config file)")
+    check_path(path, what="SavedVariables file", error=CredentialFileRefused)
     try:
         size = os.path.getsize(path)
         if size > MAX_FILE_BYTES:

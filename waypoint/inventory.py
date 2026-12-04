@@ -65,6 +65,7 @@ import tempfile
 
 from . import sv_characters as svc
 from .lua_sv import SavedVariablesError, parse_bytes, read_capped
+from .path_deny import CredentialPathDenied
 from .schema_check import SchemaError, validate_or_raise
 
 FORMAT, VERSION, SCHEMA = "waypoint-inventory", 1, "v1/inventory.schema.json"
@@ -367,6 +368,7 @@ def read_input(input_dir):
     if not os.path.isdir(input_dir):
         return "offline", "Input folder not found (--input).", [], {}, []
     sv_dir = os.path.join(input_dir, "SavedVariables")
+    check_input_path(sv_dir)  # resolved: a SavedVariables link into a denied folder is refused before the probe
     try:
         os.listdir(sv_dir if os.path.isdir(sv_dir) else input_dir)  # readability probe only
     except OSError as exc:
@@ -374,6 +376,7 @@ def read_input(input_dir):
     sources, docs, warnings = [], {}, []
     for addon, fname in SV_FILES:
         path = os.path.join(sv_dir, fname)
+        check_input_path(path)  # a refusal, never a crosscheck_unreadable warning; before any stat or open
         if not os.path.lexists(path):
             continue
         try:
@@ -383,6 +386,8 @@ def read_input(input_dir):
             raw = read_capped(path)  # once: the hash and the parse use the same bytes
             mtime = int(os.path.getmtime(path))
             docs[addon] = parse_bytes(raw, fname)
+        except CredentialPathDenied:
+            raise
         except (SavedVariablesError, InventoryError, OSError) as exc:
             if addon == "Mastercraft":
                 raise
@@ -617,8 +622,8 @@ def _quote_path(path):
 def _errors():
     from .daily_snapshot import InputRefused
     from .tracked_items import TrackedConfigError
-    return (InputRefused, SavedVariablesError, svc.DataError, SchemaError, InventoryError, TrackedConfigError,
-            OSError, ValueError)
+    return (InputRefused, CredentialPathDenied, SavedVariablesError, svc.DataError, SchemaError, InventoryError,
+            TrackedConfigError, OSError, ValueError)
 
 
 def _safe_error(exc):

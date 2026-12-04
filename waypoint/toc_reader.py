@@ -23,7 +23,7 @@ import stat
 import sys
 import unicodedata
 
-from waypoint import schema_check
+from waypoint import path_deny, schema_check
 from waypoint.lua_sv import FORBIDDEN_NAMES
 
 FORMAT, SCHEMA_VERSION, SCHEMA = "addon-toc", 1, "v1/addon-toc.schema.json"
@@ -261,6 +261,8 @@ def toc_name_problem(name: str) -> str | None:
     the selected TOC and every other candidate."""
     if name.lower() in FORBIDDEN_NAMES:
         return "refusing to open a credential/config file"
+    if rule := path_deny.component_rule(name):
+        return f"refusing to open a credential/config file ({path_deny.CODE}: {rule})"
     if not is_candidate(name):
         return "not a *.toc file name"
     if len(name) == 4:
@@ -281,6 +283,16 @@ def toc_stat_problem(st) -> str | None:
     if not stat.S_ISREG(st.st_mode):
         return "not a regular file"
     return None
+
+
+def _deny(path: str, what: str) -> None:
+    """The shared credential path rule (waypoint/path_deny.py: every component of the given and the
+    resolved full path), before any stat, listing or open of path. A refusal is a TocError naming
+    `what` and the rule, never the path."""
+    try:
+        path_deny.check_path(path, what=what)
+    except path_deny.CredentialPathDenied as exc:
+        raise TocError(str(exc)) from None
 
 
 def _guarded(what: str, fn, *args, **kwargs):
@@ -327,6 +339,7 @@ def _read_toc_file(path: str, listed=None) -> tuple[str, bytes, dict]:
         raise TocError(f"{name!r}: the path has a '..' segment (refused, never collapsed)")
     if problem := toc_name_problem(name):
         raise TocError(f"{name!r}: {problem}")
+    _deny(path, "the TOC file")
     holder = f"the folder holding {name}"
     holder_path, holder_st = _check_dir(os.path.dirname(path) or os.curdir, holder)
     folder, data, before = _then_recheck(lambda: _read_in_holder(path, name, holder, listed),
@@ -415,6 +428,7 @@ def _check_dir(path: str, what: str) -> tuple[str, os.stat_result]:
     if dotdot(path):
         raise TocError(f"{what}: the path has a '..' segment (refused, never collapsed)")
     path = strip_trailing_separators(path)
+    _deny(path, what)
     st = _guarded(f"{what}: cannot stat", os.lstat, path)
     if is_link(st):
         raise TocError(f"{what}: is a symlink or reparse point")
@@ -533,6 +547,12 @@ def _scan_records(path: str) -> tuple[list, int]:
     """(records, skipped entries) of a checked scan directory; TocError carrying every problem found."""
     problems, folders, skipped = [], {}, 0
     for entry in _list_dir(path, "scan directory"):
+        if path_deny.component_rule(entry.name):
+            # A credential/token/config name: counted like a plain file, never stat'ed, listed or read.
+            # (Its resolved path is judged by _check_dir before an addon folder is listed; a link is
+            # refused as before.)
+            skipped += 1
+            continue
         try:
             st = _entry_lstat(entry, f"entry {entry.name!r}")
         except TocError as exc:

@@ -14,7 +14,10 @@ Account-level files are opened from ``SavedVariables/`` by exact name only,
 and only when each is a regular file directly in that folder (no symlink).
 Per-character files (Wayscribe, Polestar) are opened the same way under
 ``<realm>/<Name>-<Surname>/SavedVariables/``, and only for tracked roster
-folders. Config.wtf and credential files are never opened.
+folders. Config.wtf and credential files are never opened: every path is checked
+with waypoint/path_deny.py (given and resolved) before it is stat'ed, listed or
+opened. A denied --input, SavedVariables folder, tracked character folder or file
+exits 2; a denied realm-level entry is skipped like other unrelated entries.
 
 Every new source is optional: a missing or unreadable file becomes a note
 (``warnings``) and never fails the report. Only a refused input path (credential
@@ -39,6 +42,7 @@ from datetime import date, timedelta
 
 from . import sv_characters as svc
 from .lua_sv import SavedVariablesError, parse_bytes, read_capped
+from .path_deny import CredentialPathDenied, check_path, is_denied
 from .schema_check import SchemaError, validate_or_raise
 from .tracked_items import TrackedConfigError, load_characters
 
@@ -275,7 +279,9 @@ def money(copper):
 # --------------------------------------------------------------------------- file reads
 
 def _open_sv(path, addon, warnings, per_character=False):
-    """-> (doc or None, source or None). Failures append a warning and return None."""
+    """-> (doc or None, source or None). Failures append a warning and return None; a credential
+    path refusal (CredentialPathDenied) is raised, never a warning."""
+    check_path(path, what=f"{addon} SavedVariables")
     try:
         raw = read_capped(path)
         doc = parse_bytes(raw, os.path.basename(path))
@@ -292,6 +298,8 @@ def _open_sv(path, addon, warnings, per_character=False):
             "modified_ct": modified,
         }
         return doc, src
+    except CredentialPathDenied:
+        raise
     except (SavedVariablesError, OSError, ValueError, OverflowError) as exc:
         _note(warnings, f"{_code(addon)}_unreadable",
               f"{addon} SavedVariables unreadable, skipped: {_safe_error(exc)}")
@@ -322,6 +330,7 @@ def _account_docs(input_dir, warnings):
     except OSError as exc:
         return "offline", f"Input folder unreadable (--input): {_safe_error(exc)}.", sources, docs
     sv_dir = os.path.join(input_dir, "SavedVariables")
+    check_input_path(sv_dir)
     if not os.path.isdir(sv_dir) or _is_link(sv_dir):
         return "ok", None, sources, docs
     try:
@@ -332,6 +341,7 @@ def _account_docs(input_dir, warnings):
         return "ok", None, sources, docs
     for addon, fname in ACCOUNT_FILES:
         path = os.path.join(sv_dir, fname)
+        check_input_path(path)
         if not _sv_file_ok(sv_dir, path, input_dir):
             continue
         doc, src = _open_sv(path, addon, warnings)
@@ -345,6 +355,7 @@ def _char_docs(input_dir, roster, warnings):
     """-> {slug: {addon: doc}} for tracked character folders only."""
     wanted = {f"{n}-{sn}": slug_of(n, sn) for n, sn in roster if not is_retired(n, sn)}
     found = {}  # (slug, addon) -> (mtime, doc, src)
+    check_path(input_dir, what="--input")
     if not os.path.isdir(input_dir):
         return {}, []
     try:
@@ -358,6 +369,8 @@ def _char_docs(input_dir, roster, warnings):
         if realm.lower() in FORBIDDEN_DIR or realm.lower().endswith(".wtf"):
             continue
         rpath = os.path.join(input_dir, realm)
+        if is_denied(rpath):  # an unrelated entry: skipped, never stat'ed or listed
+            continue
         if os.path.islink(rpath) or not os.path.isdir(rpath):
             continue
         try:
@@ -369,13 +382,16 @@ def _char_docs(input_dir, roster, warnings):
             if not slug:
                 continue
             cpath = os.path.join(rpath, folder)
+            sv_dir = os.path.join(cpath, "SavedVariables")
+            for target in (cpath, sv_dir):  # a tracked character's folders: refused, never skipped
+                check_path(target, what="character SavedVariables")
             if _is_link(cpath) or not os.path.isdir(cpath):
                 continue
-            sv_dir = os.path.join(cpath, "SavedVariables")
             if _is_link(sv_dir):
                 continue
             for addon, fname in CHAR_FILES:
                 path = os.path.join(sv_dir, fname)
+                check_path(path, what=f"{addon} SavedVariables")
                 if not _sv_file_ok(sv_dir, path, input_dir):
                     continue
                 doc, src = _open_sv(path, addon, warnings, per_character=True)
@@ -1049,7 +1065,8 @@ def lines(doc, inventory_doc=None, prices_doc=None):
 
 def _errors():
     from .daily_snapshot import InputRefused
-    return (InputRefused, SavedVariablesError, SchemaError, TrackedConfigError, OSError, ValueError, AddonError)
+    return (InputRefused, CredentialPathDenied, SavedVariablesError, SchemaError, TrackedConfigError, OSError,
+            ValueError, AddonError)
 
 
 def pc_main(argv=None):

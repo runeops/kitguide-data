@@ -42,6 +42,7 @@ from datetime import date as _date, datetime
 
 from . import sv_characters
 from .lua_sv import SavedVariablesError, parse_file
+from .path_deny import CredentialPathDenied, check_path
 from .schema_check import DAILY_FORMAT, DAILY_SCHEMA, DAILY_VERSION, SchemaError, validate_or_raise
 from .wayscribe import NOTE as WAYSCRIBE_NOTE  # T-007: every snapshot states it
 
@@ -106,7 +107,8 @@ def _companion():
 
 
 # Path parts that mark credential/config locations. An --input path containing
-# any of them is refused before anything is opened.
+# any of them is refused before anything is opened. Broader than (and in force on top of)
+# the shared full-path rule, waypoint/path_deny.py.
 FORBIDDEN_PATH_PARTS = ("config.wtf", "config-cache.wtf", "auth.json", "cap_sid",
                         ".sandbox-secrets", ".codex", "token", "secret", "credential")
 
@@ -115,9 +117,16 @@ class InputRefused(ValueError):
     """A path argument points at (or through) a credential/config location."""
 
 
+class InputCredentialDenied(InputRefused, CredentialPathDenied):
+    """path_deny refused a path argument (code CREDENTIAL_PATH_DENIED): an InputRefused too."""
+
+
 def check_input_path(path, flag="--input"):
     """Refuse any path argument (--input, --prices, --pc-json, --history, --out)
-    with a credential/config name in it, before anything is opened."""
+    with a credential/config name in it, before anything is opened: first the shared rule
+    (path_deny: every component of the given and the resolved full path), then the broader
+    substring list on the given path."""
+    check_path(path, what=flag, error=InputCredentialDenied)
     parts = [p.lower() for p in re.split(r"[\\/]+", os.path.normpath(path)) if p]
     for part in parts:
         for bad in FORBIDDEN_PATH_PARTS:
@@ -131,6 +140,7 @@ def read_input(input_dir):
     if not os.path.isdir(input_dir):
         return "offline", "Input folder not found (--input).", [], {}  # never the path: it holds the Windows user and account names
     sv_dir = os.path.join(input_dir, "SavedVariables")
+    check_input_path(sv_dir)  # resolved: a SavedVariables link into a denied folder is refused before the probe
     try:
         if os.path.isdir(sv_dir):
             os.listdir(sv_dir)  # readability probe; the listing is not used
@@ -141,6 +151,7 @@ def read_input(input_dir):
     sources, docs = [], {}
     for addon, fname in SV_FILES:
         path = os.path.join(sv_dir, fname)
+        check_input_path(path)  # before the stat and the open
         if not os.path.isfile(path):
             continue
         with open(path, "rb") as fh:
@@ -393,7 +404,8 @@ def pc_main(argv=None):
             check_pc_config_file(args.tracked_characters, "--tracked-characters", "tracked_characters.json")
         doc = build(args.date, args.input, tracked_items_path=args.tracked_items,
                     tracked_characters_path=args.tracked_characters)
-    except (InputRefused, SavedVariablesError, sv_characters.DataError, SchemaError) + _late_errors() as exc:
+    except (InputRefused, CredentialPathDenied, SavedVariablesError, sv_characters.DataError,
+            SchemaError) + _late_errors() as exc:
         print(f"waypoint-pc: FAILED: {exc}", file=sys.stderr)
         return 2
     _emit(doc)
@@ -429,7 +441,8 @@ def main(argv=None):
                 check_input_path(value, flag)
         doc = build(args.date, args.input, args.prices, args.history or args.out, args.pc_json, args.tracked_items,
                     tracked_characters_path=args.tracked_characters)
-    except (InputRefused, SavedVariablesError, sv_characters.DataError, SchemaError) + _late_errors() as exc:
+    except (InputRefused, CredentialPathDenied, SavedVariablesError, sv_characters.DataError,
+            SchemaError) + _late_errors() as exc:
         print(f"daily_snapshot: FAILED, nothing written: {exc}", file=sys.stderr)
         return 2
     if args.stdout:
