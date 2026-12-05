@@ -32,18 +32,16 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib.util
 import json
 import os
 import re
 import sys
-import tempfile
 from datetime import date as _date, datetime
 
-from . import sv_characters
+from . import guarded_fs as gfs, path_deny, sv_characters
 from .lua_sv import SavedVariablesError, parse_file
 from .schema_check import DAILY_FORMAT, DAILY_SCHEMA, DAILY_VERSION, SchemaError, validate_or_raise
-from .wayscribe import NOTE as WAYSCRIBE_NOTE  # T-007: every snapshot states it
+from .wayscribe import NOTE as WAYSCRIBE_NOTE, safe_rule  # T-007: every snapshot states it
 
 
 def _late_errors():
@@ -71,7 +69,6 @@ def _late_errors():
         pass
     return tuple(errs)
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIVE_ROOT = "/workspace/waypoint"
 DEFAULT_INPUT = os.path.join(LIVE_ROOT, "pc", "wtf", "account")
 DEFAULT_OUT = os.path.join(LIVE_ROOT, "snapshots")
@@ -95,14 +92,9 @@ class _BundledCompanion:
 
 
 def _companion():
-    """Reuse slug_of/_dump from scripts/export_companion.py (one naming + JSON style)."""
-    path = os.path.join(ROOT, "scripts", "export_companion.py")
-    if not os.path.isfile(path):
-        return _BundledCompanion
-    spec = importlib.util.spec_from_file_location("export_companion", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    """slug_of/_dump, one naming + JSON style with scripts/export_companion.py (no code is loaded from
+    scripts/; tests/test_daily_snapshot.py checks the two stay identical)."""
+    return _BundledCompanion
 
 
 # Path parts that mark credential/config locations. An --input path containing
@@ -113,6 +105,17 @@ FORBIDDEN_PATH_PARTS = ("config.wtf", "config-cache.wtf", "auth.json", "cap_sid"
 
 class InputRefused(ValueError):
     """A path argument points at (or through) a credential/config location."""
+
+
+class InputDenied(InputRefused, gfs.CredentialPathDenied):
+    """A path argument, or a file read from --input, the deny rule refuses: the refusal text only."""
+
+    def __init__(self, what, rule, resolved=False):
+        super().__init__(what, safe_rule(rule), resolved)
+
+
+def _guard(what):
+    return {"what": what, "error": InputDenied}
 
 
 def check_input_path(path, flag="--input"):
@@ -128,22 +131,22 @@ def check_input_path(path, flag="--input"):
 def read_input(input_dir):
     """-> (pc_status, pc_reason, sources, docs). Raises SavedVariablesError on bad files."""
     check_input_path(input_dir)
-    if not os.path.isdir(input_dir):
+    if not gfs.isdir(input_dir, **_guard("--input")):
         return "offline", "Input folder not found (--input).", [], {}  # never the path: it holds the Windows user and account names
     sv_dir = os.path.join(input_dir, "SavedVariables")
     try:
-        if os.path.isdir(sv_dir):
-            os.listdir(sv_dir)  # readability probe; the listing is not used
+        if gfs.isdir(sv_dir, **_guard("--input")):
+            gfs.listdir(sv_dir, **_guard("--input"))  # readability probe; the listing is not used
         else:
-            os.listdir(input_dir)
+            gfs.listdir(input_dir, **_guard("--input"))
     except OSError as exc:
         return "offline", f"Input folder unreadable (--input): {exc.strerror}.", [], {}
     sources, docs = [], {}
     for addon, fname in SV_FILES:
         path = os.path.join(sv_dir, fname)
-        if not os.path.isfile(path):
+        if not gfs.isfile(path, **_guard("SavedVariables file")):
             continue
-        with open(path, "rb") as fh:
+        with gfs.open(path, "rb", **_guard("SavedVariables file")) as fh:
             raw = fh.read()
         docs[addon] = parse_file(path)
         sources.append({
@@ -151,7 +154,7 @@ def read_input(input_dir):
             "file": f"SavedVariables/{fname}",
             "sha256": hashlib.sha256(raw).hexdigest(),
             "bytes": len(raw),
-            "modified_ct": sv_characters.ct_time(int(os.path.getmtime(path))),
+            "modified_ct": sv_characters.ct_time(int(gfs.getmtime(path, **_guard("SavedVariables file")))),
         })
     if not sources:
         return "no_data", "No Mastercraft.lua or Polestar.lua under SavedVariables/.", [], {}
@@ -168,7 +171,8 @@ def section_characters(ctx):
         ctx["docs"], ctx["slug_of"], tracked_config=ctx["tracked"]["config"], report_date=ctx["date"],
         characters=ctx["characters"])
     from . import wayscribe  # T-007: per-character journals, read in place like the files above
-    wayscribe.attach(rows, wayscribe.read_for_characters(ctx["input_dir"], ctx["characters"], ctx["date"]))
+    wayscribe.attach(rows, wayscribe.read_for_characters(ctx["input_dir"], ctx["characters"], ctx["date"],
+                                                         ctx["skipped"]))
     errors = sv_characters.check_missing_reasons(rows)
     errors += [f"{r['slug']}.wayscribe is null without a reason" for r in rows
                if r["wayscribe"] is None and "wayscribe" not in r["missing"]]
@@ -185,7 +189,7 @@ def section_ah_writs(ctx):
     path = ctx.get("prices_path")
     if not path:
         return "unavailable", ah_writs.unavailable("No --prices file given.")
-    if not os.path.isfile(path):
+    if not gfs.isfile(path, **_guard("--prices")):
         raise ah_writs.PricesInvalid(f"--prices file not found: {os.path.basename(path)} "
                                      "(fix the path, or leave --prices / WAYPOINT_AH_PRICES unset for 'unavailable')")
     from .ah_prices import load_prices
@@ -200,14 +204,17 @@ def section_day_diff(ctx):
         return "skipped", {"status": "skipped", "previous_date": None, "previous_sha256": None,
                            "skipped_previous": [], "characters": [], "added": [], "removed": []}
     from . import day_diff
+    path_deny.check_path(ctx["history_dir"], **_guard("--history"))  # day_diff lists and reads it
     return day_diff.build(ctx["history_dir"], ctx["date"], ctx["doc"])
 
 
 def load_pc_json(path, report_date):
     """A snapshot the PC bundle printed (characters only). Validated, same date."""
     try:
-        with open(path, encoding="utf-8") as fh:
+        with gfs.open(path, encoding="utf-8", **_guard("--pc-json")) as fh:
             doc = json.load(fh)
+    except gfs.CredentialPathDenied:
+        raise
     except (OSError, ValueError) as exc:
         raise SchemaError(f"--pc-json {os.path.basename(path)}: unreadable ({exc})") from exc
     if not isinstance(doc, dict) or doc.get("format") != DAILY_FORMAT:
@@ -292,13 +299,15 @@ def build(report_date: str, input_dir: str, prices_path: str | None = None,
         tracked = {"config": None, "info": pc_doc["tracked_items_config"]}
         characters, chars_info = (), pc_doc["tracked_characters_config"]
     else:
+        path_deny.check_path(input_dir, **_guard("--input"))
         check_input_path(input_dir)
         tracked = _tracked(tracked_items_path)
         characters, chars_info = _tracked_characters(tracked_characters_path, characters)
         status, reason, sources, docs = read_input(input_dir)
     ctx = {"date": report_date, "pc_status": status, "docs": docs, "slug_of": comp.slug_of, "input_dir": input_dir,
            "prices_path": prices_path, "history_dir": history_dir, "pc_doc": pc_doc,
-           "tracked": tracked, "characters": tuple(characters), "warnings": []}
+           "tracked": tracked, "characters": tuple(characters), "warnings": [],
+           "skipped": list(pc_doc.get("skipped", [])) if pc_doc else []}  # PC output's carried unchanged
     doc = {
         "format": DAILY_FORMAT,
         "schema_version": DAILY_VERSION,
@@ -316,6 +325,8 @@ def build(report_date: str, input_dir: str, prices_path: str | None = None,
     doc["tracked_items_config"] = tracked["info"]
     doc["wayscribe_note"] = WAYSCRIBE_NOTE
     doc["warnings"] = list(ctx["warnings"])
+    if ctx["skipped"]:  # optional (Lead ruling 3, 2026-12-05): left out when empty
+        doc["skipped"] = ctx["skipped"]
     if pc_doc is not None:
         doc["warnings"] += _pc_config_mismatch(chars_info, tracked["info"])
     validate_or_raise(doc, SCHEMA)
@@ -327,19 +338,21 @@ def dumps(doc) -> str:
 
 
 def write(doc, out_dir) -> tuple[str, bool]:
-    """Atomic write; returns (path, changed). Unchanged content is left alone."""
-    os.makedirs(out_dir, exist_ok=True)
+    """Atomic write; returns (path, changed). Unchanged content is left alone. Every path is checked
+    first (guarded_fs): a denied --out raises InputDenied before anything is written."""
+    out = _guard("--out")
+    gfs.makedirs(out_dir, exist_ok=True, **out)
     path = os.path.join(out_dir, f"{doc['date']}.json")
     text = dumps(doc)
-    if os.path.isfile(path):
-        with open(path, encoding="utf-8") as fh:
+    if gfs.isfile(path, **out):
+        with gfs.open(path, encoding="utf-8", **out) as fh:
             if fh.read() == text:
                 return path, False
-    fd, tmp = tempfile.mkstemp(dir=out_dir, prefix=f".{doc['date']}.", suffix=".tmp")
+    fd, tmp = gfs.mkstemp(out_dir, f".{doc['date']}.", ".tmp", **out)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(text)
     os.chmod(tmp, 0o644)
-    os.replace(tmp, path)
+    gfs.replace(tmp, path, **out)
     return path, True
 
 
@@ -367,12 +380,14 @@ def _emit(doc):
 def check_pc_config_file(path, flag, expected):
     """PC overrides open only a regular file with the expected name (never an arbitrary path,
     never through a symlink); the resolved path also passes the credential/config denylist."""
+    path_deny.check_path(path, **_guard(flag))
     check_input_path(path, flag)
-    if (os.path.basename(path) != expected or os.path.islink(path) or not os.path.isfile(path)):
+    if (os.path.basename(path) != expected or gfs.islink(path, **_guard(flag)) or not gfs.isfile(path, **_guard(flag))):
         raise InputRefused(f"{flag} must be a regular file named {expected}")
-    check_input_path(os.path.realpath(path), flag)
+    check_input_path(gfs.resolved(path, **_guard(flag)), flag)
 
 
+@gfs.exits_2_on_denial("waypoint-pc: FAILED")
 def pc_main(argv=None):
     """Read-only PC entry (the zip's __main__): JSON to stdout, writes nothing.
 
@@ -400,6 +415,7 @@ def pc_main(argv=None):
     return 0
 
 
+@gfs.exits_2_on_denial("daily_snapshot: FAILED, nothing written")
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python3 -m waypoint.daily_snapshot", description=__doc__.split("\n\n")[0])
     ap.add_argument("--date", type=_iso_date,
@@ -426,6 +442,7 @@ def main(argv=None):
                             ("--history", args.history), ("--out", args.out), ("--tracked-items", args.tracked_items),
                             ("--tracked-characters", args.tracked_characters)):
             if value:
+                path_deny.check_path(value, **_guard(flag))
                 check_input_path(value, flag)
         doc = build(args.date, args.input, args.prices, args.history or args.out, args.pc_json, args.tracked_items,
                     tracked_characters_path=args.tracked_characters)

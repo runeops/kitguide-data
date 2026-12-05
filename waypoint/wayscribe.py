@@ -27,6 +27,7 @@ import hashlib
 import os
 from datetime import date as _date, datetime, timedelta, timezone
 
+from . import guarded_fs as gfs, path_deny
 from .lua_sv import parse_bytes, read_capped
 from .sv_characters import SKILL_LINES, DataError, ct_datetime, ct_time
 
@@ -43,6 +44,30 @@ _SKIP_DIRS = {"savedvariables"}
 
 class WayscribeError(DataError):
     """A Wayscribe journal this build does not recognise (schema or structure)."""
+
+
+# path_deny's rule names the listed name or word it matched, which can be the whole component name.
+_RULE_TEXT = (("a path component equals ", "a path component equals a denied name"),
+              ("a path component contains ", "a path component contains a denied word"))
+
+
+def safe_rule(rule: str) -> str:
+    """The deny rule without the name or word it matched (for `skipped` and refusals)."""
+    if rule == path_deny.UNRESOLVED:
+        return rule
+    return next((text for prefix, text in _RULE_TEXT if rule.startswith(prefix)), "a path component is denied")
+
+
+class WayscribeDenied(WayscribeError, gfs.CredentialPathDenied):
+    """A refused Wayscribe path (--input listed, or a journal path): the refusal text only."""
+
+    def __init__(self, what, rule, resolved=False):
+        super().__init__(what, safe_rule(rule), resolved)
+
+
+def skipped_entry(rule: str, kind: str, scan: str = "wayscribe") -> dict:
+    """One `skipped` entry (Lead ruling 3, 2026-12-05): never a path or a component name."""
+    return {"reason": path_deny.CODE, "rule": safe_rule(rule), "kind": kind, "scan": scan}
 
 
 # --------------------------------------------------------------------------- CT helpers
@@ -256,14 +281,27 @@ def _parse(db, version, report_date):
 
 # --------------------------------------------------------------------------- read (in place)
 
+_GUARD = {"what": "Wayscribe journal", "error": WayscribeDenied}
+
+
 def _is_link(path):
-    return os.path.islink(path)
+    return gfs.islink(path, **_GUARD)
 
 
-def find_journals(input_dir, characters):
+def _denied(path, kind, skipped):
+    """True if the deny rule refuses path (its name, then its resolved full path; nothing is statted or
+    opened); it is added to `skipped` with the kind the scan looks for there, and the scan carries on."""
+    rule = path_deny.rule_for(path)
+    if rule and skipped is not None:
+        skipped.append(skipped_entry(rule, kind))
+    return rule is not None
+
+
+def find_journals(input_dir, characters, skipped=None):
     """-> {"Name Surname": path or None}. Only <realm>/<Name>-<Surname>/SavedVariables/Wayscribe.lua
     for the given characters; symlinks are never followed. Two realms with one folder: the newest file wins
-    (ties: the first realm folder by name)."""
+    (ties: the first realm folder by name). After the ignore-by-name rules, a realm folder, character folder,
+    SavedVariables folder or journal the deny rule refuses is appended to `skipped` (a list) and passed over."""
     for n, sn in characters:
         for part in (n, sn):
             if not isinstance(part, str) or not part or "/" in part or "\\" in part or ".." in part:
@@ -272,35 +310,38 @@ def find_journals(input_dir, characters):
     wanted = {f"{n}-{sn}": f"{n} {sn}" for n, sn in characters}
     found = {}
     try:
-        realms = sorted(os.listdir(input_dir))
+        realms = sorted(gfs.listdir(input_dir, what="--input", error=WayscribeDenied))
     except OSError:
         return {full: None for full in wanted.values()}
     for realm in realms:
         rpath = os.path.join(input_dir, realm)
-        if realm.lower() in _SKIP_DIRS or realm.lower().endswith(".wtf") or _is_link(rpath) or not os.path.isdir(rpath):
+        if realm.lower() in _SKIP_DIRS or realm.lower().endswith(".wtf") or _denied(rpath, "dir", skipped) \
+                or _is_link(rpath) or not gfs.isdir(rpath, **_GUARD):
             continue
         for folder, full in wanted.items():
             cdir = os.path.join(rpath, folder)
             sv = os.path.join(cdir, "SavedVariables")
             path = os.path.join(sv, FILE)
-            if _is_link(cdir) or _is_link(sv) or _is_link(path) or not os.path.isfile(path):
+            if any(_denied(p, kind, skipped) or _is_link(p) for p, kind in ((cdir, "dir"), (sv, "dir"), (path, "file"))) \
+                    or not gfs.isfile(path, **_GUARD):
                 continue
-            mtime = os.path.getmtime(path)
+            mtime = gfs.getmtime(path, **_GUARD)
             if full not in found or mtime > found[full][0]:
                 found[full] = (mtime, path)
     return {full: (found[full][1] if full in found else None) for full in wanted.values()}
 
 
-def read_for_characters(input_dir, characters, report_date):
-    """-> {"Name Surname": block or None}. Raises WayscribeError / SavedVariablesError (exit 2)."""
+def read_for_characters(input_dir, characters, report_date, skipped=None):
+    """-> {"Name Surname": block or None}. Raises WayscribeError / SavedVariablesError (exit 2).
+    Denied scan children are appended to `skipped` (find_journals)."""
     out = {}
-    for full, path in find_journals(input_dir, characters).items():
+    for full, path in find_journals(input_dir, characters, skipped).items():
         if path is None:
             out[full] = None
             continue
         raw = read_capped(path)  # one read, size-capped: the hash is of exactly the bytes parsed
         try:
-            mtime = int(os.path.getmtime(path))
+            mtime = int(gfs.getmtime(path, **_GUARD))
         except OSError as exc:  # never the path: it holds the account folder name
             raise WayscribeError(f"Wayscribe.lua for {full}: unreadable ({exc.strerror})") from None
         block = parse_journal(parse_bytes(raw, FILE), report_date, full)

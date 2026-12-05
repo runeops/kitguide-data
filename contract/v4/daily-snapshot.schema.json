@@ -224,6 +224,13 @@
       "type": "string",
       "const": "Wayscribe does not record Legacy point spends. Legacy completions are listed as Wayscribe saved them; no spend is inferred from completions or journals. Spends stay whatever Nathan reports.",
       "description": "T-007 scope 4: always present. Wayscribe journals never give Legacy point spends."
+    },
+    "skipped": {
+      "type": "array",
+      "description": "Optional, left out when empty (R3b1, Lead ruling 3 of 2026-12-05; schema_version stays 4, see README.md). Scan children the credential/token/config deny rule refused, never statted or opened. kind: what the scan looks for there. Never a path or a component name; rule has the matched name or word removed.",
+      "items": {"type": "object", "additionalProperties": false, "required": ["reason", "rule", "kind", "scan"],
+                "properties": {"reason": {"const": "CREDENTIAL_PATH_DENIED"}, "rule": {"type": "string", "minLength": 1},
+                               "kind": {"enum": ["file", "dir"]}, "scan": {"type": "string", "minLength": 1}}}
     }
   },
   "$defs": {
