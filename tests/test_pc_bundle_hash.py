@@ -40,7 +40,11 @@ def snapshot(top, age=False, unread=()):
     for d, dirs, files in os.walk(top):
         for p in [os.path.join(d, n) for n in files + dirs] + [top] * (d == top):
             if age:
-                os.utime(p, ns=(OLD_NS, OLD_NS), follow_symlinks=False)
+                # Windows: os.utime(..., follow_symlinks=False) raises NotImplementedError
+                kw = {"ns": (OLD_NS, OLD_NS)}
+                if os.utime in os.supports_follow_symlinks:
+                    kw["follow_symlinks"] = False
+                os.utime(p, **kw)
             if os.path.islink(p):
                 body = os.readlink(p)
             elif os.path.isdir(p):
