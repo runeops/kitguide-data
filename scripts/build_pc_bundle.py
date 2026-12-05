@@ -9,7 +9,9 @@ the same source bytes always give the same sha256 (.gitattributes keeps those
 sources LF on every checkout). --check rebuilds in memory, writes nothing and fails
 (each problem on stderr) unless all three files are byte-identical to that build (the hash
 file is a value to compare against, not a signature). The build refuses a link or folder
-in place of any of the three or a link or non-folder at dist-pc/, and every build
+in place of any of the three or a link or non-folder at dist-pc/, and writes each of the
+three to a new temp file in dist-pc/ that it then renames over the old name (os.replace), so
+a hard link at one of those names is replaced, never written through. Every build
 checks that the bundled modules only
 import bundled modules at load time (BOX_ONLY ones lazily, never on the PC
 path). Stdlib only; targets Python 3.12 on Nathan's PC. No real Windows user,
@@ -19,7 +21,7 @@ The bundle prints JSON to stdout and writes nothing (see waypoint.daily_snapshot
 """
 from __future__ import annotations
 
-import argparse, ast, hashlib, io, os, re, stat, sys, zipfile
+import argparse, ast, contextlib, hashlib, io, os, re, stat, sys, tempfile, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(ROOT, "dist-pc")
@@ -320,8 +322,18 @@ def main(argv=None):
             if os.path.lexists(path := os.path.join(OUT_DIR, name)) and not stat.S_ISREG(os.lstat(path).st_mode):
                 raise BundleError(f"{name} is not a regular file (a link, folder or device); remove it")
         for name, blob in want.items():  # the hash line is from the same bytes as the zip
-            with open(os.path.join(OUT_DIR, name), "wb") as fh:
-                fh.write(blob)
+            fd, tmp = tempfile.mkstemp(dir=OUT_DIR, prefix=f".{name}.", suffix=".tmp")  # O_EXCL create
+            try:
+                with os.fdopen(fd, "wb") as fh:
+                    fh.write(blob)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                os.chmod(tmp, 0o644)  # mkstemp makes it 0600
+                os.replace(tmp, os.path.join(OUT_DIR, name))  # swaps the entry: a hard link is never written through
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.remove(tmp)
+                raise
     except (OSError, BundleError) as e:
         print(f"dist-pc: {e}; fix that and rerun python3 scripts/build_pc_bundle.py", file=sys.stderr)
         return 1
