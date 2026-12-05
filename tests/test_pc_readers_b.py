@@ -224,6 +224,35 @@ class ScanSkipped(Fixture):
         self.assertIsNone({c["slug"]: c for c in doc["characters"]}["token-paladin"]["wayscribe"])
         self.assert_untouched(seen, os.path.join(self.inp, "Quuxrealm", "Token-Paladin"))
 
+    def listing(self, folder, names):
+        """gfs.listdir with `folder` listed as `names` (an exception instance: raised instead)."""
+        real = gfs.listdir
+
+        def fake(path, *args, **kwargs):
+            if os.path.normcase(os.fspath(path)) != os.path.normcase(folder):
+                return real(path, *args, **kwargs)
+            if isinstance(names, Exception):
+                raise names
+            return list(names)
+        return mock.patch.object(gfs, "listdir", fake)
+
+    def test_unlistable_folder_still_finds_the_journal(self):
+        sv = os.path.join(self.inp, "Quuxrealm", "Testa-Shaman", "SavedVariables")
+        chars = (("Testa", "Shaman"),)
+        want = wayscribe.read_for_characters(self.inp, chars, DATE)["Testa Shaman"]
+        self.assertIsNotNone(want)
+        for folder in (os.path.dirname(os.path.dirname(sv)), os.path.dirname(sv), sv):
+            with self.subTest(folder=folder):
+                skipped = []
+                with self.listing(folder, PermissionError(13, "Permission denied")):
+                    self.assertEqual(wayscribe.find_journals(self.inp, chars, skipped)["Testa Shaman"],
+                                     os.path.join(sv, "Wayscribe.lua"))
+                    self.assertEqual(wayscribe.read_for_characters(self.inp, chars, DATE)["Testa Shaman"], want)
+                self.assertEqual(skipped, [])
+                with self.listing(folder, ["Other"]):  # listed, name absent: absent, not skipped
+                    self.assertEqual((wayscribe.find_journals(self.inp, chars, skipped)["Testa Shaman"], skipped),
+                                     (None, []))
+
 
 class TargetsRefused(Fixture):
     def refused(self, flag, args, *denied, prefix="daily_snapshot: FAILED, nothing written: "):
