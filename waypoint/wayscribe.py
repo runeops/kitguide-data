@@ -297,6 +297,15 @@ def _denied(path, kind, skipped):
     return rule is not None
 
 
+def _unseen(path):
+    """True unless path's (allowed) parent lists it: a child the scan did not see is never checked or reported."""
+    try:
+        names = gfs.listdir(os.path.dirname(path), **_GUARD)
+    except OSError:
+        return True
+    return os.path.normcase(os.path.basename(path)) not in map(os.path.normcase, names)
+
+
 def find_journals(input_dir, characters, skipped=None):
     """-> {"Name Surname": path or None}. Only <realm>/<Name>-<Surname>/SavedVariables/Wayscribe.lua
     for the given characters; symlinks are never followed. Two realms with one folder: the newest file wins
@@ -322,7 +331,7 @@ def find_journals(input_dir, characters, skipped=None):
             cdir = os.path.join(rpath, folder)
             sv = os.path.join(cdir, "SavedVariables")
             path = os.path.join(sv, FILE)
-            if any(_denied(p, kind, skipped) or _is_link(p) for p, kind in ((cdir, "dir"), (sv, "dir"), (path, "file"))) \
+            if any(_unseen(p) or _denied(p, kind, skipped) or _is_link(p) for p, kind in ((cdir, "dir"), (sv, "dir"), (path, "file"))) \
                     or not gfs.isfile(path, **_GUARD):
                 continue
             mtime = gfs.getmtime(path, **_GUARD)

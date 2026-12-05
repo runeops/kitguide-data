@@ -41,7 +41,7 @@ from datetime import date as _date, datetime
 from . import guarded_fs as gfs, path_deny, sv_characters
 from .lua_sv import SavedVariablesError, parse_file
 from .schema_check import DAILY_FORMAT, DAILY_SCHEMA, DAILY_VERSION, SchemaError, validate_or_raise
-from .wayscribe import NOTE as WAYSCRIBE_NOTE, safe_rule  # T-007: every snapshot states it
+from .wayscribe import NOTE as WAYSCRIBE_NOTE, safe_rule, skipped_entry  # T-007: every snapshot states it
 
 
 def _late_errors():
@@ -222,6 +222,12 @@ def load_pc_json(path, report_date):
     if doc.get("schema_version") != DAILY_VERSION:
         raise SchemaError(f"--pc-json {os.path.basename(path)} is schema_version {doc.get('schema_version')!r}; "
                           f"this build reads schema_version {DAILY_VERSION}. Rebuild the PC bundle output with the current zip.")
+    entries = doc.get("skipped", [])  # checked before the schema (its errors quote values), then rebuilt
+    if not isinstance(entries, list) or not all(isinstance(e, dict) and sorted(e) == ["kind", "reason", "rule", "scan"]
+            and (e["reason"], e["scan"]) == (path_deny.CODE, "wayscribe") and e["kind"] in ("file", "dir")
+            and isinstance(e["rule"], str) and safe_rule(e["rule"]) == e["rule"] for e in entries):
+        raise SchemaError("--pc-json: skipped is malformed (each entry is reason, rule, kind and scan only)")
+    doc["skipped"] = [skipped_entry(e["rule"], e["kind"], e["scan"]) for e in entries]
     validate_or_raise(doc, SCHEMA)
     if doc["date"] != report_date:
         raise SchemaError(f"--pc-json is for {doc['date']}, not {report_date}")
