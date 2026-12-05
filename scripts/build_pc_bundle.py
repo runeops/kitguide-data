@@ -69,8 +69,8 @@ FILES = (  # (path in zip, source path under ROOT)
 MAIN = (
     '"""Waypoint PC bundle: read-only daily snapshot, JSON to stdout. Writes nothing."""\n'
     "import sys\n"
-    "if sys.version_info < (3, 10):\n"
-    '    sys.exit("waypoint-pc needs Python 3.10+ (built for 3.12)")\n'
+    "if sys.version_info < (3, 11):\n"  # guarded_fs and the readers it guards need 3.11+
+    '    sys.exit("waypoint-pc needs Python 3.11+ (built for 3.12)")\n'
     "if '--addons' in sys.argv[1:]:\n"
     "    from waypoint.addon_integrations import pc_main\n"
     "elif '--inventory' in sys.argv[1:]:\n"
