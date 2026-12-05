@@ -1,12 +1,13 @@
 """KGD-rails-pc-readers-b2 (R3b2): waypoint.inventory reads only through waypoint.guarded_fs (Lead 2026-12-05
 15:48 and 16:11 CT: no contract change). A denied SavedVariables folder or file, or a denied dated file in
 latest()'s folder, is never opened, listed or statted by waypoint code (spied); main and pc_main exit 0 and, after
-the output, write ONE stderr JSON line {"skipped": [{reason, rule, kind, scan}]}; the document is the one the run
-gives without that child; a clean run is 286ab3d's bytes (BASE_*) with an empty stderr; a run that does not exit
-0 prints no line. A denied --out (also found only in write()), --input, --pc-json, --db or --tracked-characters
-exits 2 with one stderr line, nothing written or connected to. No path or component name in any output or error.
-A --pc-json `skipped` key is dropped; other unknown keys are still refused. Synthetic temp fixtures and DBs."""
-import contextlib, hashlib, io, json, os, shutil, sqlite3, sys, tempfile, unittest
+the output, write ONE stderr JSON line {"skipped": [{reason, rule, kind, scan}]}: the run's last write, its only
+JSON line (base's DB WARNING stays its own line before it). The document is the one the run gives without that
+child; a clean run is 286ab3d's bytes (BASE_*) with an empty stderr; a run that does not exit 0 prints no line.
+A denied --out (also found only in write()), --input, --pc-json, --db or --tracked-characters exits 2 with one
+stderr line, nothing written or connected to. No path or component name in any output or error. A --pc-json
+`skipped` key is dropped; other unknown keys are still refused. Synthetic temp fixtures and DBs."""
+import contextlib, hashlib, io, json, os, pathlib, shutil, sqlite3, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -41,8 +42,7 @@ def sha(text):
 
 
 def read(path):
-    with open(path, encoding="utf-8") as fh:
-        return fh.read()
+    return pathlib.Path(path).read_text(encoding="utf-8")
 
 
 class Fixture(unittest.TestCase):
@@ -130,22 +130,19 @@ class ScanSkipped(Fixture):
             code, out, err, _ = run()
             self.assertEqual((code, err, sha(out)), (0, "", BASE_STDOUT))
         code, _, err, _ = self.inv_main(mode=("--no-db", "--out", self.out))
-        self.assertEqual((code, err), (0, ""))
-        self.assertEqual(sha(read(os.path.join(self.out, f"{DATE}.json"))), BASE_FILE)
+        self.assertEqual((code, err, sha(read(os.path.join(self.out, f"{DATE}.json")))), (0, "", BASE_FILE))
         os.remove(os.path.join(self.sv, EUI))  # a fixed name that is not there is absent, never skipped
         code, out, err, _ = self.inv_main()
-        self.assertEqual((code, err), (0, ""))
-        self.assertIn("no_crosscheck", out)
+        self.assertEqual((code, err, "no_crosscheck" in out), (0, "", True))
 
     def test_denied_crosscheck_file_is_skipped_and_never_touched(self):
         clean, paths = self.check([entry("file", NAME)], (EUI, (".codex", "E.lua")))
         self.assertIn("no_crosscheck", clean)
         code, _, err, seen = self.inv_main(mode=("--no-db", "--out", self.out))
-        self.assertEqual(code, 0, err)
+        self.assertEqual((code, self.line(err)), (0, {"skipped": [entry("file", NAME)]}))
         text = read(os.path.join(self.out, f"{DATE}.json"))
         self.assertEqual(text, inv.dumps(json.loads(clean)))
         self.assert_no_names(text)
-        self.assertEqual(self.line(err), {"skipped": [entry("file", NAME)]})
         self.assert_untouched(seen, *paths)
 
     def test_both_denied_files_are_skipped_in_scan_order(self):
@@ -160,17 +157,34 @@ class ScanSkipped(Fixture):
     def test_failed_run_prints_no_skipped_line(self):
         self.deny((EUI, (".codex", "E.lua")))
         code, _, err, _ = self.inv_main(mode=("--db", os.path.join(self.tmp, "nope.db"), "--out", self.out))
-        self.assertEqual((code, len(err.splitlines())), (3, 1), err)  # DB import failed, file kept: exit 3
-        self.assertTrue(err.startswith("inventory: DB import failed"), err)
+        self.assertEqual((code, err.count("\n"), err[:27]), (3, 1, "inventory: DB import failed"), err)
+
+    def test_db_warning_is_its_own_line_and_the_skipped_line_comes_last(self):
+        self.deny((EUI, (".codex", "E.lua")))
+        mode, line = ("--db", self.db, "--out", self.out), {"skipped": [entry("file", NAME)]}
+        with contextlib.closing(sqlite3.connect(self.db)) as con:  # a temp DB: Testa Shaman is Nathan's
+            con.executescript(read(os.path.join(ROOT, "db", "schema.sql")) + "INSERT INTO characters(name, "
+                              "surname, owner) VALUES ('Testa', 'Shaman', 'Nathan');")
+        code, out, err, _ = self.inv_main(mode=mode)
+        self.assertEqual((code, self.line(err)), (0, line), out)  # rows imported, no DB warning: one line
+        with contextlib.closing(sqlite3.connect(self.db)) as con:
+            con.executescript("UPDATE snapshots SET gear_json = '[]';")  # insert-only: content now differs
+        code, out, err, _ = self.inv_main(mode=mode)
+        self.assertEqual((code, len(err.splitlines()), "written 0, already there 1" in out), (0, 2, True), err)
+        warning, last = err.splitlines()
+        self.assertEqual(warning, "inventory: WARNING: different content at an existing scan time, not updated "
+                                  "(insert-only): Testa Shaman")  # base's text: character names only
+        self.assertRaises(ValueError, json.loads, warning)  # the only JSON line is the last one
+        self.assertEqual((json.loads(last), err[-1]), (line, "\n"))
+        self.assertEqual(self.inv_main(mode=mode, both=True)[1].splitlines()[-1], last)  # the final write
+        self.assert_no_names(err)
 
     def test_latest_passes_over_a_denied_dated_file(self):
         self.assertEqual(self.inv_main(mode=("--no-db", "--out", self.out))[0], 0)
-        good, target = os.path.join(self.out, f"{DATE}.json"), os.path.join(self.tmp, ".codex", "x.json")
-        os.makedirs(os.path.dirname(target))
-        shutil.copy(good, target)
+        good, codex = os.path.join(self.out, f"{DATE}.json"), os.path.join(self.tmp, ".codex")
+        target = os.path.join(shutil.copytree(self.out, codex), f"{DATE}.json")
         link = self.link(os.path.join(self.out, "2026-11-26.json"), target)
-        with open(os.path.join(self.out, "xToken.json"), "w", encoding="utf-8") as fh:
-            fh.write("{}")  # not a dated name: never considered, so never reported
+        pathlib.Path(self.out, "xToken.json").write_text("{}", encoding="utf-8")  # not a dated name: not reported
         skipped, later = [], []
         with spied() as seen:
             self.assertEqual(inv.latest(self.out, "2026-11-26", skipped), good)
@@ -184,8 +198,7 @@ class TargetsRefused(Fixture):
     def refused(self, flag, args, *denied, entry=inv.main, prefix=PREFIX):
         with mock.patch.object(sqlite3, "connect", side_effect=AssertionError("connected")):
             code, out, err, seen = self.run_main(*args, entry=entry)
-        self.assertEqual((code, out), (2, ""), err)
-        self.assertEqual(len(err.splitlines()), 1, err)
+        self.assertEqual((code, out, len(err.splitlines())), (2, "", 1), err)
         self.assertTrue(err.startswith(f"{prefix}refusing {flag}: CREDENTIAL_PATH_DENIED: "), err)
         self.assert_no_names(err)
         self.assert_untouched(seen, *denied)
@@ -226,30 +239,25 @@ class TargetsRefused(Fixture):
         for name, text in (("xSecretPc.json", pc), (os.path.join(".codex", "pc-in.json"), pc),
                            ("xSecretRoster.json", read(self.roster)),
                            (os.path.join(".codex", "tracked_characters.json"), read(self.roster))):
-            with open(os.path.join(self.tmp, name), "w", encoding="utf-8") as fh:
-                fh.write(text)
+            pathlib.Path(self.tmp, name).write_text(text, encoding="utf-8")
         for name in ("xTokenDb.db", os.path.join(".codex", "w.db")):  # temp DBs, never waypoint.db
             with contextlib.closing(sqlite3.connect(os.path.join(self.tmp, name))) as con:
                 con.execute("CREATE TABLE t (x)")
         before = sorted(os.listdir(codex))
-        base = ("--date", DATE, "--out", self.out, "--db", self.db)
+        base, ro = ("--date", DATE, "--out", self.out, "--db", self.db), ("--tracked-characters", self.roster)
         cases = (  # (flag, denied name, link name, link target, folder, the other arguments)
-            ("--input", "xTokenIn", "inlink", os.path.join(codex, "acct"), True,
-             ("--tracked-characters", self.roster, "--no-db", "--stdout")),
+            ("--input", "xTokenIn", "inlink", os.path.join(codex, "acct"), True, ro + ("--no-db", "--stdout")),
             ("--pc-json", "xSecretPc.json", "pclink.json", os.path.join(codex, "pc-in.json"), False,
-             ("--tracked-characters", self.roster, "--no-db", "--stdout")),
-            ("--db", "xTokenDb.db", "dblink.db", os.path.join(codex, "w.db"), False,
-             ("--input", self.inp, "--tracked-characters", self.roster)),
+             ro + ("--no-db", "--stdout")),
+            ("--db", "xTokenDb.db", "dblink.db", os.path.join(codex, "w.db"), False, ("--input", self.inp) + ro),
             ("--tracked-characters", "xSecretRoster.json", "rosterlink.json",
              os.path.join(codex, "tracked_characters.json"), False, ("--input", self.inp, "--no-db", "--stdout")),
         )
         for flag, name, link, target, folder, rest in cases:
             for case in ("name", "link"):
                 with self.subTest(flag=flag, case=case):
-                    if case == "name":
-                        path = denied = os.path.join(self.tmp, name)
-                    else:
-                        path, denied = self.link(os.path.join(self.tmp, link), target, folder), target
+                    path, denied = ((os.path.join(self.tmp, name),) * 2 if case == "name"
+                                    else (self.link(os.path.join(self.tmp, link), target, folder), target))
                     self.refused(flag, base + rest + (flag, path), path, denied)
         self.assertEqual(sorted(os.listdir(codex)), before)  # no -journal, -wal or -shm beside the DB
         self.assertFalse(os.path.exists(self.out))
@@ -266,16 +274,14 @@ class TargetsRefused(Fixture):
         link = os.path.join(self.tmp, "rosterlink", "tracked_characters.json")
         os.makedirs(os.path.dirname(link))
         self.link(link, roster)  # the required name, resolving into a denied folder
-        self.refused("--tracked-characters", ("--inventory", "--date", DATE, "--input", self.inp,
-                                              "--tracked-characters", link), link, roster,
-                     entry=inv.pc_main, prefix=PC_PREFIX)
+        args = ("--inventory", "--date", DATE, "--input", self.inp, "--tracked-characters", link)
+        self.refused("--tracked-characters", args, link, roster, entry=inv.pc_main, prefix=PC_PREFIX)
 
 
 class PcJson(Fixture):
     def run_pc_json(self, doc, *args):
         path = os.path.join(self.tmp, "pc-in.json")
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(doc, fh)
+        pathlib.Path(path).write_text(json.dumps(doc), encoding="utf-8")
         return self.run_main("--date", DATE, "--pc-json", path, "--tracked-characters", self.roster,
                              "--out", self.out, "--db", self.db, "--no-db", *args)[:3]
 
@@ -295,24 +301,19 @@ class PcJson(Fixture):
                     if args[0] == "--out":
                         self.assertIn("unchanged", out)
                         out = read(os.path.join(self.out, f"{DATE}.json"))
-                        self.assertEqual(out, clean_file)
-                    else:
-                        self.assertEqual(out, clean)  # no `skipped`: the same bytes as without the key
+                    self.assertEqual(out, clean_file if args[0] == "--out" else clean)  # no `skipped`: same bytes
                     self.assert_no_names(out)
         code, out, err = self.run_pc_json(dict(pc, extra=1), "--stdout")  # the schema stays strict
-        self.assertEqual((code, out), (2, ""), err)
-        self.assertIn("'extra'", err)
+        self.assertEqual((code, out, "'extra'" in err), (2, "", True), err)
         path = os.path.join(self.tmp, "x.json")  # not --pc-json (latest(), other readers): refused as before
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(dict(pc, skipped=[good]), fh)
+        pathlib.Path(path).write_text(json.dumps(dict(pc, skipped=[good])), encoding="utf-8")
         with self.assertRaises(schema_check.SchemaError):
             inv.load_doc(path)
 
     def test_skipped_entry_scan_names_the_reader(self):
-        self.assertEqual(wayscribe.skipped_entry("a path component equals .codex", "file", scan="inventory"),
-                         entry("file", NAME))
-        self.assertEqual(wayscribe.skipped_entry("a path component equals .codex", "file"),
-                         dict(entry("file", NAME), scan="wayscribe"))
+        rule = "a path component equals .codex"
+        got = [wayscribe.skipped_entry(rule, "file", **kw) for kw in ({"scan": "inventory"}, {})]
+        self.assertEqual(got, [entry("file", NAME), dict(entry("file", NAME), scan="wayscribe")])
 
 
 if __name__ == "__main__":
