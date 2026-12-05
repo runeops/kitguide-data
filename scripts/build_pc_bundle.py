@@ -1,13 +1,16 @@
-"""Build the read-only PC bundle: dist-pc/waypoint-pc.zip (+ README.md with its sha256).
+"""Build the read-only PC bundle: dist-pc/waypoint-pc.zip (+ README.md with its sha256, and
+waypoint-pc.zip.sha256: the one sha256sum line "<lowercase hex>  waypoint-pc.zip" + LF).
 
     python3 scripts/build_pc_bundle.py [--check]
 
 The zip is reproducible: fixed timestamps and permissions, sorted entries and
 no compression (ZIP_STORED, so the hash does not depend on the local zlib), so
 the same source bytes always give the same sha256 (.gitattributes keeps those
-sources LF on every checkout). --check rebuilds in memory and
-fails if dist-pc/ is stale, and every build checks that the bundled modules
-only import bundled modules at load time (BOX_ONLY ones lazily, never on the PC
+sources LF on every checkout). --check rebuilds in memory, writes nothing and fails
+(each problem on stderr) unless all three files are byte-identical to that build (the hash
+file is a value to compare against, not a signature). The build refuses a link or folder
+in place of any of the three, and every build checks that the bundled modules only
+import bundled modules at load time (BOX_ONLY ones lazily, never on the PC
 path). Stdlib only; targets Python 3.12 on Nathan's PC. No real Windows user,
 account or drive names in this file or the README: PowerShell env vars and
 <placeholders> only.
@@ -15,11 +18,13 @@ The bundle prints JSON to stdout and writes nothing (see waypoint.daily_snapshot
 """
 from __future__ import annotations
 
-import argparse, ast, hashlib, io, os, sys, zipfile
+import argparse, ast, hashlib, io, os, re, stat, sys, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(ROOT, "dist-pc")
 ZIP_NAME = "waypoint-pc.zip"
+HASH_NAME = ZIP_NAME + ".sha256"
+HASH_LINE = re.compile(rb"[0-9a-f]{64}  " + re.escape(ZIP_NAME.encode("ascii")) + rb"\n")
 # PowerShell forms: $env:LOCALAPPDATA / $env:USERPROFILE expand to C:\Users\<user>\... on the PC.
 PY = r"$env:LOCALAPPDATA\Programs\Python\Python312\python.exe"
 ENGINE = r"$env:USERPROFILE\Waypoint\engine"
@@ -111,6 +116,37 @@ def build_bytes() -> bytes:
             info.create_system = 3
             zf.writestr(info, data)
     return buf.getvalue()
+
+
+def hash_line(sha: str) -> str:
+    return f"{sha}  {ZIP_NAME}\n"
+
+
+def read_file(path):
+    """(bytes, None), or (None, why) for a missing, non-regular (link, folder) or unreadable path."""
+    try:
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            return None, "is not a regular file (a link, folder or device)"
+        with open(path, "rb") as fh:
+            return fh.read(), None
+    except OSError as e:
+        return None, "is missing" if isinstance(e, FileNotFoundError) else f"cannot be read ({e.strerror or e})"
+
+
+def check(want: dict) -> list:
+    """What in OUT_DIR differs from `want` ({name: built bytes}, the zip first); [] if nothing. Writes nothing."""
+    problems, got = [], {}
+    for name, blob in want.items():
+        got[name], why = read_file(os.path.join(OUT_DIR, name))
+        if name == HASH_NAME and not why and not HASH_LINE.fullmatch(got[name]):
+            why = f"is not one line '<64 lowercase hex>  {ZIP_NAME}' ending in LF (no CR, no '*', nothing else)"
+        if name == HASH_NAME and not why and got[ZIP_NAME] is not None \
+                and got[name][:64].decode("ascii") != hashlib.sha256(got[ZIP_NAME]).hexdigest():
+            problems.append(f"{name} does not match {ZIP_NAME} on disk")
+        if why or got[name] != blob:
+            problems.append(f"{name} " + (why or (f"is not what the source builds (sha256 {blob[:64].decode()})"
+                                                  if name == HASH_NAME else "is stale (not what the source builds)")))
+    return problems
 
 
 def readme(sha: str, size: int) -> str:
@@ -268,22 +304,25 @@ def main(argv=None):
     data = build_bytes()
     sha = hashlib.sha256(data).hexdigest()
     text = readme(sha, len(data))
-    zpath, rpath = os.path.join(OUT_DIR, ZIP_NAME), os.path.join(OUT_DIR, "README.md")
+    want = {ZIP_NAME: data, "README.md": text.encode("utf-8"), HASH_NAME: hash_line(sha).encode("ascii")}
     if args.check:
-        def read(path, mode):
-            if not os.path.isfile(path):
-                return None
-            with open(path, mode, **({} if "b" in mode else {"encoding": "utf-8"})) as fh:
-                return fh.read()
-        ok = read(zpath, "rb") == data and read(rpath, "r") == text
-        print(f"dist-pc {'up to date' if ok else 'STALE: rerun scripts/build_pc_bundle.py'} (sha256 {sha})")
-        return 0 if ok else 1
-    os.makedirs(OUT_DIR, exist_ok=True)
-    with open(zpath, "wb") as fh:
-        fh.write(data)
-    with open(rpath, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(text)
-    print(f"{zpath} {len(data)} bytes sha256 {sha}")
+        problems = check(want)
+        print(f"dist-pc {'STALE: rerun scripts/build_pc_bundle.py' if problems else 'up to date'} (sha256 {sha})")
+        for line in problems + ["rerun python3 scripts/build_pc_bundle.py"] * bool(problems):
+            print(f"dist-pc: {line}", file=sys.stderr)
+        return 1 if problems else 0
+    try:
+        os.makedirs(OUT_DIR, exist_ok=True)
+        for name in want:  # refuse before any write: never through a link or onto a folder
+            if os.path.lexists(path := os.path.join(OUT_DIR, name)) and not stat.S_ISREG(os.lstat(path).st_mode):
+                raise BundleError(f"{name} is not a regular file (a link, folder or device); remove it")
+        for name, blob in want.items():  # the hash line is from the same bytes as the zip
+            with open(os.path.join(OUT_DIR, name), "wb") as fh:
+                fh.write(blob)
+    except (OSError, BundleError) as e:
+        print(f"dist-pc: {e}; fix that and rerun python3 scripts/build_pc_bundle.py", file=sys.stderr)
+        return 1
+    print(f"{os.path.join(OUT_DIR, ZIP_NAME)} {len(data)} bytes sha256 {sha}")
     return 0
 
 
