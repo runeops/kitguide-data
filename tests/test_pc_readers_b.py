@@ -10,8 +10,11 @@ waypoint.guarded_fs (Lead ruling 3, 2026-12-05 14:44 CT).
   main with one stderr line and nothing written; so does a denied --input, --pc-json and --prices.
 - No path or component name (the temp dir, each folder and file name used) appears in the JSON, an
   exception's text or stderr. Only the contract's fixed names (CONTRACT_NAMES) are allowed in them.
-- `skipped` validates against contract/v4; an entry with an extra key does not. --pc-json carries a PC
-  doc's `skipped` through unchanged.
+- `skipped` validates against contract/v4; an entry with an extra key, a rule outside safe_rule's fixed texts
+  or a scan other than wayscribe does not. --pc-json rebuilds a PC doc's `skipped` from its fields; a
+  malformed one exits 2 quoting nothing from it (fix round 1).
+- Only a child the scan listed is reported: a wanted character folder that is not there is absent, not
+  skipped (fix round 1).
 Synthetic temp fixtures only ($TMPDIR; tests/fixtures/wayscribe, fake names). Stdlib only."""
 import contextlib, hashlib, importlib, io, json, os, shutil, sys, tempfile, unittest
 from unittest import mock
@@ -172,13 +175,54 @@ class ScanSkipped(Fixture):
         code, out, err, _ = self.snap()
         self.assertEqual(code, 0, err)
         pc = json.loads(out)
-        pc["skipped"] = [dict(entry("dir"), rule="a rule"), dict(entry("file"), rule="another rule")]
+        pc["skipped"] = [dict(entry("dir"), rule="a path component equals a denied name"),
+                         dict(entry("file"), rule=path_deny.UNRESOLVED)]
+        code, out, err = self.run_pc_json(pc, "--stdout")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["skipped"], pc["skipped"])
+
+    def run_pc_json(self, pc, *args):
         path = os.path.join(self.tmp, "pc-in.json")
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(pc, fh)
-        code, out, err, _ = self.run_main("--date", DATE, "--pc-json", path, "--history", self.hist, "--stdout")
+        code, out, err, _ = self.run_main("--date", DATE, "--pc-json", path, "--history", self.hist, *args)
+        return code, out, err
+
+    def test_pc_json_malformed_skipped_exits_2_and_quotes_nothing(self):
+        code, out, err = self.snap()[:3]
         self.assertEqual(code, 0, err)
-        self.assertEqual(json.loads(out)["skipped"], pc["skipped"])
+        pc = json.loads(out)
+        secret = os.path.join(self.tmp, "xSecretStash", "auth.json")
+        good = dict(entry("dir"), rule="a path component is denied")
+        out_dir = os.path.join(self.tmp, "outq9")
+        for bad in (dict(good, rule=secret), dict(good, rule="a path component equals auth.json"),
+                    dict(good, path=secret), {**good, secret: "x"}, dict(good, scan="xSecretStash"),
+                    dict(good, kind="xTokenIn"), dict(good, reason="xTokenIn"), {"rule": secret}, secret):
+            for skipped in ([good, bad], secret):
+                with self.subTest(bad=bad, skipped=skipped):
+                    code, out, err = self.run_pc_json(dict(pc, skipped=skipped), "--out", out_dir)
+                    self.assertEqual((code, out), (2, ""))
+                    self.assertEqual(len(err.splitlines()), 1, err)
+                    self.assert_no_names(err)
+                    self.assertNotIn("auth.json", err.casefold())
+                    self.assertFalse(os.path.exists(out_dir))
+
+    def test_missing_character_folder_is_absent_not_skipped(self):
+        with open(self.roster, encoding="utf-8") as fh:
+            roster = json.load(fh)
+        roster["characters"].append({"name": "Token", "surname": "Paladin"})
+        with open(self.roster, "w", encoding="utf-8") as fh:
+            json.dump(roster, fh)
+        skipped = []
+        found = wayscribe.find_journals(self.inp, (("Token", "Paladin"), ("Testa", "Shaman")), skipped)
+        self.assertEqual((found["Token Paladin"], skipped), (None, []))
+        self.assertIsNotNone(found["Testa Shaman"])
+        code, out, err, seen = self.snap()  # the roster's own name is in the output, so not self.doc()
+        self.assertEqual((code, err), (0, ""))
+        doc = json.loads(out)
+        self.assertNotIn("skipped", doc)
+        self.assertIsNone({c["slug"]: c for c in doc["characters"]}["token-paladin"]["wayscribe"])
+        self.assert_untouched(seen, os.path.join(self.inp, "Quuxrealm", "Token-Paladin"))
 
 
 class TargetsRefused(Fixture):
@@ -269,7 +313,8 @@ class SkippedContract(unittest.TestCase):
         good = dict(entry("file"), rule="a path component equals a denied name")
         self.assertEqual(schema_check.errors_for(dict(self.doc, skipped=[good]), self.schema), [])
         for bad in (dict(good, path="x"), dict(good, kind="link"), dict(good, reason="OTHER"),
-                    {k: v for k, v in good.items() if k != "rule"}):
+                    {k: v for k, v in good.items() if k != "rule"}, dict(good, rule="a rule"),
+                    dict(good, rule="/private/auth.json"), dict(good, scan="inventory")):
             with self.subTest(bad=bad):
                 self.assertNotEqual(schema_check.errors_for(dict(self.doc, skipped=[bad]), self.schema), [])
 
@@ -284,6 +329,13 @@ class SkippedContract(unittest.TestCase):
                     for denied in DENIED_TEXT:
                         self.assertNotIn(denied, folded(text))
         self.assertEqual(wayscribe.skipped_entry(path_deny.UNRESOLVED, "file")["rule"], path_deny.UNRESOLVED)
+
+    def test_schema_enums_match_what_the_writer_can_emit(self):
+        item = self.schema["properties"]["skipped"]["items"]["properties"]
+        texts = {wayscribe.safe_rule(r) for r in (path_deny.UNRESOLVED, "a path component equals x",
+                                                   "a path component contains y", "z")}
+        self.assertEqual(sorted(item["rule"]["enum"]), sorted(texts))
+        self.assertEqual(item["scan"]["enum"], ["wayscribe"])
 
 
 if __name__ == "__main__":
