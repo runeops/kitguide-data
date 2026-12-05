@@ -6,5 +6,6 @@ research/writs-data-*.json text eol=lf
 scripts/build_pc_bundle.py text eol=lf
 dist-pc/README.md text eol=lf
 dist-pc/*.zip binary
+dist-pc/*.sha256 text eol=lf
 config/*.json text eol=lf
 tests/fixtures/addon_checks/* text eol=lf
