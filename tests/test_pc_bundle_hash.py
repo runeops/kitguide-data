@@ -25,15 +25,26 @@ def run(argv):
     return rc, out.getvalue(), err.getvalue()
 
 
-def snapshot(top):
-    """Every path under top, with the bytes of each file (None for a folder)."""
+OLD_NS = 10**18  # 2001-09-09: a write after aging moves a file's or folder's mtime off this
+
+
+def snapshot(top, age=False):
+    """Every path under top and top itself (the listing; links not followed) -> (lstat
+    st_mtime_ns, the file's bytes, a link's target or None for a folder). age=True first sets
+    every mtime to OLD_NS, so a later snapshot shows even a rewrite with the same bytes."""
     got = {}
     for d, dirs, files in os.walk(top):
-        for n in dirs:
-            got[os.path.relpath(os.path.join(d, n), top)] = None
-        for n in files:
-            with open(os.path.join(d, n), "rb") as fh:
-                got[os.path.relpath(os.path.join(d, n), top)] = fh.read()
+        for p in [os.path.join(d, n) for n in files + dirs] + [top] * (d == top):
+            if age:
+                os.utime(p, ns=(OLD_NS, OLD_NS), follow_symlinks=False)
+            if os.path.islink(p):
+                body = os.readlink(p)
+            elif os.path.isdir(p):
+                body = None
+            else:
+                with open(p, "rb") as fh:
+                    body = fh.read()
+            got[os.path.relpath(p, top)] = (os.lstat(p).st_mtime_ns, body)
     return got
 
 
@@ -56,12 +67,19 @@ class HashFile(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         self.hash = os.path.join(self.out, HASH)
 
+    @contextlib.contextmanager
+    def out_removed_after(self):
+        try:
+            yield
+        finally:
+            os.remove(self.out)
+
     def put(self, name, data):
         with open(os.path.join(self.out, name), "wb") as fh:
             fh.write(data)
 
     def assert_check_fails(self, problem):
-        before = snapshot(self.tmp)
+        before = snapshot(self.tmp, age=True)
         rc, out, err = run(["--check"])
         self.assertEqual(rc, 1, err)
         self.assertIn("STALE", out)
@@ -78,7 +96,7 @@ class HashFile(unittest.TestCase):
             self.assertEqual(fh.read(), f"{sha(built)}  {ZIP}\n".encode("ascii"))
 
     def test_check_passes_on_a_fresh_build_and_writes_nothing(self):
-        before = snapshot(self.tmp)
+        before = snapshot(self.tmp, age=True)
         self.assertEqual(run(["--check"]), (0, f"dist-pc up to date (sha256 {self.sha})\n", ""))
         self.assertEqual(snapshot(self.tmp), before)
 
@@ -125,11 +143,32 @@ class HashFile(unittest.TestCase):
     def test_build_refuses_a_directory_at_the_hash_path(self):
         os.remove(self.hash)
         os.mkdir(self.hash)
-        before = snapshot(self.tmp)
+        before = snapshot(self.tmp, age=True)
         rc, _, err = run([])
         self.assertEqual(rc, 1)
         self.assertIn(f"{HASH} is not a regular file", err)
         self.assertEqual(snapshot(self.tmp), before)  # refused before any write
+
+    def test_build_refuses_a_linked_or_non_folder_out_dir(self):
+        shutil.rmtree(self.out)
+        elsewhere = os.path.join(self.tmp, "elsewhere")  # e.g. a WoW folder
+        os.mkdir(elsewhere)
+        for label, make in {
+            "link to a folder": lambda: os.symlink(elsewhere, self.out),
+            "dangling link": lambda: os.symlink(os.path.join(self.tmp, "nowhere"), self.out),
+            "file": lambda: open(self.out, "wb").close(),
+        }.items():
+            with self.subTest(label), self.out_removed_after():
+                make()
+                before = snapshot(self.tmp, age=True)
+                rc, out, err = run([])
+                self.assertEqual((rc, out), (1, ""), err)
+                self.assertEqual(err, f"dist-pc: dist-pc is a link or not a folder; remove it; fix that and {RERUN}\n")
+                self.assertEqual(snapshot(self.tmp), before)  # refused before any write
+                rc, _, err = run(["--check"])  # reads only: no crash, nothing written
+                self.assertEqual(rc, 1, err)
+                self.assertIn(RERUN, err.splitlines()[-1])
+                self.assertEqual(snapshot(self.tmp), before)
 
 
 class CommittedHash(unittest.TestCase):
