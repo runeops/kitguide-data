@@ -29,15 +29,6 @@ scripts/write_snapshots.py::<module>::sqlite3.connect::1  # R5b
 waypoint/addon_checks.py::_load_export::importlib.util.spec_from_file_location::1  # R4
 waypoint/addon_checks.py::main::main::undecorated::1  # R4
 waypoint/addon_checks.py::write_output::open::1  # R4
-waypoint/addon_integrations.py::<module>::import:tempfile::1  # R3
-waypoint/addon_integrations.py::_account_docs::os.listdir::2  # R3
-waypoint/addon_integrations.py::_char_docs::os.listdir::2  # R3
-waypoint/addon_integrations.py::load_addon_config::open::1  # R3
-waypoint/addon_integrations.py::load_addon_config::pkgutil.get_data::1  # R3
-waypoint/addon_integrations.py::load_doc::open::1  # R3
-waypoint/addon_integrations.py::main::main::undecorated::1  # R3
-waypoint/addon_integrations.py::pc_main::pc_main::undecorated::1  # R3
-waypoint/addon_integrations.py::write::open::1  # R3
 waypoint/ah_prices.py::<module>::import:pathlib::1  # R5b
 waypoint/ah_prices.py::<module>::import:tempfile::1  # R5b
 waypoint/ah_prices.py::_open_db::sqlite3.connect::1  # R5b

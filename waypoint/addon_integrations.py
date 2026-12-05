@@ -18,7 +18,9 @@ folders. Config.wtf and credential files are never opened.
 
 Every new source is optional: a missing or unreadable file becomes a note
 (``warnings``) and never fails the report. Only a refused input path (credential
-name, etc.) exits 2. GUIDs are never output, not even in error text.
+name, etc.) exits 2. GUIDs are never output, not even in error text. All reads go through
+waypoint.guarded_fs; a denied scanned folder or file is passed over unopened and reported
+after the output on ONE stderr JSON line {"skipped": [...]} (no path or name in it).
 
 ForeverLevelingBiS: spec, off-spec lines and wish-list item ids only. The
 addon's weight tables and item data are never copied or parsed. Wish-list
@@ -34,13 +36,14 @@ import json
 import os
 import re
 import sys
-import tempfile
 from datetime import date, timedelta
 
-from . import sv_characters as svc
+from . import guarded_fs as gfs, path_deny, sv_characters as svc
+from .daily_snapshot import _emit_skipped, _guard
 from .lua_sv import SavedVariablesError, parse_bytes, read_capped
 from .schema_check import SchemaError, validate_or_raise
 from .tracked_items import TrackedConfigError, load_characters
+from .wayscribe import skipped_entry
 
 FORMAT, VERSION, SCHEMA = "waypoint-addon-integrations", 1, "v1/addon-integrations.schema.json"
 LIVE_ROOT = "/workspace/waypoint"
@@ -83,6 +86,7 @@ RETIRED = set(DEFAULT_RETIRED)
 ADDON_CONFIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                             "config", "addon_integrations.json")
 ADDON_CONFIG_BUNDLED = "addon_integrations.json"
+_SV = _guard("SavedVariables file")  # scan children: each passed the deny check (_denied) first
 
 
 def load_addon_config(path=None, planned=None, retired=None):
@@ -98,21 +102,22 @@ def load_addon_config(path=None, planned=None, retired=None):
         if retired is None:
             RETIRED = set(DEFAULT_RETIRED)
         return
-    doc = None
+    doc, guard = None, _guard("addon config")
     for candidate in (path, ADDON_CONFIG):
-        if candidate and os.path.isfile(candidate):
+        if candidate and gfs.isfile(candidate, **guard):
             try:
-                with open(candidate, encoding="utf-8") as fh:
+                with gfs.open(candidate, encoding="utf-8", **guard) as fh:
                     doc = json.load(fh)
                 break
             except (OSError, ValueError):
                 doc = None
     if doc is None:
         try:
-            import pkgutil
-            raw = pkgutil.get_data(__package__ or "waypoint", ADDON_CONFIG_BUNDLED)
+            raw = gfs.bundled_data(__package__ or "waypoint", __file__, ADDON_CONFIG_BUNDLED, **guard)
             if raw:
                 doc = json.loads(raw.decode("utf-8"))
+        except gfs.CredentialPathDenied:  # never swallowed into the defaults
+            raise
         except (ValueError, TypeError, OSError):
             doc = None
     if not isinstance(doc, dict):
@@ -207,13 +212,22 @@ def _note(warnings, code, text):
 
 
 def _under_input(path, input_dir) -> bool:
-    root = os.path.realpath(input_dir)
-    real = os.path.realpath(path)
+    root = gfs.resolved(input_dir, **_SV)
+    real = gfs.resolved(path, **_SV)
     return real == root or real.startswith(root + os.sep)
 
 
 def _is_link(path) -> bool:
-    return os.path.islink(path) or os.path.islink(os.path.normpath(path))
+    return gfs.islink(path, **_SV) or gfs.islink(os.path.normpath(path), **_SV)
+
+
+def _denied(path, kind, skipped):
+    """True if the deny rule refuses path (before any stat: never statted or opened); its entry goes to
+    `skipped`. Only for a listed name, or a fixed name in an allowed folder (denied: it is there, a link)."""
+    rule = path_deny.rule_for(path)
+    if rule and skipped is not None:
+        skipped.append(skipped_entry(rule, kind, scan="addon_integrations"))
+    return rule is not None
 
 
 def _sv_file_ok(sv_dir, path, input_dir=None) -> bool:
@@ -222,9 +236,9 @@ def _sv_file_ok(sv_dir, path, input_dir=None) -> bool:
     The folder itself, and every ancestor up to --input, must not be a symlink
     or junction we can detect, and the resolved path must stay under --input.
     """
-    if _is_link(path) or _is_link(sv_dir) or not os.path.isfile(path):
+    if _is_link(path) or _is_link(sv_dir) or not gfs.isfile(path, **_SV):
         return False
-    if os.path.dirname(os.path.realpath(path)) != os.path.realpath(sv_dir):
+    if os.path.dirname(gfs.resolved(path, **_SV)) != gfs.resolved(sv_dir, **_SV):
         return False
     if input_dir is not None and (not _under_input(path, input_dir) or not _under_input(sv_dir, input_dir)):
         return False
@@ -279,7 +293,7 @@ def _open_sv(path, addon, warnings, per_character=False):
     try:
         raw = read_capped(path)
         doc = parse_bytes(raw, os.path.basename(path))
-        modified = svc.ct_time(int(os.path.getmtime(path)))
+        modified = svc.ct_time(int(gfs.getmtime(path, **_SV)))
         if not modified:
             _note(warnings, f"{_code(addon)}_mtime",
                   f"{addon} SavedVariables has no usable modification time; the file was still read.")
@@ -311,28 +325,30 @@ def _source_label(path: str, per_character=False) -> str:
     return f"SavedVariables/{base}{suffix}"
 
 
-def _account_docs(input_dir, warnings):
+def _account_docs(input_dir, warnings, skipped=None):
     from .daily_snapshot import check_input_path
+    g = _guard("--input")
+    path_deny.check_path(input_dir, **g)  # first: the refusal never names the component
     check_input_path(input_dir)
     sources, docs = [], {}
-    if not os.path.isdir(input_dir) or _is_link(input_dir):
+    if not gfs.isdir(input_dir, **g) or _is_link(input_dir):
         return "offline", "Input folder not found (--input).", sources, docs
     try:
-        os.listdir(input_dir)
+        gfs.listdir(input_dir, **g)
     except OSError as exc:
         return "offline", f"Input folder unreadable (--input): {_safe_error(exc)}.", sources, docs
     sv_dir = os.path.join(input_dir, "SavedVariables")
-    if not os.path.isdir(sv_dir) or _is_link(sv_dir):
+    if _denied(sv_dir, "dir", skipped) or not gfs.isdir(sv_dir, **_SV) or _is_link(sv_dir):
         return "ok", None, sources, docs
     try:
-        os.listdir(sv_dir)
+        gfs.listdir(sv_dir, **_SV)  # readability probe only (as at base): unlistable, no file is read
     except OSError as exc:
         _note(warnings, "account_sv_unreadable",
               f"Account SavedVariables folder unreadable: {_safe_error(exc)}")
         return "ok", None, sources, docs
     for addon, fname in ACCOUNT_FILES:
         path = os.path.join(sv_dir, fname)
-        if not _sv_file_ok(sv_dir, path, input_dir):
+        if _denied(path, "file", skipped) or not _sv_file_ok(sv_dir, path, input_dir):
             continue
         doc, src = _open_sv(path, addon, warnings)
         if src:
@@ -341,14 +357,15 @@ def _account_docs(input_dir, warnings):
     return "ok", None, sources, docs
 
 
-def _char_docs(input_dir, roster, warnings):
-    """-> {slug: {addon: doc}} for tracked character folders only."""
+def _char_docs(input_dir, roster, warnings, skipped=None):
+    """-> {slug: {addon: doc}} for tracked character folders only. A denied realm folder (after the
+    ignore-by-name rules), tracked character folder or file in it is passed over and goes to `skipped`."""
     wanted = {f"{n}-{sn}": slug_of(n, sn) for n, sn in roster if not is_retired(n, sn)}
     found = {}  # (slug, addon) -> (mtime, doc, src)
-    if not os.path.isdir(input_dir):
+    if not gfs.isdir(input_dir, **_SV):
         return {}, []
     try:
-        realms = os.listdir(input_dir)
+        realms = gfs.listdir(input_dir, **_SV)
     except OSError as exc:
         _note(warnings, "char_folders_unreadable",
               f"Character folders unreadable: {_safe_error(exc)}")
@@ -358,10 +375,10 @@ def _char_docs(input_dir, roster, warnings):
         if realm.lower() in FORBIDDEN_DIR or realm.lower().endswith(".wtf"):
             continue
         rpath = os.path.join(input_dir, realm)
-        if os.path.islink(rpath) or not os.path.isdir(rpath):
+        if _denied(rpath, "dir", skipped) or gfs.islink(rpath, **_SV) or not gfs.isdir(rpath, **_SV):
             continue
         try:
-            folders = os.listdir(rpath)
+            folders = gfs.listdir(rpath, **_SV)
         except OSError:
             continue
         for folder in folders:
@@ -369,20 +386,20 @@ def _char_docs(input_dir, roster, warnings):
             if not slug:
                 continue
             cpath = os.path.join(rpath, folder)
-            if _is_link(cpath) or not os.path.isdir(cpath):
+            if _denied(cpath, "dir", skipped) or _is_link(cpath) or not gfs.isdir(cpath, **_SV):
                 continue
             sv_dir = os.path.join(cpath, "SavedVariables")
-            if _is_link(sv_dir):
+            if _denied(sv_dir, "dir", skipped) or _is_link(sv_dir):
                 continue
             for addon, fname in CHAR_FILES:
                 path = os.path.join(sv_dir, fname)
-                if not _sv_file_ok(sv_dir, path, input_dir):
+                if _denied(path, "file", skipped) or not _sv_file_ok(sv_dir, path, input_dir):
                     continue
                 doc, src = _open_sv(path, addon, warnings, per_character=True)
                 if not src:
                     continue
                 try:
-                    mtime = os.path.getmtime(path)
+                    mtime = gfs.getmtime(path, **_SV)
                 except OSError:
                     mtime = 0
                 key = (slug, addon)
@@ -729,16 +746,16 @@ def _with_plan(flb, slug):
     return flb
 
 
-def build(report_date, input_dir, tracked_characters_path=None, roster=None, planned=None, retired=None):
+def build(report_date, input_dir, tracked_characters_path=None, roster=None, planned=None, retired=None, skipped=None):
     warnings = []
     load_addon_config(planned=planned, retired=retired)
     if roster is None:
         roster = load_characters(tracked_characters_path)
     index = roster_index(roster)
-    status, reason, sources, docs = _account_docs(input_dir, warnings)
+    status, reason, sources, docs = _account_docs(input_dir, warnings, skipped)
     char_docs, char_sources = ({}, [])
     if status != "offline":
-        char_docs, char_sources = _char_docs(input_dir, roster, warnings)
+        char_docs, char_sources = _char_docs(input_dir, roster, warnings, skipped)
         sources = list(sources) + char_sources
         if not sources and status == "ok":
             status = "no_data"
@@ -827,11 +844,12 @@ def dumps(doc) -> str:
 
 
 def write(doc, out_dir):
-    os.makedirs(out_dir, exist_ok=True)
+    out = _guard("--out")  # every path checked first: a denied --out raises InputDenied, nothing written
+    gfs.makedirs(out_dir, exist_ok=True, **out)
     path = os.path.join(out_dir, f"{doc['date']}.json")
     text = dumps(doc)
-    if os.path.isfile(path):
-        with open(path, encoding="utf-8") as fh:
+    if gfs.isfile(path, **out):
+        with gfs.open(path, encoding="utf-8", **out) as fh:
             old = fh.read()
         if old == text:
             return path, False
@@ -841,29 +859,36 @@ def write(doc, out_dir):
                     return path, False  # a later offline rerun never replaces that day's good scan
             except (ValueError, AttributeError):
                 pass
-    fd, tmp = tempfile.mkstemp(dir=out_dir, prefix=f".{doc['date']}.", suffix=".tmp")
+    fd, tmp = gfs.mkstemp(out_dir, f".{doc['date']}.", ".tmp", **out)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(text)
         os.chmod(tmp, 0o644)
-        os.replace(tmp, path)
+        gfs.replace(tmp, path, **out)
     except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+        try:
+            os.unlink(tmp)  # created above (checked); no stat first
+        except OSError:
+            pass
         raise
     return path, True
 
 
-def load_doc(path, report_date):
+def load_doc(path, report_date, pc_json=False):
+    """pc_json: the --pc-json file the PC printed; a `skipped` key there is dropped unread."""
     from .daily_snapshot import check_input_path
+    g = _guard("--pc-json")
+    path_deny.check_path(path, **g)  # first: the refusal never names the component
     check_input_path(path, "--pc-json")
     try:
-        with open(path, encoding="utf-8") as fh:
+        with gfs.open(path, encoding="utf-8", **g) as fh:
             doc = json.load(fh)
     except (OSError, ValueError) as exc:
         raise SchemaError(f"--pc-json unreadable: {_safe_error(exc)}") from exc
     if not isinstance(doc, dict) or (doc.get("format"), doc.get("schema_version")) != (FORMAT, VERSION):
         raise SchemaError(f"{os.path.basename(path)}: not {FORMAT} v{VERSION}")
+    if pc_json:
+        doc.pop("skipped", None)  # the PC's stderr line is not a v1 field: never carried, re-emitted or quoted
     if doc.get("date") != report_date:
         raise SchemaError(f"--pc-json is for {doc.get('date')}, not {report_date}")
     validate_or_raise(doc, SCHEMA)
@@ -1052,8 +1077,9 @@ def _errors():
     return (InputRefused, SavedVariablesError, SchemaError, TrackedConfigError, OSError, ValueError, AddonError)
 
 
+@gfs.exits_2_on_denial("waypoint-pc --addons: FAILED")
 def pc_main(argv=None):
-    """Read-only PC entry: JSON to stdout, writes nothing."""
+    """Read-only PC entry: JSON to stdout, writes nothing (a denied scan child: one stderr line after it)."""
     from .daily_snapshot import _emit, _iso_date, _today_ct
     ap = argparse.ArgumentParser(prog="waypoint-pc --addons",
                                  description="Waypoint addon integrations, read-only, JSON to stdout.")
@@ -1066,7 +1092,7 @@ def pc_main(argv=None):
         if args.tracked_characters:
             from .daily_snapshot import check_pc_config_file
             check_pc_config_file(args.tracked_characters, "--tracked-characters", "tracked_characters.json")
-        doc = build(args.date, args.input, args.tracked_characters)
+        doc = build(args.date, args.input, args.tracked_characters, skipped=(skipped := []))
         text = dumps(doc)
     except _errors() as exc:
         print(f"waypoint-pc --addons: FAILED: {_safe_error(exc)}", file=sys.stderr)
@@ -1080,9 +1106,11 @@ def pc_main(argv=None):
         sys.stdout.write(text)
     else:
         sys.stdout.flush(); buf.write(data); buf.flush()
+    _emit_skipped(skipped)
     return 0
 
 
+@gfs.exits_2_on_denial("addon_integrations: FAILED, nothing written")
 def main(argv=None):
     from .daily_snapshot import _emit, _iso_date, _today_ct, check_input_path
     ap = argparse.ArgumentParser(prog="python3 -m waypoint.addon_integrations",
@@ -1099,14 +1127,16 @@ def main(argv=None):
     ap.add_argument("--stdout", action="store_true", help="print JSON, write no file")
     ap.add_argument("--print-lines", action="store_true", help="print the daily-report lines")
     args = ap.parse_args(argv)
+    skipped = []  # denied scan children: one stderr line after a successful run's output
     try:
         for flag, v in (("--pc-json", args.pc_json), ("--out", args.out),
                         ("--tracked-characters", args.tracked_characters),
                         ("--prices", args.prices), ("--inventory-json", args.inventory_json)):
             if v:
+                path_deny.check_path(v, **_guard(flag))  # first: the refusal never names the component
                 check_input_path(v, flag)
-        doc = (load_doc(args.pc_json, args.date) if args.pc_json
-               else build(args.date, args.input, args.tracked_characters))
+        doc = (load_doc(args.pc_json, args.date, pc_json=True) if args.pc_json
+               else build(args.date, args.input, args.tracked_characters, skipped=skipped))
         prices_doc = inventory_doc = None
         enrich_notes = []
         if args.prices:
@@ -1129,18 +1159,14 @@ def main(argv=None):
     printed = [f"Note: {n}" for n in enrich_notes] + lines(doc, inventory_doc, prices_doc)
     if args.print_lines:
         sys.stdout.write("\n".join(printed) + "\n")
-        if args.stdout:
-            return 0
     if args.stdout and not args.print_lines:
         _emit({k: v for k, v in json.loads(dumps(doc)).items()})
-        return 0
     if not args.stdout:
         path, changed = write(doc, args.out)
         print(f"addon_integrations: {path} ({'written' if changed else 'unchanged'}; "
               f"pc_status={doc['pc_status']}; {len(doc['characters'])} characters)",
               file=(sys.stderr if args.print_lines else sys.stdout))
-    if args.print_lines and not args.stdout:
-        pass  # already printed
+    _emit_skipped(skipped)  # the run's last write
     return 0
 
 
