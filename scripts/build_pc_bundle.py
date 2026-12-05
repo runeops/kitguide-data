@@ -9,7 +9,8 @@ the same source bytes always give the same sha256 (.gitattributes keeps those
 sources LF on every checkout). --check rebuilds in memory, writes nothing and fails
 (each problem on stderr) unless all three files are byte-identical to that build (the hash
 file is a value to compare against, not a signature). The build refuses a link or folder
-in place of any of the three, and every build checks that the bundled modules only
+in place of any of the three or a link or non-folder at dist-pc/, and every build
+checks that the bundled modules only
 import bundled modules at load time (BOX_ONLY ones lazily, never on the PC
 path). Stdlib only; targets Python 3.12 on Nathan's PC. No real Windows user,
 account or drive names in this file or the README: PowerShell env vars and
@@ -312,6 +313,8 @@ def main(argv=None):
             print(f"dist-pc: {line}", file=sys.stderr)
         return 1 if problems else 0
     try:
+        if os.path.lexists(OUT_DIR) and not stat.S_ISDIR(os.lstat(OUT_DIR).st_mode):
+            raise BundleError("dist-pc is a link or not a folder; remove it")  # never write through it
         os.makedirs(OUT_DIR, exist_ok=True)
         for name in want:  # refuse before any write: never through a link or onto a folder
             if os.path.lexists(path := os.path.join(OUT_DIR, name)) and not stat.S_ISREG(os.lstat(path).st_mode):
