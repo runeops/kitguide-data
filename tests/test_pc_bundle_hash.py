@@ -206,6 +206,52 @@ class HashFile(unittest.TestCase):
                 self.assertEqual(payloads(after), payloads(before))
                 self.assertEqual(after, before)
 
+    def assert_replaces_hard_link(self, name):
+        """An output name that is a hard link to a file outside dist-pc/ (e.g. in a WoW folder on the
+        same volume): the build swaps in a new file and never writes through the link."""
+        want = {ZIP: self.data, "README.md": bpb.readme(self.sha, len(self.data)).encode("utf-8"),
+                HASH: f"{self.sha}  {ZIP}\n".encode("ascii")}[name]
+        os.mkdir(os.path.join(self.tmp, "outside"))
+        victim, path = os.path.join(self.tmp, "outside", name + ".victim"), os.path.join(self.out, name)
+        sentinel = b"outside file, must not change: " + name.encode("ascii")
+        with open(victim, "wb") as fh:
+            fh.write(sentinel)
+        os.remove(path)
+        try:
+            os.link(victim, path)
+        except (AttributeError, NotImplementedError, OSError) as e:
+            self.skipTest(f"no hard links here: {e!r}")
+        self.assertEqual(os.stat(path).st_nlink, 2)
+        rc, _, err = run([])
+        self.assertEqual(rc, 0, err)
+        with open(victim, "rb") as fh:
+            self.assertEqual(fh.read(), sentinel)  # the outside file was not written through the link
+        with open(path, "rb") as fh:
+            self.assertEqual(fh.read(), want)
+        self.assertEqual(os.stat(path).st_nlink, 1)  # a new file, no longer linked
+        self.assertEqual(run(["--check"]), (0, f"dist-pc up to date (sha256 {self.sha})\n", ""))
+        self.assertEqual(sorted(os.listdir(self.out)), ["README.md", ZIP, HASH])  # no temp file left
+
+    def test_build_replaces_a_hard_linked_zip(self):
+        self.assert_replaces_hard_link(ZIP)
+
+    def test_build_replaces_a_hard_linked_readme(self):
+        self.assert_replaces_hard_link("README.md")
+
+    def test_build_replaces_a_hard_linked_hash_file(self):
+        self.assert_replaces_hard_link(HASH)
+
+    def test_a_failed_replace_leaves_no_temp_file(self):
+        for name in ("README.md", ZIP, HASH):
+            self.put(name, b"previous " + name.encode("ascii"))
+        before = payloads(snapshot(self.out))
+        with mock.patch.object(bpb.os, "replace", side_effect=OSError(28, "No space left on device")):
+            rc, out, err = run([])
+        self.assertEqual((rc, out), (1, ""), err)
+        self.assertEqual(err, f"dist-pc: [Errno 28] No space left on device; fix that and {RERUN}\n")
+        self.assertEqual(sorted(os.listdir(self.out)), ["README.md", ZIP, HASH])  # temp file removed
+        self.assertEqual(payloads(snapshot(self.out)), before)  # the final names still hold their old bytes
+
 
 class CommittedHash(unittest.TestCase):
     """The real tree: read only."""
