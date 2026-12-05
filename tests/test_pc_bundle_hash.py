@@ -1,8 +1,11 @@
 """KGD-pc-bundle-hash-pin: dist-pc/waypoint-pc.zip.sha256, written by scripts/build_pc_bundle.py
 next to the zip and verified by its --check. Every build and every broken state lives in a temp
 dir (the module's OUT_DIR is patched); the repo's dist-pc/ is only read, never written."""
-import contextlib, hashlib, importlib.util, io, os, re, shutil, tempfile, unittest
+import contextlib, hashlib, importlib.util, io, os, re, shutil, sys, tempfile, unittest
 from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _winperm import deny_read  # noqa: E402  (chmod on POSIX, an icacls deny ACE on Windows)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIST = os.path.join(ROOT, "dist-pc")
@@ -28,10 +31,11 @@ def run(argv):
 OLD_NS = 10**18  # 2001-09-09: a write after aging moves a file's or folder's mtime off this
 
 
-def snapshot(top, age=False):
+def snapshot(top, age=False, unread=()):
     """Every path under top and top itself (the listing; links not followed) -> (lstat
     st_mtime_ns, the file's bytes, a link's target or None for a folder). age=True first sets
-    every mtime to OLD_NS, so a later snapshot shows even a rewrite with the same bytes."""
+    every mtime to OLD_NS, so a later snapshot shows even a rewrite with the same bytes. A path
+    in `unread` (a file the test made unreadable) is recorded by lstat only, not opened."""
     got = {}
     for d, dirs, files in os.walk(top):
         for p in [os.path.join(d, n) for n in files + dirs] + [top] * (d == top):
@@ -41,6 +45,8 @@ def snapshot(top, age=False):
                 body = os.readlink(p)
             elif os.path.isdir(p):
                 body = None
+            elif p in unread:
+                body = "unread"
             else:
                 with open(p, "rb") as fh:
                     body = fh.read()
@@ -78,14 +84,14 @@ class HashFile(unittest.TestCase):
         with open(os.path.join(self.out, name), "wb") as fh:
             fh.write(data)
 
-    def assert_check_fails(self, problem):
-        before = snapshot(self.tmp, age=True)
+    def assert_check_fails(self, problem, unread=()):
+        before = snapshot(self.tmp, age=True, unread=unread)
         rc, out, err = run(["--check"])
         self.assertEqual(rc, 1, err)
         self.assertIn("STALE", out)
         self.assertIn(f"dist-pc: {problem}", err)  # names the problem
         self.assertIn(RERUN, err.splitlines()[-1])  # and the fix, last
-        self.assertEqual(snapshot(self.tmp), before)  # --check writes nothing
+        self.assertEqual(snapshot(self.tmp, unread=unread), before)  # --check writes nothing
 
     def test_build_writes_zip_readme_and_hash_line(self):
         self.assertEqual(sorted(os.listdir(self.out)), ["README.md", ZIP, HASH])
@@ -125,6 +131,9 @@ class HashFile(unittest.TestCase):
             "CRLF": f"{h}  {ZIP}\r\n",
             "no trailing newline": f"{h}  {ZIP}",
             "single space": f"{h} {ZIP}\n",
+            "three spaces": f"{h}   {ZIP}\n",
+            "two spaces and a trailing space": f"{h}  {ZIP} \n",
+            "leading space": f" {h}  {ZIP}\n",
             "binary marker": f"{h} *{ZIP}\n",
             "two spaces and a binary marker": f"{h}  *{ZIP}\n",
             "extra second line": f"{h}  {ZIP}\n{h}  {ZIP}\n",
@@ -134,6 +143,12 @@ class HashFile(unittest.TestCase):
             with self.subTest(label):
                 self.put(HASH, text.encode("ascii"))
                 self.assert_check_fails(f"{HASH} is not one line")
+
+    @unittest.skipIf(os.name != "nt" and os.geteuid() == 0, "root can read a file whatever its mode")
+    def test_unreadable_hash_file(self):
+        restore = deny_read(self, self.hash)  # asserts open() really raises PermissionError
+        self.assert_check_fails(f"{HASH} cannot be read", unread=(self.hash,))
+        restore()
 
     def test_hash_path_is_a_directory(self):
         os.remove(self.hash)
