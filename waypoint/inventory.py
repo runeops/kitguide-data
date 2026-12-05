@@ -61,11 +61,12 @@ import os
 import re
 import sqlite3
 import sys
-import tempfile
 
-from . import sv_characters as svc
+from . import guarded_fs as gfs, path_deny, sv_characters as svc
+from .daily_snapshot import _emit_skipped, _guard
 from .lua_sv import SavedVariablesError, parse_bytes, read_capped
 from .schema_check import SchemaError, validate_or_raise
+from .wayscribe import skipped_entry
 
 FORMAT, VERSION, SCHEMA = "waypoint-inventory", 1, "v1/inventory.schema.json"
 LIVE_ROOT = "/workspace/waypoint"
@@ -355,33 +356,47 @@ def item_total(row, item_id):
 
 def _sv_file_ok(sv_dir, path):
     """Only a regular file that really sits directly in SavedVariables/ (no symlink or alias)."""
-    if os.path.islink(path) or not os.path.isfile(path):
+    g = _guard("SavedVariables file")
+    if gfs.islink(path, **g) or not gfs.isfile(path, **g):
         return False
-    return os.path.dirname(os.path.realpath(path)) == os.path.realpath(sv_dir)
+    return os.path.dirname(gfs.resolved(path, **g)) == gfs.resolved(sv_dir, **g)
 
 
-def read_input(input_dir):
-    """-> (pc_status, pc_reason, sources, docs, warnings). Same refusal and status rules as daily_snapshot."""
+def _denied(path, kind, skipped):
+    """True if the deny rule refuses path, a fixed name in an allowed folder (so it is there, as a link): it
+    is never statted or opened, and its entry goes to `skipped` (the stderr line)."""
+    rule = path_deny.rule_for(path)
+    if rule and skipped is not None:
+        skipped.append(skipped_entry(rule, kind, scan="inventory"))
+    return rule is not None
+
+
+def read_input(input_dir, skipped=None):
+    """-> (pc_status, pc_reason, sources, docs, warnings). Same refusal and status rules as daily_snapshot.
+    A denied SavedVariables folder or file is passed over and reported in `skipped`."""
     from .daily_snapshot import check_input_path
+    g = _guard("--input")
+    path_deny.check_path(input_dir, **g)
     check_input_path(input_dir)
-    if not os.path.isdir(input_dir):
+    if not gfs.isdir(input_dir, **g):
         return "offline", "Input folder not found (--input).", [], {}, []
     sv_dir = os.path.join(input_dir, "SavedVariables")
+    sv_ok = not _denied(sv_dir, "dir", skipped)
     try:
-        os.listdir(sv_dir if os.path.isdir(sv_dir) else input_dir)  # readability probe only
+        gfs.listdir(sv_dir if sv_ok and gfs.isdir(sv_dir, **g) else input_dir, **g)  # readability probe only
     except OSError as exc:
         return "offline", f"Input folder unreadable (--input): {exc.strerror}.", [], {}, []
     sources, docs, warnings = [], {}, []
     for addon, fname in SV_FILES:
         path = os.path.join(sv_dir, fname)
-        if not os.path.lexists(path):
+        if not sv_ok or _denied(path, "file", skipped) or not gfs.lexists(path, **_guard("SavedVariables file")):
             continue
         try:
             if not _sv_file_ok(sv_dir, path):
                 raise InventoryError(f"SavedVariables/{fname} is not a regular file in SavedVariables/ "
                                      "(symlink or alias): not read")
             raw = read_capped(path)  # once: the hash and the parse use the same bytes
-            mtime = int(os.path.getmtime(path))
+            mtime = int(gfs.getmtime(path, **_guard("SavedVariables file")))
             docs[addon] = parse_bytes(raw, fname)
         except (SavedVariablesError, InventoryError, OSError) as exc:
             if addon == "Mastercraft":
@@ -406,10 +421,10 @@ def tracked_item_ids():
         return frozenset()
 
 
-def build(report_date, input_dir, tracked_characters_path=None):
+def build(report_date, input_dir, tracked_characters_path=None, skipped=None):
     from . import tracked_items
     characters = tracked_items.load_characters(tracked_characters_path)
-    status, reason, sources, docs, warnings = read_input(input_dir)
+    status, reason, sources, docs, warnings = read_input(input_dir, skipped)
     rows = []
     if status == "ok":
         wanted = {f"{n} {s}" for n, s in characters}
@@ -453,12 +468,15 @@ def _slug(name, surname):
     return _companion().slug_of(name, surname)
 
 
-def load_doc(path, report_date=None):
-    with open(path, encoding="utf-8") as fh:
+def load_doc(path, report_date=None, pc_json=False):
+    """pc_json: the --pc-json file the PC printed; a `skipped` key there is dropped unread."""
+    with gfs.open(path, encoding="utf-8", **_guard("--pc-json" if pc_json else "inventory file")) as fh:
         doc = json.load(fh)
     if not isinstance(doc, dict) or (doc.get("format"), doc.get("schema_version")) != (FORMAT, VERSION):
         got = doc.get("schema_version") if isinstance(doc, dict) else None
         raise InventoryError(f"{os.path.basename(path)}: not {FORMAT} v{VERSION} (schema_version {got!r})")
+    if pc_json:
+        doc.pop("skipped", None)  # the PC's stderr line is not a v1 field: never carried, re-emitted or quoted
     validate_or_raise(doc, SCHEMA)
     if report_date and doc["date"] != report_date:
         raise InventoryError(f"{os.path.basename(path)}: date {doc['date']} is not --date {report_date}")
@@ -470,11 +488,13 @@ def dumps(doc):
 
 
 def write(doc, out_dir):
-    os.makedirs(out_dir, exist_ok=True)
+    """Every path is checked first (guarded_fs): a denied --out raises InputDenied before anything is written."""
+    out = _guard("--out")
+    gfs.makedirs(out_dir, exist_ok=True, **out)
     path = os.path.join(out_dir, f"{doc['date']}.json")
     data = dumps(doc)
-    if os.path.isfile(path):
-        with open(path, encoding="utf-8") as fh:
+    if gfs.isfile(path, **out):
+        with gfs.open(path, encoding="utf-8", **out) as fh:
             old = fh.read()
         if old == data:
             return path, False
@@ -484,28 +504,34 @@ def write(doc, out_dir):
                     return path, False  # a later offline rerun never replaces that day's good scan
             except (ValueError, AttributeError):
                 pass
-    fd, tmp = tempfile.mkstemp(dir=out_dir, suffix=".tmp")
+    fd, tmp = gfs.mkstemp(out_dir, None, ".tmp", **out)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(data)
         os.chmod(tmp, 0o644)
-        os.replace(tmp, path)
+        gfs.replace(tmp, path, **out)
     except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+        try:
+            os.unlink(tmp)  # created above (checked); no stat first
+        except OSError:
+            pass
         raise
     return path, True
 
 
-def latest(out_dir, on_or_before):
+def latest(out_dir, on_or_before, skipped=None):
     """Newest usable inventory file (pc_status ok) dated on or before the given date -> path or None.
-    Offline / no_data days are skipped, so they never hide the last good scan."""
-    if not os.path.isdir(out_dir):
+    Offline / no_data days are skipped, so they never hide the last good scan. A denied dated file it
+    comes to is passed over, never opened, and reported in `skipped` when given."""
+    g = _guard("inventory folder")
+    if not gfs.isdir(out_dir, **g):
         return None
-    names = sorted((n for n in os.listdir(out_dir)
+    names = sorted((n for n in gfs.listdir(out_dir, **g)
                     if re.fullmatch(r"\d{4}-\d{2}-\d{2}\.json", n) and n[:10] <= on_or_before), reverse=True)
     for n in names:
         path = os.path.join(out_dir, n)
+        if _denied(path, "file", skipped):
+            continue
         try:
             if load_doc(path, n[:10])["pc_status"] == "ok":  # also skips invalid or misdated files
                 return path
@@ -542,9 +568,9 @@ def import_db(doc, db_path, file_sha):
     """-> (written, already_there, changed_names). Insert-only: a row whose (character, taken_at,
     source) exists is never updated; when its content differs it is reported in changed_names."""
     from . import roster
-    if not os.path.isfile(db_path):
+    if not gfs.isfile(db_path, **_guard("--db")):
         raise InventoryError("database not found (it is never created here)")
-    con = sqlite3.connect(db_path, timeout=10)
+    con = gfs.sqlite_connect(db_path, timeout=10, **_guard("--db"))
     written = skipped = 0
     changed = []
     try:
@@ -585,8 +611,8 @@ def owned_rows(doc, tracked_characters_path=None, db_path=None):
     from . import roster, tracked_items
     keep = {f"{n} {s}" for n, s in tracked_items.load_characters(tracked_characters_path)}
     owners = {}
-    if db_path and os.path.isfile(db_path):
-        con = sqlite3.connect(f"file:{_quote_path(db_path)}?mode=ro", uri=True)
+    if db_path and gfs.isfile(db_path, **_guard("--db")):
+        con = gfs.sqlite_connect(f"file:{_quote_path(db_path)}?mode=ro", uri=True, **_guard("--db"))
         try:
             for r in doc["characters"]:
                 hit = roster.find(con, r["name"], r["surname"])
@@ -628,8 +654,9 @@ def _safe_error(exc):
     return str(exc)
 
 
+@gfs.exits_2_on_denial("waypoint-pc --inventory: FAILED")
 def pc_main(argv=None):
-    """Read-only PC entry: JSON to stdout, writes nothing."""
+    """Read-only PC entry: JSON to stdout, writes nothing (a denied scan child: one stderr line after it)."""
     from .daily_snapshot import _emit, _iso_date, _today_ct
     ap = argparse.ArgumentParser(prog="waypoint-pc --inventory", description="Waypoint inventory, read-only, JSON to stdout.")
     ap.add_argument("--inventory", action="store_true", required=True)
@@ -641,7 +668,7 @@ def pc_main(argv=None):
         if args.tracked_characters:  # only a roster file is ever opened on the PC
             from .daily_snapshot import check_pc_config_file
             check_pc_config_file(args.tracked_characters, "--tracked-characters", "tracked_characters.json")
-        doc = build(args.date, args.input, args.tracked_characters)
+        doc = build(args.date, args.input, args.tracked_characters, skipped=(skipped := []))
     except _errors() as exc:
         print(f"waypoint-pc --inventory: FAILED: {_safe_error(exc)}", file=sys.stderr)
         return 2
@@ -649,9 +676,11 @@ def pc_main(argv=None):
         print(f"waypoint-pc --inventory: FAILED: unexpected {type(exc).__name__}", file=sys.stderr)
         return 2
     _emit(doc)
+    _emit_skipped(skipped)
     return 0
 
 
+@gfs.exits_2_on_denial("inventory: FAILED, nothing written")
 def main(argv=None):
     from .daily_snapshot import _emit, _iso_date, _today_ct, check_input_path
     ap = argparse.ArgumentParser(prog="python3 -m waypoint.inventory", description=__doc__.split("\n\n")[0])
@@ -665,13 +694,15 @@ def main(argv=None):
     ap.add_argument("--tracked-characters", default=None, help="roster JSON (default: config/tracked_characters.json)")
     ap.add_argument("--stdout", action="store_true", help="print JSON; write no file and no DB row")
     args = ap.parse_args(argv)
+    skipped = []  # denied scan children: one stderr line after a successful run's output
     try:
         for flag, v in (("--pc-json", args.pc_json), ("--out", args.out), ("--db", args.db),
                         ("--tracked-characters", args.tracked_characters)):
             if v:
+                path_deny.check_path(v, **_guard(flag))  # first: the refusal never names the component
                 check_input_path(v, flag)
-        doc = (load_doc(args.pc_json, args.date) if args.pc_json
-               else build(args.date, args.input, args.tracked_characters))
+        doc = (load_doc(args.pc_json, args.date, pc_json=True) if args.pc_json
+               else build(args.date, args.input, args.tracked_characters, skipped))
     except _errors() as exc:
         print(f"inventory: FAILED, nothing written: {_safe_error(exc)}", file=sys.stderr)
         return 2
@@ -686,6 +717,7 @@ def main(argv=None):
                                         "(never stored)."})
     if args.stdout:
         _emit(doc)
+        _emit_skipped(skipped)
         return 0
     path, changed = write(doc, args.out)
     msg = f"inventory: {path} ({'written' if changed else 'unchanged'}; pc_status={doc['pc_status']}; {len(doc['characters'])} characters)"
@@ -702,6 +734,7 @@ def main(argv=None):
             print(f"inventory: DB import failed, file kept: {exc}", file=sys.stderr)
             return 3
     print(msg)
+    _emit_skipped(skipped)
     return 0
 
 

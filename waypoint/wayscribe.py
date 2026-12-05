@@ -65,9 +65,9 @@ class WayscribeDenied(WayscribeError, gfs.CredentialPathDenied):
         super().__init__(what, safe_rule(rule), resolved)
 
 
-def skipped_entry(rule: str, kind: str) -> dict:
+def skipped_entry(rule: str, kind: str, scan: str = "wayscribe") -> dict:
     """One entry of the stderr skipped line (Lead, 2026-12-05 15:48 CT): never a path or a component name."""
-    return {"reason": path_deny.CODE, "rule": safe_rule(rule), "kind": kind, "scan": "wayscribe"}
+    return {"reason": path_deny.CODE, "rule": safe_rule(rule), "kind": kind, "scan": scan}
 
 
 # --------------------------------------------------------------------------- CT helpers

@@ -53,15 +53,6 @@ waypoint/gear_upgrades.py::main::main::undecorated::1  # R5a
 waypoint/import_snapshot.py::load_snapshot::open::1  # R5a
 waypoint/import_snapshot.py::main::main::undecorated::1  # R5a
 waypoint/import_snapshot.py::open_db::sqlite3.connect::1  # R5a
-waypoint/inventory.py::<module>::import:tempfile::1  # R3
-waypoint/inventory.py::import_db::sqlite3.connect::1  # R3
-waypoint/inventory.py::latest::os.listdir::1  # R3
-waypoint/inventory.py::load_doc::open::1  # R3
-waypoint/inventory.py::main::main::undecorated::1  # R3
-waypoint/inventory.py::owned_rows::sqlite3.connect::1  # R3
-waypoint/inventory.py::pc_main::pc_main::undecorated::1  # R3
-waypoint/inventory.py::read_input::os.listdir::1  # R3
-waypoint/inventory.py::write::open::1  # R3
 waypoint/itemdb.py::<module>::import:tempfile::1  # R5b
 waypoint/itemdb.py::ItemDB.load::open::2  # R5b
 waypoint/itemdb.py::compute_index::open::3  # R5b
