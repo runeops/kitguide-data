@@ -298,11 +298,12 @@ def _denied(path, kind, skipped):
 
 
 def _unseen(path):
-    """True unless path's (allowed) parent lists it: a child the scan did not see is never checked or reported."""
+    """True only if path's (allowed) parent lists without it: such a child is never checked or reported.
+    A parent that cannot be listed cannot tell, so the child is checked by its known path."""
     try:
         names = gfs.listdir(os.path.dirname(path), **_GUARD)
     except OSError:
-        return True
+        return False
     return os.path.normcase(os.path.basename(path)) not in map(os.path.normcase, names)
 
 
