@@ -180,7 +180,7 @@ class CliExits2(RefusalChecks):
         self.assertEqual(len(lines), 1, lines)
         self.assertTrue(lines[0].startswith("waypoint-pc: FAILED: refusing SavedVariables file: "
                                             "CREDENTIAL_PATH_DENIED"), lines[0])
-        for part in _parts(path):
+        for part in _parts(path) - {"SavedVariables"}:  # the fixed WoW folder name is also the role ("what")
             self.assertNotIn(part, lines[0])
 
 

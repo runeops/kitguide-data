@@ -19,8 +19,11 @@ from __future__ import annotations
 import os
 import re
 
+from . import guarded_fs as gfs
+
 MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_DEPTH = 64
+WHAT = "SavedVariables file"  # names a refused input; a refusal never carries the path
 
 # Files this pipeline must never open, even if a caller passes them.
 FORBIDDEN_NAMES = frozenset({
@@ -30,6 +33,10 @@ FORBIDDEN_NAMES = frozenset({
 
 class SavedVariablesError(ValueError):
     """Malformed or unreadable SavedVariables input."""
+
+
+class SavedVariablesDenied(SavedVariablesError, gfs.CredentialPathDenied):
+    """A SavedVariables path that names or resolves into a credential/token/config location."""
 
 
 _TOKEN = re.compile(r"""
@@ -216,7 +223,7 @@ def read_capped(path: str) -> bytes:
     if os.path.basename(path).lower() in FORBIDDEN_NAMES:
         raise SavedVariablesError(f"refusing to open {os.path.basename(path)} (credential/config file)")
     try:
-        with open(path, "rb") as fh:
+        with gfs.open(path, "rb", what=WHAT, error=SavedVariablesDenied) as fh:
             size = os.fstat(fh.fileno()).st_size
             if size > MAX_FILE_BYTES:
                 raise SavedVariablesError(f"{os.path.basename(path)}: {size} bytes is over the {MAX_FILE_BYTES} byte cap")
@@ -245,10 +252,10 @@ def parse_file(path: str) -> dict:
     if os.path.basename(path).lower() in FORBIDDEN_NAMES:
         raise SavedVariablesError(f"refusing to open {os.path.basename(path)} (credential/config file)")
     try:
-        size = os.path.getsize(path)
+        size = gfs.getsize(path, what=WHAT, error=SavedVariablesDenied)
         if size > MAX_FILE_BYTES:
             raise SavedVariablesError(f"{os.path.basename(path)}: {size} bytes is over the {MAX_FILE_BYTES} byte cap")
-        with open(path, "rb") as fh:
+        with gfs.open(path, "rb", what=WHAT, error=SavedVariablesDenied) as fh:
             raw = fh.read()
     except OSError as exc:
         raise SavedVariablesError(f"{os.path.basename(path)}: cannot read ({exc.strerror})") from exc

@@ -18,6 +18,7 @@ import json
 import os
 from datetime import date as _date
 
+from . import guarded_fs as gfs
 from . import sv_characters as svc
 from .schema_check import SchemaError, validate_or_raise
 
@@ -39,19 +40,25 @@ class TrackedConfigError(ValueError):
     """A tracked-items or tracked-characters config is missing or malformed."""
 
 
+class TrackedConfigDenied(TrackedConfigError, gfs.CredentialPathDenied):
+    """A config path that names or resolves into a credential/token/config location."""
+
+
 def _load_json(path, default_path, bundled_name, schema, label):
     name = os.path.basename(path) if path else bundled_name
+    guard = {"what": f"{label} config", "error": TrackedConfigDenied}
     try:
-        if path is None and not os.path.isfile(default_path):  # PC bundle
-            import pkgutil
-            raw = pkgutil.get_data(__package__ or "waypoint", bundled_name)
+        if path is None and not gfs.isfile(default_path, **guard):  # PC bundle
+            raw = gfs.bundled_data(__package__ or "waypoint", __file__, bundled_name, **guard)
             if raw is None:
                 raise OSError("not bundled")
             doc = json.loads(raw.decode("utf-8"))
         else:
-            with open(path or default_path, encoding="utf-8") as fh:
+            with gfs.open(path or default_path, encoding="utf-8", **guard) as fh:
                 doc = json.load(fh)
         validate_or_raise(doc, schema)
+    except gfs.CredentialPathDenied:  # unchanged: never rewrapped with the file name
+        raise
     except OSError as exc:  # strerror only: str(exc) carries the full path (a Windows user name on the PC)
         raise TrackedConfigError(f"{label} config {name}: {exc.strerror or type(exc).__name__}") from None
     except (ValueError, SchemaError) as exc:

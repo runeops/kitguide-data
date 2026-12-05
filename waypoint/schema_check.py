@@ -13,6 +13,8 @@ import json
 import os
 import re
 
+from . import guarded_fs as gfs
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONTRACT_DIR = os.path.join(ROOT, "contract")
 # The daily snapshot format: (format, schema_version, schema). Bump the version on any change after merge.
@@ -38,14 +40,18 @@ class SchemaError(ValueError):
     """The document does not match its schema."""
 
 
+class SchemaDenied(SchemaError, gfs.CredentialPathDenied):
+    """A schema path that names or resolves into a credential/token/config location."""
+
+
 def load_schema(name: str) -> dict:
     path = os.path.join(CONTRACT_DIR, name)
-    if os.path.isfile(path):
-        with open(path, encoding="utf-8") as fh:
+    guard = {"what": "schema", "error": SchemaDenied}
+    if gfs.isfile(path, **guard):
+        with gfs.open(path, encoding="utf-8", **guard) as fh:
             return json.load(fh)
     # PC bundle (a zip): the schema ships inside the package.
-    import pkgutil
-    data = pkgutil.get_data(__package__ or "waypoint", os.path.basename(name))
+    data = gfs.bundled_data(__package__ or "waypoint", __file__, os.path.basename(name), **guard)
     if data is None:
         raise SchemaError(f"schema {name} not found")
     return json.loads(data.decode("utf-8"))

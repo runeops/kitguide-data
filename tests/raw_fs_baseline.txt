@@ -43,8 +43,6 @@ waypoint/ah_prices.py::<module>::import:tempfile::1  # R5b
 waypoint/ah_prices.py::_open_db::sqlite3.connect::1  # R5b
 waypoint/ah_prices.py::load_prices::open::1  # R5b
 waypoint/ah_prices.py::main::main::undecorated::1  # R5b
-waypoint/ah_writs.py::load_writs::open::1  # R3
-waypoint/ah_writs.py::load_writs::pkgutil.get_data::1  # R3
 waypoint/daily_snapshot.py::<module>::import:tempfile::1  # R3
 waypoint/daily_snapshot.py::_companion::importlib.util.spec_from_file_location::1  # R3
 waypoint/daily_snapshot.py::load_pc_json::open::1  # R3
@@ -85,8 +83,6 @@ waypoint/lockouts.py::<module>::import:pathlib::1  # R5a
 waypoint/lockouts.py::_open_db::sqlite3.connect::1  # R5a
 waypoint/lockouts.py::_read_json::open::1  # R5a
 waypoint/lockouts.py::main::main::undecorated::1  # R5a
-waypoint/lua_sv.py::parse_file::open::1  # R3
-waypoint/lua_sv.py::read_capped::open::1  # R3
 waypoint/news_feed.py::_load::open::1  # R5b
 waypoint/news_feed.py::connect::sqlite3.connect::1  # R5b
 waypoint/news_feed.py::main::main::undecorated::1  # R5b
@@ -99,8 +95,6 @@ waypoint/raid_readiness.py::load_inventory::os.listdir::1  # R5a
 waypoint/raid_readiness.py::main::main::undecorated::1  # R5a
 waypoint/raid_readiness.py::make_temp_file::os.open::1  # R5a
 waypoint/raid_readiness.py::write::open::1  # R5a
-waypoint/schema_check.py::load_schema::open::1  # R3
-waypoint/schema_check.py::load_schema::pkgutil.get_data::1  # R3
 waypoint/source_health.py::<module>::import:tempfile::1  # R5a
 waypoint/source_health.py::_read_file::open::1  # R5a
 waypoint/source_health.py::load_roster::open::1  # R5a
@@ -114,6 +108,4 @@ waypoint/toc_reader.py::_list_dir.listing::os.scandir::1  # R4
 waypoint/toc_reader.py::_read_in_holder::open::1  # R4
 waypoint/toc_reader.py::_read_in_holder::os.open::1  # R4
 waypoint/toc_reader.py::main::main::undecorated::1  # R4
-waypoint/tracked_items.py::_load_json::open::1  # R3
-waypoint/tracked_items.py::_load_json::pkgutil.get_data::1  # R3
 waypoint/wayscribe.py::find_journals::os.listdir::1  # R3

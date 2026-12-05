@@ -39,6 +39,9 @@ FILES = (  # (path in zip, source path under ROOT)
     ("waypoint/__init__.py", "waypoint/__init__.py"),
     ("waypoint/ah_writs.py", "waypoint/ah_writs.py"),  # reports ah_writs "unavailable" on the PC (no --prices there)
     ("waypoint/daily_snapshot.py", "waypoint/daily_snapshot.py"),
+    # The credential/token/config path rail every bundled reader opens through (R2a, R3a).
+    ("waypoint/guarded_fs.py", "waypoint/guarded_fs.py"),
+    ("waypoint/path_deny.py", "waypoint/path_deny.py"),
     ("waypoint/lua_sv.py", "waypoint/lua_sv.py"),
     ("waypoint/schema_check.py", "waypoint/schema_check.py"),
     ("waypoint/sv_characters.py", "waypoint/sv_characters.py"),
