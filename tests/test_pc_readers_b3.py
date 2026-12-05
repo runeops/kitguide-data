@@ -138,6 +138,15 @@ class ScanSkipped(Fixture):
         for code, out, err, _ in (self.ai_main(), self.pc()):
             self.assertEqual((code, err, "Questie.lua not found" in out), (0, "", True))
 
+    def test_the_pins_hold_in_any_listing_order(self):
+        real = os.listdir  # `sources` follows the listing (pre-existing): the pin must not depend on it
+        for rev in (False, True):
+            listing = mock.patch.object(os, "listdir", lambda p=".": sorted(real(p), reverse=rev))
+            with self.subTest(reverse=rev), listing:
+                for code, out, err, _ in (self.ai_main(), self.pc()):
+                    self.assertEqual((code, err, sha(out)), (0, "", BASE_DOC))
+                self.assertEqual(sha(self.ai_main(mode=("--print-lines", "--stdout"))[1]), BASE_LINES)
+
     def test_denied_realm_folder_is_skipped_by_name_and_never_listed(self):
         realm = shutil.copytree(os.path.join(self.inp, "91"), os.path.join(self.inp, "xTokenRealm"))
         other = os.path.join(self.inp, "91", "Xtoken-Other")  # not a tracked character's folder: never looked at
