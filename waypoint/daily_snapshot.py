@@ -41,7 +41,7 @@ from datetime import date as _date, datetime
 from . import guarded_fs as gfs, path_deny, sv_characters
 from .lua_sv import SavedVariablesError, parse_file
 from .schema_check import DAILY_FORMAT, DAILY_SCHEMA, DAILY_VERSION, SchemaError, validate_or_raise
-from .wayscribe import NOTE as WAYSCRIBE_NOTE, safe_rule, skipped_entry  # T-007: every snapshot states it
+from .wayscribe import NOTE as WAYSCRIBE_NOTE, safe_rule  # T-007: every snapshot states it
 
 
 def _late_errors():
@@ -171,8 +171,7 @@ def section_characters(ctx):
         ctx["docs"], ctx["slug_of"], tracked_config=ctx["tracked"]["config"], report_date=ctx["date"],
         characters=ctx["characters"])
     from . import wayscribe  # T-007: per-character journals, read in place like the files above
-    wayscribe.attach(rows, wayscribe.read_for_characters(ctx["input_dir"], ctx["characters"], ctx["date"],
-                                                         ctx["skipped"]))
+    wayscribe.attach(rows, wayscribe.read_for_characters(ctx["input_dir"], ctx["characters"], ctx["date"], ctx["skipped"]))
     errors = sv_characters.check_missing_reasons(rows)
     errors += [f"{r['slug']}.wayscribe is null without a reason" for r in rows
                if r["wayscribe"] is None and "wayscribe" not in r["missing"]]
@@ -222,12 +221,7 @@ def load_pc_json(path, report_date):
     if doc.get("schema_version") != DAILY_VERSION:
         raise SchemaError(f"--pc-json {os.path.basename(path)} is schema_version {doc.get('schema_version')!r}; "
                           f"this build reads schema_version {DAILY_VERSION}. Rebuild the PC bundle output with the current zip.")
-    entries = doc.get("skipped", [])  # checked before the schema (its errors quote values), then rebuilt
-    if not isinstance(entries, list) or not all(isinstance(e, dict) and sorted(e) == ["kind", "reason", "rule", "scan"]
-            and (e["reason"], e["scan"]) == (path_deny.CODE, "wayscribe") and e["kind"] in ("file", "dir")
-            and isinstance(e["rule"], str) and safe_rule(e["rule"]) == e["rule"] for e in entries):
-        raise SchemaError("--pc-json: skipped is malformed (each entry is reason, rule, kind and scan only)")
-    doc["skipped"] = [skipped_entry(e["rule"], e["kind"], e["scan"]) for e in entries]
+    doc.pop("skipped", None)  # the PC's stderr line is not a v4 field: dropped unread, never carried or quoted
     validate_or_raise(doc, SCHEMA)
     if doc["date"] != report_date:
         raise SchemaError(f"--pc-json is for {doc['date']}, not {report_date}")
@@ -289,7 +283,7 @@ def _pc_config_mismatch(pc_chars, pc_items):
 
 def build(report_date: str, input_dir: str, prices_path: str | None = None,
           history_dir: str | None = None, pc_json: str | None = None, tracked_items_path: str | None = None,
-          characters=None, tracked_characters_path: str | None = None) -> dict:
+          characters=None, tracked_characters_path: str | None = None, skipped=None) -> dict:
     """characters: (name, surname) pairs to report, overriding the tracked-characters
     config (tests pass synthetic ones)."""
     comp = _companion()
@@ -312,8 +306,7 @@ def build(report_date: str, input_dir: str, prices_path: str | None = None,
         status, reason, sources, docs = read_input(input_dir)
     ctx = {"date": report_date, "pc_status": status, "docs": docs, "slug_of": comp.slug_of, "input_dir": input_dir,
            "prices_path": prices_path, "history_dir": history_dir, "pc_doc": pc_doc,
-           "tracked": tracked, "characters": tuple(characters), "warnings": [],
-           "skipped": list(pc_doc.get("skipped", [])) if pc_doc else []}  # PC output's carried unchanged
+           "tracked": tracked, "characters": tuple(characters), "warnings": [], "skipped": skipped}
     doc = {
         "format": DAILY_FORMAT,
         "schema_version": DAILY_VERSION,
@@ -331,8 +324,6 @@ def build(report_date: str, input_dir: str, prices_path: str | None = None,
     doc["tracked_items_config"] = tracked["info"]
     doc["wayscribe_note"] = WAYSCRIBE_NOTE
     doc["warnings"] = list(ctx["warnings"])
-    if ctx["skipped"]:  # optional (Lead ruling 3, 2026-12-05): left out when empty
-        doc["skipped"] = ctx["skipped"]
     if pc_doc is not None:
         doc["warnings"] += _pc_config_mismatch(chars_info, tracked["info"])
     validate_or_raise(doc, SCHEMA)
@@ -383,6 +374,12 @@ def _emit(doc):
         sys.stdout.flush(); buf.write(data); buf.flush()
 
 
+def _emit_skipped(skipped):
+    """After a successful run's output: ONE stderr JSON line {"skipped": [...]}, none if empty (Lead 2026-12-05)."""
+    if skipped:
+        sys.stderr.write(json.dumps({"skipped": skipped}) + "\n")
+
+
 def check_pc_config_file(path, flag, expected):
     """PC overrides open only a regular file with the expected name (never an arbitrary path,
     never through a symlink); the resolved path also passes the credential/config denylist."""
@@ -413,11 +410,12 @@ def pc_main(argv=None):
         if args.tracked_characters:
             check_pc_config_file(args.tracked_characters, "--tracked-characters", "tracked_characters.json")
         doc = build(args.date, args.input, tracked_items_path=args.tracked_items,
-                    tracked_characters_path=args.tracked_characters)
+                    tracked_characters_path=args.tracked_characters, skipped=(skipped := []))
     except (InputRefused, SavedVariablesError, sv_characters.DataError, SchemaError) + _late_errors() as exc:
         print(f"waypoint-pc: FAILED: {exc}", file=sys.stderr)
         return 2
     _emit(doc)
+    _emit_skipped(skipped)
     return 0
 
 
@@ -451,16 +449,18 @@ def main(argv=None):
                 path_deny.check_path(value, **_guard(flag))
                 check_input_path(value, flag)
         doc = build(args.date, args.input, args.prices, args.history or args.out, args.pc_json, args.tracked_items,
-                    tracked_characters_path=args.tracked_characters)
+                    tracked_characters_path=args.tracked_characters, skipped=(skipped := []))
     except (InputRefused, SavedVariablesError, sv_characters.DataError, SchemaError) + _late_errors() as exc:
         print(f"daily_snapshot: FAILED, nothing written: {exc}", file=sys.stderr)
         return 2
     if args.stdout:
         _emit(doc)
+        _emit_skipped(skipped)
         return 0
     path, changed = write(doc, args.out)
     print(f"daily_snapshot: {path} ({'written' if changed else 'unchanged'}; pc_status={doc['pc_status']}; "
           f"{len(doc['characters'])} characters)")
+    _emit_skipped(skipped)
     return 0
 
 

@@ -52,7 +52,7 @@ _RULE_TEXT = (("a path component equals ", "a path component equals a denied nam
 
 
 def safe_rule(rule: str) -> str:
-    """The deny rule without the name or word it matched (for `skipped` and refusals)."""
+    """The deny rule without the name or word it matched (for the stderr skipped line and refusals)."""
     if rule == path_deny.UNRESOLVED:
         return rule
     return next((text for prefix, text in _RULE_TEXT if rule.startswith(prefix)), "a path component is denied")
@@ -65,9 +65,9 @@ class WayscribeDenied(WayscribeError, gfs.CredentialPathDenied):
         super().__init__(what, safe_rule(rule), resolved)
 
 
-def skipped_entry(rule: str, kind: str, scan: str = "wayscribe") -> dict:
-    """One `skipped` entry (Lead ruling 3, 2026-12-05): never a path or a component name."""
-    return {"reason": path_deny.CODE, "rule": safe_rule(rule), "kind": kind, "scan": scan}
+def skipped_entry(rule: str, kind: str) -> dict:
+    """One entry of the stderr skipped line (Lead, 2026-12-05 15:48 CT): never a path or a component name."""
+    return {"reason": path_deny.CODE, "rule": safe_rule(rule), "kind": kind, "scan": "wayscribe"}
 
 
 # --------------------------------------------------------------------------- CT helpers
@@ -289,8 +289,7 @@ def _is_link(path):
 
 
 def _denied(path, kind, skipped):
-    """True if the deny rule refuses path (its name, then its resolved full path; nothing is statted or
-    opened); it is added to `skipped` with the kind the scan looks for there, and the scan carries on."""
+    """True if the deny rule refuses path (nothing is statted or opened); its entry goes to `skipped`."""
     rule = path_deny.rule_for(path)
     if rule and skipped is not None:
         skipped.append(skipped_entry(rule, kind))
@@ -298,8 +297,7 @@ def _denied(path, kind, skipped):
 
 
 def _unseen(path):
-    """True only if path's (allowed) parent lists without it: such a child is never checked or reported.
-    A parent that cannot be listed cannot tell, so the child is checked by its known path."""
+    """True only if path's allowed parent lists without it (a parent that cannot be listed cannot tell)."""
     try:
         names = gfs.listdir(os.path.dirname(path), **_GUARD)
     except OSError:
@@ -310,8 +308,7 @@ def _unseen(path):
 def find_journals(input_dir, characters, skipped=None):
     """-> {"Name Surname": path or None}. Only <realm>/<Name>-<Surname>/SavedVariables/Wayscribe.lua
     for the given characters; symlinks are never followed. Two realms with one folder: the newest file wins
-    (ties: the first realm folder by name). After the ignore-by-name rules, a realm folder, character folder,
-    SavedVariables folder or journal the deny rule refuses is appended to `skipped` (a list) and passed over."""
+    (ties: the first realm folder by name). A denied child (after the ignore-by-name rules) goes to `skipped`."""
     for n, sn in characters:
         for part in (n, sn):
             if not isinstance(part, str) or not part or "/" in part or "\\" in part or ".." in part:
@@ -342,8 +339,7 @@ def find_journals(input_dir, characters, skipped=None):
 
 
 def read_for_characters(input_dir, characters, report_date, skipped=None):
-    """-> {"Name Surname": block or None}. Raises WayscribeError / SavedVariablesError (exit 2).
-    Denied scan children are appended to `skipped` (find_journals)."""
+    """-> {"Name Surname": block or None}. Raises WayscribeError / SavedVariablesError (exit 2)."""
     out = {}
     for full, path in find_journals(input_dir, characters, skipped).items():
         if path is None:

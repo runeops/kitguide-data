@@ -29,18 +29,6 @@
 
 Version rule: see `../v1/README.md` ("Waypoint-internal formats").
 
-## Optional `skipped` (R3b1, 2026-12-05)
-
-Top-level `skipped` is optional and left out when empty, so a run where nothing was denied prints the
-same bytes as before. Each entry is `{reason: "CREDENTIAL_PATH_DENIED", rule, kind: "file" | "dir", scan}`
-(`scan` is `wayscribe` today): a scan child the credential/token/config deny rule refused, never statted or
-opened. `kind` is what the scan looks for there; `rule` has the matched name or word removed; never a path
-or a component name. `--pc-json` carries only well-formed entries (`rule` is one of `safe_rule`'s fixed texts,
-an enum; `scan` is `wayscribe`), else exits 2. The writer omits the key when empty; the stdlib validator cannot
-express minItems. schema_version stays 4:
-Lead's ruling 3 of 2026-12-05 14:44 CT ("a minor, additive contract bump that old readers can ignore") is an
-exception to the v1 version rule, which is otherwise unchanged.
-
 ## Wayscribe 0.1.1 / schema 1, as found on the PC (2026-11-27)
 
 Inspected read-only in place (no copy out of the WoW folder); identifiers
