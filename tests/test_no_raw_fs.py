@@ -167,8 +167,8 @@ KNOWN_LIMITS = (
      'import os, sys\nsys.modules["os"].open(p, 0)\nlocals()["os"].open(p, 0)\neval("open")(p)\nexec("os.listdir(p)")'),
     # A flagged function kept in an object or a container is recorded where it is put
     # there (`d = {"o": os.open}` records os.open once); calls through the object are not counted.
-    # A flagged module held in a container is not recorded again (the import already was).
-    ("a flagged function held outside a plain name: recorded where stored, calls through it not counted, including a function parameter (`def f(o, p): o(p)` then `f(open, p)`) and `match open: case f: f(p)` (records the subject only); a flagged module held in a container or attribute is not recorded again (`import pathlib; d = {\"p\": pathlib}` records only the import)",
+    # The import of a flagged module is always recorded; the baseline counts whatever the lint records.
+    ("a flagged function held outside a plain name: recorded where stored, calls through it not counted, including a function parameter (`def f(o, p): o(p)` then `f(open, p)`) and `match open: case f: f(p)` (records the subject only). The import of a flagged module is always recorded, and the baseline counts whatever the lint records. Currently records: `import pathlib; d = {\"p\": pathlib}` is `waypoint/x.py::<module>::import:pathlib::1`; `import importlib.resources; d = {\"r\": importlib.resources}` is `waypoint/x.py::<module>::import:importlib.resources::2`",
      "def f(self, d, p):\n    return self.fs.open(p, 0), self.opener(p), d['open'](p), make()(p)"),
     ("a module or function reached at run time through another object's attributes",
      'import os\nos.path.os.open(p, 0)\nlen.__self__.open(p)\n__loader__.get_data(p)'),
