@@ -25,9 +25,9 @@ from test_pc_readers_b import DENIED_TEXT, folded, spied  # noqa: E402  (R3b1's 
 
 FIX = os.path.join(HERE, "fixtures", "addon_integrations")
 DATE, MTIME = "2026-11-25", 1795503600
-# sha256 of 5793251's output for the clean fixture below: main --stdout, pc_main and the --out file are the same
-# bytes (BASE_DOC); main --print-lines --stdout (BASE_LINES).
-BASE_DOC = "8183d623dbe806272af8867583598b1ff2f677619b89612a2dab366fffe494ad"
+# 5793251's output for the clean fixture below: main --stdout, pc_main and the --out file give one doc_sha
+# (BASE_DOC, the same in any listing order); main --print-lines --stdout is the same bytes in any order (BASE_LINES).
+BASE_DOC = "488d9c0e063d5251261854121fae1380c30d491720cd71e5c0f9b43139ecab3e"
 BASE_LINES = "c7fd879b60cf1b69409de1bdd73fde77b033ad435bfb12640c2c90983274c175"
 SV, TESTA, TESTO = "SavedVariables", os.path.join("91", "Testa-Shaman"), os.path.join("91", "Testo-Druid")
 NAMES = ("acct-in", "outq9", ".codex", "xTokenVault", "xSecretStash", "xTokenRealm", "Xtoken-Other", "xTokenIn",
@@ -43,6 +43,16 @@ def entry(kind, rule):
 
 def sha(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def doc_sha(text):
+    """sha256 of the doc with `sources` in a fixed order: they follow the folder listing (pre-existing, the
+    order is the filesystem's). The text must be the module's own layout, so nothing else is set aside."""
+    doc = json.loads(text)
+    if json.dumps(doc, indent=2, sort_keys=True) + "\n" != text:
+        return "not the module's JSON layout"
+    doc["sources"].sort(key=lambda s: (s["file"], s["addon"], s["sha256"]))
+    return sha(json.dumps(doc, indent=2, sort_keys=True) + "\n")
 
 
 def read(path):
@@ -128,11 +138,11 @@ class ScanSkipped(Fixture):
         return cleans[0][1], paths
 
     def test_clean_runs_are_unchanged_and_print_nothing_on_stderr(self):
-        for (code, out, err, _), base in ((self.ai_main(), BASE_DOC), (self.pc(), BASE_DOC),
-                                          (self.ai_main(mode=("--print-lines", "--stdout")), BASE_LINES)):
-            self.assertEqual((code, err, sha(out)), (0, "", base))
+        for (code, out, err, _), how, base in ((self.ai_main(), doc_sha, BASE_DOC), (self.pc(), doc_sha, BASE_DOC),
+                                               (self.ai_main(mode=("--print-lines", "--stdout")), sha, BASE_LINES)):
+            self.assertEqual((code, err, how(out)), (0, "", base))
         code, _, err, _ = self.ai_main(mode=())
-        self.assertEqual((code, err, sha(read(self.file))), (0, "", BASE_DOC))
+        self.assertEqual((code, err, doc_sha(read(self.file))), (0, "", BASE_DOC))
         os.remove(os.path.join(self.inp, SV, "Questie.lua"))  # a fixed name that is not there: absent, not skipped
         shutil.rmtree(os.path.join(self.inp, TESTO, SV))
         for code, out, err, _ in (self.ai_main(), self.pc()):
@@ -144,17 +154,17 @@ class ScanSkipped(Fixture):
             listing = mock.patch.object(os, "listdir", lambda p=".": sorted(real(p), reverse=rev))
             with self.subTest(reverse=rev), listing:
                 for code, out, err, _ in (self.ai_main(), self.pc()):
-                    self.assertEqual((code, err, sha(out)), (0, "", BASE_DOC))
+                    self.assertEqual((code, err, doc_sha(out)), (0, "", BASE_DOC))
                 self.assertEqual(sha(self.ai_main(mode=("--print-lines", "--stdout"))[1]), BASE_LINES)
 
     def test_denied_realm_folder_is_skipped_by_name_and_never_listed(self):
         realm = shutil.copytree(os.path.join(self.inp, "91"), os.path.join(self.inp, "xTokenRealm"))
         other = os.path.join(self.inp, "91", "Xtoken-Other")  # not a tracked character's folder: never looked at
         os.makedirs(os.path.join(other, SV))
-        for run, base in ((self.ai_main, BASE_DOC), (self.pc, BASE_DOC)):
+        for run in (self.ai_main, self.pc):
             with self.subTest(run=run.__name__):
                 code, out, err, seen = run()
-                self.assertEqual((code, sha(out), self.line(err)), (0, base, {"skipped": [entry("dir", WORD)]}))
+                self.assertEqual((code, doc_sha(out), self.line(err)), (0, BASE_DOC, {"skipped": [entry("dir", WORD)]}))
                 self.assert_untouched(seen, realm, other)
 
     def test_status_line_stays_its_own_line_and_the_skipped_line_comes_last(self):
@@ -167,7 +177,7 @@ class ScanSkipped(Fixture):
         status, last = err.splitlines()
         self.assertTrue(status.startswith("addon_integrations: ") and "written;" in status, status)
         self.assertRaises(ValueError, json.loads, status)  # the only JSON line is the last one
-        self.assertEqual((json.loads(last), err[-1], sha(read(self.file))), (line, "\n", BASE_DOC))
+        self.assertEqual((json.loads(last), err[-1], doc_sha(read(self.file))), (line, "\n", BASE_DOC))
         self.assertEqual(self.ai_main("--print-lines", mode=(), both=True)[1].splitlines()[-1], last)
         self.assert_no_names(last)
 
@@ -196,7 +206,7 @@ class ScanSkipped(Fixture):
         for folder in (os.path.join(self.inp, TESTA), os.path.join(self.inp, TESTA, SV)):
             deny_read(self, folder, posix_mode=stat.S_IXUSR)  # searchable, not listable: cannot tell, not missing
         code, out, err, _ = self.ai_main()
-        self.assertEqual((code, err, sha(out)), (0, "", BASE_DOC))
+        self.assertEqual((code, err, doc_sha(out)), (0, "", BASE_DOC))
         deny_read(self, os.path.join(self.inp, SV), posix_mode=stat.S_IXUSR)
         code, out, err, _ = self.ai_main()
         self.assertEqual((code, err, "account_sv_unreadable" in out), (0, "", True))  # base's note, no line
@@ -283,7 +293,7 @@ class PcJson(Fixture):
     def test_skipped_key_is_dropped_and_other_keys_still_refused(self):
         pc = json.loads(self.pc()[1])
         code, clean, err = self.run_pc_json(pc, "--stdout")
-        self.assertEqual((code, err, sha(clean)), (0, "", BASE_DOC))
+        self.assertEqual((code, err, doc_sha(clean)), (0, "", BASE_DOC))
         self.assertEqual(self.run_pc_json(pc)[0], 0)
         clean_file = read(self.file)
         secret, good = os.path.join(self.tmp, "xSecretStash", "auth.json"), entry("dir", NAME)
