@@ -34,15 +34,17 @@ OLD_NS = 10**18  # 2001-09-09: a write after aging moves a file's or folder's mt
 def snapshot(top, age=False, unread=()):
     """Every path under top and top itself (the listing; links not followed) -> (lstat
     st_mtime_ns, the file's bytes, a link's target or None for a folder). age=True first sets
-    every mtime to OLD_NS, so a later snapshot shows even a rewrite with the same bytes. A path
-    in `unread` (a file the test made unreadable) is recorded by lstat only, not opened."""
+    every mtime to OLD_NS, so a later snapshot shows even a rewrite with the same bytes, except
+    a symlink is left alone when os.utime cannot take follow_symlinks=False (Windows would
+    follow it, and a dangling target raises FileNotFoundError). A path in `unread` (a file
+    the test made unreadable) is recorded by lstat only, not opened."""
     got = {}
+    can_lchtimes = os.utime in os.supports_follow_symlinks
     for d, dirs, files in os.walk(top):
         for p in [os.path.join(d, n) for n in files + dirs] + [top] * (d == top):
-            if age:
-                # Windows: os.utime(..., follow_symlinks=False) raises NotImplementedError
+            if age and not (os.path.islink(p) and not can_lchtimes):
                 kw = {"ns": (OLD_NS, OLD_NS)}
-                if os.utime in os.supports_follow_symlinks:
+                if can_lchtimes:
                     kw["follow_symlinks"] = False
                 os.utime(p, **kw)
             if os.path.islink(p):
@@ -56,6 +58,11 @@ def snapshot(top, age=False, unread=()):
                     body = fh.read()
             got[os.path.relpath(p, top)] = (os.lstat(p).st_mtime_ns, body)
     return got
+
+
+def payloads(snap):
+    """Link targets (os.readlink) and file/folder contents only, no mtimes."""
+    return {k: body for k, (_mtime, body) in snap.items()}
 
 
 class HashFile(unittest.TestCase):
@@ -95,7 +102,9 @@ class HashFile(unittest.TestCase):
         self.assertIn("STALE", out)
         self.assertIn(f"dist-pc: {problem}", err)  # names the problem
         self.assertIn(RERUN, err.splitlines()[-1])  # and the fix, last
-        self.assertEqual(snapshot(self.tmp, unread=unread), before)  # --check writes nothing
+        after = snapshot(self.tmp, unread=unread)
+        self.assertEqual(payloads(after), payloads(before))  # link targets and contents unchanged
+        self.assertEqual(after, before)  # --check writes nothing
 
     def test_build_writes_zip_readme_and_hash_line(self):
         self.assertEqual(sorted(os.listdir(self.out)), ["README.md", ZIP, HASH])
@@ -108,7 +117,9 @@ class HashFile(unittest.TestCase):
     def test_check_passes_on_a_fresh_build_and_writes_nothing(self):
         before = snapshot(self.tmp, age=True)
         self.assertEqual(run(["--check"]), (0, f"dist-pc up to date (sha256 {self.sha})\n", ""))
-        self.assertEqual(snapshot(self.tmp), before)
+        after = snapshot(self.tmp)
+        self.assertEqual(payloads(after), payloads(before))  # link targets and contents unchanged
+        self.assertEqual(after, before)
 
     def test_missing_hash_file(self):
         os.remove(self.hash)
@@ -166,7 +177,9 @@ class HashFile(unittest.TestCase):
         rc, _, err = run([])
         self.assertEqual(rc, 1)
         self.assertIn(f"{HASH} is not a regular file", err)
-        self.assertEqual(snapshot(self.tmp), before)  # refused before any write
+        after = snapshot(self.tmp)
+        self.assertEqual(payloads(after), payloads(before))  # link targets and contents unchanged
+        self.assertEqual(after, before)  # refused before any write
 
     def test_build_refuses_a_linked_or_non_folder_out_dir(self):
         shutil.rmtree(self.out)
@@ -183,11 +196,15 @@ class HashFile(unittest.TestCase):
                 rc, out, err = run([])
                 self.assertEqual((rc, out), (1, ""), err)
                 self.assertEqual(err, f"dist-pc: dist-pc is a link or not a folder; remove it; fix that and {RERUN}\n")
-                self.assertEqual(snapshot(self.tmp), before)  # refused before any write
+                after = snapshot(self.tmp)
+                self.assertEqual(payloads(after), payloads(before))  # link target and files under it unchanged
+                self.assertEqual(after, before)  # refused before any write
                 rc, _, err = run(["--check"])  # reads only: no crash, nothing written
                 self.assertEqual(rc, 1, err)
                 self.assertIn(RERUN, err.splitlines()[-1])
-                self.assertEqual(snapshot(self.tmp), before)
+                after = snapshot(self.tmp)
+                self.assertEqual(payloads(after), payloads(before))
+                self.assertEqual(after, before)
 
 
 class CommittedHash(unittest.TestCase):
