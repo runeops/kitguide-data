@@ -1,20 +1,16 @@
 """KGD-rails-pc-readers-b (R3b1): waypoint.daily_snapshot and waypoint.wayscribe read only through
-waypoint.guarded_fs (Lead ruling 3, 2026-12-05 14:44 CT).
+waypoint.guarded_fs (Lead rulings 2026-12-05 14:44 and 15:48 CT: no contract change, a stderr line).
 
-- Scan: a Wayscribe realm child (a realm folder named .codex or xTokenRealm, a character folder or a
-  journal linked into a denied folder) is reported in the snapshot's optional top-level `skipped`
-  ({reason, rule, kind, scan: "wayscribe"}), the run exits 0, and no waypoint code opens, lists or
-  stats it (the real calls are spied; path_deny's own realpath is not counted).
-- Clean input: no `skipped` key, and the output is byte for byte what ce725e8 printed (BASE_SHA256).
-- Targets the user named: a denied --out (a link into a denied folder, or a denied name) exits 2 from
-  main with one stderr line and nothing written; so does a denied --input, --pc-json and --prices.
-- No path or component name (the temp dir, each folder and file name used) appears in the JSON, an
-  exception's text or stderr. Only the contract's fixed names (CONTRACT_NAMES) are allowed in them.
-- `skipped` validates against contract/v4; an entry with an extra key, a rule outside safe_rule's fixed texts
-  or a scan other than wayscribe does not. --pc-json rebuilds a PC doc's `skipped` from its fields; a
-  malformed one exits 2 quoting nothing from it (fix round 1).
-- Only a child the scan listed is reported: a wanted character folder that is not there is absent, not
-  skipped (fix round 1).
+- Scan: a denied Wayscribe realm child (realm folder .codex or xTokenRealm, a character folder or journal
+  linked into a denied folder) is never opened, listed or statted by waypoint code (spied; path_deny's own
+  realpath not counted); main and pc_main exit 0 and, after the output, write ONE stderr JSON line
+  {"skipped": [{reason, rule, kind, scan}]}. The document has no `skipped` and is byte for byte ce725e8's
+  clean output (BASE_SHA256); nothing is on stderr when nothing is denied or the run fails.
+- A denied --out, --input, --pc-json or --prices exits 2 with one stderr line and nothing written.
+- No path or component name (temp dir, fixture names, deny names and words) in the output, stderr or errors;
+  only the contract's fixed names (CONTRACT_NAMES) may appear.
+- contract/v4 has no `skipped`; one in --pc-json input is dropped, whatever it holds (fix round 3).
+- A wanted character folder that is not listed is absent, not skipped (fix rounds 1 and 2).
 Synthetic temp fixtures only ($TMPDIR; tests/fixtures/wayscribe, fake names). Stdlib only."""
 import contextlib, hashlib, importlib, io, json, os, shutil, sys, tempfile, unittest
 from unittest import mock
@@ -91,18 +87,24 @@ class Fixture(unittest.TestCase):
         os.symlink(target, path, target_is_directory=folder)
         return path
 
-    def run_main(self, *args):
+    def run_main(self, *args, both=False, entry=ds.main):
+        """-> (code, stdout, stderr, seen); both=True sends stderr to the stdout buffer (shows the order)."""
         with mock.patch.dict(os.environ), spied() as seen:
             for key in ("WAYPOINT_AH_PRICES", "WAYPOINT_SNAPSHOT_DIR", "WAYPOINT_SV_DIR"):
                 os.environ.pop(key, None)
-            out, err = io.StringIO(), io.StringIO()
+            out = io.StringIO()
+            err = out if both else io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                code = ds.main(list(args))
+                code = entry(list(args))
         return code, out.getvalue(), err.getvalue(), seen
 
-    def snap(self, *extra):
+    def run_pc(self, *args, both=False):
+        return self.run_main("--date", DATE, "--tracked-characters", self.roster, *args, both=both,
+                             entry=ds.pc_main)[:3]
+
+    def snap(self, *extra, both=False, mode=("--stdout",)):
         return self.run_main("--date", DATE, "--input", self.inp, "--tracked-characters", self.roster,
-                             "--history", self.hist, "--stdout", *extra)
+                             "--history", self.hist, *mode, *extra, both=both)
 
     def assert_no_names(self, text):
         for name in (self.tmp, os.path.basename(self.tmp)) + NAMES:
@@ -117,35 +119,40 @@ class Fixture(unittest.TestCase):
                     self.assertFalse(p == d or p.startswith(d + os.sep), f"waypoint touched {p!r}")
 
 
-def entry(kind):
-    return {"reason": "CREDENTIAL_PATH_DENIED", "kind": kind, "scan": "wayscribe"}
+NAME, WORD = "a path component equals a denied name", "a path component contains a denied word"
+
+
+def entry(kind, rule):
+    return {"reason": "CREDENTIAL_PATH_DENIED", "rule": rule, "kind": kind, "scan": "wayscribe"}
+
+
+def sha(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 class ScanSkipped(Fixture):
+    def line(self, err):
+        """The stderr skipped line: exactly one line, one JSON object, no path or name in it."""
+        self.assertEqual(len(err.splitlines()), 1, err)
+        self.assertTrue(err.endswith("\n"))
+        self.assert_no_names(err)
+        return json.loads(err)
+
     def doc(self, *extra):
         code, out, err, seen = self.snap(*extra)
-        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(code, 0, err)
         self.assert_no_names(out)
         doc = json.loads(out)
-        self.assertEqual(schema_check.errors_for(doc, schema_check.load_schema(schema_check.DAILY_SCHEMA)), [])
-        return doc, seen
-
-    def check_skipped(self, doc, kinds):
-        got = doc["skipped"]
-        self.assertEqual([{k: v for k, v in e.items() if k != "rule"} for e in got], [entry(k) for k in kinds])
-        for e in got:
-            self.assertEqual(sorted(e), ["kind", "reason", "rule", "scan"])
-            self.assertIsInstance(e["rule"], str)
-            self.assertTrue(e["rule"])
+        self.assertEqual(sha(out), BASE_SHA256)  # the clean document (no `skipped`): denied children change nothing
+        self.assertEqual(self.snap(*extra, both=True)[1], out + err)  # the line comes after the document
+        return doc, self.line(err), seen
 
     def test_denied_realm_folders_are_skipped_and_never_touched(self):
         self.journal("acct-in", ".codex", "Testa-Shaman", "SavedVariables", "Wayscribe.lua")
         self.journal("acct-in", "xTokenRealm", "Testo-Druid", "SavedVariables", "Wayscribe.lua")
-        doc, seen = self.doc()
-        self.check_skipped(doc, ["dir", "dir"])  # sorted: .codex, Quuxrealm, xTokenRealm
-        by = {c["slug"]: c for c in doc["characters"]}
-        self.assertIsNotNone(by["testa-shaman"]["wayscribe"])  # still read from Quuxrealm
-        self.assertIsNone(by["testo-druid"]["wayscribe"])
+        doc, line, seen = self.doc()
+        self.assertEqual(line, {"skipped": [entry("dir", NAME), entry("dir", WORD)]})  # .codex, Quuxrealm, xTokenRealm
+        self.assertEqual([c["wayscribe"] is None for c in doc["characters"]], [False, True])  # Testa from Quuxrealm
         self.assert_untouched(seen, os.path.join(self.inp, ".codex"), os.path.join(self.inp, "xTokenRealm"))
         self.assertIn(os.path.join(self.inp, "Quuxrealm", "Testa-Shaman", "SavedVariables", "Wayscribe.lua"), seen)
 
@@ -158,61 +165,77 @@ class ScanSkipped(Fixture):
         os.makedirs(os.path.join(self.inp, "Zedrealm", "Testa-Shaman", "SavedVariables"))
         file_link = self.link(os.path.join(self.inp, "Zedrealm", "Testa-Shaman", "SavedVariables", "Wayscribe.lua"),
                               self.journal(".codex", "W.lua"))
-        doc, seen = self.doc()
-        self.check_skipped(doc, ["dir", "file"])  # Quuxrealm/Testo-Druid, then Zedrealm/Testa-Shaman's journal
-        by = {c["slug"]: c for c in doc["characters"]}
-        self.assertIsNotNone(by["testa-shaman"]["wayscribe"])
-        self.assertIsNone(by["testo-druid"]["wayscribe"])
+        doc, line, seen = self.doc()  # Quuxrealm/Testo-Druid (into xTokenVault), then Zedrealm's journal (.codex)
+        self.assertEqual(line, {"skipped": [entry("dir", WORD), entry("file", NAME)]})
+        self.assertEqual([c["wayscribe"] is None for c in doc["characters"]], [False, True])  # Testa, Testo
         self.assert_untouched(seen, dir_link, file_link, vault, os.path.join(self.tmp, ".codex"))
 
     def test_clean_output_has_no_skipped_and_is_unchanged(self):
         code, out, err, _ = self.snap()
-        self.assertEqual((code, err), (0, ""))
-        self.assertNotIn("skipped", json.loads(out))
-        self.assertEqual(hashlib.sha256(out.encode("utf-8")).hexdigest(), BASE_SHA256)
+        self.assertEqual((code, err, sha(out)), (0, "", BASE_SHA256))
+        self.assertNotIn("skipped", sorted(json.loads(out)))
 
-    def test_pc_json_carries_skipped_through(self):
-        code, out, err, _ = self.snap()
+    def test_v4_schema_has_no_skipped(self):  # contract/v4 is ce725e8's: a strict reader refuses `skipped`
+        schema, doc = schema_check.load_schema(schema_check.DAILY_SCHEMA), json.loads(self.snap()[1])
+        self.assertNotIn("skipped", schema["properties"])
+        self.assertEqual(schema_check.errors_for(doc, schema), [])
+        self.assertNotEqual(schema_check.errors_for(dict(doc, skipped=[entry("dir", NAME)]), schema), [])
+
+    def test_out_file_is_the_clean_document_and_the_line_is_on_stderr(self):
+        self.journal("acct-in", ".codex", "Testa-Shaman", "SavedVariables", "Wayscribe.lua")
+        out_dir = os.path.join(self.tmp, "outq9")
+        code, out, err, _ = self.snap(mode=("--out", out_dir))
         self.assertEqual(code, 0, err)
-        pc = json.loads(out)
-        pc["skipped"] = [dict(entry("dir"), rule="a path component equals a denied name"),
-                         dict(entry("file"), rule=path_deny.UNRESOLVED)]
-        code, out, err = self.run_pc_json(pc, "--stdout")
-        self.assertEqual(code, 0, err)
-        self.assertEqual(json.loads(out)["skipped"], pc["skipped"])
+        with open(os.path.join(out_dir, f"{DATE}.json"), encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertEqual(sha(text), BASE_SHA256)
+        self.assert_no_names(text)
+        self.assertEqual(self.line(err), {"skipped": [entry("dir", NAME)]})
+
+    def test_pc_main_prints_the_line_only_when_something_is_denied(self):
+        code, clean, err = self.run_pc("--input", self.inp)
+        self.assertEqual((code, err), (0, ""))
+        self.journal("acct-in", ".codex", "Testa-Shaman", "SavedVariables", "Wayscribe.lua")
+        code, out, err = self.run_pc("--input", self.inp)
+        self.assertEqual((code, out), (0, clean))
+        self.assertEqual(self.line(err), {"skipped": [entry("dir", NAME)]})
+        self.assertEqual(self.run_pc("--input", self.inp, both=True)[1], out + err)
+
+    def test_failed_run_prints_no_skipped_line(self):
+        self.journal("acct-in", ".codex", "Testa-Shaman", "SavedVariables", "Wayscribe.lua")
+        code, out, err, _ = self.snap("--history", os.path.join(self.tmp, "nohist"))  # the last --history wins
+        self.assertEqual((code, out, len(err.splitlines())), (2, "", 1), err)
+        self.assertTrue(err.startswith("daily_snapshot: FAILED, nothing written: "), err)
 
     def run_pc_json(self, pc, *args):
-        path = os.path.join(self.tmp, "pc-in.json")
-        with open(path, "w", encoding="utf-8") as fh:
+        with open(os.path.join(self.tmp, "pc-in.json"), "w", encoding="utf-8") as fh:
             json.dump(pc, fh)
-        code, out, err, _ = self.run_main("--date", DATE, "--pc-json", path, "--history", self.hist, *args)
-        return code, out, err
+        return self.run_main("--date", DATE, "--pc-json", fh.name, "--history", self.hist, *args)[:3]
 
-    def test_pc_json_malformed_skipped_exits_2_and_quotes_nothing(self):
-        code, out, err = self.snap()[:3]
-        self.assertEqual(code, 0, err)
-        pc = json.loads(out)
-        secret = os.path.join(self.tmp, "xSecretStash", "auth.json")
-        good = dict(entry("dir"), rule="a path component is denied")
-        out_dir = os.path.join(self.tmp, "outq9")
-        for bad in (dict(good, rule=secret), dict(good, rule="a path component equals auth.json"),
-                    dict(good, path=secret), {**good, secret: "x"}, dict(good, scan="xSecretStash"),
-                    dict(good, kind="xTokenIn"), dict(good, reason="xTokenIn"), {"rule": secret}, secret):
-            for skipped in ([good, bad], secret):
-                with self.subTest(bad=bad, skipped=skipped):
-                    code, out, err = self.run_pc_json(dict(pc, skipped=skipped), "--out", out_dir)
-                    self.assertEqual((code, out), (2, ""))
-                    self.assertEqual(len(err.splitlines()), 1, err)
-                    self.assert_no_names(err)
-                    self.assertNotIn("auth.json", err.casefold())
-                    self.assertFalse(os.path.exists(out_dir))
+    def test_pc_json_skipped_key_is_dropped(self):
+        pc = json.loads(self.snap()[1])
+        code, clean, err = self.run_pc_json(pc, "--stdout")
+        self.assertEqual((code, err), (0, ""))
+        secret, good = os.path.join(self.tmp, "xSecretStash", "auth.json"), entry("dir", NAME)
+        out_dir, written = os.path.join(self.tmp, "outq9"), os.path.join(self.tmp, "outq9", f"{DATE}.json")
+        for skipped in ([dict(good, rule=secret)], [dict(good, path=secret)], [{**good, secret: "x"}],
+                        [dict(good, scan="xSecretStash")], [secret], secret, {"rule": secret}, [good]):
+            for args in (("--stdout",), ("--out", out_dir)):
+                with self.subTest(skipped=skipped, args=args):
+                    code, out, err = self.run_pc_json(dict(pc, skipped=skipped), *args)
+                    self.assertEqual((code, err), (0, ""))
+                    if args[0] == "--out":
+                        with open(written, encoding="utf-8") as fh:
+                            out = fh.read()
+                    self.assertEqual(out, clean)  # no `skipped`, the same bytes as without the key
+                    self.assert_no_names(out)
+                    self.assertNotIn("auth.json", out)
 
     def test_missing_character_folder_is_absent_not_skipped(self):
         with open(self.roster, encoding="utf-8") as fh:
             roster = json.load(fh)
-        roster["characters"].append({"name": "Token", "surname": "Paladin"})
         with open(self.roster, "w", encoding="utf-8") as fh:
-            json.dump(roster, fh)
+            json.dump(dict(roster, characters=roster["characters"] + [{"name": "Token", "surname": "Paladin"}]), fh)
         skipped = []
         found = wayscribe.find_journals(self.inp, (("Token", "Paladin"), ("Testa", "Shaman")), skipped)
         self.assertEqual((found["Token Paladin"], skipped), (None, []))
@@ -220,7 +243,7 @@ class ScanSkipped(Fixture):
         code, out, err, seen = self.snap()  # the roster's own name is in the output, so not self.doc()
         self.assertEqual((code, err), (0, ""))
         doc = json.loads(out)
-        self.assertNotIn("skipped", doc)
+        self.assertNotIn("skipped", sorted(doc))
         self.assertIsNone({c["slug"]: c for c in doc["characters"]}["token-paladin"]["wayscribe"])
         self.assert_untouched(seen, os.path.join(self.inp, "Quuxrealm", "Token-Paladin"))
 
@@ -265,6 +288,7 @@ class TargetsRefused(Fixture):
         self.assert_untouched(seen, *denied)
 
     def test_denied_out_exits_2_and_writes_nothing(self):
+        self.journal("acct-in", ".codex", "Testa-Shaman", "SavedVariables", "Wayscribe.lua")  # one line still
         cases = [("name", lambda: os.path.join(self.tmp, ".codex", "outq9"), os.path.join(self.tmp, ".codex"))]
         stash = os.path.join(self.tmp, "xSecretStash")
         os.makedirs(stash)
@@ -314,13 +338,10 @@ class TargetsRefused(Fixture):
                     self.refused(flag, args, path, denied)
 
     def test_pc_main_refuses_a_denied_input(self):
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = ds.pc_main(["--input", os.path.join(self.tmp, "xTokenIn"), "--date", DATE])
-        self.assertEqual((code, out.getvalue()), (2, ""))
-        self.assertTrue(err.getvalue().startswith("waypoint-pc: FAILED: refusing --input: CREDENTIAL_PATH_DENIED"))
-        self.assertEqual(len(err.getvalue().splitlines()), 1)
-        self.assert_no_names(err.getvalue())
+        code, out, err = self.run_pc("--input", os.path.join(self.tmp, "xTokenIn"))
+        self.assertEqual((code, out, len(err.splitlines())), (2, "", 1), err)
+        self.assertTrue(err.startswith("waypoint-pc: FAILED: refusing --input: CREDENTIAL_PATH_DENIED"))
+        self.assert_no_names(err)
 
     def test_wayscribe_scan_of_a_denied_input_refuses(self):
         os.makedirs(os.path.join(self.tmp, ".codex"))
@@ -331,22 +352,7 @@ class TargetsRefused(Fixture):
         self.assertEqual(seen, [])
 
 
-class SkippedContract(unittest.TestCase):
-    def setUp(self):
-        self.schema = schema_check.load_schema(schema_check.DAILY_SCHEMA)
-        with open(os.path.join(ROOT, "tests", "fixtures", "daily_snapshot", "full", "expected.json"),
-                  encoding="utf-8") as fh:
-            self.doc = json.load(fh)
-
-    def test_schema_takes_skipped_and_refuses_extra_keys(self):
-        good = dict(entry("file"), rule="a path component equals a denied name")
-        self.assertEqual(schema_check.errors_for(dict(self.doc, skipped=[good]), self.schema), [])
-        for bad in (dict(good, path="x"), dict(good, kind="link"), dict(good, reason="OTHER"),
-                    {k: v for k, v in good.items() if k != "rule"}, dict(good, rule="a rule"),
-                    dict(good, rule="/private/auth.json"), dict(good, scan="inventory")):
-            with self.subTest(bad=bad):
-                self.assertNotEqual(schema_check.errors_for(dict(self.doc, skipped=[bad]), self.schema), [])
-
+class SkippedRule(unittest.TestCase):
     def test_rule_never_states_the_matched_name(self):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
@@ -358,13 +364,6 @@ class SkippedContract(unittest.TestCase):
                     for denied in DENIED_TEXT:
                         self.assertNotIn(denied, folded(text))
         self.assertEqual(wayscribe.skipped_entry(path_deny.UNRESOLVED, "file")["rule"], path_deny.UNRESOLVED)
-
-    def test_schema_enums_match_what_the_writer_can_emit(self):
-        item = self.schema["properties"]["skipped"]["items"]["properties"]
-        texts = {wayscribe.safe_rule(r) for r in (path_deny.UNRESOLVED, "a path component equals x",
-                                                   "a path component contains y", "z")}
-        self.assertEqual(sorted(item["rule"]["enum"]), sorted(texts))
-        self.assertEqual(item["scan"]["enum"], ["wayscribe"])
 
 
 if __name__ == "__main__":
