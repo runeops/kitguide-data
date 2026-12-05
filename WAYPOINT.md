@@ -154,3 +154,8 @@ Give each a tight brief, this file, and only the files they need, copied into a 
 - `contract/v1/` — shared Addonwell / companion JSON schemas, seed catalog, and examples
 - `scripts/addonwell_export.py` — builds feature-plan proposals and install suggestions
 - `exchange/outbox/` — generated exchange files (gitignored)
+- `dist-pc/` — the PC bundle `waypoint-pc.zip`, its `README.md` and `waypoint-pc.zip.sha256` (built by `scripts/build_pc_bundle.py`)
+
+The hash allowed to run on the PC is the one in `dist-pc/waypoint-pc.zip.sha256` on
+`build/integration`, never one from a branch or PR. Every rebuild of the zip changes it.
+It is a value to compare against, not a signature.
