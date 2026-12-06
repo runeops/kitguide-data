@@ -26,7 +26,7 @@ No PC paths, no secrets, no guildmate data, and no Addonwell private `notes` in 
 | `feature-plan-proposals` | `feature-plan-proposals.schema.json` | Waypoint → Addonwell | Draft-lane changes. Land in Addonwell's existing review / accept-selected / undo flow with `source: "waypoint"`. |
 | `addon-checks` | `addon-checks.schema.json` | Waypoint → all three | Deterministic checks (setting, presence, freshness, readiness, drift). `presence` checks are written by `scripts/addon_checks.py` (KGD-C8, `docs/addon-checks.md`); the other kinds are not generated yet. |
 
-Examples live in `examples/`. The machine-readable seed of Nathan's plan (extracted from `addons.md`) is `seed/feature-catalog.json`.
+Examples live in `examples/`. The machine-readable seed of the player's plan (extracted from `addons.md`) is `seed/feature-catalog.json`.
 
 ## Addon identity
 
@@ -55,10 +55,10 @@ Text caps reused from Addonwell's `text()` helper: feature `name` 100, `scope` 5
 
 ## File exchange
 
-1. Nathan clicks **Export plan** in Addonwell and drops the `feature-owner-map` file where Waypoint can read it (chat attachment, or a path Waypoint already has permission to read).
+1. The player clicks **Export plan** in Addonwell and drops the `feature-owner-map` file where Waypoint can read it (chat attachment, or a path Waypoint already has permission to read).
 2. `python3 scripts/addonwell_export.py` writes proposals and suggestions under `exchange/outbox/<date>/` on the bot's box. That folder is gitignored.
-3. Nathan imports the proposal file in Addonwell (**Import Waypoint proposals**). Protected and hidden features are skipped. A mismatched `expect_before` is shown as a conflict and not applied. Addons that are not installed go to Suggested addons; the only action there opens the normal Install flow.
-4. Installs, updates, and removals stay Nathan's click. Waypoint never writes on the PC and never installs anything.
+3. The player imports the proposal file in Addonwell (**Import Waypoint proposals**). Protected and hidden features are skipped. A mismatched `expect_before` is shown as a conflict and not applied. Addons that are not installed go to Suggested addons; the only action there opens the normal Install flow.
+4. Installs, updates, and removals stay the player's click. Waypoint never writes on the PC and never installs anything.
 
 Optional later (already approved as a permission, not built as a watcher): Waypoint may read Addonwell's local folder read-only at `$env:LOCALAPPDATA\io.addonwell.desktop` (`C:\Users\<user>\AppData\Local\io.addonwell.desktop`) (the `libraries\*.features.json` and `changes\*.json` files). That is never the WoW folder, and credential or token files in that tree must not be opened. Until a plan export (or that read) exists, `based_on_plan_revision` and every `expect_before` are `null`, meaning "new feature". Real conflict checks start after the first export.
 
@@ -77,7 +77,7 @@ These are places the design doc in `research/addonwell-connection-design.md` sec
 7. **`www.` is allowed on the four allowlisted hosts.** Other subdomains are not. Consumers should normalize `www.` away when matching URLs to package ids.
 8. **`plan_revision` is Addonwell's existing opaque revision hash.** Waypoint stores and returns it; it does not recompute it.
 9. **`generated_at` is ISO-8601 UTC**, preferably with a trailing `Z`. A `+00:00` or `-00:00` offset is also accepted, with optional fractional seconds (Addonwell's exporter uses `datetime.isoformat()`).
-10. **DBM is three publisher URLs**, even though Nathan talks about them as one planned add: [Deadly Boss Mods (core)](https://www.curseforge.com/wow/addons/deadly-boss-mods), [DBM Dungeons](https://www.curseforge.com/wow/addons/deadly-boss-mods-dbm-dungeons), and [DBM Forever and Vanilla](https://www.curseforge.com/wow/addons/dbm-vanilla) (the raid pack, folder `DBM-Raids-Vanilla`).
+10. **DBM is three publisher URLs**, even though the player talks about them as one planned add: [Deadly Boss Mods (core)](https://www.curseforge.com/wow/addons/deadly-boss-mods), [DBM Dungeons](https://www.curseforge.com/wow/addons/deadly-boss-mods-dbm-dungeons), and [DBM Forever and Vanilla](https://www.curseforge.com/wow/addons/dbm-vanilla) (the raid pack, folder `DBM-Raids-Vanilla`).
 11. **Private notes:** a `notes` field on any `feature-owner-map` row is a validation error, not an ignored field.
 12. **Supporting addons:** at most five, each with a distinct job (`role` ≤ 300 characters).
 

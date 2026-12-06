@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "waypoint/contract/v1/raid-readiness.schema.json",
   "title": "waypoint-raid-readiness v1",
-  "description": "T-008 raid readiness for the daily report (python3 -m waypoint.raid_readiness, box only): pace to 60 by the Dec 9 raid unlock, Onyxia attunement (unknown), Drakefire Amulet in bags/bank, and thin DBM presence. No GUIDs, no paths (file names only), Nathan's tracked characters only.",
+  "description": "T-008 raid readiness for the daily report (python3 -m waypoint.raid_readiness, box only): pace to 60 by the Dec 9 raid unlock, Onyxia attunement (unknown), Drakefire Amulet in bags/bank, and thin DBM presence. No GUIDs, no paths (file names only), the player's tracked characters only.",
   "type": "object",
   "additionalProperties": false,
   "required": [

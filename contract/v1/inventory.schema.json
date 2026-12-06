@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "waypoint/contract/v1/inventory.schema.json",
   "title": "waypoint-inventory v1",
-  "description": "Full bags/bank/mail/auctions item counts and equipped gear for Nathan's tracked characters, from Mastercraft and EllesmereUIBags_Alts SavedVariables (python3 -m waypoint.inventory; PC zip --inventory). No GUIDs, no guildmates.",
+  "description": "Full bags/bank/mail/auctions item counts and equipped gear for the player's tracked characters, from Mastercraft and EllesmereUIBags_Alts SavedVariables (python3 -m waypoint.inventory; PC zip --inventory). No GUIDs, no guildmates.",
   "type": "object",
   "additionalProperties": false,
   "required": [
