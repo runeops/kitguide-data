@@ -6,8 +6,9 @@ config/guild.local.json.
 Checked by sha256 of lowercased phrases so this file never spells them: every 1-, 2- and 3-word
 run of [a-z0-9] words (a slug split on its hyphens is also the name), plus every hyphenated
 token whole. Guildmate characters who share only a surname with the guild are not banned.
+The scan must cover contract/v1/, every vendor-set.json source and the daily_snapshot fixtures.
 """
-import hashlib, os, re, subprocess, unittest
+import hashlib, json, os, re, subprocess, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORD = re.compile(r"[a-z0-9]+")
@@ -39,9 +40,13 @@ def hits(text, banned=BANNED_SHA256):
     return {p for p in phrases(text) if sha(p) in banned}
 
 
-def tracked_text():
+def tracked_files():
     out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout
-    for rel in sorted(f for f in out.decode("utf-8").split("\0") if f and not f.endswith(".zip")):
+    return sorted(f for f in out.decode("utf-8").split("\0") if f)
+
+
+def tracked_text():
+    for rel in (f for f in tracked_files() if not f.endswith(".zip")):
         path = os.path.join(ROOT, rel)
         if os.path.isfile(path):
             with open(path, "rb") as fh:
@@ -54,6 +59,22 @@ class NoGuildName(unittest.TestCase):
     def test_tracked_files_do_not_name_the_guild(self):
         bad = [rel for rel, text in tracked_text() if hits(text)]
         self.assertEqual(bad, [], "tracked files name the guild; say 'the guild' (file list only)")
+
+    def test_scan_covers_the_v1_contract_set_and_fixtures(self):
+        tracked = set(tracked_files())
+        with open(os.path.join(ROOT, "contract", "vendor-set.json"), encoding="utf-8") as fh:
+            vendor_set = json.load(fh)
+        sources = {e["source"] for key in ("files", "not_vendored") for e in vendor_set[key]}
+        groups = {
+            "contract/v1/": {f for f in tracked if f.startswith("contract/v1/")},
+            "vendor-set sources": sources & tracked,
+            "tests/fixtures/daily_snapshot/": {f for f in tracked if f.startswith("tests/fixtures/daily_snapshot/")},
+        }
+        for name, paths in groups.items():
+            self.assertTrue(paths, "no tracked paths for " + name)
+        required = set().union(*groups.values())
+        missing = sorted(required - {rel for rel, _ in tracked_text()})
+        self.assertEqual(missing, [], "required paths missing from the guild-name scan (paths only)")
 
     def test_detector(self):
         banned = {sha("the example guild"), sha("example guild"), sha("example-guild"), sha("about 7 members")}
