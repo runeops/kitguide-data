@@ -471,7 +471,7 @@ class DayDiff(Base):
         self.assertEqual(errors_for(doc, load_schema("v2/daily-snapshot.schema.json")), [])
         code, _, err = run("--date", "2026-11-23", "--input", self.inp, "--history", v2, "--stdout")
         self.assertEqual(code, 2)
-        self.assertIn("2026-11-22.json is schema_version 2; this build reads and writes schema_version 4", err)
+        self.assertIn("2026-11-22.json is schema_version 2; this build reads and writes schema_version 5", err)
 
 
 class PcZip(Base):
@@ -484,7 +484,7 @@ class PcZip(Base):
             self.assertEqual(r.returncode, 0, r.stderr)
             doc = json.loads(r.stdout)
             self.assertEqual(doc["tracked_items_config"]["item_ids"], want)
-            self.assertEqual(doc["schema_version"], 4)
+            self.assertEqual(doc["schema_version"], 5)
             self.assertEqual(len(doc["tracked_characters_config"]["characters"]), 5)
             self.assertEqual(doc["tracked_characters_config"]["file"],
                              "tracked_characters.json" if extra else "tracked_characters.json (default)")

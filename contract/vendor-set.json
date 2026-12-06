@@ -30,6 +30,7 @@
     {"source": "contract/v1/tracked-items.schema.json", "reason": "Box config schema for the daily snapshot item list."},
     {"source": "contract/v2/daily-snapshot.schema.json", "reason": "Superseded daily-snapshot (v2), kept for reference; box-internal."},
     {"source": "contract/v3/daily-snapshot.schema.json", "reason": "Superseded daily-snapshot (v3), kept for reference; box-internal."},
-    {"source": "contract/v4/daily-snapshot.schema.json", "reason": "Current daily-snapshot (v4); box-internal, not vendored. Vendoring it needs a paired contract slice, reader first."}
+    {"source": "contract/v4/daily-snapshot.schema.json", "reason": "Superseded daily-snapshot (v4), read as history; box-internal."},
+    {"source": "contract/v5/daily-snapshot.schema.json", "reason": "Current daily-snapshot (v5); box-internal, not vendored. Vendoring it needs a paired contract slice, reader first."}
   ]
 }

@@ -29,7 +29,7 @@ DATE, MTIME = "2026-11-25", 1795503600
 # The clean fixture below: main --stdout, pc_main and the --out file give the same bytes (BASE_DOC: 5793251's doc
 # with `sources` in the sorted walk's order); main --print-lines --stdout gives BASE_LINES. Both in any listing order.
 BASE_DOC = "4633c48cbcee661c4cfbd5d69a6a4182594d051ebcfa0828c3de99a47ff542e5"
-BASE_LINES = "c7fd879b60cf1b69409de1bdd73fde77b033ad435bfb12640c2c90983274c175"
+BASE_LINES = "f69a743cb3ad380a24bb06b91d99d49ae2a67f1b0d91a4eac47348fe07e2c521"  # "supply rep" label (v5 slice)
 SV, TESTA, TESTO = "SavedVariables", os.path.join("91", "Testa-Shaman"), os.path.join("91", "Testo-Druid")
 NAMES = ("acct-in", "outq9", ".codex", "xTokenVault", "xSecretStash", "xTokenRealm", "Xtoken-Other", "xTokenIn",
          "xSecretPc.json", "xSecretRoster.json", "xTokenPrices.json", "xTokenInv.json", "Q.lua", "W.lua", "Svq",

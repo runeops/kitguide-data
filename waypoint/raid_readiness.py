@@ -20,7 +20,7 @@ Per tracked character:
                      observed N-day average (window ends on the report date; >= 24 h elapsed;
                      a reading older than the day before is stale), status on_track / behind /
                      insufficient_history / at_cap / past_deadline / no_level.
-Level history: daily snapshots in --history (schema_version 3 or 4; dated by each
+Level history: daily snapshots in --history (schema_version 3, 4 or 5; dated by each
 character's last_seen_ct) and waypoint.db level rows (opened read-only with
 mode=ro, never created; Nathan's characters, non-summary rows from
 savedvariables / pc-snapshot / blizzard-api / armory, dated by taken_at).
@@ -69,7 +69,7 @@ PLANNING_RATE = {"levels_per_day": 0.81, "as_of": "2026-11-23", "source": "docs/
 MAX_LEVEL = 60
 DEFAULT_WINDOW_DAYS = 7
 # Snapshot versions whose characters[] keep slug / level / last_seen_ct (v4 = T-007).
-HISTORY_VERSIONS = (3, 4)
+HISTORY_VERSIONS = (3, 4, 5)
 DB_LEVEL_SOURCES = ("savedvariables", "pc-snapshot", "blizzard-api", "armory")
 
 # Warcraft Forever data, build 1.60.1.71139: neck, unique, bind on pickup, req. 50.
@@ -218,7 +218,7 @@ def history_observations(history_dir, report_date, warnings):
         read.append(name)
     if skipped:
         warnings.append({"code": "history_version_skipped", "text": (
-            f"Pace ignores {len(skipped)} snapshot(s) that are not schema_version 3 or 4: "
+            f"Pace ignores {len(skipped)} snapshot(s) that are not schema_version 3, 4 or 5: "
             + ", ".join(skipped[:6]))[:300]})
     return obs, read
 

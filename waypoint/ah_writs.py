@@ -48,6 +48,7 @@ FLAGS = {
 SKIP_FOR_PLAN = {"horde_only_unverified", "reported_bugged_unverified"}
 STALE_AFTER_DAYS = 1
 HOUSE, HOUSE_ID, HOUSE_KEY = "us-111", 111, 3  # forever-ah /v1/houses: us-111 is house_key 3 (us-110 is 2)
+SIDE = {"Alliance": "2586", "Horde": "2587"}  # writ rep: Azeroth Commerce Authority / Durotar Supply and Logistics
 
 
 class WritsDataError(ValueError):
@@ -158,17 +159,17 @@ def build(prices_doc: dict, prices_raw: bytes, report_date: str, characters: lis
 
     plans = []
     for c in characters:
-        aca = c.get("commerce_authority")
-        if not aca or aca.get("to_next") is None:
+        rep = (c.get("supply_factions") or {}).get(SIDE.get(c.get("faction")))  # v5: the character's side
+        if not rep or rep["level_name"] == "Exalted" or rep["hi"] < rep["value"]:
             continue
-        need, got, cost, picked = aca["to_next"], 0, 0, 0
+        need, got, cost, picked = rep["hi"] - rep["value"], 0, 0, 0
         for r in ranked:
             if got >= need:
                 break
             if SKIP_FOR_PLAN & set(r["flags"]):
                 continue
             got += r["rep"]; cost += r["net_copper"]; picked += 1
-        plans.append({"slug": c["slug"], "display_name": c.get("display_name"), "standing": aca["standing"],
+        plans.append({"slug": c["slug"], "display_name": c.get("display_name"), "standing": rep["level_name"],
                       "to_next": need, "writs": picked, "rep": got, "net_copper": cost,
                       "reachable_today": got >= need,
                       "note": "Cheapest priced writs, each order once; skips Horde-only/bugged flags; ignores travel."})

@@ -69,10 +69,10 @@ class Base(unittest.TestCase):
 class HappyPath(Base):
     """Two sessions plus part of a third on one CT day, skill-ups, a death, Legacy completions."""
 
-    def test_schema_version_is_4(self):
-        self.assertEqual(schema_check.DAILY_VERSION, 4)
-        self.assertEqual(schema_check.DAILY_SCHEMA, "v4/daily-snapshot.schema.json")
-        self.assertEqual(self.doc()["schema_version"], 4)
+    def test_schema_version_is_5(self):
+        self.assertEqual(schema_check.DAILY_VERSION, 5)
+        self.assertEqual(schema_check.DAILY_SCHEMA, "v5/daily-snapshot.schema.json")
+        self.assertEqual(self.doc()["schema_version"], 5)
 
     def test_totals_through_report_date(self):
         ws = self.rows()["testa-shaman"]["wayscribe"]
@@ -137,8 +137,8 @@ class HappyPath(Base):
     def test_deterministic(self):
         self.assertEqual(self.snap()[1], self.snap()[1])
 
-    def test_valid_against_v4(self):
-        self.assertEqual(schema_check.errors_for(self.doc(), schema_check.load_schema("v4/daily-snapshot.schema.json")), [])
+    def test_valid_against_v5(self):
+        self.assertEqual(schema_check.errors_for(self.doc(), schema_check.load_schema("v5/daily-snapshot.schema.json")), [])
 
 
 class MissingIsUnknown(Base):
@@ -352,7 +352,7 @@ class Baseline(Base):
         path = os.path.join(HERE, "fixtures", "daily_snapshot", "v3_baseline", "2026-11-23.json")
         code, _, err = run("--date", "2026-11-23", "--pc-json", path, "--history", self.hist, "--stdout")
         self.assertEqual(code, 2)
-        self.assertIn("schema_version 3; this build reads schema_version 4", err)
+        self.assertIn("schema_version 3; this build reads schema_version 5", err)
 
     def test_pc_json_round_trip_keeps_journal(self):
         code, out, err = self.snap()

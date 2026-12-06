@@ -3011,15 +3011,15 @@
   "characters": [
     {
       "class": "Shaman",
-      "commerce_authority": {
-        "faction_id": 2586,
-        "next_at": 3000,
-        "standing": "Neutral",
-        "to_next": 350,
-        "value": 2650
-      },
       "display_name": "Arcanet Runestorm",
       "faction": "Alliance",
+      "favor": {
+        "balance": 40,
+        "currency_id": 3402,
+        "scanned_at": "2026-11-22 20:30 CT",
+        "source": "EllesmereUIBags_Alts",
+        "time_basis": "last_seen_best_effort"
+      },
       "gear": [
         {
           "item_id": 275010,
@@ -3145,6 +3145,7 @@
       "missing": {
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "supply_factions.2587": "Reputation scan saved, but Durotar Supply and Logistics (2587) is not in it (not discovered yet).",
         "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0."
       },
       "name": "Arcanet",
@@ -3183,6 +3184,20 @@
         "Mastercraft",
         "Polestar"
       ],
+      "supply_factions": {
+        "2586": {
+          "faction_id": 2586,
+          "hi": 3000,
+          "level_name": "Neutral",
+          "lo": 0,
+          "name": "Azeroth Commerce Authority",
+          "scanned_at": "2026-11-22 20:30 CT",
+          "source": "Mastercraft",
+          "time_basis": "scan",
+          "value": 2650
+        },
+        "2587": null
+      },
       "surname": "Runestorm",
       "tracked_items": [
         {
@@ -3242,9 +3257,9 @@
     },
     {
       "class": "Priest",
-      "commerce_authority": null,
       "display_name": "Arcanet Soulmender",
       "faction": "Alliance",
+      "favor": null,
       "gear": null,
       "gold_copper": 1165,
       "guild": null,
@@ -3253,11 +3268,13 @@
       "level": 9,
       "lockouts": null,
       "missing": {
-        "commerce_authority": "No reputation scan saved by Mastercraft for this character.",
+        "favor": "EllesmereUIBags_Alts saved currencies, but not Merchant's Favor (3402).",
         "gear": "No Mastercraft gear scan saved for this character.",
         "guild": "Mastercraft saved no guild (not in one, or not read yet).",
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "supply_factions.2586": "No reputation scan saved by Mastercraft for this character.",
+        "supply_factions.2587": "No reputation scan saved by Mastercraft for this character.",
         "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0."
       },
       "name": "Arcanet",
@@ -3286,6 +3303,10 @@
         "Mastercraft",
         "Polestar"
       ],
+      "supply_factions": {
+        "2586": null,
+        "2587": null
+      },
       "surname": "Soulmender",
       "tracked_items": [
         {
@@ -3321,9 +3342,9 @@
     },
     {
       "class": "Druid",
-      "commerce_authority": null,
       "display_name": "Arcanet Rootweaver",
       "faction": "Alliance",
+      "favor": null,
       "gear": null,
       "gold_copper": 0,
       "guild": null,
@@ -3332,11 +3353,13 @@
       "level": 1,
       "lockouts": null,
       "missing": {
-        "commerce_authority": "No reputation scan saved by Mastercraft for this character.",
+        "favor": "EllesmereUIBags_Alts saved no currency table for this character.",
         "gear": "No Mastercraft gear scan saved for this character.",
         "guild": "Mastercraft saved no guild (not in one, or not read yet).",
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "supply_factions.2586": "No reputation scan saved by Mastercraft for this character.",
+        "supply_factions.2587": "No reputation scan saved by Mastercraft for this character.",
         "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0.",
         "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on)."
       },
@@ -3349,6 +3372,10 @@
       "sources": [
         "Mastercraft"
       ],
+      "supply_factions": {
+        "2586": null,
+        "2587": null
+      },
       "surname": "Rootweaver",
       "tracked_items": [
         {
@@ -3380,9 +3407,9 @@
     },
     {
       "class": null,
-      "commerce_authority": null,
       "display_name": null,
       "faction": null,
+      "favor": null,
       "gear": null,
       "gold_copper": null,
       "guild": null,
@@ -3392,9 +3419,9 @@
       "lockouts": null,
       "missing": {
         "class": "Character not in Mastercraft or Polestar SavedVariables.",
-        "commerce_authority": "Character not in Mastercraft or Polestar SavedVariables.",
         "display_name": "Character not in Mastercraft or Polestar SavedVariables.",
         "faction": "Character not in Mastercraft or Polestar SavedVariables.",
+        "favor": "Not in EllesmereUIBags_Alts.lua (no entry with this saved full name, or its entry is unreadable).",
         "gear": "Character not in Mastercraft or Polestar SavedVariables.",
         "gold_copper": "Character not in Mastercraft or Polestar SavedVariables.",
         "guild": "Character not in Mastercraft or Polestar SavedVariables.",
@@ -3406,6 +3433,8 @@
         "professions": "Character not in Mastercraft or Polestar SavedVariables.",
         "race": "Character not in Mastercraft or Polestar SavedVariables.",
         "rested_xp": "Character not in Mastercraft or Polestar SavedVariables.",
+        "supply_factions.2586": "Character not in Mastercraft or Polestar SavedVariables.",
+        "supply_factions.2587": "Character not in Mastercraft or Polestar SavedVariables.",
         "tracked_items": "Character not in Mastercraft or Polestar SavedVariables.",
         "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0.",
         "writs": "Character not in Mastercraft or Polestar SavedVariables.",
@@ -3420,6 +3449,10 @@
       "rested_xp": null,
       "slug": "arcanet-galefang",
       "sources": [],
+      "supply_factions": {
+        "2586": null,
+        "2587": null
+      },
       "surname": "Galefang",
       "tracked_items": null,
       "wayscribe": null,
@@ -3430,9 +3463,9 @@
     },
     {
       "class": "Paladin",
-      "commerce_authority": null,
       "display_name": "Arcanet Oathforge",
       "faction": null,
+      "favor": null,
       "gear": null,
       "gold_copper": 12,
       "guild": null,
@@ -3441,8 +3474,8 @@
       "level": 2,
       "lockouts": null,
       "missing": {
-        "commerce_authority": "No reputation scan saved by Mastercraft for this character.",
         "faction": "Not saved by Mastercraft.",
+        "favor": "Not in EllesmereUIBags_Alts.lua (no entry with this saved full name, or its entry is unreadable).",
         "gear": "No Mastercraft gear scan saved for this character.",
         "guild": "Mastercraft saved no guild (not in one, or not read yet).",
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
@@ -3451,6 +3484,8 @@
         "professions": "No profession list saved by Mastercraft or Polestar.",
         "race": "Not saved by Mastercraft.",
         "rested_xp": "Not saved by Mastercraft.",
+        "supply_factions.2586": "No reputation scan saved by Mastercraft for this character.",
+        "supply_factions.2587": "No reputation scan saved by Mastercraft for this character.",
         "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0.",
         "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on).",
         "xp": "Not saved by Mastercraft.",
@@ -3466,6 +3501,10 @@
       "sources": [
         "Mastercraft"
       ],
+      "supply_factions": {
+        "2586": null,
+        "2587": null
+      },
       "surname": "Oathforge",
       "tracked_items": [
         {
@@ -3509,7 +3548,7 @@
   "format": "waypoint-daily-snapshot",
   "pc_reason": null,
   "pc_status": "ok",
-  "schema_version": 4,
+  "schema_version": 5,
   "sections": {
     "ah_writs": "ok",
     "characters": "ok",

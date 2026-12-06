@@ -3,9 +3,9 @@
 The previous snapshot is the newest snapshots/<YYYY-MM-DD>.json dated before
 the report date whose pc_status is "ok" (offline/no_data days carry no
 character data and are listed in skipped_previous). Its format must match,
-its schema_version must be 4 (this build) or 3 (the pre-T-007 days, read as
-history and never rewritten; a v3 day has no wayscribe, so that field lands in
-not_compared), it must validate against its own version's schema, and its own
+its schema_version must be 5 (this build), 4 or 3 (read as history and never
+rewritten; a v4 day has no supply_factions / favor and a v3 day no wayscribe
+either, so those land in not_compared), it must validate against its own version's schema, and its own
 `date` must equal its file name, or the run fails (exit 2): a diff against a
 document we cannot read exactly would be a guess.
 A <date>.json name that is not a real calendar date also exits 2. The history
@@ -14,7 +14,8 @@ exits 2 (a typo must not look like a first run). "first_run" only when the
 folder exists and holds no earlier ok snapshot.
 
 Per character (by slug): level, xp, gold (with the WAYPOINT.md ~20g swing
-flag), profession skill, Commerce Authority rep, gear slots, tracked items, and
+flag), profession skill, supply faction standing (v5: 2586 / 2587, level and value) and
+Merchant's Favor balance, gear slots, tracked items, and
 (T-007) the Wayscribe journal totals: played seconds, sessions and skill-ups. A field that
 is null on either day is listed in not_compared instead of being diffed.
 """
@@ -50,7 +51,7 @@ def _load(path):
     schema = read_schema(doc)
     if schema is None:
         raise DiffError(f"previous snapshot {os.path.basename(path)} is schema_version {doc.get('schema_version')!r}; "
-                        f"this build reads and writes schema_version {VERSION} and reads 3 as history. "
+                        f"this build reads and writes schema_version {VERSION} and reads 4 and 3 as history. "
                         f"Regenerate it with this build or move it out of the history folder.")
     name_date = os.path.basename(path)[:-len(".json")]
     if doc.get("date") != name_date:
@@ -160,13 +161,23 @@ def _wayscribe(prev, cur):
     return {k: {"from": a[k], "to": b[k], "delta": b[k] - a[k]} for k in keys}
 
 
+SUPPLY = ("2586", "2587")
+
+
+def _field(row, name):
+    """A character field; "supply_factions.<id>" is one faction (a v4 or v3 row has none: not compared)."""
+    head, _, fid = name.partition(".")
+    return (row.get(head) or {}).get(fid) if fid else row.get(head)
+
+
 def diff_character(prev, cur):
     row = {"slug": cur["slug"], "display_name": cur.get("display_name"), "changed": False,
-           "level": None, "xp": None, "gold": None, "professions": [], "commerce_authority": None,
-           "gear": [], "tracked_items": [], "tracked_items_one_day": [], "wayscribe": None, "not_compared": []}
-    for field in ("level", "xp", "gold_copper", "professions", "commerce_authority", "gear", "tracked_items",
-                  "wayscribe"):
-        if prev.get(field) is None or cur.get(field) is None:
+           "level": None, "xp": None, "gold": None, "professions": [], "supply_factions": dict.fromkeys(SUPPLY),
+           "favor": None, "gear": [], "tracked_items": [], "tracked_items_one_day": [], "wayscribe": None,
+           "not_compared": []}
+    for field in ("level", "xp", "gold_copper", "professions", "supply_factions.2586", "supply_factions.2587",
+                  "favor", "gear", "tracked_items", "wayscribe"):
+        if _field(prev, field) is None or _field(cur, field) is None:
             row["not_compared"].append(field)
     nc = set(row["not_compared"])
     if "level" not in nc and prev["level"] != cur["level"]:
@@ -179,19 +190,22 @@ def diff_character(prev, cur):
                        "swing_over_20g": abs(delta) >= GOLD_SWING_COPPER}
     if "professions" not in nc:
         row["professions"] = _profs(prev["professions"], cur["professions"])
-    if "commerce_authority" not in nc:
-        a, b = prev["commerce_authority"], cur["commerce_authority"]
-        if (a["standing"], a["value"]) != (b["standing"], b["value"]):
-            row["commerce_authority"] = {"standing": _pair(a["standing"], b["standing"]),
-                                         "value": _pair(a["value"], b["value"]), "delta": b["value"] - a["value"]}
+    for k in SUPPLY:
+        a, b = _field(prev, f"supply_factions.{k}"), _field(cur, f"supply_factions.{k}")
+        if f"supply_factions.{k}" not in nc and (a["level_name"], a["value"]) != (b["level_name"], b["value"]):
+            row["supply_factions"][k] = {"level_name": _pair(a["level_name"], b["level_name"]),
+                                         "value": {"from": a["value"], "to": b["value"], "delta": b["value"] - a["value"]}}
+    if "favor" not in nc and prev["favor"]["balance"] != cur["favor"]["balance"]:
+        a, b = prev["favor"]["balance"], cur["favor"]["balance"]
+        row["favor"] = {"from": a, "to": b, "delta": b - a}
     if "gear" not in nc:
         row["gear"] = _gear(prev["gear"], cur["gear"])
     if "tracked_items" not in nc:
         row["tracked_items"], row["tracked_items_one_day"] = _tracked(prev["tracked_items"], cur["tracked_items"])
     if "wayscribe" not in nc:
         row["wayscribe"] = _wayscribe(prev["wayscribe"], cur["wayscribe"])
-    row["changed"] = bool(row["level"] or row["xp"] or row["gold"] or row["professions"]
-                          or row["commerce_authority"] or row["gear"] or row["wayscribe"]
+    row["changed"] = bool(row["level"] or row["xp"] or row["gold"] or row["professions"] or row["favor"]
+                          or any(row["supply_factions"].values()) or row["gear"] or row["wayscribe"]
                           or any(_counted(t) for t in row["tracked_items"]))
     return row
 

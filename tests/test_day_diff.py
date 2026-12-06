@@ -45,7 +45,7 @@ class Diff(Base):
         self.assertEqual(rs["level"], {"from": 46, "to": 47})
         self.assertEqual(rs["gold"], {"from": 914737, "to": 268426, "delta": -646311, "swing_over_20g": True})
         self.assertEqual(rs["professions"], [{"name": "Leatherworking", "from": 195, "to": 197}])
-        self.assertEqual(rs["commerce_authority"]["delta"], 250)
+        self.assertIn("supply_factions.2586", rs["not_compared"])  # v5 against a v4 day (2,400 -> 2,650 then)
         self.assertEqual([(g["slot_id"], (g["from"] or {}).get("item_id"), g["to"]["item_id"]) for g in rs["gear"]],
                          [(1, None, 275010), (6, 4999, 286429)])
         rw = {c["slug"]: c for c in d["characters"]}["arcanet-rootweaver"]
@@ -93,11 +93,11 @@ class PreviousMustMatch(Base):
             json.dump(doc, fh)
 
     def test_version_mismatch_fails(self):
-        for v in (1, 2, 5):
+        for v in (1, 2, 6):
             self.rewrite_prev(lambda d: d.__setitem__("schema_version", v))
             code, _, err = self.diff()
             self.assertEqual(code, 2)
-            self.assertIn(f"is schema_version {v}; this build reads and writes schema_version 4 and reads 3 as history", err)
+            self.assertIn(f"is schema_version {v}; this build reads and writes schema_version 5 and reads 4 and 3 as history", err)
 
     def test_v3_previous_must_match_the_v3_schema(self):
         """KG-WP-reportfix: v3 is read as history, but validated against v3: a v4-shaped file labelled 3 is refused."""
@@ -133,7 +133,7 @@ class PreviousMustMatch(Base):
         self.assertEqual(schema_check.errors_for(doc, schema_check.load_schema("v1/daily-snapshot.schema.json")), [])
         code, _, err = run("--date", "2026-11-24", "--input", self.inp, "--history", v1, "--stdout")
         self.assertEqual(code, 2)
-        self.assertIn("2026-11-23.json is schema_version 1; this build reads and writes schema_version 4", err)
+        self.assertIn("2026-11-23.json is schema_version 1; this build reads and writes schema_version 5", err)
 
     def test_real_v3_baseline_is_diffed_and_left_unchanged(self):
         """KG-WP-reportfix: a v4 run on a history folder of v3 days (the live 2026-11-23 .. 12-01) diffs,
@@ -151,7 +151,7 @@ class PreviousMustMatch(Base):
         schema_check.validate_or_raise(doc, ds.SCHEMA)
         d = doc["day_diff"]
         self.assertEqual((doc["schema_version"], d["status"], d["previous_date"], d["previous_sha256"]),
-                         (4, "ok", "2026-11-23", hashlib.sha256(before).hexdigest()))
+                         (5, "ok", "2026-11-23", hashlib.sha256(before).hexdigest()))
         self.assertTrue(d["characters"])
         for c in d["characters"]:
             self.assertIn("wayscribe", c["not_compared"]); self.assertIsNone(c["wayscribe"])
@@ -165,14 +165,14 @@ class PreviousMustMatch(Base):
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(doc, fh)
         code, _, err = run("--date", "2026-11-23", "--pc-json", path, "--history", self.hist, "--stdout")
-        self.assertEqual(code, 2); self.assertIn("schema_version 1; this build reads schema_version 4", err)
+        self.assertEqual(code, 2); self.assertIn("schema_version 1; this build reads schema_version 5", err)
 
     def test_v2_pc_json_is_rejected(self):
         """Review T-003 #11: the real deploy case, output of the old (v2) PC zip."""
         v2 = os.path.join(HERE, "fixtures", "tracked_items", "v2_baseline", "2026-11-22.json")
         code, _, err = run("--date", "2026-11-22", "--pc-json", v2, "--history", self.hist, "--stdout")
         self.assertEqual(code, 2)
-        self.assertIn("2026-11-22.json is schema_version 2; this build reads schema_version 4. "
+        self.assertIn("2026-11-22.json is schema_version 2; this build reads schema_version 5. "
                       "Rebuild the PC bundle output with the current zip.", err)
 
     def test_old_shape_same_version_fails(self):

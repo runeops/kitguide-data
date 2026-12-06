@@ -1,10 +1,10 @@
 """Daily report data snapshot (T-002; tracked items and roster config T-003).
 
-    python3 -m waypoint.daily_snapshot --date YYYY-MM-DD [--input DIR] [--out DIR] [--stdout]
+    python3 -m waypoint.daily_snapshot --date YYYY-MM-DD [--input DIR] [--out DIR] [--blizzard-dir DIR] [--stdout]
 
 Run from the repo root. Writes <out>/<date>.json (default
 /workspace/waypoint/snapshots/), validated against
-contract/v4/daily-snapshot.schema.json (schema_version 4). Idempotent: the output depends only
+contract/v5/daily-snapshot.schema.json (schema_version 5). Idempotent: the output depends only
 on --date and the input files (no wall-clock time), and an unchanged file is
 not rewritten.
 
@@ -12,7 +12,8 @@ not rewritten.
 $WAYPOINT_SV_DIR, else /workspace/waypoint/pc/wtf/account). Only
 SavedVariables/Mastercraft.lua and SavedVariables/Polestar.lua are opened
 from it, plus (T-007, waypoint.wayscribe) each tracked character's
-<realm>/<Name>-<Surname>/SavedVariables/Wayscribe.lua; the characters reported and the tracked items come from
+<realm>/<Name>-<Surname>/SavedVariables/Wayscribe.lua, and (v5, Merchant's Favor only, not a top-level
+source) SavedVariables/EllesmereUIBags_Alts.lua; the characters reported and the tracked items come from
 config/tracked_characters.json and config/tracked_items.json (inside the
 PC zip; --tracked-characters / --tracked-items override them).
 A missing or unreadable folder gives pc_status "offline"; a readable folder
@@ -27,6 +28,8 @@ day_diff (item 3, against the newest earlier snapshot in --history, default
 it as --pc-json so the box adds ah_writs and day_diff. The box compares the
 PC output's roster and tracked-items config with its own and adds a
 pc_config_mismatch warning when they differ (an old zip on the PC).
+--blizzard-dir (box only, both modes): a dated raw Blizzard API pull; a supply faction Mastercraft left null
+is filled from <DIR>/<slug>/reputations.json (apply_blizzard).
 """
 from __future__ import annotations
 
@@ -156,6 +159,14 @@ def read_input(input_dir):
             "bytes": len(raw),
             "modified_ct": sv_characters.ct_time(int(gfs.getmtime(path, **_guard("SavedVariables file")))),
         })
+    eui = os.path.join(sv_dir, "EllesmereUIBags_Alts.lua")  # v5, Merchant's Favor only (never Syndicator.lua)
+    if gfs.isfile(eui, **_guard("SavedVariables file")):
+        try:
+            docs["EllesmereUIBags_Alts"] = parse_file(eui)
+        except gfs.CredentialPathDenied:
+            raise
+        except SavedVariablesError:  # a reason, never the parser text (it can quote a saved GUID key)
+            docs["EllesmereUIBags_Alts"] = "EllesmereUIBags_Alts.lua could not be parsed."
     if not sources:
         return "no_data", "No Mastercraft.lua or Polestar.lua under SavedVariables/.", [], {}
     return "ok", None, sources, docs
@@ -178,6 +189,34 @@ def section_characters(ctx):
     if errors:
         raise SchemaError("characters: " + "; ".join(errors))
     return "ok", rows
+
+
+def apply_blizzard(rows, blizzard_dir, warnings):
+    """Box only (--blizzard-dir, a dated raw Blizzard API pull): fill each supply faction Mastercraft left null
+    from <DIR>/<slug>/reputations.json, opened by exact name (nothing listed). Mastercraft always wins."""
+    g = _guard("--blizzard-dir")
+    for r in rows:
+        nulls = [k for k, v in r["supply_factions"].items() if v is None]
+        path = os.path.join(blizzard_dir, r["slug"], "reputations.json")
+        if not nulls:
+            continue
+        doc, note = None, "; no Blizzard API reputations file."
+        if gfs.isfile(path, **g):
+            try:
+                with gfs.open(path, encoding="utf-8", **g) as fh:
+                    doc = json.load(fh)
+                mtime, note = int(gfs.getmtime(path, **g)), "; not usable in the Blizzard API reputations file."
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):  # never a CredentialPathDenied
+                warnings.append({"section": "characters", "code": "blizzard_reputations_unreadable", "text":
+                                 f"{r['slug']}: Blizzard API reputations.json unreadable or not JSON; left as is."})
+                continue
+        for k in nulls:
+            hit = sv_characters.api_supply_faction(doc, int(k), mtime) if doc is not None else None
+            if hit:
+                r["supply_factions"][k] = hit
+                del r["missing"][f"supply_factions.{k}"]
+            else:
+                r["missing"][f"supply_factions.{k}"] = (r["missing"][f"supply_factions.{k}"].rstrip(".") + note)[:300]
 
 
 def section_ah_writs(ctx):
@@ -221,7 +260,7 @@ def load_pc_json(path, report_date):
     if doc.get("schema_version") != DAILY_VERSION:
         raise SchemaError(f"--pc-json {os.path.basename(path)} is schema_version {doc.get('schema_version')!r}; "
                           f"this build reads schema_version {DAILY_VERSION}. Rebuild the PC bundle output with the current zip.")
-    doc.pop("skipped", None)  # the PC's stderr line is not a v4 field: dropped unread, never carried or quoted
+    doc.pop("skipped", None)  # the PC's stderr line is not a v5 field: dropped unread, never carried or quoted
     validate_or_raise(doc, SCHEMA)
     if doc["date"] != report_date:
         raise SchemaError(f"--pc-json is for {doc['date']}, not {report_date}")
@@ -283,11 +322,13 @@ def _pc_config_mismatch(pc_chars, pc_items):
 
 def build(report_date: str, input_dir: str, prices_path: str | None = None,
           history_dir: str | None = None, pc_json: str | None = None, tracked_items_path: str | None = None,
-          characters=None, tracked_characters_path: str | None = None, skipped=None) -> dict:
+          characters=None, tracked_characters_path: str | None = None, skipped=None, blizzard_dir=None) -> dict:
     """characters: (name, surname) pairs to report, overriding the tracked-characters
     config (tests pass synthetic ones)."""
     comp = _companion()
     pc_doc = None
+    if blizzard_dir and not gfs.isdir(blizzard_dir, **_guard("--blizzard-dir")):
+        raise InputRefused("--blizzard-dir is not a folder (a dated raw Blizzard API pull)")
     if pc_json:
         for flag, value in (("--tracked-items", tracked_items_path),
                             ("--tracked-characters", tracked_characters_path or characters)):
@@ -320,6 +361,8 @@ def build(report_date: str, input_dir: str, prices_path: str | None = None,
     ctx["doc"] = doc
     for name, key, fn in SECTIONS:
         doc["sections"][name], doc[key] = fn(ctx)
+        if name == "characters" and blizzard_dir:  # before ah_writs and day_diff read the characters
+            apply_blizzard(doc[key], blizzard_dir, ctx["warnings"])
     doc["tracked_characters_config"] = chars_info
     doc["tracked_items_config"] = tracked["info"]
     doc["wayscribe_note"] = WAYSCRIBE_NOTE
@@ -439,17 +482,19 @@ def main(argv=None):
                     help="tracked-items JSON (default: config/tracked_items.json); not with --pc-json")
     ap.add_argument("--tracked-characters", default=None,
                     help="tracked-characters JSON (default: config/tracked_characters.json); not with --pc-json")
+    ap.add_argument("--blizzard-dir", default=None,
+                    help="dated raw Blizzard API pull (<DIR>/<slug>/reputations.json): fills a null supply faction")
     ap.add_argument("--stdout", action="store_true", help="print JSON, write no file")
     args = ap.parse_args(argv)
     try:
-        for flag, value in (("--prices", args.prices), ("--pc-json", args.pc_json),
+        for flag, value in (("--prices", args.prices), ("--pc-json", args.pc_json), ("--blizzard-dir", args.blizzard_dir),
                             ("--history", args.history), ("--out", args.out), ("--tracked-items", args.tracked_items),
                             ("--tracked-characters", args.tracked_characters)):
             if value:
                 path_deny.check_path(value, **_guard(flag))
                 check_input_path(value, flag)
         doc = build(args.date, args.input, args.prices, args.history or args.out, args.pc_json, args.tracked_items,
-                    tracked_characters_path=args.tracked_characters, skipped=(skipped := []))
+                    tracked_characters_path=args.tracked_characters, skipped=(skipped := []), blizzard_dir=args.blizzard_dir)
     except (InputRefused, SavedVariablesError, sv_characters.DataError, SchemaError) + _late_errors() as exc:
         print(f"daily_snapshot: FAILED, nothing written: {exc}", file=sys.stderr)
         return 2

@@ -206,7 +206,7 @@ def _eui_char(c, full):
         slots = {}
         _container_counts(c["equipped"], f"{where}.equipped", None, slots)
         equipped = {"scanned": seen, "slots": {s: i for s, i in slots.items() if s in _EUI_SLOT_TO_SV}}
-    return {"places": places, "equipped": equipped, "seen": seen or 0}
+    return {"places": places, "equipped": equipped, "seen": seen or 0, "currency": c.get("currency")}  # Favor 3402
 
 
 def ellesmere_chars(doc, wanted=None, warnings=None):

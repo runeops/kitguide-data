@@ -1,4 +1,4 @@
-"""T-004: the daily report's leather block, from the day's daily snapshot (v4, or a v3 day from before T-007) and the us-111 prices file.
+"""T-004: the daily report's leather block, from the day's daily snapshot (v5, or a v4 / v3 day) and the us-111 prices file.
 
     python3 -m waypoint.leather_prices --snapshot snapshots/D.json [--prices cache/ah/us-111-latest.json]
                                        [--tracked-items PATH] [--json]
@@ -140,7 +140,7 @@ def build(snapshot: dict, prices_doc: dict | None, tracked: dict) -> dict:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python3 -m waypoint.leather_prices",
                                  description="Rugged Leather banked count + us-111 prices for the daily report.")
-    ap.add_argument("--snapshot", required=True, help="snapshots/<date>.json (daily-snapshot v3 or v4)")
+    ap.add_argument("--snapshot", required=True, help="snapshots/<date>.json (daily-snapshot v3, v4 or v5)")
     ap.add_argument("--prices", help="us-111 prices file (cache/ah/us-111-latest.json); omitted = price unavailable")
     ap.add_argument("--tracked-items", help="tracked-items config (default config/tracked_items.json)")
     ap.add_argument("--json", action="store_true", help="print the full result as JSON")

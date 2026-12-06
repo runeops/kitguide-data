@@ -20,6 +20,7 @@ most recently (Mastercraft ``updated`` vs Polestar ``seen``; a tie goes to
 Mastercraft). Professions with max skill, gear, played time and reputation are
 Mastercraft-only; Polestar professions (rank only) fill in when Mastercraft has
 none. Any field no source has is null with a reason in ``missing``.
+v5: supply_factions from Mastercraft's rep (or api_supply_faction, box); favor from EllesmereUIBags_Alts.lua.
 """
 from __future__ import annotations
 
@@ -35,7 +36,8 @@ except Exception:  # noqa: BLE001 - ZoneInfoNotFoundError or a missing module
 # The characters to report come from config/tracked_characters.json (WAYPOINT.md
 # roster; tracked_items.load_characters), not from a list in this file.
 
-ACA_FACTION_ID = 2586  # Azeroth Commerce Authority (WAYPOINT.md)
+SUPPLY_FACTIONS = {2586: "Azeroth Commerce Authority", 2587: "Durotar Supply and Logistics"}  # Alliance, Horde
+FAVOR_CURRENCY = 3402  # Merchant's Favor
 STANDINGS = {1: "Hated", 2: "Hostile", 3: "Unfriendly", 4: "Neutral",
              5: "Friendly", 6: "Honored", 7: "Revered", 8: "Exalted"}
 
@@ -60,8 +62,9 @@ ALWAYS_MISSING = {
 }
 
 NULLABLE = ("display_name", "class", "race", "faction", "level", "xp", "xp_max", "rested_xp", "gold_copper",
-            "ilvl", "gear", "professions", "lockouts", "commerce_authority", "writs", "zone",
+            "ilvl", "gear", "professions", "lockouts", "favor", "writs", "zone",
             "guild", "last_seen_ct", "played_seconds", "tracked_items")
+NO_EUI = "No SavedVariables/EllesmereUIBags_Alts.lua read (only EllesmereUIBags_Alts saves Merchant's Favor)."
 
 
 class DataError(ValueError):
@@ -245,22 +248,72 @@ def _gear(g, where):
     return sorted(items, key=lambda i: i["slot_id"])
 
 
-def _aca(c, where):
-    rep = c.get("rep")
+def _supply(c, where, sources):
+    """-> {faction id: (entry or None, missing reason)} from Mastercraft's rep scan (header rows skipped)."""
+    rep = c.get("rep") if c is not None else None
     if not isinstance(rep, dict):
-        return None, "No reputation scan saved by Mastercraft for this character."
+        why = ("No reputation scan saved by Mastercraft for this character." if c is not None else
+               "Not in Mastercraft SavedVariables (no reputation scan)." if sources else
+               "Character not in Mastercraft or Polestar SavedVariables.")
+        return {i: (None, why) for i in SUPPLY_FACTIONS}
+    t = ct_time(_int(rep.get("t"), f"{where}.t", 0))
+    out = {i: (None, f"Reputation scan saved, but {n} ({i}) is not in it (not discovered yet).")
+           for i, n in SUPPLY_FACTIONS.items()}
     for i, f in _as_map(rep.get("f"), f"{where}.f").items():
-        if isinstance(f, dict) and f.get("id") == ACA_FACTION_ID and not f.get("h"):
-            s = _int(f.get("s"), f"{where}.f[{i}].s", 1)
-            if s not in STANDINGS:
-                raise DataError(f"{where}.f[{i}].s: standing {s} out of range")
-            value = _int(f.get("v"), f"{where}.f[{i}].v")
-            hi = _int(f.get("hi"), f"{where}.f[{i}].hi")
-            next_at = hi if s < 8 else None
-            to_next = max(0, hi - value) if (next_at is not None and value is not None) else None
-            return {"faction_id": ACA_FACTION_ID, "standing": STANDINGS[s], "value": value,
-                    "next_at": next_at, "to_next": to_next}, None
-    return None, "Reputation scan saved, but Azeroth Commerce Authority (2586) is not in it (not discovered yet)."
+        if not isinstance(f, dict) or f.get("id") not in SUPPLY_FACTIONS or f.get("h") or out[f["id"]][0]:
+            continue
+        fid, w = int(f["id"]), f"{where}.f[{i}]"
+        s = _int(f.get("s"), f"{w}.s", 1)
+        if s not in STANDINGS:
+            raise DataError(f"{w}.s: standing {s} out of range")
+        v, lo, hi = (_int(f.get(k), f"{w}.{k}") for k in ("v", "lo", "hi"))
+        if None in (v, lo, hi):
+            out[fid] = (None, f"Mastercraft saved {SUPPLY_FACTIONS[fid]} ({fid}) without v/lo/hi.")
+            continue
+        out[fid] = ({"faction_id": fid, "name": _str(f.get("n"), f"{w}.n") or SUPPLY_FACTIONS[fid],
+                     "level_name": STANDINGS[s], "value": v, "lo": lo, "hi": hi, "source": "Mastercraft",
+                     "scanned_at": t, "time_basis": "scan" if t else "unknown"}, None)
+    return out
+
+
+def api_supply_faction(doc, fid, mtime):
+    """A Blizzard API reputations.json -> the supply_factions entry for fid, or None (no usable row).
+    standing.raw is absolute, value/max are within the level: lo = raw - value, hi = lo + max. level_name is
+    standing.name; the API tier is NOT Mastercraft's s (Friendly = tier 4, s 5) and is never read."""
+    reps = doc.get("reputations") if isinstance(doc, dict) else None
+    for r in reps if isinstance(reps, list) else ():
+        f, st = (r.get("faction"), r.get("standing")) if isinstance(r, dict) else (None, None)
+        if not isinstance(f, dict) or f.get("id") != fid or type(f["id"]) is not int or not isinstance(st, dict):
+            continue
+        raw, value, top, name = (st.get(k) for k in ("raw", "value", "max", "name"))
+        if not all(type(x) is int for x in (raw, value, top)) or name not in STANDINGS.values():
+            return None
+        return {"faction_id": fid, "name": SUPPLY_FACTIONS[fid], "level_name": name, "value": raw, "lo": raw - value,
+                "hi": raw - value + top, "source": "Blizzard API", "scanned_at": ct_time(mtime), "time_basis": "file_mtime"}
+    return None
+
+
+def _favor(eui, full, mc):
+    """Merchant's Favor from EllesmereUIBags_Alts -> (value, missing reason). eui: inventory.ellesmere_chars()
+    of the tracked names, or the reason the file was not read. The balance is read as saved; unknown is None."""
+    if isinstance(eui, str):
+        return None, eui
+    from .inventory import same_character
+    e = eui.get(full)
+    if e is None:
+        return None, "Not in EllesmereUIBags_Alts.lua (no entry with this saved full name, or its entry is unreadable)."
+    if not same_character(mc, e):
+        return None, ("EllesmereUIBags_Alts and Mastercraft saved different characters with this name "
+                      "(deleted and recreated?): not used.")
+    if not isinstance(e.get("currency"), (dict, list)):
+        return None, "EllesmereUIBags_Alts saved no currency table for this character."
+    bal = _as_map(e["currency"], "currency").get(FAVOR_CURRENCY)
+    if bal is None:
+        return None, "EllesmereUIBags_Alts saved currencies, but not Merchant's Favor (3402)."
+    if type(bal) is not int or bal < 0:
+        return None, "EllesmereUIBags_Alts saved Merchant's Favor (3402) as something other than a whole number >= 0."
+    return {"currency_id": FAVOR_CURRENCY, "balance": bal, "source": "EllesmereUIBags_Alts",
+            "scanned_at": ct_time(e.get("seen")), "time_basis": "last_seen_best_effort"}, None
 
 
 _INV_AREAS = (("bags", "bagsScanned"), ("bank", "bankScanned"), ("mail", "mailScanned"))
@@ -309,8 +362,9 @@ def _saved_full_name(mc, ps):
     return None
 
 
-def build_character(name, surname, mc, ps, slug_of, writs=(), tracked=None):
-    """tracked: (config, report_date, matched set, warnings list) for T-003 tracked items, or None."""
+def build_character(name, surname, mc, ps, slug_of, writs=(), tracked=None, eui=NO_EUI):
+    """tracked: (config, report_date, matched set, warnings list) for T-003 tracked items, or None.
+    eui: inventory.ellesmere_chars() of the tracked names, or why EllesmereUIBags_Alts.lua was not read."""
     full = f"{name} {surname}"
     row = {"slug": slug_of(name, surname), "name": name, "surname": surname}
     row.update({k: None for k in NULLABLE})
@@ -389,9 +443,6 @@ def build_character(name, surname, mc, ps, slug_of, writs=(), tracked=None):
         except DataError as exc:  # a bad gear scan costs the gear field, not the snapshot
             row["gear"] = None
             missing["gear"] = f"Gear scan unreadable: {exc}"[:300]
-        row["commerce_authority"], why = _aca(c, f"{where_c}.rep")
-        if why:
-            missing["commerce_authority"] = why
         try:
             row["writs"], why = _writs_held(mc.get("inv"), f"MastercraftDB.inv[{full}]", writs)
         except DataError as exc:  # like gear: a bad inventory scan costs this field only
@@ -408,6 +459,12 @@ def build_character(name, surname, mc, ps, slug_of, writs=(), tracked=None):
                 row["tracked_items"], why = None, f"Mastercraft inventory scan unreadable: {exc}"[:300]
             if why:
                 missing["tracked_items"] = why
+    row["favor"], why = _favor(eui, full, mc)
+    if why:
+        missing["favor"] = why
+    supply = _supply(c, f"{where_c}.rep", sources)
+    row["supply_factions"] = {str(i): val for i, (val, _) in supply.items()}
+    missing.update({f"supply_factions.{i}": why for i, (_, why) in supply.items() if why})
     if row["professions"] is None and ps is not None:
         row["professions"] = _ps_professions(ps, f"{where_p}.profs")
         if row["professions"] is not None:
@@ -423,7 +480,6 @@ def build_character(name, surname, mc, ps, slug_of, writs=(), tracked=None):
             "gear": "No Mastercraft gear scan saved for this character." if c is not None else mc_only,
             "played_seconds": "Mastercraft has no /played answer saved yet." if c is not None else mc_only,
             "guild": "Mastercraft saved no guild (not in one, or not read yet)." if c is not None else mc_only,
-            "commerce_authority": mc_only,
             "writs": mc_only,
             "tracked_items": mc_only if tracked is not None else "No tracked-items config given.",
             "professions": "No profession list saved by Mastercraft or Polestar.",
@@ -456,6 +512,13 @@ def build_characters_full(docs: dict, slug_of, writs=None, tracked_config=None, 
         from .ah_writs import load_writs
         writs = load_writs()[0]
     mc = mastercraft_chars(docs.get("Mastercraft") or {})
+    eui = docs.get("EllesmereUIBags_Alts", NO_EUI)
+    if isinstance(eui, dict):
+        from .inventory import InventoryError, ellesmere_chars
+        try:
+            eui = ellesmere_chars(eui, {f"{n} {sn}" for n, sn in characters}, [])
+        except (InventoryError, DataError):
+            eui = "EllesmereUIBags_Alts.lua holds a shape this build does not read."
     collisions = []
     ps = polestar_chars(docs.get("Polestar") or {}, collisions)
     matched = set()
@@ -464,7 +527,7 @@ def build_characters_full(docs: dict, slug_of, writs=None, tracked_config=None, 
     rows = []
     for name, surname in characters:
         full = f"{name} {surname}"
-        rows.append(build_character(name, surname, mc.get(full), ps.get(full), slug_of, writs, tracked))
+        rows.append(build_character(name, surname, mc.get(full), ps.get(full), slug_of, writs, tracked, eui))
     warnings = [{"section": "characters", "code": "tracked_character_not_found",
                  "text": f"{n} {sn} is in the tracked-characters config but neither Mastercraft nor Polestar "
                          "saved it (not logged in with the addons yet, or the name differs)."[:300]}
@@ -486,4 +549,7 @@ def check_missing_reasons(rows) -> list[str]:
                 errors.append(f"{r['slug']}.{key} is null without a reason")
             if r.get(key) is not None and key in r["missing"]:
                 errors.append(f"{r['slug']}.{key} has data and a missing reason")
+        for fid, val in r["supply_factions"].items():
+            if (val is None) != (f"supply_factions.{fid}" in r["missing"]):
+                errors.append(f"{r['slug']}.supply_factions.{fid}: a null needs a reason, data must have none")
     return errors

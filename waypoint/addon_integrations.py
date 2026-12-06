@@ -1051,7 +1051,7 @@ def lines(doc, inventory_doc=None, prices_doc=None):
             st = c.get("standing") or {}
             favor = ""
             if st.get("name"):
-                favor = f", Merchant's Favor {st['name']}"
+                favor = f", supply rep {st['name']}"  # the writ faction's standing, not Merchant's Favor
                 if st.get("value") is not None and st.get("max"):
                     favor += f" {st['value']}/{st['max']}"
                     if st.get("next"):

@@ -76,7 +76,7 @@ class ExpectedOutputs(Base):
                                     "arcanet-galefang", "arcanet-oathforge"])
         rs = by["arcanet-runestorm"]
         self.assertEqual((rs["level"], rs["gold_copper"], rs["xp"], rs["played_seconds"]), (47, 268426, 17898, 688707))
-        self.assertEqual(rs["commerce_authority"], {"faction_id": 2586, "standing": "Neutral", "value": 2650, "next_at": 3000, "to_next": 350})
+        self.assertEqual([rs["supply_factions"]["2586"][k] for k in ("level_name", "value", "lo", "hi")], ["Neutral", 2650, 0, 3000])
         self.assertEqual(len(rs["gear"]), 19)
         self.assertEqual(rs["gear"][0], {"slot": "Head", "slot_id": 1, "item_id": 275010, "name": "Strongly Scented Hood"})
         self.assertIn({"name": "Leatherworking", "skill": 197, "max": 225}, rs["professions"])
@@ -253,7 +253,7 @@ class Schema(unittest.TestCase):
             lambda d: d.__setitem__("schema_version", 1),
             lambda d: d.__setitem__("schema_version", 2),
             lambda d: d.__setitem__("schema_version", 3),
-            lambda d: d.__setitem__("schema_version", 5),
+            lambda d: d.__setitem__("schema_version", 4),
             lambda d: d["characters"][0].__setitem__("level", 0),
             lambda d: d["characters"][0].__setitem__("invented", 1),
             lambda d: d.__setitem__("pc_status", "maybe"),
@@ -299,7 +299,7 @@ class JsonSchemaAgreement(unittest.TestCase):
 
     def test_schemas_valid_and_validators_agree(self):
         for name in ("v1/daily-snapshot.schema.json", "v2/daily-snapshot.schema.json", "v3/daily-snapshot.schema.json",
-                     "v4/daily-snapshot.schema.json", "v1/ah-prices.schema.json", "v1/tracked-items.schema.json", "v1/tracked-characters.schema.json"):
+                     "v4/daily-snapshot.schema.json", "v5/daily-snapshot.schema.json", "v1/ah-prices.schema.json", "v1/tracked-items.schema.json", "v1/tracked-characters.schema.json"):
             self.V.check_schema(schema_check.load_schema(name))
         v2 = schema_check.load_schema(ds.SCHEMA)
         docs = []

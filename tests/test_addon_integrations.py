@@ -196,7 +196,7 @@ class Lines(unittest.TestCase):
         self.assertIn("2 Legacy done", text)
         self.assertIn("1 mount", text)
         self.assertIn("writs 2 held", text)
-        self.assertIn("Merchant's Favor Friendly 75/6000 to Honored", text)
+        self.assertIn("supply rep Friendly 75/6000 to Honored", text)  # CraftmansHelper's standing, not Favor
         self.assertIn("guide leatherworking", text)
         self.assertIn("Waypoint hybrid weights are estimates", text)
         self.assertNotIn("Player-", text)
