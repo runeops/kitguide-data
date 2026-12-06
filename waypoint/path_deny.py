@@ -12,9 +12,11 @@ empty parts skipped). Every component (the file and every ancestor) is judged, c
    'C:auth.json'), as written and with trailing dots and spaces stripped.
 2. Words: the component, casefolded and as written, contains one of DENY_WORDS anywhere
    (token2.json, TOKENCache, accesstoken, tokenizer, Secretariat, client-secret.txt).
-3. Trees: rule 2 does not apply to components after a 'WTF' component directly followed by
-   'Account', or an 'Interface' component directly followed by 'AddOns' (exact, casefolded), so
-   realm, character and addon names like TokenRealm or TokenTracker pass there; rule 1 still does.
+3. Trees: rule 2 does not apply to components after an 'Interface' component directly followed by
+   'AddOns', nor to folder-like components after a 'WTF' component directly followed by 'Account'
+   (exact, casefolded), so addon, account, realm and character names like TokenTracker or TokenRealm
+   pass there; rule 1 still does. In the WTF/Account tree a file-like component (a ':' segment that,
+   without trailing dots and spaces, has a '.') still gets rule 2 (credential-store.lua).
    A component of only dots and spaces other than '.' (such as '..') ends the exemption.
 
 check_path judges the given path first, with no file system call, then its resolved full path
@@ -33,7 +35,8 @@ DENY_WORDS = ("token", "secret", "credential")
 UNRESOLVED = "the full path could not be resolved"
 
 _SPLIT = re.compile(r"[\\/]+")
-_TREES = frozenset({("wtf", "account"), ("interface", "addons")})
+_ACCOUNT = ("wtf", "account")  # the tree whose file-like components still get rule 2
+_TREES = frozenset({_ACCOUNT, ("interface", "addons")})
 
 
 class CredentialPathDenied(ValueError):
@@ -69,18 +72,23 @@ def _word(name: str) -> str | None:
     return None
 
 
+def _file_like(name: str) -> bool:
+    return any("." in segment.rstrip(" .") for segment in name.casefold().split(":"))
+
+
 def path_rule(path) -> str | None:
     """The first rule any component of path (as given, unresolved) matches, or None. No I/O."""
     parts = components(path)
-    in_tree = False
+    tree = None
     for i, part in enumerate(parts):
-        rule = _listed(part) or (None if in_tree else _word(part))
+        words = tree is None or (tree == _ACCOUNT and _file_like(part))
+        rule = _listed(part) or (_word(part) if words else None)
         if rule:
             return rule
         if part != "." and not part.rstrip(" ."):
-            in_tree = False
-        elif i + 1 < len(parts) and (part.casefold(), parts[i + 1].casefold()) in _TREES:
-            in_tree = True
+            tree = None
+        elif i + 1 < len(parts) and (pair := (part.casefold(), parts[i + 1].casefold())) in _TREES:
+            tree = pair
     return None
 
 

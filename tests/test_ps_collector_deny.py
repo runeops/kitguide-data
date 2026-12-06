@@ -198,7 +198,7 @@ class Vectors(TempCase):
     def test_every_vector_and_the_resolved_half_match_python(self):
         with open(os.path.join(HERE, "fixtures", "path_deny_vectors.json"), encoding="utf-8") as fh:
             vectors = [v for v in json.load(fh) if v["path"] not in EXCLUDED]
-        self.assertEqual(len(vectors), 139 - len(EXCLUDED))
+        self.assertEqual(len(vectors), 145 - len(EXCLUDED))
         links = self.links()
         write(self.p("block.ps1"), block(read_script()) + "\n")
         write(self.p("harness.ps1"), self.HARNESS)
@@ -251,9 +251,11 @@ class FoldAndHops(TempCase):
         acct = [sep.join(["C:", "wow", "WTF", "Account", "TokenAcct", *sub, n]) for sep in "/\\"
                 for sub in ((), ("SavedVariables",)) for n in sorted(pd.DENY_NAMES | {"Config.wtf", "Plain.lua"})]
         style = ["C:/wow/WTF/Account/TokenAcct/SavedVariables/" + n for n in ("credential-store.lua", "mytoken.lua")]
+        style += ["C:\\wow\\WTF\\Account\\TokenAcct\\x\\" + n for n in ("TokenRealm", "a.b:secret", "x:..")]
+        style += ["C:/wow/Interface/AddOns/TokenTracker/TokenTracker.lua", "C:/wow/WTF/Account/A/Token.Realm/x.lua"]
         rules = self.NAMED + listed + words + acct + style
         self.assertEqual([bool(pd.path_rule(p)) for p in self.NAMED[:4] + listed + words + style],
-                         [True] * (4 + len(listed) + len(words)) + [False, False])  # Python: listed/words denied
+                         [True] * (6 + len(listed) + len(words)) + [False, True, False, False, True])
         self.assertEqual([p for p in acct if not pd.path_rule(p)], [p for p in acct if p.endswith("Plain.lua")])
         write(self.p("block.ps1"), block(read_script()) + "\n")
         write(self.p("fold.ps1"), self.FOLD)

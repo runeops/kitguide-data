@@ -45,6 +45,10 @@ def contains(word):
 
 
 ADDONS = "C:\\WoW\\_forever_\\Interface\\AddOns"
+ACCOUNT = "C:\\WoW\\_forever_\\WTF\\Account\\TokenAcct"
+# SavedVariables basenames in the repo's fixtures (survey at 4724d64); normal addon files stay allowed in the tree.
+FIXTURE_SV = ("Auctionator.lua", "CraftmansHelper.lua", "EllesmereUIBags_Alts.lua", "ForeverLevelingBiS.lua",
+              "ItemRack.lua", "Mastercraft.lua", "Polestar.lua", "Questie.lua", "Syndicator.lua", "Wayscribe.lua")
 
 # Verdicts the packets (R1, R1b) fix, checked here independently of the JSON so the file cannot drift.
 REQUIRED = {
@@ -101,6 +105,9 @@ REQUIRED = {
     ADDONS + "\\..\\tokens": contains("token"),
     "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\tmpab12cd_x\\Interface\\AddOns\\TokenTracker"
     "\\TokenTracker.lua": None,
+    # path-deny-account-words: in the WTF account tree rule 2 applies to file-like names, not folders.
+    ACCOUNT + "\\SavedVariables\\credential-store.lua": contains("credential"),
+    "WTF/Account/TokenAcct/TokenRealm/Tokenhoof/SavedVariables/token-cache.lua": contains("token"),
     "D:\\a\\kitguide-data\\kitguide-data\\tests\\fixtures\\path_deny_vectors.json": None,
     "/home/runner/work/kitguide-data/kitguide-data/tests/test_path_deny_rule.py": None,
 }
@@ -203,9 +210,31 @@ class Api(Base):
                     self.assertEqual(pd.path_rule(f"/a/{name}/x.lua"), contains(w))
                     self.assertEqual(pd.path_rule(f"C:\\a\\{name}"), contains(w))
                     self.assertIsNone(pd.path_rule(f"/a/Interface/AddOns/{name}/x.lua"))
-                    self.assertIsNone(pd.path_rule(f"C:\\a\\WTF\\Account\\{name}"))
+                    self.assertEqual(pd.path_rule(f"C:\\a\\WTF\\Account\\{name}"), contains(w) if "." in name else None)
                     self.assertEqual(pd.path_rule(f"/a/AddOns/{name}/x.lua"), contains(w))
                     self.assertEqual(pd.path_rule(f"/a/Interface/AddOns/../{name}"), contains(w))
+
+    def test_account_tree_word_checks_file_like_names_only(self):
+        for w in WORDS:
+            for name in (f"{w}-store.lua", f"my{w.upper()}.lua.bak", f"x.txt:{w}", f"{w}.d", f"a:{w}.lua"):
+                with self.subTest(name=name):
+                    self.assertEqual(pd.path_rule(f"{ACCOUNT}\\SavedVariables\\{name}"), contains(w))
+                    self.assertEqual(pd.path_rule(f"WTF/Account/TokenAcct/{name}/x.lua"), contains(w))
+                    self.assertIsNone(pd.path_rule(f"{ADDONS}\\TokenTracker\\{name}"))  # AddOns tree unchanged
+            for name in (w, f"{w.capitalize()}Acct", f"{w}.", f"{w} . ", f"{w}:..", f"{w.upper()}S"):
+                with self.subTest(name=name):  # not file-like: account, realm and character folders
+                    self.assertIsNone(pd.path_rule(f"WTF/Account/{name}/{name}/{name}/SavedVariables/x.lua"))
+        self.assertEqual(pd.path_rule("WTF/Account/A/Interface/AddOns/x/WTF/Account/token.lua"), contains("token"))
+
+    def test_fixture_saved_variables_names_stay_allowed(self):
+        found = {f for d, _, files in os.walk(os.path.join(HERE, "fixtures"))
+                 if os.path.basename(d) == "SavedVariables" for f in files}
+        self.assertLessEqual(set(FIXTURE_SV), found)
+        for name in sorted(found):
+            for base in (ACCOUNT, "WTF/Account/TokenAcct/TokenRealm/Tokenhoof"):
+                with self.subTest(name=name, base=base):
+                    self.assertIsNone(pd.path_rule(f"{base}/SavedVariables/{name}"))
+                    self.assertIsNone(pd.path_rule(f"{base}\\SavedVariables\\{name}.bak"))
 
     def test_components(self):
         self.assertEqual(pd.components("\\\\srv\\share\\a//b\\\\c"), ["srv", "share", "a", "b", "c"])

@@ -296,8 +296,38 @@
  },
  {
   "path": "C:\\WoW\\_forever_\\WTF\\Account\\SECRETS\\Token\\Credentials\\SavedVariables\\TokenPrice.lua",
+  "rule": "a path component contains token",
+  "note": "in the WTF account tree rule 2 still applies to a file-like name (one with a '.')"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\WTF\\Account\\SECRETS\\Token\\Credentials\\SavedVariables\\Mastercraft.lua",
   "rule": null,
-  "note": "every component after WTF/Account is exempt from rule 2: account, realm, character and SavedVariables file"
+  "note": "account, realm and character folder names in the WTF account tree are exempt from rule 2"
+ },
+ {
+  "path": "C:\\WoW\\_forever_\\WTF\\Account\\TokenAcct\\SavedVariables\\credential-store.lua",
+  "rule": "a path component contains credential",
+  "note": "a file-like name in the WTF account tree gets rule 2; the account folder does not"
+ },
+ {
+  "path": "WTF/Account/TokenAcct/TokenRealm/Tokenhoof/SavedVariables/token-cache.lua",
+  "rule": "a path component contains token",
+  "note": "a file-like name in the WTF account tree gets rule 2, forward slashes"
+ },
+ {
+  "path": "WTF/Account/TokenAcct/notes.txt:secret",
+  "rule": "a path component contains secret",
+  "note": "a file-like component in the WTF account tree is word-checked whole, stream included"
+ },
+ {
+  "path": "WTF/Account/ACCT/Token.Realm/x.lua",
+  "rule": "a path component contains token",
+  "note": "file-like is by shape: a folder name with a '.' in the WTF account tree gets rule 2"
+ },
+ {
+  "path": "WTF/Account/TokenAcct. /x.lua",
+  "rule": null,
+  "note": "trailing dots and spaces are stripped before the file-like check: not file-like"
  },
  {
   "path": "/x/wtf/account/acct/my_tokens/x.lua",
