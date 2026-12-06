@@ -23,7 +23,7 @@
     },
     "latest_snapshots": {
       "type": "array",
-      "description": "Most recent non-summary snapshot per character. Nathan rows may include level, ilvl, gold, professions, and Legacy ids. Guildmate rows include level, class, professions, item level, last login, and Onyxia attunement. They never include gear, achievements, Legacy, gold, statistics, or the full quest list.",
+      "description": "Most recent non-summary snapshot per character. The player's rows may include level, ilvl, gold, professions, and Legacy ids. Guildmate rows include level, class, professions, item level, last login, and Onyxia attunement. They never include gear, achievements, Legacy, gold, statistics, or the full quest list.",
       "items": { "type": "object" }
     },
     "trends": {
@@ -62,7 +62,7 @@
     },
     "guildmate_synergy": {
       "type": "array",
-      "description": "Guildmate class, level, item level, last login, Onyxia attunement, professions, and professions shared with Nathan. Sorted by slug.",
+      "description": "Guildmate class, level, item level, last login, Onyxia attunement, professions, and professions shared with the player. Sorted by slug.",
       "items": { "type": "object" }
     }
   }

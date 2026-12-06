@@ -28,7 +28,7 @@
     },
     "latest_snapshots": {
       "type": "array",
-      "description": "Most recent non-summary snapshot per character. Nathan rows may include level, ilvl, gold, professions, and Legacy ids. Guildmate rows include level, class, professions, item level, last login, and Onyxia attunement. They never include gear, achievements, Legacy, gold, statistics, or the full quest list.",
+      "description": "Most recent non-summary snapshot per character. The player's rows may include level, ilvl, gold, professions, and Legacy ids. Guildmate rows include level, class, professions, item level, last login, and Onyxia attunement. They never include gear, achievements, Legacy, gold, statistics, or the full quest list.",
       "items": {
         "type": "object"
       }
@@ -78,7 +78,7 @@
         "lockouts": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Raid lockout source summary from each of Nathan's characters' newest raid_lockouts row (waypoint.lockouts); a character missing from the newest observation is unavailable/stale, and a row that is not a well-formed waypoint.lockouts record is unavailable/bad_detail or bad_status. no_writer: no observation was ever written. unavailable: the source could not say for at least one character (on Forever today, encounters/raids answers without `expansions`). no_lockout: every character's source answered and showed no kill since the reset. locked: at least one character has a kill since the reset. Never read unavailable or no_writer as zero lockouts.",
+          "description": "Raid lockout source summary from each of the player's characters' newest raid_lockouts row (waypoint.lockouts); a character missing from the newest observation is unavailable/stale, and a row that is not a well-formed waypoint.lockouts record is unavailable/bad_detail or bad_status. no_writer: no observation was ever written. unavailable: the source could not say for at least one character (on Forever today, encounters/raids answers without `expansions`). no_lockout: every character's source answered and showed no kill since the reset. locked: at least one character has a kill since the reset. Never read unavailable or no_writer as zero lockouts.",
           "required": [
             "status",
             "writer",
@@ -221,7 +221,7 @@
     },
     "guildmate_synergy": {
       "type": "array",
-      "description": "Guildmate class, level, item level, last login, Onyxia attunement, professions, and professions shared with Nathan. Sorted by slug.",
+      "description": "Guildmate class, level, item level, last login, Onyxia attunement, professions, and professions shared with the player. Sorted by slug.",
       "items": {
         "type": "object"
       }
