@@ -1,4 +1,4 @@
-"""No tracked file names Nathan's guild (KGD-scrub-guild-name): not its name (with or without
+"""No tracked file names the player's guild (KGD-scrub-guild-name): not its name (with or without
 the leading article), not its hyphenated slug, not the old member-count aside. Docs say
 "the guild"; scripts/blizzard_pull.py reads the slug from WAYPOINT_GUILD_SLUG or the gitignored
 config/guild.local.json.
@@ -7,6 +7,10 @@ Checked by sha256 of lowercased phrases so this file never spells them: every 1-
 run of [a-z0-9] words (a slug split on its hyphens is also the name), plus every hyphenated
 token whole. Guildmate characters who share only a surname with the guild are not banned.
 The scan must cover contract/v1/, every vendor-set.json source and the daily_snapshot fixtures.
+
+contract/v1/ (and this file) also must not name the player (KGD-scrub-contract-v1-names): no
+hashed personal unigram (first or last name, email stem, mail domain) and no desktop- hostname
+token. Prose says "the player" / "the player's". Character names are not banned here.
 """
 import hashlib, json, os, re, subprocess, unittest
 
@@ -20,6 +24,15 @@ BANNED_SHA256 = {
     "156b7ecaf95c73c97720317f93ad4d577040829ab707db404a62813a879722e5",  # member-count phrase
     "3766f4ab7cf70cd0e1e24dc3ae6af81b669a2e2531e31dcfb22cf9ce8ae91b38",  # member count, short form
 }
+PERSONAL_SHA256 = {
+    "d2653ff7cbb2d8ff129ac27ef5781ce68b2558c41a74af1f2ddca635cbeef07d",  # first name
+    "3361043a1b46bb7812cd700cc3b8824550f0d55180d77e98f905541a899649d8",  # last name
+    "c2170caea9f699a06fa500b6678f9b7ba2b491638fdb8ced5c7b257abc432561",  # email local-part stem
+    "576ba7c2e4abb7184ca409154dbbbd5306c1a80747fbce4148ea6271fd21e776",  # a personal-mail domain unigram
+}
+HOSTNAME = re.compile(r"(?i)^desktop-[a-z0-9]+$")
+TOKEN = re.compile(r"[a-z0-9-]+")
+SELF = os.path.relpath(os.path.abspath(__file__), ROOT).replace(os.sep, "/")
 
 
 def sha(phrase):
@@ -38,6 +51,13 @@ def phrases(text):
 def hits(text, banned=BANNED_SHA256):
     """The banned phrases in text (callers report a count or a file, never the phrase)."""
     return {p for p in phrases(text) if sha(p) in banned}
+
+
+def personal_hits(text, banned=PERSONAL_SHA256):
+    """Banned personal unigrams and desktop- hostname tokens in text (callers report a file only)."""
+    text = text.lower()
+    found = {w for w in WORD.findall(text) if sha(w) in banned}
+    return found | {t for t in TOKEN.findall(text) if HOSTNAME.match(t)}
 
 
 def tracked_files():
@@ -59,6 +79,12 @@ class NoGuildName(unittest.TestCase):
     def test_tracked_files_do_not_name_the_guild(self):
         bad = [rel for rel, text in tracked_text() if hits(text)]
         self.assertEqual(bad, [], "tracked files name the guild; say 'the guild' (file list only)")
+
+    def test_contract_v1_does_not_name_the_player(self):
+        scoped = [(rel, text) for rel, text in tracked_text() if rel.startswith("contract/v1/") or rel == SELF]
+        self.assertIn(SELF, {rel for rel, _ in scoped})
+        bad = [rel for rel, text in scoped if personal_hits(text)]
+        self.assertEqual(bad, [], "contract/v1 names the player; say 'the player' (file list only)")
 
     def test_scan_covers_the_v1_contract_set_and_fixtures(self):
         tracked = set(tracked_files())
@@ -83,6 +109,15 @@ class NoGuildName(unittest.TestCase):
         self.assertEqual(len(hits("/data/wow/guild/the-example-guild-x/roster", banned)), 2)  # split words
         self.assertEqual(hits("Testg Guild and Testh Example; examples guilds; 7 members", banned), set())
         self.assertEqual(len(BANNED_SHA256), 5)
+
+    def test_personal_detector(self):
+        banned = {sha("testfirst"), sha("testlast"), sha("examplemail")}
+        self.assertEqual(personal_hits("Testfirst installs them; mail testfirst.testlast@examplemail.invalid", banned),
+                         {"testfirst", "testlast", "examplemail"})
+        host = "DESKTOP-" + "AB12CD3"  # split so this file's own scan stays clean
+        self.assertEqual(personal_hits("ran on " + host + "\\share today", banned), {host.lower()})
+        self.assertEqual(personal_hits("Testfirsts; the player's desktop app; my-desktop-ab1; desktop-", banned), set())
+        self.assertEqual(len(PERSONAL_SHA256), 4)
 
 
 if __name__ == "__main__":
