@@ -20,7 +20,8 @@ Nathan exports his plan. Wayfarer/Emberkeep (chronicle) is seeded once
 as a protected add_feature and is never proposed for a later change.
 
 Every path is read, listed and written only through waypoint.guarded_fs: a
-path option the deny rule refuses exits 2 (one stderr line, no path); a
+path option the deny rule refuses exits 2 (one stderr line, no path; --root
+is always checked, even when every other input is given); a
 collection file the glob finds and the rule refuses is passed over and
 reported after the run's output as ONE stderr JSON line {"skipped": [...]}.
 """
@@ -602,6 +603,7 @@ def generate(
     trends_path=None,
     skipped=None,
 ):
+    gfs.isdir(root, **_guard("--root"))  # always: a denied --root is refused even when nothing under it is read
     catalog_path = catalog_path or os.path.join(root, "contract", "v1", "seed", "feature-catalog.json")
     catalog = load_json(catalog_path, "--catalog")
     collection_path = newest_collection(root, collection_path, skipped)
