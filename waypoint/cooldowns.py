@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 
-from .sv_characters import DataError, _as_map, _int, ct_time
+from .sv_characters import DataError, _as_map, ct_time
 
 SHARED_GROUPS = {17187: "310", 1317279: "310", 17559: "310", 17560: "310", 17561: "310", 17562: "310",
                  17563: "310", 17564: "310", 17565: "310", 17566: "310", 25146: "310"}
@@ -36,8 +36,7 @@ def _entry(key, e, known, where, scanned):
     elif isinstance(key, str) and ITEM_KEY.fullmatch(key):
         if key not in known:
             return None  # stale: Mastercraft deletes "item..." keys missing from cdKnown on load
-        k = known[key].get("item") if isinstance(known[key], dict) else None
-        spell, item = None, k if type(k) is int else int(key[4:])
+        spell, item = None, int(key[4:])  # always the key's digits; cdKnown[key].item is never read
         if item <= 0:
             raise DataError(f"{where}: item id {item} is not positive")
         fallback = f"item {item}"
@@ -45,10 +44,11 @@ def _entry(key, e, known, where, scanned):
         raise DataError(f"{where}: key is neither a spell id nor item<id>")
     if not isinstance(e, dict):
         raise DataError(f"{where}: expected a table")
-    at = _int(e.get("at"), f"{where}.at", 0)
-    if at is None or at >= _MAX_T:
-        raise DataError(f"{where}.at: missing or out of range")
-    dur = _int(e.get("dur"), f"{where}.dur", 1)
+    at, dur = e.get("at"), e.get("dur")  # strict ints: a float (even 5.0), bool or string is unreadable
+    if type(at) is not int or not 0 <= at < _MAX_T:
+        raise DataError(f"{where}.at: not an integer epoch in range")
+    if dur is not None and (type(dur) is not int or dur < 1):
+        raise DataError(f"{where}.dur: not a positive integer")
     name = known[key].get("name") if isinstance(known.get(key), dict) else None
     return {"spell_id": spell, "item_id": item, "name": name if isinstance(name, str) and name else fallback,
             "shared_group": SHARED_GROUPS.get(spell), "ready_at": at, "ready_at_ct": ct_time(at) if at else None,

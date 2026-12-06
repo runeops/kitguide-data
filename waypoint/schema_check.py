@@ -4,7 +4,7 @@ Uses the ``jsonschema`` package when it is installed (same pattern as
 scripts/addonwell_export.validate_with_jsonschema). The box has no
 jsonschema, so a small stdlib validator covers the keywords Waypoint's
 schemas use: $ref (local), type, const, enum, required, properties,
-additionalProperties, items, minimum, maximum, pattern, minLength,
+additionalProperties, items, minItems, minimum, maximum, pattern, minLength,
 maxLength, oneOf. An unsupported keyword is an error, never silently skipped.
 """
 from __future__ import annotations
@@ -22,7 +22,7 @@ DAILY_FORMAT, DAILY_VERSION, DAILY_SCHEMA = "waypoint-daily-snapshot", 5, "v5/da
 
 _SUPPORTED = {
     "$schema", "$id", "$ref", "$defs", "title", "description", "type", "const", "enum",
-    "required", "properties", "additionalProperties", "items", "minimum", "maximum",
+    "required", "properties", "additionalProperties", "items", "minItems", "minimum", "maximum",
     "pattern", "minLength", "maxLength", "oneOf",
 }
 _TYPES = {
@@ -114,6 +114,8 @@ def _check(root, schema, value, path, errors):
                 errors.append(f"{path}: unexpected property {key!r}")
             elif isinstance(extra, dict):
                 _check(root, extra, sub, f"{path}/{key}", errors)
+    if isinstance(value, list) and len(value) < schema.get("minItems", 0):
+        errors.append(f"{path}: fewer than {schema['minItems']} items")
     if isinstance(value, list) and "items" in schema:
         for i, item in enumerate(value):
             _check(root, schema["items"], item, f"{path}/{i}", errors)
