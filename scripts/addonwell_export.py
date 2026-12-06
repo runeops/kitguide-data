@@ -18,14 +18,22 @@ When no plan export is available, based_on_plan_revision and every
 expect_before are null (new features). Real conflict checks start once
 Nathan exports his plan. Wayfarer/Emberkeep (chronicle) is seeded once
 as a protected add_feature and is never proposed for a later change.
+
+Every path is read, listed and written only through waypoint.guarded_fs: a
+path option the deny rule refuses exits 2 (one stderr line, no path); a
+collection file the glob finds and the rule refuses is passed over and
+reported after the run's output as ONE stderr JSON line {"skipped": [...]}.
 """
 from __future__ import annotations
 
 import argparse, hashlib, json, os, re, sys
 from datetime import datetime, timezone
-from glob import glob
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:  # run as a script, or loaded from its file: the waypoint package
+    sys.path.insert(0, ROOT)
+from waypoint import guarded_fs as gfs  # noqa: E402
+from waypoint.wayscribe import safe_rule, skipped_entry  # noqa: E402
 CONTRACT_DIR = os.path.join(ROOT, "contract", "v1")
 CATALOG_PATH = os.path.join(CONTRACT_DIR, "seed", "feature-catalog.json")
 TRENDS_PATH = os.path.join(ROOT, "research", "addon-trends", "suggestions-latest.json")
@@ -58,22 +66,33 @@ DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 # --- helpers ---
 
-def load_json(path):
-    with open(path, encoding="utf-8") as f:
+class ExportDenied(gfs.CredentialPathDenied):
+    """A path the deny rule refuses: the refusal text only (the rule without the name it matched)."""
+
+    def __init__(self, what, rule, resolved=False):
+        super().__init__(what, safe_rule(rule), resolved)
+
+
+def _guard(what):
+    return {"what": what, "error": ExportDenied}
+
+
+def load_json(path, what="an input file"):
+    with gfs.open(path, encoding="utf-8", **_guard(what)) as f:
         return json.load(f)
 
 
 def dump_json(path, data):
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    gfs.makedirs(os.path.dirname(path) or ".", exist_ok=True, **_guard("--out"))
     text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
-    with open(path, "w", encoding="utf-8") as f:
+    with gfs.open(path, "w", encoding="utf-8", **_guard("--out")) as f:
         f.write(text)
     return text
 
 
 def sha256_file(path):
     h = hashlib.sha256()
-    with open(path, "rb") as f:
+    with gfs.open(path, "rb", **_guard("--collection")) as f:
         h.update(f.read())
     return h.hexdigest()
 
@@ -106,10 +125,17 @@ def url_allowed(url):
     return bool(url) and bool(URL_RE.match(url))
 
 
-def newest_collection(root=ROOT, explicit=None):
+def newest_collection(root=ROOT, explicit=None, skipped=None):
+    """--collection, else the newest pc/addonwell-collection-*.json. A match the deny rule refuses is
+    left out (never opened); its entry (no path or name) goes to `skipped`."""
     if explicit:
         return explicit
-    paths = sorted(glob(os.path.join(root, "pc", "addonwell-collection-*.json")))
+    denied = []
+    paths = sorted(gfs.glob(os.path.join(root, "pc", "addonwell-collection-*.json"), denied_entries=denied,
+                            **_guard("--root")))
+    if skipped is not None:
+        skipped += [skipped_entry(d.rule, "file", scan="addonwell_export")
+                    for d in sorted(denied, key=lambda d: d.name)]
     return paths[-1] if paths else None
 
 
@@ -422,7 +448,7 @@ def validate_with_jsonschema(data, fmt=None):
     except ImportError:
         return None
     fmt = fmt or data.get("format")
-    schema = load_json(schema_path(fmt))
+    schema = load_json(schema_path(fmt), "a contract schema")
     validator = Draft202012Validator(schema)
     return [f"{'/'.join(str(p) for p in e.absolute_path) or '$'}: {e.message}" for e in validator.iter_errors(data)]
 
@@ -498,9 +524,9 @@ def catalog_suggestion_to_item(raw):
 
 
 def load_trends(path):
-    if not path or not os.path.isfile(path):
+    if not path or not gfs.isfile(path, **_guard("--trends")):
         return []
-    data = load_json(path)
+    data = load_json(path, "--trends")
     if data.get("format") == "waypoint-suggestions":
         return list(data.get("suggestions") or [])
     if isinstance(data.get("suggestions"), list):
@@ -574,14 +600,15 @@ def generate(
     collection_path=None,
     plan_path=None,
     trends_path=None,
+    skipped=None,
 ):
     catalog_path = catalog_path or os.path.join(root, "contract", "v1", "seed", "feature-catalog.json")
-    catalog = load_json(catalog_path)
-    collection_path = newest_collection(root, collection_path)
-    collection = load_json(collection_path) if collection_path else {"addons": []}
+    catalog = load_json(catalog_path, "--catalog")
+    collection_path = newest_collection(root, collection_path, skipped)
+    collection = load_json(collection_path, "--collection") if collection_path else {"addons": []}
     urls, names = installed_urls(collection)
     digest = sha256_file(collection_path) if collection_path else None
-    plan = load_json(plan_path) if plan_path else None
+    plan = load_json(plan_path, "--plan") if plan_path else None
     plan_revision = None
     if plan:
         plan_revision = plan.get("plan_revision")
@@ -606,14 +633,14 @@ def generate(
     default_trends = trends_path
     if default_trends is None:
         candidate = os.path.join(root, "research", "addon-trends", "suggestions-latest.json")
-        default_trends = candidate if os.path.isfile(candidate) else None
+        default_trends = candidate if gfs.isfile(candidate, **_guard("--trends")) else None
     trend_items = load_trends(default_trends)
     suggestions = merge_suggestions(catalog_suggestions, trend_items)
 
     stamp = utc_now(generated_at)
     day = date or chicago_date()
     out_dir = out_dir or os.path.join(root, "exchange", "outbox", day)
-    os.makedirs(out_dir, exist_ok=True)
+    gfs.makedirs(out_dir, exist_ok=True, **_guard("--out"))
 
     proposal_paths = write_batches(
         out_dir, "feature-plan-proposals", "waypoint", stamp, "proposals",
@@ -653,6 +680,7 @@ def generate(
     }
 
 
+@gfs.exits_2_on_denial("addonwell_export: FAILED")
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("Usage:")[0].strip())
     p.add_argument("--root", default=ROOT, help="waypoint repo root")
@@ -664,6 +692,7 @@ def main(argv=None):
     p.add_argument("--plan", default=None, help="feature-owner-map export from Addonwell")
     p.add_argument("--trends", default=None, help="waypoint-suggestions or suggestions-latest.json")
     args = p.parse_args(argv)
+    skipped = []  # collection files the deny rule refused: one stderr line after the output
     result = generate(
         root=args.root,
         out_dir=args.out,
@@ -673,6 +702,7 @@ def main(argv=None):
         collection_path=args.collection,
         plan_path=args.plan,
         trends_path=args.trends,
+        skipped=skipped,
     )
     print(f"Wrote {result['proposal_count']} plan proposals and "
           f"{result['suggestion_count']} suggestions to {result['out_dir']}")
@@ -683,6 +713,9 @@ def main(argv=None):
               ", ".join(result["skipped_uninstalled_features"]))
     if result["manifest"].get("note"):
         print(result["manifest"]["note"])
+    if skipped:
+        sys.stdout.flush()
+        print(json.dumps({"skipped": skipped}), file=sys.stderr, flush=True)  # the last stderr write
     return 0
 
 

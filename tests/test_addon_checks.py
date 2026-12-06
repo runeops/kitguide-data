@@ -1372,7 +1372,7 @@ class NoRawFileSystemCalls(unittest.TestCase):
         "os.path.isdir", "os.path.isfile", "os.path.islink", "os.path.samefile", "os.path.getsize",
         "os.path.getmtime", "glob.glob", "tempfile.mkstemp", "pkgutil.get_data", "sqlite3.connect",
         "importlib.util.spec_from_file_location"})
-    ALLOWED_IN_LOAD_EXPORT = ("importlib.util.spec_from_file_location", "os.path.realpath", "os.path.realpath")
+    ALLOWED_IN_LOAD_EXPORT = ("os.path.realpath", "os.path.realpath")  # R4: the source is read via read_input
     GUARDED = frozenset({"lstat", "os_open", "stat", "resolved", "lexists", "mkstemp", "replace"})
 
     @staticmethod

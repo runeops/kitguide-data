@@ -9,7 +9,10 @@ recognised TOC keys are read (ASCII case-insensitive); no TOC-supplied key name 
 and the reader adds no location of its own. Stdlib only, Python >= 3.11, Windows and Linux. Never
 writes to the file system or follows a final symlink/reparse point; a directory or entry that changes
 while it is read refuses. Outside the scanned tree it opens only the schema file, and os.devnull after
-a failed stdout/stderr flush (cli). Details: docs/toc-reader.md.
+a failed stdout/stderr flush (cli). Every path is listed, statted and opened only through
+waypoint.guarded_fs: a named path the deny rule refuses exits 2 (one line, no path); a scan entry or
+TOC candidate it refuses is passed over unstatted and reported after the document as ONE stderr JSON
+line {"skipped": [...]} (no path or name). Details: docs/toc-reader.md.
 """
 from __future__ import annotations
 
@@ -23,8 +26,9 @@ import stat
 import sys
 import unicodedata
 
-from waypoint import schema_check
+from waypoint import guarded_fs as gfs, schema_check
 from waypoint.lua_sv import FORBIDDEN_NAMES
+from waypoint.wayscribe import safe_rule, skipped_entry
 
 FORMAT, SCHEMA_VERSION, SCHEMA = "addon-toc", 1, "v1/addon-toc.schema.json"
 GENERATED_BY = "kitguide-data"
@@ -74,6 +78,20 @@ class TocError(Exception):
     def __init__(self, problems):
         self.problems = [problems] if isinstance(problems, str) else list(problems)
         super().__init__("; ".join(self.problems))
+
+
+class TocDenied(gfs.CredentialPathDenied):
+    """A path the deny rule refuses: the refusal text only (the rule without the name it matched)."""
+
+    def __init__(self, what, rule, resolved=False):
+        super().__init__(what, safe_rule(rule), resolved)
+
+
+_DENY = {"what": "a TOC reader path", "error": TocDenied}
+
+
+def _lstat(path: str):
+    return gfs.lstat(path, **_DENY)
 
 
 def why(exc: BaseException) -> str:
@@ -284,9 +302,11 @@ def toc_stat_problem(st) -> str | None:
 
 
 def _guarded(what: str, fn, *args, **kwargs):
-    """fn(*args, **kwargs); any OSError or ValueError is a refusal named `what`."""
+    """fn(*args, **kwargs); any OSError or ValueError is a refusal named `what` (a deny refusal passes)."""
     try:
         return fn(*args, **kwargs)
+    except gfs.CredentialPathDenied:
+        raise
     except (OSError, ValueError) as exc:
         raise TocError(f"{what}: {why(exc)}") from exc
 
@@ -340,7 +360,7 @@ def _read_in_holder(path: str, name: str, holder: str, listed) -> tuple[str, byt
     folder = os.path.basename(os.path.dirname(_guarded(f"{holder}: cannot be named", os.path.abspath, path)))
     if problem := name_problem(folder):
         raise TocError(f"{holder}: its name {problem}")
-    st = _guarded(f"{name}: cannot stat", os.lstat, path)
+    st = _guarded(f"{name}: cannot stat", _lstat, path)
     if problem := toc_stat_problem(st):
         raise TocError(f"{name}: {problem}")
     if listed is not None and not _same_identity(listed, st):
@@ -348,17 +368,19 @@ def _read_in_holder(path: str, name: str, holder: str, listed) -> tuple[str, byt
     if st.st_size > MAX_TOC_BYTES:
         raise TocError(f"{name}: over 1 MiB")
     try:
-        with open(os.open(path, OPEN_FLAGS), "rb") as fh:
+        with os.fdopen(gfs.os_open(path, OPEN_FLAGS, **_DENY), "rb") as fh:
             before = os.fstat(fh.fileno())
             if is_link(before) or not stat.S_ISREG(before.st_mode) or not _same_file(before, st):
                 raise TocError(f"{name}: changed while it was being opened")
             data = fh.read(MAX_TOC_BYTES + 1)
             after = os.fstat(fh.fileno())
+    except gfs.CredentialPathDenied:
+        raise
     except (OSError, ValueError) as exc:
         raise TocError(f"{name}: cannot read: {why(exc)}") from exc
     if len(data) > MAX_TOC_BYTES:
         raise TocError(f"{name}: over 1 MiB")
-    again = _guarded(f"{name}: cannot stat", os.lstat, path)
+    again = _guarded(f"{name}: cannot stat", _lstat, path)
     if len(data) != before.st_size or _version(after) != _version(before) \
             or is_link(again) or not stat.S_ISREG(again.st_mode) or not _same_file(again, before):
         raise TocError(f"{name}: changed while it was being read")
@@ -397,11 +419,27 @@ def strip_trailing_separators(path: str, pathmod=None) -> str:
 
 
 def _list_dir(path: str, what: str) -> list:
-    """Every entry of a directory, sorted by name; any error, at open or mid-iteration, refuses."""
+    """Every entry of a directory, sorted by name; any error, at open or mid-iteration, refuses. A child
+    the deny rule refuses is a gfs.DeniedEntry (name and rule only: never statted or opened)."""
     def listing():
-        with os.scandir(path) as it:
-            return sorted(it, key=lambda e: e.name)
+        denied = []
+        it = gfs.scandir(path, denied_entries=denied, **_DENY)
+        try:
+            entries = list(it)  # fills `denied`
+            return sorted(entries + denied, key=lambda e: e.name)
+        finally:
+            with contextlib.suppress(AttributeError):  # os.scandir's iterator has close(); a stand-in may not
+                it.close()
     return _guarded(f"{what}: cannot be listed", listing)
+
+
+def _skip(entry, kind: str, skipped) -> bool:
+    """True for a denied listing entry; its stderr skipped entry (no path or name) goes to `skipped`."""
+    if not isinstance(entry, gfs.DeniedEntry):
+        return False
+    if skipped is not None:
+        skipped.append(skipped_entry(entry.rule, kind, scan="toc_reader"))
+    return True
 
 
 def _entry_lstat(entry, what: str):
@@ -415,7 +453,7 @@ def _check_dir(path: str, what: str) -> tuple[str, os.stat_result]:
     if dotdot(path):
         raise TocError(f"{what}: the path has a '..' segment (refused, never collapsed)")
     path = strip_trailing_separators(path)
-    st = _guarded(f"{what}: cannot stat", os.lstat, path)
+    st = _guarded(f"{what}: cannot stat", _lstat, path)
     if is_link(st):
         raise TocError(f"{what}: is a symlink or reparse point")
     if not stat.S_ISDIR(st.st_mode):
@@ -426,7 +464,7 @@ def _check_dir(path: str, what: str) -> tuple[str, os.stat_result]:
 def _recheck_dir(path: str, before, what: str) -> None:
     """Refuse unless path is still the directory _check_dir saw: not a link, same identity, same mtime
     (an entry added, removed or renamed in it moves the mtime, in the file system's time steps)."""
-    st = _guarded(f"{what}: cannot stat", os.lstat, path)
+    st = _guarded(f"{what}: cannot stat", _lstat, path)
     if is_link(st) or not stat.S_ISDIR(st.st_mode) or not _same_identity(st, before) \
             or st.st_mtime_ns != before.st_mtime_ns:
         raise TocError(f"{what}: changed while it was being read")
@@ -454,10 +492,11 @@ def _casefold_duplicates(names) -> list[list[str]]:
     return [sorted(g) for _, g in sorted(groups.items()) if len(g) > 1]
 
 
-def read_addon_folder(folder_path: str, *, listed=None) -> dict:
+def read_addon_folder(folder_path: str, *, listed=None, skipped=None) -> dict:
     """One addon record. TocError (with every problem found) on any refusal. A selected TOC over 1 MiB
     (by lstat) is not opened: status toc_too_large. `listed` (scan mode): the scan listing's stat of the
-    folder, whose identity must equal the folder's lstat. The folder is rechecked after it is read."""
+    folder, whose identity must equal the folder's lstat. The folder is rechecked after it is read.
+    A TOC candidate the deny rule refuses is passed over; its entry goes to `skipped` (kind "file")."""
     path, st = _check_dir(folder_path, "addon folder")
     folder = os.path.basename(path)
     if problem := name_problem(folder):
@@ -465,14 +504,14 @@ def read_addon_folder(folder_path: str, *, listed=None) -> dict:
     if listed is not None and not _same_identity(listed, st):
         raise TocError(f"addon folder {folder}: changed while it was being read")
     # the listing and the read came from this directory
-    return _then_recheck(lambda: _addon_record(path, folder), path, st, f"addon folder {folder}")
+    return _then_recheck(lambda: _addon_record(path, folder, skipped), path, st, f"addon folder {folder}")
 
 
-def _addon_record(path: str, folder: str) -> dict:
+def _addon_record(path: str, folder: str, skipped=None) -> dict:
     problems, candidates, listed = [], [], {}
     for entry in _list_dir(path, folder):
-        if not is_candidate(entry.name):
-            continue  # not a TOC: seen by name only, never stat'ed or opened
+        if not is_candidate(entry.name) or _skip(entry, "file", skipped):
+            continue  # not a TOC (by name only), or denied: never stat'ed or opened
         # Every candidate meets the name, link and type rules (lstat only; only the selected one is
         # opened). Every problem is collected: one failing does not hide the others.
         if problem := toc_name_problem(entry.name):
@@ -522,17 +561,20 @@ def read_file_record(path: str) -> dict:
                                                      **facts}, **parse_toc_bytes(data, file_name=name)}
 
 
-def scan_addons_dir(addons_dir: str) -> dict:
-    """The full scan document. TocError carrying every problem found in the whole directory."""
+def scan_addons_dir(addons_dir: str, denied=None) -> dict:
+    """The full scan document. TocError carrying every problem found in the whole directory. An entry
+    the deny rule refuses (top level: kind "dir"; a TOC candidate: "file") goes to `denied`, not counted."""
     path, scan_st = _check_dir(addons_dir, "scan directory")
-    records, skipped = _then_recheck(lambda: _scan_records(path), path, scan_st, "scan directory")
+    records, skipped = _then_recheck(lambda: _scan_records(path, denied), path, scan_st, "scan directory")
     return build_document("scan", records, skipped)
 
 
-def _scan_records(path: str) -> tuple[list, int]:
+def _scan_records(path: str, denied=None) -> tuple[list, int]:
     """(records, skipped entries) of a checked scan directory; TocError carrying every problem found."""
     problems, folders, skipped = [], {}, 0
     for entry in _list_dir(path, "scan directory"):
+        if _skip(entry, "dir", denied):
+            continue
         try:
             st = _entry_lstat(entry, f"entry {entry.name!r}")
         except TocError as exc:
@@ -555,7 +597,7 @@ def _scan_records(path: str) -> tuple[list, int]:
     else:
         for folder, st in folders.items():
             try:
-                records.append(read_addon_folder(os.path.join(path, folder), listed=st))
+                records.append(read_addon_folder(os.path.join(path, folder), listed=st, skipped=denied))
             except TocError as exc:
                 problems += exc.problems
     if problems:
@@ -578,8 +620,8 @@ def render(doc: dict) -> str:
 # ---------------------------------------------------------------- command line
 
 USAGE = "usage: toc_reader.py {file PATH.toc | addon FOLDER | scan ADDONS_DIR} [--json]"
-MODES = {"file": lambda p: build_document("file", [read_file_record(p)]),
-         "addon": lambda p: build_document("addon", [read_addon_folder(p)]),
+MODES = {"file": lambda p, denied: build_document("file", [read_file_record(p)]),
+         "addon": lambda p, denied: build_document("addon", [read_addon_folder(p, skipped=denied)]),
          "scan": scan_addons_dir}
 
 
@@ -654,10 +696,15 @@ def say(message: str) -> None:
         err.flush()
 
 
+@gfs.exits_2_on_denial("REFUSED (exit 2)")  # never reached: main says a refusal itself (no stderr: dropped)
 def main(argv: list[str] | None = None) -> int:
+    denied: list[dict] = []  # scan entries the deny rule refused: one stderr line after the document
     try:
         mode, path = parse_args(sys.argv[1:] if argv is None else list(argv))
-        emit(render(MODES[mode](path)))
+        emit(render(MODES[mode](path, denied)))
+    except gfs.CredentialPathDenied as exc:  # the named path (or one it leads to): no path in the text
+        say(f"REFUSED (exit 2): {gfs.refusal(exc)}")
+        return EXIT_REFUSED
     except TocError as exc:
         say(f"REFUSED (exit 2): {len(exc.problems)} problem(s):\n  " + "\n  ".join(exc.problems))
         return EXIT_REFUSED
@@ -670,6 +717,8 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:  # last resort: never a traceback, never exit 0/1
         say(f"REFUSED (exit 2): internal error: {type(exc).__name__}: {why(exc)}")
         return EXIT_REFUSED
+    if denied:
+        say(json.dumps({"skipped": denied}))  # after the document: the last stderr write
     return EXIT_OK
 
 
@@ -680,7 +729,7 @@ def _drop(stream) -> None:
     raw layer makes the buffer report closed without writing; the std streams keep their descriptor,
     closefd=False); a stream that still is not closed is taken out of sys."""
     with contextlib.suppress(Exception):
-        devnull = os.open(os.devnull, os.O_WRONLY)
+        devnull = gfs.os_open(os.devnull, os.O_WRONLY, what="os.devnull")
         try:
             os.dup2(devnull, stream.fileno())
         finally:

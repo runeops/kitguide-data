@@ -1,11 +1,6 @@
 # Raw file-system reads not yet behind waypoint.guarded_fs (KGD-rails-raw-fs-lint, R2b).
 # file::function::symbol::count  # owning slice. Tests: tests/test_no_raw_fs.py.
 # Never edit by hand; regenerate: python3 tests/test_no_raw_fs.py --write-baseline
-scripts/addonwell_export.py::<module>::import:glob::1  # R4
-scripts/addonwell_export.py::dump_json::open::1  # R4
-scripts/addonwell_export.py::load_json::open::1  # R4
-scripts/addonwell_export.py::main::main::undecorated::1  # R4
-scripts/addonwell_export.py::sha256_file::open::1  # R4
 scripts/bbb_crosscheck.py::<module>::import:tempfile::1  # R5b
 scripts/bbb_crosscheck.py::fetch_item_html::open::1  # R5b
 scripts/bbb_crosscheck.py::main::main::undecorated::1  # R5b
@@ -26,9 +21,6 @@ scripts/export_companion.py::_connect::sqlite3.connect::1  # R5b
 scripts/export_companion.py::export_from_db::open::1  # R5b
 scripts/export_companion.py::main::main::undecorated::1  # R5b
 scripts/write_snapshots.py::<module>::sqlite3.connect::1  # R5b
-waypoint/addon_checks.py::_load_export::importlib.util.spec_from_file_location::1  # R4
-waypoint/addon_checks.py::main::main::undecorated::1  # R4
-waypoint/addon_checks.py::write_output::open::1  # R4
 waypoint/ah_prices.py::<module>::import:pathlib::1  # R5b
 waypoint/ah_prices.py::<module>::import:tempfile::1  # R5b
 waypoint/ah_prices.py::_open_db::sqlite3.connect::1  # R5b
@@ -77,8 +69,3 @@ waypoint/source_health.py::print_collector::open::1  # R5a
 waypoint/source_health.py::read_changes_dir::open::1  # R5a
 waypoint/source_health.py::read_changes_dir::os.listdir::1  # R5a
 waypoint/source_health.py::write_out::open::1  # R5a
-waypoint/toc_reader.py::_drop::os.open::1  # R4
-waypoint/toc_reader.py::_list_dir.listing::os.scandir::1  # R4
-waypoint/toc_reader.py::_read_in_holder::open::1  # R4
-waypoint/toc_reader.py::_read_in_holder::os.open::1  # R4
-waypoint/toc_reader.py::main::main::undecorated::1  # R4

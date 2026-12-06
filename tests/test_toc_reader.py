@@ -36,7 +36,7 @@ sys.path.insert(0, HERE)
 
 from _symlinks import make_fifo, require_symlinks  # noqa: E402  (D-010: skip only where symlinks cannot be made)
 from _winperm import deny_read  # noqa: E402  (chmod on POSIX, an icacls deny ACE on Windows)
-from waypoint import schema_check  # noqa: E402
+from waypoint import path_deny, schema_check  # noqa: E402
 from waypoint import toc_reader as tr  # noqa: E402
 from waypoint.lua_sv import FORBIDDEN_NAMES  # noqa: E402
 
@@ -186,6 +186,15 @@ def scandir_patch(transform):
     return mock.patch("os.scandir", side_effect=fake)
 
 
+def deny_check_lstat():
+    """True for an lstat the deny check makes while it resolves a path (path_deny's os.path.realpath,
+    R4): not one of the reader's own lstats, so the spies below do not count it."""
+    frame = sys._getframe(1)
+    while frame is not None and frame.f_code is not path_deny._verdict.__code__:
+        frame = frame.f_back
+    return frame is not None
+
+
 def lstat_nth(path, nth, onward=False, **over):
     """Patch os.lstat: the nth call (1-based) for `path`, and with onward every later one too, reports
     `over` (callables get the real value)."""
@@ -193,7 +202,7 @@ def lstat_nth(path, nth, onward=False, **over):
 
     def fake(q, *a, **k):
         st = real(q, *a, **k)
-        if os.fspath(q) == path:
+        if os.fspath(q) == path and not deny_check_lstat():
             calls.append(q)
             if len(calls) == nth or (onward and len(calls) > nth):
                 return StatProxy(st, **{n: v(getattr(st, n)) if callable(v) else v for n, v in over.items()})
@@ -267,7 +276,7 @@ def before_nth_lstat(path, nth, action):
     real, calls = os.lstat, []
 
     def fake(q, *a, **k):
-        if os.fspath(q) == path:
+        if os.fspath(q) == path and not deny_check_lstat():
             calls.append(q)
             if len(calls) == nth:
                 action()
@@ -1021,7 +1030,7 @@ class HolderFolder(Base):
     def test_folder_naming_failure_is_a_refusal(self):
         p = write(os.path.join(self.tmp, "A", "A.toc"), b"## Title: t\n")
         with mock.patch("os.path.abspath", side_effect=FileNotFoundError(errno.ENOENT, "No such file")):
-            with self.assertRaises(tr.TocError):
+            with self.assertRaises((tr.TocError, tr.TocDenied)):  # R4: 3.12's realpath fails first: fail closed
                 tr.read_file_record(p)
 
 
@@ -1058,7 +1067,7 @@ class ChangeDuringRead(Base):
                 self.fh.close()
                 return False
 
-        with mock.patch.object(tr, "open", side_effect=lambda f, *a, **k: Rewriting(real_open(f, *a, **k)), create=True):
+        with mock.patch("os.fdopen", side_effect=lambda f, *a, **k: Rewriting(real_open(f, *a, **k))):  # R4: fd -> file
             self.assertRefused("file", self.path, says="changed while it was being read")
             write(self.path, b"## Title: old\n")
             self.assertRefused("addon", os.path.dirname(self.path), says="changed while it was being read")
@@ -1093,7 +1102,7 @@ class ChangeDuringRead(Base):
         real, calls = os.lstat, []
 
         def fake(q, *a, **k):
-            if os.fspath(q) == self.path:
+            if os.fspath(q) == self.path and not deny_check_lstat():
                 calls.append(q)
                 if len(calls) == 2:
                     os.replace(other, self.path)  # a new file (new inode) under the same name
@@ -1329,8 +1338,10 @@ class Modes(Base):
         write(os.path.join(self.tmp, "stray.toc"), b"x")
         opened, patch = open_spy()
         with patch:
-            doc = self.assertOk("scan", self.tmp)
-        self.assertEqual(doc["skipped_entries"], 2)
+            code, out, err = run("scan", self.tmp)
+        # R4 (Lead ruling 4): Config.wtf is a denied entry: not counted, reported on stderr, never opened
+        self.assertEqual((code, json.loads(out)["skipped_entries"]), (0, 1))
+        self.assertEqual(json.loads(err)["skipped"][0]["reason"], "CREDENTIAL_PATH_DENIED")
         self.assertEqual(opened, [os.path.join(self.tmp, "Foo", "Foo.toc")])
 
     def test_empty_scan(self):
@@ -1668,11 +1679,11 @@ class CandidateRules(Base):
         self.assertRefused("addon", folder, says="Bar_Vanilla.toc: is a symlink or reparse point")
 
     def test_forbidden_name_rule_applies_to_every_candidate(self):
-        folder = self.addon("Foo", {"Foo.toc": "## Title: t\n", "Secret.toc": "x"})
-        with mock.patch.object(tr, "FORBIDDEN_NAMES", FORBIDDEN_NAMES | {"secret.toc"}):
-            self.assertRefused("file", os.path.join(folder, "Secret.toc"), says="credential")
-            self.assertRefused("addon", folder, says="Secret.toc")
-            self.assertRefused("scan", self.tmp, says="Secret.toc")
+        folder = self.addon("Foo", {"Foo.toc": "## Title: t\n", "Hidden.toc": "x"})
+        with mock.patch.object(tr, "FORBIDDEN_NAMES", FORBIDDEN_NAMES | {"hidden.toc"}):
+            self.assertRefused("file", os.path.join(folder, "Hidden.toc"), says="credential")
+            self.assertRefused("addon", folder, says="Hidden.toc")
+            self.assertRefused("scan", self.tmp, says="Hidden.toc")  # R4: not Secret (the deny rule passes that over)
 
     def test_candidate_problems_all_collected(self):
         folder = self.addon("ExampleBars", {"ExampleBars.toc": "a", "ExampleBars_Vanilla.toc": "b",

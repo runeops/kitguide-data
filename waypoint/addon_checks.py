@@ -32,18 +32,20 @@ from __future__ import annotations
 
 import datetime
 import hashlib
-import importlib.util
 import json
 import os
 import re
 import stat
 import sys
+import types
 import unicodedata
 
 from waypoint import guarded_fs as gfs
+from waypoint.guarded_fs import exits_2_on_denial
 from waypoint import schema_check
 from waypoint import toc_reader as tr
 from waypoint.lua_sv import FORBIDDEN_NAMES
+from waypoint.wayscribe import safe_rule
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_CATALOG = os.path.join(ROOT, "contract", "v1", "seed", "feature-catalog.json")
@@ -67,22 +69,21 @@ TOC_UNREADABLE = ("no_toc", "no_selected_toc", "toc_too_large")  # addon-toc rec
 
 def _load_export():
     """scripts/addonwell_export.py (validate_document, validate_with_jsonschema, addon_ref,
-    normalize_url): the module already imported under that name, else loaded from its file."""
+    normalize_url): the module already imported under that name, else its source, read once through
+    read_input (guarded, never through a link, capped), run as that module."""
     mod = sys.modules.get("addonwell_export")
     if mod is not None and os.path.realpath(getattr(mod, "__file__", "") or "") == os.path.realpath(EXPORT_SCRIPT):
         return mod
-    spec = importlib.util.spec_from_file_location("addonwell_export", EXPORT_SCRIPT)
-    mod = importlib.util.module_from_spec(spec)
+    source = read_input(EXPORT_SCRIPT, "scripts/addonwell_export.py", MAX_INPUT_BYTES)[0]
+    mod = types.ModuleType("addonwell_export")
+    mod.__file__ = EXPORT_SCRIPT
     sys.modules["addonwell_export"] = mod
     try:
-        spec.loader.exec_module(mod)
+        exec(compile(source, EXPORT_SCRIPT, "exec", dont_inherit=True), mod.__dict__)
     except BaseException:
         sys.modules.pop("addonwell_export", None)
         raise
     return mod
-
-
-ae = _load_export()
 
 
 class AddonChecksError(Exception):
@@ -230,9 +231,17 @@ def read_input(path: str, flag: str, cap: int) -> tuple[bytes, os.stat_result]:
     return data, st
 
 
+def _refusal(exc: gfs.CredentialPathDenied) -> str:
+    """The refusal text without the path or the name or word the rule matched (R4)."""
+    return gfs.refusal(gfs.CredentialPathDenied(exc.what, safe_rule(exc.rule), exc.resolved))
+
+
 def _same_identity(a, b) -> bool:
     """Device and inode, where both sides know them (Windows may report 0)."""
     return all(x == y for x, y in ((a.st_dev, b.st_dev), (a.st_ino, b.st_ino)) if x and y)
+
+
+ae = _load_export()  # here: it reads through read_input
 
 
 class _StrictJSON(ValueError):
@@ -818,7 +827,7 @@ def write_output(path: str, data: bytes, inputs: list[Source]) -> bool:
     except (OSError, ValueError) as exc:
         raise AddonChecksError(f"--out: cannot create a temporary file: {_reason(exc)}; nothing written") from None
     try:
-        with open(fd, "wb") as fh:
+        with os.fdopen(fd, "wb") as fh:
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
@@ -839,7 +848,7 @@ def write_output(path: str, data: bytes, inputs: list[Source]) -> bool:
             left = os.path.basename(tmp)
         note = f"; could not remove the temporary file {left}" if left else ""
         if isinstance(exc, gfs.CredentialPathDenied):
-            exc = AddonChecksError(f"{gfs.refusal(exc)}; nothing written")
+            exc = AddonChecksError(f"{_refusal(exc)}; nothing written")
         if isinstance(exc, AddonChecksError):
             raise AddonChecksError(f"{exc}{note}") from None
         if not isinstance(exc, (OSError, ValueError)):
@@ -905,6 +914,7 @@ def refusal(problems: list[str]) -> str:
     return f"REFUSED (exit 2): {len(problems)} problems:\n  " + "\n  ".join(problems)
 
 
+@exits_2_on_denial("REFUSED (exit 2)")  # never reached: main says a refusal itself (no stderr: dropped)
 def main(argv: list[str] | None = None) -> int:
     try:
         opts = parse_args(sys.argv[1:] if argv is None else list(argv))
@@ -920,7 +930,7 @@ def main(argv: list[str] | None = None) -> int:
         tr.say(refusal(exc.problems))
         return EXIT_REFUSED
     except gfs.CredentialPathDenied as exc:  # an input or --out names or resolves into a credential path
-        tr.say(refusal([f"{gfs.refusal(exc)}; nothing written"]))
+        tr.say(refusal([f"{_refusal(exc)}; nothing written"]))
         return EXIT_REFUSED
     except tr.OutputFailed:
         tr.say("REFUSED (exit 2): cannot write to stdout")
