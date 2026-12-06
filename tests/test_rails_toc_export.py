@@ -286,6 +286,42 @@ class AddonwellExport(Fixture):
                 self.assertEqual(files, {})
                 self.assertFalse(os.path.exists(os.path.join(self.tmp, "xTokenOut")))
 
+    def given(self):
+        """--collection and --trends outside --root (with --catalog and --out: nothing read under --root), and --plan."""
+        given = ("--collection", write(os.path.join(self.tmp, "coll.json"), '{"addons": []}\n'),
+                 "--trends", write(os.path.join(self.tmp, "trends.json"), '{"suggestions": []}\n'))
+        plan = ("--plan", write(os.path.join(self.tmp, "plan.json"), '{"format": "feature-owner-map", "features": []}\n'))
+        for extra in ((), plan):  # a clean --root with the same inputs exits 0 and writes the outbox
+            (code, _, err, _), files = self.export(*given, *extra)
+            self.assertEqual((code, err, sorted(files)), (0, "", ["feature-plan-proposals.json", "manifest.json",
+                                                                 "waypoint-suggestions.json"]))
+        return given, plan
+
+    def refuse_root(self, root, rule, *denied):
+        given, plan = self.given()
+        for extra in ((), plan):
+            with self.subTest(rule=rule, plan=bool(extra)):
+                result, files = self.export(*given, *extra, "--root", root)
+                self.assert_refused(result, "addonwell_export: FAILED: refusing --root: CREDENTIAL_PATH_DENIED: "
+                                            + rule, root, *denied)  # never listed, statted or opened
+                self.assertEqual(files, {})
+                self.assertFalse(os.path.exists(self.out))
+        with self.assertRaises(ae.ExportDenied):  # a library caller of generate() too
+            ae.generate(root=root, out_dir=self.out, catalog_path=self.catalog, collection_path=given[1],
+                        trends_path=given[3], generated_at=STAMP)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_denied_root_is_refused_when_every_other_input_is_given(self):
+        for name, rule in (("xSecretRoot", WORD), (".codex", NAME)):
+            root = os.path.join(self.tmp, name)
+            shutil.copytree(self.root, root)
+            self.refuse_root(root, rule)
+
+    def test_root_link_into_a_denied_place_is_refused_when_every_other_input_is_given(self):
+        shutil.copytree(self.root, self.vault)
+        link = self.link(os.path.join(self.tmp, "LinkAddon"), self.vault)
+        self.refuse_root(link, NAME + " (in the resolved full path)", self.vault)
+
 
 class AddonChecks(Fixture):
     def test_load_export_reads_the_script_through_guarded_fs(self):
