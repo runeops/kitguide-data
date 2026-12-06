@@ -2,11 +2,13 @@
 
 Run: python3 -m unittest discover -s tests
 """
-import gc, importlib.util, json, os, sqlite3, sys, tempfile, unittest
+import contextlib, gc, importlib.util, io, json, os, sqlite3, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import test_no_guild_name  # noqa: E402
 
 
 def load():
@@ -51,7 +53,8 @@ class Tmp:
 def run(m, tmp, argv):
     m.BASE, m.DB = tmp.d, tmp.db
     with mock.patch.object(m, '_token'), mock.patch.object(m, 'get', side_effect=fake_get), \
-         mock.patch.object(sys, 'argv', ['blizzard_pull.py'] + argv), mock.patch('builtins.print'):
+         mock.patch.object(sys, 'argv', ['blizzard_pull.py'] + argv), mock.patch('builtins.print'), \
+         mock.patch.dict(os.environ, {'WAYPOINT_GUILD_SLUG': 'example-guild'}):  # keeps the guild pull exercised
         m.main()
 
 
@@ -454,6 +457,72 @@ class LockedDatabase(unittest.TestCase):
             with mock.patch.object(m, 'ensure_schema', side_effect=sqlite3.OperationalError('no such table: x')):
                 with self.assertRaises(sqlite3.OperationalError):
                     run(m, t, ['--date=2026-01-09'])
+
+
+def run_guild(m, tmp, env, local=None):
+    """--no-db pull of one character; returns (guild GETs, summary['guild'], stdout+stderr+exit text)."""
+    m.BASE, m.DB = tmp.d, tmp.db
+    if local is not None:
+        os.makedirs(os.path.join(tmp.d, 'config'))
+        with open(os.path.join(tmp.d, 'config', 'guild.local.json'), 'w') as fh:
+            fh.write(local)
+    called, out = [], io.StringIO()
+    with mock.patch.dict(os.environ, env), mock.patch.object(m, '_token'), \
+         mock.patch.object(m, 'get', side_effect=lambda p, ns, **kw: called.append(p) or fake_get(p, ns, **kw)), \
+         mock.patch.object(sys, 'argv', ['b', '--no-db', '--date=2026-01-12', 'arcanet-runestorm']), \
+         contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        if 'WAYPOINT_GUILD_SLUG' not in env:
+            os.environ.pop('WAYPOINT_GUILD_SLUG', None)
+        try:
+            m.main()
+        except SystemExit as e:
+            out.write(f'exit: {e.code}')
+    summary = os.path.join(tmp.d, 'raw', 'blizzard-api', '2026-01-12', 'summary.json')
+    guild = json.load(open(summary))['guild'] if os.path.exists(summary) else 'no summary'
+    return [p for p in called if p.startswith('/data/wow/guild/')], guild, out.getvalue()
+
+
+class GuildSlugConfig(unittest.TestCase):
+    """The guild slug comes from WAYPOINT_GUILD_SLUG, then config/guild.local.json; synthetic slugs only."""
+    PATHS = ['/data/wow/guild/example-guild', '/data/wow/guild/example-guild/roster']
+
+    def assert_quiet(self, out, *secrets):
+        for s in secrets:
+            self.assertNotIn(s, out)
+        self.assertEqual(test_no_guild_name.hits(out), set())  # no real guild name either
+
+    def test_env_wins_over_local_file(self):
+        with Tmp() as t:
+            paths, guild, out = run_guild(load(), t, {'WAYPOINT_GUILD_SLUG': ' example-guild '},
+                                          local='{"slug": "other-guild"}')
+        self.assertEqual(paths, self.PATHS)
+        self.assertEqual(guild['member_count'], 1)
+        self.assert_quiet(out, 'example-guild', 'other-guild')
+
+    def test_local_file_when_env_is_unset_or_blank(self):
+        for env in ({}, {'WAYPOINT_GUILD_SLUG': '  '}):
+            with Tmp() as t:
+                paths, guild, out = run_guild(load(), t, env, local='{"slug": "example-guild"}')
+            self.assertEqual(paths, self.PATHS, env)
+            self.assertEqual([m['slug'] for m in guild['members']], ['testg-guildmate'])
+            self.assert_quiet(out, 'example-guild')
+
+    def test_missing_config_skips_the_guild_calls(self):
+        with Tmp() as t:
+            paths, guild, out = run_guild(load(), t, {})
+        self.assertEqual(paths, [])
+        self.assertEqual(guild, {'status': None, 'reason': 'not configured'})
+        self.assertNotIn('exit:', out)
+        self.assert_quiet(out)
+
+    def test_bad_local_file_or_slug_exits_without_echoing_it(self):
+        for env, local in (({}, '{"slug": 7, "x": "example-guild-s3cret"}'), ({}, 'example-guild-s3cret'),
+                           ({}, '{"slug": "example/guild-s3cret"}'), ({'WAYPOINT_GUILD_SLUG': 'a?guild-s3cret'}, None)):
+            with Tmp() as t:
+                paths, guild, out = run_guild(load(), t, env, local=local)
+            self.assertEqual((paths, guild), ([], 'no summary'), local)
+            self.assertIn('exit: blizzard_pull: guild slug', out)
+            self.assert_quiet(out, 's3cret')
 
 
 if __name__ == '__main__':
