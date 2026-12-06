@@ -2,6 +2,7 @@
 
 > Written 2026-12-01; amendments D-022–D-026 Accepted 2026-12-02 1:14 AM CT (Nathan); D-027 Accepted 2026-12-02 1:27 AM CT; D-015 amended 2026-12-02 1:49 AM CT; D-020 amended 2026-12-02 1:53–1:56 AM CT (Lead as manager; rename/G0 start gate waived for App and Hub). Discord is full Fable from the start. Remaining **OPEN** items are undecided.
 > D-028 Accepted 2026-12-06 3:44 PM CT (stable format rule; Coach MCP parked).
+> D-029 Accepted 2026-12-06 5:38 PM CT (one desktop client, locked fully).
 > Precedence: Nathan's chat instruction > this file > a lane MODULE.md (additive only) > WAYPOINT.md > other docs.
 > Supporting detail, and the verbatim v0.7 wording of each locked decision, live in [docs/kitguide/APPENDIX.md](kitguide/APPENDIX.md). This file still wins conflicts.
 
@@ -24,7 +25,7 @@ Public line: "Kitguide, a companion for World of Warcraft: Forever®" plus "Kitg
 - Never automates gameplay: no input, clicks, macros or anything that plays for the user. Suggested macro text is fine; executing it is not.
 - Not a guild manager, calendar, sign-up, loot, recruitment or crafter-finder tool. Borrow GuildOS, Guild Muster, Raidify, Mastercraft and similar.
 - No in-game companion addon of our own this quarter, except the narrow SavedVariables exporter in D-022 and the guild version check in D-027 (name and version only, over hidden guild addon messages; still not a guild-ops addon, and the addon has no network).
-- No arrival-ETA estimator, browser view or cross-guild directory until a gate earns it. A Discord bot is in scope (D-025): HTTP interactions only, no Gateway, living in `runeops/kitguide-hub` under `discord/` (not its own repo), with a caller-only `/kit`, a live guild board, linked roles and opt-in DMs. Never DMs, role changes or other contact without the member's opt-in; raw Discord IDs may be stored under the D-025 privacy-rule change.
+- No arrival-ETA estimator or cross-guild directory until a gate earns it. No browser view (D-029). A Discord bot is in scope (D-025): HTTP interactions only, no Gateway, living in `runeops/kitguide-hub` under `discord/` (not its own repo), with a caller-only `/kit`, a live guild board, linked roles and opt-in DMs. Never DMs, role changes or other contact without the member's opt-in; raw Discord IDs may be stored under the D-025 privacy-rule change.
 - No second SavedVariables parser. The kitguide-data parser is the only one (D-008). The App bundles that exact same pinned build (D-023); never a second implementation.
 - No pull of other players' data. Sharing is push, opt-in, previewed, revocable.
 
@@ -45,7 +46,7 @@ Copied from WAYPOINT.md and Nathan's standing rules. A slice that breaks one is 
 
 ## 4. Architecture
 
-**Shape** (proposed by guild-hub merge 2026-11-30, not yet locked as a whole): one signed Tauri app with three rails (Readers, Gate, Logbook) and user-facing areas (Manager, shipping as a private preview; Guild tab, first guild feature as of 2026-11-30; Today and News, proposed). Part table: [appendix](kitguide/APPENDIX.md#b-architecture-and-look).
+**Shape** (proposed by guild-hub merge 2026-11-30, not yet locked as a whole; the one-client part is locked by D-029): one signed Tauri app with three rails (Readers, Gate, Logbook) and user-facing areas (Manager, shipping as a private preview; Guild tab, first guild feature as of 2026-11-30; Today and News, proposed). Part table: [appendix](kitguide/APPENDIX.md#b-architecture-and-look).
 
 **Stack** (decided 2026-11-23 to 11-25): thin Tauri 2 Rust host; TypeScript + Vite + React UI; frozen Python engine sidecar (`addonwell-engine.exe`) over JSON-lines. Deterministic logic lives in the Python engine. Rust only for a measured hot spot. UI: §4.1.
 
@@ -137,6 +138,7 @@ Binding short forms. Verbatim v0.7 wording is in the [appendix](kitguide/APPENDI
 | D-026 | 2026-12-02 1:14 AM CT | Coverage explanations and "N of M" counts come later, after 5+ members and the D-022 proving slice. Still never list non-sharers |
 | D-027 | 2026-12-02 1:27 AM CT | Guild addon version check. In-game addon reads `GetAddOnMetadata` and shares only name and version over hidden guild messages (`C_ChatInfo.SendAddonMessage`, GUILD). `/kit versions <addon>` shows online guildmates (addon has no network). App (and later Discord, if added) fills offline members from last App sync, with sync age. Consent applies; forget removes the Hub copy. No internet; does not automate gameplay. Widens D-022 by exactly this. Slice: immediately after "Review core 1, then confirm it ran." Distinct from Discord `/kit` |
 | D-028 | 2026-12-06 3:44 PM CT | Stable, versioned data-format rule adopted in §6. A format listed as stable keeps its shape for its major version; any change, even an optional field, is a new `schema_version` in a new folder; the previous major is served for a window Lead sets; readers reject unknown versions, naming both; the contract digest is the authority for the vendored set. The Coach MCP build is parked (plan: `docs/proposals/2026-12-06-coach-mcp-plan.md`). It reopens only when the core-modules-done gate in that plan passes, at least 3 named guildmates have asked, and both ChatGPT and Claude work with an allowlisted client id. Seven other MCP decisions stay open in that plan |
+| D-029 | 2026-12-06 5:38 PM CT | One desktop client, locked fully by the owner. Members get exactly one client: the signed Windows Kitguide app. Every member-facing feature (Manager, Guild tab, Today, News, Planner if built) lives inside it. Allowed surfaces that are not clients: the Discord bot (HTTP interactions, nothing to install) and headless Hub services/APIs (including a future MCP endpoint, parked under D-028). No web dashboard, browser view, mobile app, or second desktop app. Changing this needs a new ADR |
 
 ## 9. Gates (what unlocks what)
 
