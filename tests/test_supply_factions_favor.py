@@ -102,6 +102,7 @@ class ShapeAndSchema(Base):
                        lambda c: c["supply_factions"]["2586"].__setitem__("level_name", "Liked"),
                        lambda c: c["supply_factions"]["2586"].__setitem__("time_basis", "guess"),
                        lambda c: c["supply_factions"]["2586"].__setitem__("value", None),
+                       lambda c: c["supply_factions"]["2586"].__setitem__("faction_id", 2587),  # fix2: key-bound id
                        lambda c: c["favor"].__setitem__("balance", -1),
                        lambda c: c["favor"].__setitem__("currency_id", 3010),
                        lambda c: c["favor"].__setitem__("source", "Syndicator"),
@@ -126,6 +127,11 @@ class Standing(Base):
         self.assertEqual(by["fixa-moss"]["missing"]["supply_factions.2586"], NO_SCAN + ".")
         for slug, fid in (("fixa-ledger", "2587"), ("fixa-tallow", "2586"), ("fixa-quill", "2586"), ("fixa-moss", "2587")):
             self.assertIsNone(by[slug]["supply_factions"][fid])
+
+    def test_non_int_id_row_is_skipped(self):  # fix2: a table-valued (unhashable) or float id never aborts
+        with open(os.path.join(FIX, "SavedVariables", "Mastercraft.lua"), encoding="utf-8") as fh:  # build, then edit
+            before, _ = self.build()[1], self.sv("Mastercraft.lua", fh.read().replace('["f"] = {', '["f"] = {{["id"] = {2586}}, {["id"] = 2586.0, ["s"] = 9},', 1))
+        self.assertEqual(self.build()[1], before)
 
     def test_api_mapping_never_uses_tier(self):
         row = {"faction": {"name": ACA, "id": 2586},
