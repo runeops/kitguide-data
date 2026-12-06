@@ -14,7 +14,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, HERE)
 
-from waypoint import ah_writs, daily_snapshot as ds, day_diff, schema_check, sv_characters as svc  # noqa: E402
+from waypoint import ah_writs, daily_snapshot as ds, day_diff, inventory, schema_check, sv_characters as svc  # noqa: E402
 from waypoint.addon_integrations import lines  # noqa: E402
 from _symlinks import require_symlinks  # noqa: E402
 
@@ -164,6 +164,16 @@ class Standing(Base):
         self.assertIn("fixa-tallow", warn[0]["text"])
         self.assertEqual(sv_errors := svc.check_missing_reasons(doc["characters"]), [], sv_errors)
 
+    def test_json_in_the_wrong_shape_is_a_warning(self):  # fix1: parses, but is not {"reputations": [...]}
+        for bad in ({"reputations": {}}, {"reputations": None}, {}, [], "x"):
+            with open(os.path.join(self.reps, "fixa-tallow", "reputations.json"), "w", encoding="utf-8") as fh:
+                json.dump(bad, fh)
+            doc, by = self.build(self.reps)
+            warn = [w["section"] for w in doc["warnings"] if w["code"] == "blizzard_reputations_unreadable"]
+            self.assertEqual(warn, ["characters"], bad)
+            self.assertIsNone(by["fixa-tallow"]["supply_factions"]["2586"])
+            self.assertEqual(by["fixa-tallow"]["missing"]["supply_factions.2586"], NOT_IN_SCAN.format(ACA, 2586) + ".")
+
     def test_missing_blizzard_dir_exits_2(self):
         code, out, err = self.main("--date", DATE, "--input", self.inp, "--tracked-characters", self.roster,
                                    "--history", self.hist, "--blizzard-dir", os.path.join(self.tmp, "nope"), "--stdout")
@@ -194,6 +204,18 @@ class Favor(Base):
         c = self.build()[1]["fixa-ledger"]
         self.assertIsNone(c["favor"])
         self.assertIn("3402", c["missing"]["favor"])
+
+    def test_favor_never_needs_the_bag_parse(self):  # fix1: a bad bag item or lastSeen costs no Favor
+        self.eui_edit('"Fixa Ledger",', '"Fixa Ledger", ["bags"] = { [0] = { ["items"] = "1:junk" } },')
+        w, eui = [], ds.parse_file(os.path.join(self.inp, "SavedVariables", "EllesmereUIBags_Alts.lua"))
+        self.assertNotIn("Fixa Ledger", inventory.ellesmere_chars(eui, None, w))  # inventory: skipped as before
+        self.assertEqual([x["code"] for x in w], ["crosscheck_entry_skipped"])
+        f = self.build()[1]["fixa-ledger"]["favor"]
+        self.assertEqual((f["balance"], f["scanned_at"]), (75, svc.ct_time(1795400000)))
+        for old, new in (("= 1795400000,", '= "soon",'), ('["lastSeen"] = "soon",', "")):  # unusable, then absent
+            self.eui_edit(old, new)
+            f = self.build()[1]["fixa-ledger"]["favor"]
+            self.assertEqual((f["balance"], f["scanned_at"], f["time_basis"]), (75, None, "last_login"), new)
 
     def test_unparsable_file_and_other_character(self):
         self.eui_edit('["Player-0000-0000F001"]', '["Player-0000-0000F009"]')  # same name, another GUID
