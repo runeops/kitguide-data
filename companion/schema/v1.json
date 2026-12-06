@@ -23,7 +23,7 @@
     },
     "latest_snapshots": {
       "type": "array",
-      "description": "Most recent non-summary snapshot per character. Nathan rows may include level, ilvl, gold, professions, and Legacy ids. Guildmate rows include only level, class, and professions.",
+      "description": "Most recent non-summary snapshot per character. The player's rows may include level, ilvl, gold, professions, and Legacy ids. Guildmate rows include only level, class, and professions.",
       "items": { "type": "object" }
     },
     "trends": {
@@ -62,7 +62,7 @@
     },
     "guildmate_synergy": {
       "type": "array",
-      "description": "Guildmate class, level, professions, and professions shared with Nathan's characters. Sorted by slug.",
+      "description": "Guildmate class, level, professions, and professions shared with the player's characters. Sorted by slug.",
       "items": { "type": "object" }
     }
   }
