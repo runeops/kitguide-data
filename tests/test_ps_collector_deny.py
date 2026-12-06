@@ -225,7 +225,8 @@ class FoldAndHops(TempCase):
             "$fold = New-Object System.Collections.ArrayList; $rule = New-Object System.Collections.ArrayList\n"
             "foreach ($s in $in.fold) { [void]$fold.Add((Get-Fold $s)) }\n"
             "foreach ($p in $in.rule) { [void]$rule.Add((Get-DenyRule $p)) }\n"
-            "$json = ConvertTo-Json -InputObject ([ordered]@{ fold = $fold.ToArray(); rule = $rule.ToArray() }) -Compress\n"
+            "$lone = [int[]][char[]](Get-Fold ('a' + [char]0xD800 + 'B' + [char]0xDC00))  # JSON cannot carry these\n"
+            "$json = ConvertTo-Json -InputObject ([ordered]@{ fold = $fold.ToArray(); rule = $rule.ToArray(); lone = $lone }) -Compress\n"
             "[regex]::Replace($json, '[^\\x00-\\x7F]', { param($m) '\\u{0:x4}' -f [int][char]$m.Value })\n")
     SPY = ". $args[0]\n$global:Seen = New-Object System.Collections.ArrayList\n" + "".join(
         "function %s { [void]$global:Seen.AddRange(@($args | Where-Object { $_ -is [string] })); "
@@ -241,9 +242,10 @@ class FoldAndHops(TempCase):
         return sorted(out)
 
     def test_fold_and_rule_match_python(self):
-        sweep = {c for c in range(sys.maxunicode + 1) if not 0xD800 <= c < 0xE000
-                 and chr(c) not in (chr(c).casefold(), chr(c).lower(), chr(c).upper())}
-        folds = [chr(c) for c in sorted(set(CASEFOLD) | sweep)] + ["a\ud800b", "\U00010400x", "Mi\xdfT\u0130"]
+        sweep = {c for c in range(sys.maxunicode + 1) if not 0xD800 <= c < 0xE000  # casefold, lower or upper moves it
+                 and len({chr(c), chr(c).casefold(), chr(c).lower(), chr(c).upper()}) > 1}
+        self.assertTrue(set(CASEFOLD) < sweep)
+        folds = [chr(c) for c in sorted(set(CASEFOLD) | sweep)] + ["\U00010400x", "Mi\xdfT\u0130"]
         listed = [f"C:\\x\\{f}" for n in sorted(pd.DENY_NAMES) for f in self.forms(n)]
         words = [f"/x/my{f}.lua" for w in pd.DENY_WORDS for f in self.forms(w)]
         acct = [sep.join(["C:", "wow", "WTF", "Account", "TokenAcct", *sub, n]) for sep in "/\\"
@@ -264,6 +266,7 @@ class FoldAndHops(TempCase):
                 got = json.loads(out)
                 self.assertEqual({s: g for s, g in zip(folds, got["fold"], strict=True) if g != s.casefold()}, {})
                 self.assertEqual(dict(zip(rules, got["rule"], strict=True)), {p: pd.path_rule(p) for p in rules})
+                self.assertEqual(got["lone"], [ord(c) for c in "a\ud800B\udc00".casefold()])
 
     def test_a_link_hop_into_a_denied_folder_is_judged_before_it_is_touched(self):
         require_symlinks(self)
