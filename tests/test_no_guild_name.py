@@ -8,8 +8,8 @@ run of [a-z0-9] words (a slug split on its hyphens is also the name), plus every
 token whole. Guildmate characters who share only a surname with the guild are not banned.
 The scan must cover contract/v1/, every vendor-set.json source and the daily_snapshot fixtures.
 
-contract/v1/ (and this file) also must not name the player (KGD-scrub-contract-v1-names): no
-hashed personal unigram (first or last name, email stem, mail domain) and no desktop- hostname
+contract/v1/, every vendor-set.json source (files and not_vendored) and this file also must not
+name the player (KGD-scrub-contract-v1-names, KGD-scrub-vendor-set-names): no hashed personal unigram (first or last name, email stem, mail domain) and no desktop- hostname
 token. Prose says "the player" / "the player's". Character names are not banned here.
 """
 import hashlib, json, os, re, subprocess, unittest
@@ -65,6 +65,12 @@ def tracked_files():
     return sorted(f for f in out.decode("utf-8").split("\0") if f)
 
 
+def vendor_set_sources():
+    with open(os.path.join(ROOT, "contract", "vendor-set.json"), encoding="utf-8") as fh:
+        vendor_set = json.load(fh)
+    return {e["source"] for key in ("files", "not_vendored") for e in vendor_set[key]}
+
+
 def tracked_text():
     for rel in (f for f in tracked_files() if not f.endswith(".zip")):
         path = os.path.join(ROOT, rel)
@@ -80,17 +86,17 @@ class NoGuildName(unittest.TestCase):
         bad = [rel for rel, text in tracked_text() if hits(text)]
         self.assertEqual(bad, [], "tracked files name the guild; say 'the guild' (file list only)")
 
-    def test_contract_v1_does_not_name_the_player(self):
-        scoped = [(rel, text) for rel, text in tracked_text() if rel.startswith("contract/v1/") or rel == SELF]
-        self.assertIn(SELF, {rel for rel, _ in scoped})
+    def test_contract_v1_and_vendor_set_do_not_name_the_player(self):
+        sources = vendor_set_sources()
+        scoped = [(rel, text) for rel, text in tracked_text()
+                  if rel.startswith("contract/v1/") or rel in sources or rel == SELF]
+        self.assertTrue(sources | {SELF} <= {rel for rel, _ in scoped}, "personal scan misses a source (paths only)")
         bad = [rel for rel, text in scoped if personal_hits(text)]
-        self.assertEqual(bad, [], "contract/v1 names the player; say 'the player' (file list only)")
+        self.assertEqual(bad, [], "contract/v1 or vendor-set names the player; say 'the player' (file list only)")
 
     def test_scan_covers_the_v1_contract_set_and_fixtures(self):
         tracked = set(tracked_files())
-        with open(os.path.join(ROOT, "contract", "vendor-set.json"), encoding="utf-8") as fh:
-            vendor_set = json.load(fh)
-        sources = {e["source"] for key in ("files", "not_vendored") for e in vendor_set[key]}
+        sources = vendor_set_sources()
         groups = {
             "contract/v1/": {f for f in tracked if f.startswith("contract/v1/")},
             "vendor-set sources": sources & tracked,
