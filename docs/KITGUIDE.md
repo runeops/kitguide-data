@@ -1,6 +1,7 @@
 # KITGUIDE.md — the one reference for Kitguide (v0.8)
 
 > Written 2026-12-01; amendments D-022–D-026 Accepted 2026-12-02 1:14 AM CT (Nathan); D-027 Accepted 2026-12-02 1:27 AM CT; D-015 amended 2026-12-02 1:49 AM CT; D-020 amended 2026-12-02 1:53–1:56 AM CT (Lead as manager; rename/G0 start gate waived for App and Hub). Discord is full Fable from the start. Remaining **OPEN** items are undecided.
+> D-028 Accepted 2026-12-06 3:44 PM CT (stable format rule; Coach MCP parked).
 > Precedence: Nathan's chat instruction > this file > a lane MODULE.md (additive only) > WAYPOINT.md > other docs.
 > Supporting detail, and the verbatim v0.7 wording of each locked decision, live in [docs/kitguide/APPENDIX.md](kitguide/APPENDIX.md). This file still wins conflicts.
 
@@ -83,6 +84,7 @@ The 2026-11-26 library decisions still hold. Every lane, including a future hub 
 
 - Source of truth: `runeops/kitguide-data/contract/` (v1 exchange formats). Current daily-snapshot contract is v5 (`contract/v5/daily-snapshot.schema.json`, `DAILY_VERSION` 5); v4 and v3 are read as history. The app vendors exchange formats under `contract/waypoint-v1/` with fixtures.
 - A contract change is a **paired change**: pin both repos' SHAs and the fixture digest, prove old and new compatibility, ship the reader first with the new producer disabled, and turn it on only after both land (Astra).
+- **Stable format rule (D-028, Accepted 2026-12-06 3:44 PM CT):** A format listed as stable keeps its shape for its major version. Any change, even a new optional field, is a new `schema_version` in a new `contract/v<N>/` folder; the previous file stays. The previous major is served alongside for a window Lead sets (deprecation). Readers reject any version they were not built for, naming both versions; no silent downgrade. The pin in `contract/vendor-set.json`, checked by `scripts/contract_digest.py`, is the authority for the vendored set: a change that does not update the digest is not a published contract change. Exchange and hub families stay separate (below). A format not listed as stable, including daily-snapshot today, stays internal until it is listed.
 - Exchange formats keep "no guildmate data". Hub formats (`guildhub-*`) are a separate family; importers refuse the other family (Fable neutral, RC-G; proposed).
 - Shared values carry `source`, `observed_at` and confidence. Unknown is null with a reason, never 0.
 - Guild sharing exports a share document limited to a published field catalog (an allowlist). Never raw SavedVariables, settings, notes, paths or WoW account ids.
@@ -134,6 +136,7 @@ Binding short forms. Verbatim v0.7 wording is in the [appendix](kitguide/APPENDI
 | D-025 | 2026-12-02 1:14 AM CT (full Fable, decided 1:10 AM CT) | Discord ships the full set from the start: Today + caller-only `/kit`, live guild board, linked roles, opt-in DMs. Bot in `runeops/kitguide-hub` under `discord/`, not its own repo. Privacy-rule change: raw Discord IDs may be stored. Guardrails: encrypt IDs and tokens at rest; forget deletes them (7-day recovery disclosed); DMs only after opt-in, each kind separately, with a one-step stop; minimum bot permissions; HTTP only, no Gateway or message-content intent; disclose that posts cannot be recalled. OPEN-8 unverified. Build order: H-12 `/kit`, proving slice, then board/roles/DMs (H-13). Rule 5 and "no signup or loot bot" stand |
 | D-026 | 2026-12-02 1:14 AM CT | Coverage explanations and "N of M" counts come later, after 5+ members and the D-022 proving slice. Still never list non-sharers |
 | D-027 | 2026-12-02 1:27 AM CT | Guild addon version check. In-game addon reads `GetAddOnMetadata` and shares only name and version over hidden guild messages (`C_ChatInfo.SendAddonMessage`, GUILD). `/kit versions <addon>` shows online guildmates (addon has no network). App (and later Discord, if added) fills offline members from last App sync, with sync age. Consent applies; forget removes the Hub copy. No internet; does not automate gameplay. Widens D-022 by exactly this. Slice: immediately after "Review core 1, then confirm it ran." Distinct from Discord `/kit` |
+| D-028 | 2026-12-06 3:44 PM CT | Stable, versioned data-format rule adopted in §6. A format listed as stable keeps its shape for its major version; any change, even an optional field, is a new `schema_version` in a new folder; the previous major is served for a window Lead sets; readers reject unknown versions, naming both; the contract digest is the authority for the vendored set. The Coach MCP build is parked (plan: `docs/proposals/2026-12-06-coach-mcp-plan.md`). It reopens only when the core-modules-done gate in that plan passes, at least 3 named guildmates have asked, and both ChatGPT and Claude work with an allowlisted client id. Seven other MCP decisions stay open in that plan |
 
 ## 9. Gates (what unlocks what)
 
@@ -148,4 +151,5 @@ If a gate fails, stop expanding and keep what works.
 
 - This file: `docs/KITGUIDE.md` in `runeops/kitguide-data`. Appendix: `docs/kitguide/APPENDIX.md`. ADRs: `docs/adr/`. Pointers: `AGENTS.md` and `CLAUDE.md` at each repo root (under 60 lines).
 - Lane MODULE.md files: planning copies in `docs/lanes/{app,hub,coach}/` in this repo; after G0, in each lane's folder.
+- Coach MCP (PARKED, not approved for build; D-028): `docs/proposals/2026-12-06-coach-mcp-plan.md`; pointer in `docs/lanes/coach/MODULE.md` §8.
 - Coach ops: `runeops/kitguide-data/WAYPOINT.md`. App backlog and acceptance: `docs/ADDONWELL-IMPROVEMENT-MASTER-LIST.md`, `docs/WINDOWS-ACCEPTANCE.md` in `runeops/kitguide-app`. Design history: `runs/design/*` on the box. Sources: [appendix](kitguide/APPENDIX.md#f-sources).

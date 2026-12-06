@@ -50,6 +50,8 @@ Shared look (rechecked 2026-12-01): keep the handwritten dark-gold CSS. Do not r
 
 Verbatim locked-decision section from KITGUIDE v0.7 (as of `18a6f02`, before this trim). If this wording and the v0.8 short forms in KITGUIDE §8 seem to disagree, the v0.8 short form is the current reference and this section is the preserved prior wording; change a decision only via ADR.
 
+D-028 (Accepted 2026-12-06) is recorded only in the live KITGUIDE §8 table; it postdates this snapshot.
+
 ## 8. Locked decisions (dated; change only via ADR)
 
 | ID | Date | Decision |

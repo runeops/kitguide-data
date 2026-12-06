@@ -52,3 +52,7 @@ Per Kitguide Lead, 2026-12-01: Nathan standing rule — Opus 5.5 high writes, gp
 Until Lead says Phase 1 and G0 have landed: this MODULE is the planning copy. Code slices still wait on that go, except this:
 
 **Dec 9 exception (per Kitguide Lead, 2026-12-01):** urgent kitguide-data fixes for the raid unlock may go through the usual review flow: PR, gpt-6-sol review, tests. Fixes only, no new features. A merge to kitguide-data `main` still needs Nathan's OK, so prep the PR and tell Lead.
+
+## 8. Coach MCP plan (planning only)
+
+The stable, versioned data-format rule (plan §8) is adopted in KITGUIDE §6 as D-028 (2026-12-06); it matches §2.2-2.3 above. A hosted, read-mostly MCP for the guild remains **planned, not approved for build, and parked** until the reopen criteria in the plan and in D-028 are met: the "core modules done" gate (plan §13) passes, at least 3 named guildmates have asked, and both ChatGPT and Claude work with an allowlisted client id; the plan's seven open decision cards also need answers from the owner. Plan: `docs/proposals/2026-12-06-coach-mcp-plan.md`. Until then this lane builds none of the MCP. Any slice from the plan is paired with the Hub and App lanes and follows §2 (reader first, producer off).
