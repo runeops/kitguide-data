@@ -38,6 +38,7 @@ except Exception:  # noqa: BLE001 - ZoneInfoNotFoundError or a missing module
 
 SUPPLY_FACTIONS = {2586: "Azeroth Commerce Authority", 2587: "Durotar Supply and Logistics"}  # Alliance, Horde
 FAVOR_CURRENCY = 3402  # Merchant's Favor
+FAVOR_TIME_NOTE = "EllesmereUI lastSeen: the character's last login time, not a currency scan time"
 STANDINGS = {1: "Hated", 2: "Hostile", 3: "Unfriendly", 4: "Neutral",
              5: "Friendly", 6: "Honored", 7: "Revered", 8: "Exalted"}
 
@@ -305,15 +306,14 @@ def _favor(eui, full, mc):
     if not same_character(mc, e):
         return None, ("EllesmereUIBags_Alts and Mastercraft saved different characters with this name "
                       "(deleted and recreated?): not used.")
-    if not isinstance(e.get("currency"), (dict, list)):
-        return None, "EllesmereUIBags_Alts saved no currency table for this character."
-    bal = _as_map(e["currency"], "currency").get(FAVOR_CURRENCY)
-    if bal is None:
-        return None, "EllesmereUIBags_Alts saved currencies, but not Merchant's Favor (3402)."
+    cur = e.get("currency")
+    bal = _as_map(cur, "currency").get(FAVOR_CURRENCY) if isinstance(cur, (dict, list)) else None
+    if bal is None:  # no currency table, or no [3402] in it (Lead 23:24 CT: this exact text)
+        return None, "not saved by EllesmereUI yet (log in on that character)"
     if type(bal) is not int or bal < 0:
         return None, "EllesmereUIBags_Alts saved Merchant's Favor (3402) as something other than a whole number >= 0."
     return {"currency_id": FAVOR_CURRENCY, "balance": bal, "source": "EllesmereUIBags_Alts",
-            "scanned_at": ct_time(e.get("seen")), "time_basis": "last_seen_best_effort"}, None
+            "scanned_at": ct_time(e.get("seen")), "time_basis": "last_login", "time_note": FAVOR_TIME_NOTE}, None
 
 
 _INV_AREAS = (("bags", "bagsScanned"), ("bank", "bankScanned"), ("mail", "mailScanned"))
