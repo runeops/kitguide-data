@@ -365,7 +365,7 @@ def _char_docs(input_dir, roster, warnings, skipped=None):
     if not gfs.isdir(input_dir, **_SV):
         return {}, []
     try:
-        realms = gfs.listdir(input_dir, **_SV)
+        realms = sorted(gfs.listdir(input_dir, **_SV))  # name order: `sources` the same on every filesystem
     except OSError as exc:
         _note(warnings, "char_folders_unreadable",
               f"Character folders unreadable: {_safe_error(exc)}")
@@ -378,7 +378,7 @@ def _char_docs(input_dir, roster, warnings, skipped=None):
         if _denied(rpath, "dir", skipped) or gfs.islink(rpath, **_SV) or not gfs.isdir(rpath, **_SV):
             continue
         try:
-            folders = gfs.listdir(rpath, **_SV)
+            folders = sorted(gfs.listdir(rpath, **_SV))
         except OSError:
             continue
         for folder in folders:
