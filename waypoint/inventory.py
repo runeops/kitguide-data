@@ -206,10 +206,10 @@ def _eui_char(c, full):
         slots = {}
         _container_counts(c["equipped"], f"{where}.equipped", None, slots)
         equipped = {"scanned": seen, "slots": {s: i for s, i in slots.items() if s in _EUI_SLOT_TO_SV}}
-    return {"places": places, "equipped": equipped, "seen": seen or 0, "currency": c.get("currency")}  # Favor 3402
+    return {"places": places, "equipped": equipped, "seen": seen or 0}
 
 
-def ellesmere_chars(doc, wanted=None, warnings=None):
+def ellesmere_chars(doc, wanted=None, warnings=None, parse=None):  # parse: per-entry read (default _eui_char)
     """-> {full name: {"places", "equipped", "seen"}} for the names in `wanted` (all when None).
     With a `warnings` list, an entry in an unknown shape is skipped with a warning; without
     one it raises InventoryError. Entries are named by name or position, never by key (a GUID)."""
@@ -230,7 +230,7 @@ def ellesmere_chars(doc, wanted=None, warnings=None):
         if wanted is not None and full not in wanted:
             continue  # not a tracked character: never parsed
         try:
-            rec = _eui_char(c, full)
+            rec = (parse or _eui_char)(c, full)
         except (InventoryError, svc.DataError) as exc:
             if warnings is None:
                 raise

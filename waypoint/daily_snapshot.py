@@ -196,19 +196,19 @@ def apply_blizzard(rows, blizzard_dir, warnings):
     from <DIR>/<slug>/reputations.json, opened by exact name (nothing listed). Mastercraft always wins."""
     g = _guard("--blizzard-dir")
     for r in rows:
-        nulls = [k for k, v in r["supply_factions"].items() if v is None]
         path = os.path.join(blizzard_dir, r["slug"], "reputations.json")
-        if not nulls:
+        if not (nulls := [k for k, v in r["supply_factions"].items() if v is None]):
             continue
         doc, note = None, "; no Blizzard API reputations file."
         if gfs.isfile(path, **g):
             try:
                 with gfs.open(path, encoding="utf-8", **g) as fh:
-                    doc = json.load(fh)
+                    if not isinstance(doc := json.load(fh), dict) or not isinstance(doc.get("reputations"), list):
+                        raise json.JSONDecodeError("not {\"reputations\": [...]}", "", 0)  # same warning as bad JSON
                 mtime, note = int(gfs.getmtime(path, **g)), "; not usable in the Blizzard API reputations file."
             except (OSError, UnicodeDecodeError, json.JSONDecodeError):  # never a CredentialPathDenied
                 warnings.append({"section": "characters", "code": "blizzard_reputations_unreadable", "text":
-                                 f"{r['slug']}: Blizzard API reputations.json unreadable or not JSON; left as is."})
+                                 f"{r['slug']}: Blizzard API reputations.json unreadable or not the expected JSON; left as is."})
                 continue
         for k in nulls:
             hit = sv_characters.api_supply_faction(doc, int(k), mtime) if doc is not None else None

@@ -316,6 +316,11 @@ def _favor(eui, full, mc):
             "scanned_at": ct_time(e.get("seen")), "time_basis": "last_login", "time_note": FAVOR_TIME_NOTE}, None
 
 
+def _eui_favor(c, full):  # fix1: Favor's own read of an entry, lastSeen and currency only (bags never parsed)
+    s = c.get("lastSeen")  # unusable or absent -> 0 -> scanned_at null
+    return {"seen": s if type(s) is int and 0 < s < 2 ** 32 else 0, "currency": c.get("currency")}
+
+
 _INV_AREAS = (("bags", "bagsScanned"), ("bank", "bankScanned"), ("mail", "mailScanned"))
 
 
@@ -515,8 +520,8 @@ def build_characters_full(docs: dict, slug_of, writs=None, tracked_config=None, 
     eui = docs.get("EllesmereUIBags_Alts", NO_EUI)
     if isinstance(eui, dict):
         from .inventory import InventoryError, ellesmere_chars
-        try:
-            eui = ellesmere_chars(eui, {f"{n} {sn}" for n, sn in characters}, [])
+        try:  # _eui_favor never raises, so no entry is skipped with a warning; a duplicate name keeps the newest
+            eui = ellesmere_chars(eui, {f"{n} {sn}" for n, sn in characters}, [], _eui_favor)
         except (InventoryError, DataError):
             eui = "EllesmereUIBags_Alts.lua holds a shape this build does not read."
     collisions = []
