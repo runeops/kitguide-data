@@ -27,8 +27,8 @@ from _symlinks import require_symlinks  # noqa: E402  (D-010: skip only where sy
 FIX = os.path.join(HERE, "fixtures", "wayscribe")
 FIXED_MTIME = 1795503600  # 2026-11-24 01:00 CT, as tests/test_wayscribe.py
 DATE = "2026-11-24"
-# sha256 of the --stdout output for the clean fixture below (happy, realm folder renamed): daily snapshot v5.
-BASE_SHA256 = "dd73462c939e0a38ae1ebdf6396cba22c46657c3c309415a02631d4ae66eba3c"
+# sha256 of the --stdout output for the clean fixture below (happy, realm folder renamed): daily snapshot v5 (with cooldowns).
+BASE_SHA256 = "5268b0eee7633a4ebe37d144158fcced614615d116238f7d151bbbfab682dff9"
 CONTRACT_NAMES = ("SavedVariables", "Wayscribe.lua", "Polestar.lua", "tracked_characters.json")  # fixed by v4
 NAMES = ("acct-in", "Quuxrealm", "Zedrealm", "xTokenRealm", "Testa-Shaman", "Testo-Druid", "ItemRack.lua",
          ".codex", "xTokenVault", "xSecretStash", "xSecretPc.json", "xTokenIn", "W.lua", "outlink", "inlink",

@@ -21,6 +21,7 @@ Mastercraft). Professions with max skill, gear, played time and reputation are
 Mastercraft-only; Polestar professions (rank only) fill in when Mastercraft has
 none. Any field no source has is null with a reason in ``missing``.
 v5: supply_factions from Mastercraft's rep (or api_supply_faction, box); favor from EllesmereUIBags_Alts.lua.
+v5: cooldowns from Mastercraft's chars[GUID].cooldowns, names from db-level cdKnown (waypoint.cooldowns.parse).
 """
 from __future__ import annotations
 
@@ -64,7 +65,7 @@ ALWAYS_MISSING = {
 
 NULLABLE = ("display_name", "class", "race", "faction", "level", "xp", "xp_max", "rested_xp", "gold_copper",
             "ilvl", "gear", "professions", "lockouts", "favor", "writs", "zone",
-            "guild", "last_seen_ct", "played_seconds", "tracked_items")
+            "guild", "last_seen_ct", "played_seconds", "tracked_items", "cooldowns")
 NO_EUI = "No SavedVariables/EllesmereUIBags_Alts.lua read (only EllesmereUIBags_Alts saves Merchant's Favor)."
 
 
@@ -145,6 +146,7 @@ def mastercraft_chars(doc: dict, collisions: list | None = None) -> dict:
     db = _as_map(db, "MastercraftDB")
     gear = _as_map(db.get("gear"), "MastercraftDB.gear")
     inv = _as_map(db.get("inv"), "MastercraftDB.inv")
+    known = db.get("cdKnown")  # checked by cooldowns.parse: a bad one costs the cooldowns field only
     out = {}
     # Error text names the entry by its position, never its key: keys are character GUIDs.
     for n, (guid, c) in enumerate(_as_map(db.get("chars"), "MastercraftDB.chars").items(), 1):
@@ -153,7 +155,7 @@ def mastercraft_chars(doc: dict, collisions: list | None = None) -> dict:
         full = _full_name(c.get("name"), c.get("surname"))
         if not full:
             continue
-        rec = {"c": c, "gear": gear.get(guid), "inv": inv.get(guid), "guid": guid, "full": full}
+        rec = {"c": c, "gear": gear.get(guid), "inv": inv.get(guid), "guid": guid, "full": full, "known": known}
         if full in out:
             # Two entries with one name (a deleted and recreated character): keep the newest
             # scan, report it, never merge the two.
@@ -454,6 +456,10 @@ def build_character(name, surname, mc, ps, slug_of, writs=(), tracked=None, eui=
             row["writs"], why = None, f"Mastercraft inventory scan unreadable: {exc}"[:300]
         if why:
             missing["writs"] = why
+        from . import cooldowns
+        row["cooldowns"], why = cooldowns.parse(c.get("cooldowns"), mc.get("known"), c.get("updated"), f"{where_c}.cooldowns")
+        if why:
+            missing["cooldowns"] = why
         if tracked is not None:
             from . import tracked_items
             config, report_date = tracked[0], tracked[1]
@@ -486,6 +492,7 @@ def build_character(name, surname, mc, ps, slug_of, writs=(), tracked=None, eui=
             "played_seconds": "Mastercraft has no /played answer saved yet." if c is not None else mc_only,
             "guild": "Mastercraft saved no guild (not in one, or not read yet)." if c is not None else mc_only,
             "writs": mc_only,
+            "cooldowns": "Not in Mastercraft SavedVariables (only Mastercraft saves profession cooldowns).",
             "tracked_items": mc_only if tracked is not None else "No tracked-items config given.",
             "professions": "No profession list saved by Mastercraft or Polestar.",
             "last_seen_ct": "No save time recorded.",

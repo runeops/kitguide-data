@@ -55,6 +55,7 @@
   "characters": [
     {
       "class": "Shaman",
+      "cooldowns": null,
       "display_name": "Arcanet Runestorm",
       "faction": "Alliance",
       "favor": null,
@@ -66,6 +67,7 @@
       "level": 47,
       "lockouts": null,
       "missing": {
+        "cooldowns": "Not in Mastercraft SavedVariables (only Mastercraft saves profession cooldowns).",
         "favor": "No SavedVariables/EllesmereUIBags_Alts.lua read (only EllesmereUIBags_Alts saves Merchant's Favor).",
         "gear": "Not in Mastercraft SavedVariables (only Mastercraft saves this).",
         "guild": "Not in Mastercraft SavedVariables (only Mastercraft saves this).",
@@ -128,6 +130,7 @@
     },
     {
       "class": null,
+      "cooldowns": null,
       "display_name": null,
       "faction": null,
       "favor": null,
@@ -140,6 +143,7 @@
       "lockouts": null,
       "missing": {
         "class": "Character not in Mastercraft or Polestar SavedVariables.",
+        "cooldowns": "Character not in Mastercraft or Polestar SavedVariables.",
         "display_name": "Character not in Mastercraft or Polestar SavedVariables.",
         "faction": "Character not in Mastercraft or Polestar SavedVariables.",
         "favor": "No SavedVariables/EllesmereUIBags_Alts.lua read (only EllesmereUIBags_Alts saves Merchant's Favor).",
@@ -184,6 +188,7 @@
     },
     {
       "class": null,
+      "cooldowns": null,
       "display_name": null,
       "faction": null,
       "favor": null,
@@ -196,6 +201,7 @@
       "lockouts": null,
       "missing": {
         "class": "Character not in Mastercraft or Polestar SavedVariables.",
+        "cooldowns": "Character not in Mastercraft or Polestar SavedVariables.",
         "display_name": "Character not in Mastercraft or Polestar SavedVariables.",
         "faction": "Character not in Mastercraft or Polestar SavedVariables.",
         "favor": "No SavedVariables/EllesmereUIBags_Alts.lua read (only EllesmereUIBags_Alts saves Merchant's Favor).",
@@ -240,6 +246,7 @@
     },
     {
       "class": null,
+      "cooldowns": null,
       "display_name": null,
       "faction": null,
       "favor": null,
@@ -252,6 +259,7 @@
       "lockouts": null,
       "missing": {
         "class": "Character not in Mastercraft or Polestar SavedVariables.",
+        "cooldowns": "Character not in Mastercraft or Polestar SavedVariables.",
         "display_name": "Character not in Mastercraft or Polestar SavedVariables.",
         "faction": "Character not in Mastercraft or Polestar SavedVariables.",
         "favor": "No SavedVariables/EllesmereUIBags_Alts.lua read (only EllesmereUIBags_Alts saves Merchant's Favor).",
@@ -296,6 +304,7 @@
     },
     {
       "class": null,
+      "cooldowns": null,
       "display_name": null,
       "faction": null,
       "favor": null,
@@ -308,6 +317,7 @@
       "lockouts": null,
       "missing": {
         "class": "Character not in Mastercraft or Polestar SavedVariables.",
+        "cooldowns": "Character not in Mastercraft or Polestar SavedVariables.",
         "display_name": "Character not in Mastercraft or Polestar SavedVariables.",
         "faction": "Character not in Mastercraft or Polestar SavedVariables.",
         "favor": "No SavedVariables/EllesmereUIBags_Alts.lua read (only EllesmereUIBags_Alts saves Merchant's Favor).",

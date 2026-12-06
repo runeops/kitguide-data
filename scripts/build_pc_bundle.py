@@ -45,6 +45,7 @@ FILES = (  # (path in zip, source path under ROOT)
     ("waypoint/lua_sv.py", "waypoint/lua_sv.py"),
     ("waypoint/schema_check.py", "waypoint/schema_check.py"),
     ("waypoint/sv_characters.py", "waypoint/sv_characters.py"),
+    ("waypoint/cooldowns.py", "waypoint/cooldowns.py"),  # v5 characters[].cooldowns (Mastercraft)
     ("waypoint/daily-snapshot.schema.json", "contract/v5/daily-snapshot.schema.json"),  # v5: supply factions, Favor
     # T-007: per-character Wayscribe journals (read in place, part of the daily snapshot v4).
     ("waypoint/wayscribe.py", "waypoint/wayscribe.py"),

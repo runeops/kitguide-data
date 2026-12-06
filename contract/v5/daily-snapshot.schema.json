@@ -1287,6 +1287,7 @@
         "lockouts",
         "supply_factions",
         "favor",
+        "cooldowns",
         "writs",
         "zone",
         "guild",
@@ -1489,6 +1490,20 @@
             }
           ],
           "description": "Null (reason in missing.favor) when EllesmereUIBags_Alts.lua was not read, the character is not in it, or it has no 3402 entry (no currency table or no 3402 key: \"not saved by EllesmereUI yet (log in on that character)\"): unknown, never 0."
+        },
+        "cooldowns": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/cooldown"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Profession cooldown ready-times from Mastercraft (MastercraftDB.chars[...].cooldowns), sorted by (ready_at, name); never empty. Null (reason in missing.cooldowns: not in Mastercraft, no cooldowns table, none tracked yet, or an unreadable entry): unknown, never [] and never 0."
         },
         "writs": {
           "type": [
@@ -2014,6 +2029,155 @@
           "const": "EllesmereUI lastSeen: the character's last login time, not a currency scan time"
         }
       }
+    },
+    "cooldown": {
+      "type": "object",
+      "description": "One profession cooldown as Mastercraft saved it (chars[...].cooldowns[spellId | \"item<itemId>\"] = {at, told, dur}; name from cdKnown, else \"spell <id>\" / \"item <id>\"). Exactly one of spell_id / item_id is set. ready_at is the saved absolute unix epoch the cooldown ends (0 = ready now, ready_at_ct null); dur is the saved whole cooldown in seconds (null when not saved), never from a table. shared_group is the warcraft-forever cooldown category from a vendored static table (null = its own timer). scanned_at is the character's Mastercraft updated time (time_basis character_updated), not a cooldown scan time. told and cdKnown.prof (the crafting profession) are never output.",
+      "additionalProperties": false,
+      "required": [
+        "spell_id",
+        "item_id",
+        "name",
+        "shared_group",
+        "ready_at",
+        "ready_at_ct",
+        "dur",
+        "source",
+        "scanned_at",
+        "time_basis"
+      ],
+      "properties": {
+        "spell_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "item_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "shared_group": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]+$"
+        },
+        "ready_at": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ready_at_ct": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ct_time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dur": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "source": {
+          "type": "string",
+          "const": "Mastercraft"
+        },
+        "scanned_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ct_time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_basis": {
+          "type": "string",
+          "const": "character_updated"
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "spell_id": {
+              "type": "integer"
+            },
+            "item_id": {
+              "type": "null"
+            },
+            "ready_at": {
+              "const": 0
+            },
+            "ready_at_ct": {
+              "type": "null"
+            }
+          }
+        },
+        {
+          "properties": {
+            "spell_id": {
+              "type": "integer"
+            },
+            "item_id": {
+              "type": "null"
+            },
+            "ready_at": {
+              "minimum": 1
+            },
+            "ready_at_ct": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "properties": {
+            "spell_id": {
+              "type": "null"
+            },
+            "item_id": {
+              "type": "integer"
+            },
+            "ready_at": {
+              "const": 0
+            },
+            "ready_at_ct": {
+              "type": "null"
+            }
+          }
+        },
+        {
+          "properties": {
+            "spell_id": {
+              "type": "null"
+            },
+            "item_id": {
+              "type": "integer"
+            },
+            "ready_at": {
+              "minimum": 1
+            },
+            "ready_at_ct": {
+              "type": "string"
+            }
+          }
+        }
+      ]
     }
   }
 }

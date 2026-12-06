@@ -206,7 +206,7 @@ class Parse(unittest.TestCase):
                     {0: {"at": 0}}, {-17187: {"at": 0}}, {True: {"at": 0}}, {17187.5: {"at": 0}},
                     {11479: "ready"}, {11479: {"told": True}}, {11479: {"at": -1}}, {11479: {"at": "soon"}},
                     {11479: {"at": True}}, {11479: {"at": 0, "dur": 0}}, {11479: {"at": 5, "dur": "1d"}},
-                    {11479: {"at": 2 ** 40}}, {"item0": {"at": 0}}):
+                    {11479: {"at": 2 ** 40}}, {"item0": {"at": 0}}, {"item" + "9" * 5000: {"at": 0}}):
             known = {k: {"name": "x"} for k in bad if isinstance(k, str)}
             got, why = self.parse({**good, **bad}, known)
             self.assertIsNone(got, bad)

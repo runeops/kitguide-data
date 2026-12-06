@@ -3011,6 +3011,7 @@
   "characters": [
     {
       "class": "Shaman",
+      "cooldowns": null,
       "display_name": "Arcanet Runestorm",
       "faction": "Alliance",
       "favor": {
@@ -3144,6 +3145,7 @@
       "level": 47,
       "lockouts": null,
       "missing": {
+        "cooldowns": "Mastercraft saved no cooldowns table for this character (none recorded yet; the file is written on logout or /reload).",
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
         "supply_factions.2587": "Reputation scan saved, but Durotar Supply and Logistics (2587) is not in it (not discovered yet).",
@@ -3258,6 +3260,7 @@
     },
     {
       "class": "Priest",
+      "cooldowns": null,
       "display_name": "Arcanet Soulmender",
       "faction": "Alliance",
       "favor": null,
@@ -3269,6 +3272,7 @@
       "level": 9,
       "lockouts": null,
       "missing": {
+        "cooldowns": "Mastercraft saved no cooldowns table for this character (none recorded yet; the file is written on logout or /reload).",
         "favor": "not saved by EllesmereUI yet (log in on that character)",
         "gear": "No Mastercraft gear scan saved for this character.",
         "guild": "Mastercraft saved no guild (not in one, or not read yet).",
@@ -3343,6 +3347,7 @@
     },
     {
       "class": "Druid",
+      "cooldowns": null,
       "display_name": "Arcanet Rootweaver",
       "faction": "Alliance",
       "favor": null,
@@ -3354,6 +3359,7 @@
       "level": 1,
       "lockouts": null,
       "missing": {
+        "cooldowns": "Mastercraft saved no cooldowns table for this character (none recorded yet; the file is written on logout or /reload).",
         "favor": "not saved by EllesmereUI yet (log in on that character)",
         "gear": "No Mastercraft gear scan saved for this character.",
         "guild": "Mastercraft saved no guild (not in one, or not read yet).",
@@ -3408,6 +3414,7 @@
     },
     {
       "class": null,
+      "cooldowns": null,
       "display_name": null,
       "faction": null,
       "favor": null,
@@ -3420,6 +3427,7 @@
       "lockouts": null,
       "missing": {
         "class": "Character not in Mastercraft or Polestar SavedVariables.",
+        "cooldowns": "Character not in Mastercraft or Polestar SavedVariables.",
         "display_name": "Character not in Mastercraft or Polestar SavedVariables.",
         "faction": "Character not in Mastercraft or Polestar SavedVariables.",
         "favor": "Not in EllesmereUIBags_Alts.lua (no entry with this saved full name, or its entry is unreadable).",
@@ -3464,6 +3472,7 @@
     },
     {
       "class": "Paladin",
+      "cooldowns": null,
       "display_name": "Arcanet Oathforge",
       "faction": null,
       "favor": null,
@@ -3475,6 +3484,7 @@
       "level": 2,
       "lockouts": null,
       "missing": {
+        "cooldowns": "Mastercraft saved no cooldowns table for this character (none recorded yet; the file is written on logout or /reload).",
         "faction": "Not saved by Mastercraft.",
         "favor": "Not in EllesmereUIBags_Alts.lua (no entry with this saved full name, or its entry is unreadable).",
         "gear": "No Mastercraft gear scan saved for this character.",
