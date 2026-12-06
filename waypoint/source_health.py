@@ -48,6 +48,7 @@ import urllib.parse
 import urllib.request
 from datetime import date as _date, datetime, timedelta
 
+from . import path_deny
 from .daily_snapshot import InputRefused, check_input_path
 from .schema_check import SchemaError, validate_or_raise
 from .tracked_items import TrackedConfigError, load_characters
@@ -68,6 +69,7 @@ STREAK_SCAN_DAYS = 366  # how far back a no-data run is followed before it reads
 OUT_PREFIX = "source-health-"
 PS1 = os.path.join(ROOT, "scripts", "pc", "source-health-collect.ps1")
 CHARACTERS_PLACEHOLDER = "$Characters = @('<Name>-<Surname>')"
+DENY_BEGIN, DENY_END = "# BEGIN GENERATED DENY RULE", "# END GENERATED DENY RULE"
 BUILD_RE = re.compile(r"^\d+\.\d+\.\d+\.\d+$")
 BAD_SECTIONS = ("offline", "no_data", "unavailable", "stale", "no_current_data")
 LEVEL_RANK = {"error": 0, "warn": 1, "info": 2}
@@ -789,6 +791,20 @@ def write_out(out_dir: str, doc) -> str:
     return path
 
 
+def deny_block(text: str) -> str:
+    """The collector text with the $Deny lines at the top of its deny block regenerated from
+    waypoint.path_deny (one source); the PowerShell port of the rule below them is kept as written."""
+    def q(item):
+        return "'" + item.replace("'", "''") + "'"
+    lists = {"Names": sorted(path_deny.DENY_NAMES), "Words": path_deny.DENY_WORDS,
+             "Trees": sorted("/".join(t) for t in path_deny._TREES)}
+    lines = [f"$Deny{k} = @({', '.join(map(q, v))})\n" for k, v in lists.items()]
+    lines += [f"$DenyCode = {q(path_deny.CODE)}\n", f"$DenyUnresolved = {q(path_deny.UNRESOLVED)}\n"]
+    if text.count(DENY_BEGIN) != 1 or text.count(DENY_END) != 1 or text.index(DENY_BEGIN) > text.index(DENY_END):
+        raise SourceHealthError("collector script has no generated deny block")
+    return re.sub(r"(?m)^(# BEGIN GENERATED DENY RULE.*\n)(?:\$Deny.*\n)*", lambda m: m.group(1) + "".join(lines), text)
+
+
 def print_collector(tracked_characters=None) -> str:
     """The PC collector with $Characters filled from the tracked roster ($WowAccount stays a placeholder)."""
     if tracked_characters:
@@ -798,7 +814,7 @@ def print_collector(tracked_characters=None) -> str:
         if not re.match(r"^[^\\/.\s'-]+-[^\\/.\s'-]+$", name):
             raise SourceHealthError("tracked character name not usable in the collector")
     with open(PS1, encoding="utf-8") as fh:
-        text = fh.read()
+        text = deny_block(fh.read())
     if text.count(CHARACTERS_PLACEHOLDER) != 1:
         raise SourceHealthError("collector script has no $Characters placeholder")
     return text.replace(CHARACTERS_PLACEHOLDER, "$Characters = @(" + ", ".join(f"'{n}'" for n in names) + ")")
