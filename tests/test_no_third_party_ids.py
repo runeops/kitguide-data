@@ -4,8 +4,8 @@ Player-0000-..., guildmates like "Testg Guildmate".
 
 Names are checked by sha256 of the lowercased token so this file never spells
 them. Out of scope on purpose: WAYPOINT.md / routines (Waypoint's files, they
-name the guild roster) and the guild slug in scripts/blizzard_pull.py and the
-guild name in scripts/write_snapshots.py (Nathan's own guild, used to pull it).
+name the guild roster). The guild's own name and slug are banned from every
+tracked file by tests/test_no_guild_name.py.
 """
 import hashlib
 import os

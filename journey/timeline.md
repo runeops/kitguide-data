@@ -2,7 +2,7 @@
 
 Times are America/Chicago (CT). Built 2026-11-23 4:13 AM CT from a read-only pass over Nathan's WoW Forever Screenshots folder (`Z:\Games\World of Warcraft\_forever_\Screenshots` on <pc-hostname>).
 
-**Coverage:** 467 JPEGs, 250.7 MB, 2026-11-05 1:35:28 AM CT through 2026-11-22 11:36:28 PM CT. No files on **Nov 20**. Almost all shots are **Arcanet Runestorm** (Dwarf Shaman, The Immortal Chungus). **Arcanet Veilwind** appears on Nov 8. **Arcanet Soulmender** appears on Nov 22. **Arcanet Rootweaver** does not appear in any screenshot.
+**Coverage:** 467 JPEGs, 250.7 MB, 2026-11-05 1:35:28 AM CT through 2026-11-22 11:36:28 PM CT. No files on **Nov 20**. Almost all shots are **Arcanet Runestorm** (Dwarf Shaman, the guild). **Arcanet Veilwind** appears on Nov 8. **Arcanet Soulmender** appears on Nov 22. **Arcanet Rootweaver** does not appear in any screenshot.
 
 **Method:** CopyToBox and the Read tool cannot open the Z: Gaming drive (outside the allowed local-exec root). Every image was OCR'd in place with Windows OCR over a read-only file handle. The pixels themselves were not viewed. OCR misreads names and numbers, and Polestar/Questie guide text often names zones Nathan was not standing in. Level-ups below are only ones with a "Congratulations, you have reached [Level X]" (or a clear talent-ding plus a later tooltip). Private whispers were visible in 2 shots and are not transcribed.
 
@@ -11,7 +11,7 @@ Times are America/Chicago (CT). Built 2026-11-23 4:13 AM CT from a read-only pas
 ## Day-by-day highlights
 
 ### Thu Nov 5 — Runestorm starts, Hall of Thanes
-23 shots, 1:35 AM–11:26 PM. First shot is Runestorm in **Kharanos** around level 10, with **Chytis Chungus** already nearby. Open work includes Call of Fire, Camping 101 (fishing to 20), and the Hall of Thanes dungeon quests (Important Heirlooms / The Restless Dead). Around 3:04 AM he is fishing at Paxton Ganter (skill 21–23). By 6:00 PM a character tooltip shows **level 11 Dwarf Shaman**, guild The Immortal Chungus; Wayfarer/Emberkeep logs a remembered moment. He **dings 12** at 7:21 PM in Loch Modan, then another talent ding around 9:36 PM (~level 13) while killing Stonesplinter troggs with **Kmart** and **Shock** visible. Late night: **Hall of Thanes** with Chytis (level 14 Night Elf Warrior), Kawaii, and Kmart. "An Ancient Grudge" completes for 2300 XP; **Deepgrave Trousers** and **Catacomb Cloak** go into the appearance collection.
+23 shots, 1:35 AM–11:26 PM. First shot is Runestorm in **Kharanos** around level 10, with **Chytis Chungus** already nearby. Open work includes Call of Fire, Camping 101 (fishing to 20), and the Hall of Thanes dungeon quests (Important Heirlooms / The Restless Dead). Around 3:04 AM he is fishing at Paxton Ganter (skill 21–23). By 6:00 PM a character tooltip shows **level 11 Dwarf Shaman**, the guild; Wayfarer/Emberkeep logs a remembered moment. He **dings 12** at 7:21 PM in Loch Modan, then another talent ding around 9:36 PM (~level 13) while killing Stonesplinter troggs with **Kmart** and **Shock** visible. Late night: **Hall of Thanes** with Chytis (level 14 Night Elf Warrior), Kawaii, and Kmart. "An Ancient Grudge" completes for 2300 XP; **Deepgrave Trousers** and **Catacomb Cloak** go into the appearance collection.
 
 ### Fri Nov 6 — Ironforge and Loch Modan
 8 shots. Runestorm in Ironforge's High Seat with Chytis and Kmart, then Loch Modan / Thelsamar quests (Stormpike's Order, Never Saddle on Quality, Banner of the Fallen). Light screenshot day.

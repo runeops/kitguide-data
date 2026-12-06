@@ -49,7 +49,7 @@ Nathan's US characters:
 
 Ignore **Tenacra Skyweaver**. Do not track it. (Oathforge is tracked as of 2026-11-23; this file overrides the daily report prompt's older ignore line.)
 
-Guild: **The Immortal Chungus** (slug `the-immortal-chungus`). Guild Master: Chytis Chungus (Warrior). Also track, for synergy only (dungeon partners near Nathan's levels, profession complements, shared attunement or dungeon goals):
+Guild: **the guild**. Guild Master: Chytis Chungus (Warrior). Also track, for synergy only (dungeon partners near Nathan's levels, profession complements, shared attunement or dungeon goals):
 
 - Kawaii Chungus (Hunter)
 - Kmart Chungus (Paladin)
@@ -64,7 +64,7 @@ Guild: **The Immortal Chungus** (slug `the-immortal-chungus`). Guild Master: Chy
 
 Run sources in this order. If a source is unavailable, say so in one line and continue; do not block the rest of a report.
 
-1. **Blizzard API (first, every daily report).** From the working copy that holds the live database: `python3 scripts/blizzard_pull.py`. Takes about four minutes. Pulls every US character in the database plus the guild roster into `raw/blizzard-api/<date>/` and appends snapshot rows with `source='blizzard-api'`. It reads `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET` from the environment. The API adds achievement statistics (deaths, dungeon entries, boss kills, quests completed, fish, flights), completed quest ids, XP into the level, the last login timestamp (`last_login_timestamp`, shown to the minute in CT), known recipes, and a roster that includes sub-10 members. It has no played time. The guild roster path is `/data/wow/guild/the-immortal-chungus/roster`.
+1. **Blizzard API (first, every daily report).** From the working copy that holds the live database: `python3 scripts/blizzard_pull.py`. Takes about four minutes. Pulls every US character in the database plus the guild roster into `raw/blizzard-api/<date>/` and appends snapshot rows with `source='blizzard-api'`. It reads `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET` from the environment. The API adds achievement statistics (deaths, dungeon entries, boss kills, quests completed, fish, flights), completed quest ids, XP into the level, the last login timestamp (`last_login_timestamp`, shown to the minute in CT), known recipes, and a roster that includes sub-10 members. It has no played time. The guild roster path is `/data/wow/guild/<slug>/roster`; the slug comes from `WAYPOINT_GUILD_SLUG` or the gitignored `config/guild.local.json` (see README).
 2. **Steward exporter, if present and recent.** On Nathan's PC, look under his Forever desktop folder for `Forever-Addon-Steward\reports\waypoint\characters-latest.json`. If it exists and is recent, use it.
 3. **SavedVariables on the PC, parsed in place (read-only).** Use these sources in order:
    - Mastercraft — professions, recipes, inventory counts, gold history, played, reputations, cooldowns

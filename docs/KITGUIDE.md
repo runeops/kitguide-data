@@ -14,7 +14,7 @@ The **core** (today's Addonwell) is the product's center of gravity — review b
 
 **Planned innovations** (Nathan picked all six, 2026-12-02 12:13 AM CT; core first, guild ones after 5+ members use Kitguide): (a) patch-impact preview, (b) self-checking data, (c) known-good versions, (d) addon usage insight; then (e) raid-ready check, (f) guild crafting gaps + weekly recap, (g) coverage / "N of M" later (D-026), (h) Discord from the start (D-025; bot in `runeops/kitguide-hub` under `discord/`, not its own repo), (i) guild addon version check (D-027; in-game `/kit versions <addon>` for online guildmates only; the App shows last App-sync / Hub rows with sync age). All are read-only, advice-only, and never install or change anything without the user's click. Expansions: [appendix](kitguide/APPENDIX.md#a-purpose-detail).
 
-Audience: Nathan first, then his guild (The Immortal Chungus, about 28 members), then maybe friends' guilds. It is a hobby project. Nathan's attention is the scarcest resource.
+Audience: Nathan first, then the guild, then maybe friends' guilds. It is a hobby project. Nathan's attention is the scarcest resource.
 
 Public line: "Kitguide, a companion for World of Warcraft: Forever®" plus "Kitguide is not affiliated with or endorsed by Blizzard Entertainment, Inc." (decided 2026-12-01). Never put WoW, Warcraft or Forever in the product name, a domain or a trademark (Blizzard Logo and Trademark Guidelines).
 
