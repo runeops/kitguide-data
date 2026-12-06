@@ -155,7 +155,7 @@ class Vectors(TempCase):
             (self.p("chain", "missing", "deeper"), "a path component equals .codex"),
             (self.p("rel", "x"), "a path component equals .codex"),
             (self.link(tokens, "WTF", "Account", "A", "out") + os.sep + "x.lua", "a path component contains token"),
-            (os.path.join(self.link(acct, "into"), "TokenRealm"), None)]
+            (os.path.join(self.link(os.path.join(acct, "TokenRealm"), "WTF", "Account", "B", "back"), "x.lua"), None)]
 
     def test_every_vector_and_the_resolved_half_match_python(self):
         with open(os.path.join(HERE, "fixtures", "path_deny_vectors.json"), encoding="utf-8") as fh:
