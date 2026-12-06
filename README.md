@@ -19,7 +19,8 @@ The project reference is [docs/KITGUIDE.md](docs/KITGUIDE.md). It wins conflicts
 - `db/schema.sql` — SQLite schema for `waypoint.db` (no row data)
 - `addons.md`, `legacy.md`, `notes/` — addon audit and Legacy challenge notes
 - `docs/operations.md` — Armory, API, and auction-house research notes
-- `docs/credential-deny.md` — the credential/token/config path deny rule (`waypoint/path_deny.py`, pure; no reader uses it yet)
+- `docs/credential-deny.md` — the credential/token/config path deny rule (`waypoint/path_deny.py`, pure), the guarded file-system calls that apply it before every open, list or stat (`waypoint/guarded_fs.py`; the PC bundle readers, the TOC reader, the Kitguide App export and `addon_checks` read through it), the no-raw-read lint, and its PowerShell port in `scripts/pc/source-health-collect.ps1`
+- `docs/toc-reader.md` — the read-only addon `.toc` reader (`waypoint/toc_reader.py`, CLI `scripts/toc_reader.py`): facts only, no compatibility verdict; writes `addon-toc` v1 (`contract/v1/addon-toc.schema.json`); not in the PC bundle yet
 - `pc/` — read-only PC scan notes and the installed-addon list
 - `journey/timeline.md` — screenshot-journey highlights (OCR indexes are not in git)
 - `tests/` — offline unit tests for the scripts
