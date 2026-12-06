@@ -1,0 +1,11 @@
+{
+  "format": "waypoint-tracked-characters",
+  "schema_version": 1,
+  "source": "Synthetic roster for tests/test_supply_factions_favor.py (KGD-aca-standing-favor).",
+  "characters": [
+    {"name": "Fixa", "surname": "Ledger"},
+    {"name": "Fixa", "surname": "Tallow"},
+    {"name": "Fixa", "surname": "Quill"},
+    {"name": "Fixa", "surname": "Moss"}
+  ]
+}
