@@ -125,6 +125,15 @@ class ShapeAndSchema(Base):
         with self.assertRaisesRegex(schema_check.SchemaError, "not supported"):  # unknown keywords still refused
             schema_check._check({}, {"minItems": 1, "maxItems": 2}, [], "$", [])
 
+    def test_ready_at_max_is_the_parser_bound(self):  # fix2: schema maximum 2**32 - 1, as in cooldowns.parse
+        doc, schema = self.build()[0], schema_check.load_schema("v5/daily-snapshot.schema.json")
+        anvil = [i for i, c in enumerate(doc["characters"]) if c["slug"] == "fixa-anvil"][0]
+        for at, ok in ((2 ** 32 - 1, True), (2 ** 32, False)):
+            d = json.loads(json.dumps(doc))
+            d["characters"][anvil]["cooldowns"][0].update(ready_at=at, ready_at_ct=svc.ct_time(at))
+            schema_check._check(schema, schema, d, "$", errs := [])
+            self.assertEqual((schema_check.errors_for(d, schema) == [], errs == []), (ok, ok), at)
+
 
 class Entries(Base):
     def test_sorted_by_ready_at_then_name_and_stale_item_skipped(self):
@@ -225,6 +234,12 @@ class Parse(unittest.TestCase):
             got, why = self.parse(bad)
             self.assertIsNone(got)
             self.assertTrue(why.startswith(UNREADABLE), why)
+
+    def test_at_bound_is_unsigned_32_bit(self):  # fix2: the last accepted epoch, then the whole field null
+        got, why = self.parse({11479: {"at": 2 ** 32 - 1}})
+        self.assertEqual((got[0]["ready_at"], got[0]["ready_at_ct"], why), (2 ** 32 - 1, "2106-02-07 00:28 CT", None))
+        got, why = self.parse({11479: {"at": 2 ** 32}})
+        self.assertTrue(got is None and why.startswith(UNREADABLE), why)
 
     def test_scanned_at_from_updated(self):
         for updated, want in ((UPDATED, svc.ct_time(UPDATED)), (None, None), ("x", None), (0, None), (2 ** 40, None)):
