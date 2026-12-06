@@ -229,7 +229,9 @@ def summarize(docs, legacy):
                                   for m in e.get('modes', [])]}
                        for x in enc.get('expansions', []) for e in x.get('instances', [])]
     rep = docs.get('reputations') or {}
-    out['reputations'] = [{'name': (r.get('faction') or {}).get('name'), 'standing': (r.get('standing') or {}).get('name'),
+    # id and raw (absolute) are kept for daily_snapshot --blizzard-dir; value/max are within the level.
+    out['reputations'] = [{'name': (r.get('faction') or {}).get('name'), 'id': (r.get('faction') or {}).get('id'),
+                           'standing': (r.get('standing') or {}).get('name'), 'raw': (r.get('standing') or {}).get('raw'),
                            'value': (r.get('standing') or {}).get('value'), 'max': (r.get('standing') or {}).get('max')}
                           for r in rep.get('reputations', [])]
     ast = docs.get('achievements/statistics') or {}

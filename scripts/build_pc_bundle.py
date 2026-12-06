@@ -45,7 +45,7 @@ FILES = (  # (path in zip, source path under ROOT)
     ("waypoint/lua_sv.py", "waypoint/lua_sv.py"),
     ("waypoint/schema_check.py", "waypoint/schema_check.py"),
     ("waypoint/sv_characters.py", "waypoint/sv_characters.py"),
-    ("waypoint/daily-snapshot.schema.json", "contract/v4/daily-snapshot.schema.json"),
+    ("waypoint/daily-snapshot.schema.json", "contract/v5/daily-snapshot.schema.json"),  # v5: supply factions, Favor
     # T-007: per-character Wayscribe journals (read in place, part of the daily snapshot v4).
     ("waypoint/wayscribe.py", "waypoint/wayscribe.py"),
     ("waypoint/tracked_items.py", "waypoint/tracked_items.py"),
@@ -159,10 +159,11 @@ def readme(sha: str, size: int) -> str:
     zip_path = ENGINE + "\\" + ZIP_NAME
     return f"""# Waypoint PC bundle (T-002, tracked items and roster T-003, Wayscribe journals T-007)
 
-Read-only daily snapshot for Nathan's PC, schema_version 4. Stdlib only,
+Read-only daily snapshot for Nathan's PC, schema_version 5. Stdlib only,
 Python 3.12, no pip, no network. From `--input` it opens only
-`SavedVariables\\Mastercraft.lua` and `SavedVariables\\Polestar.lua` (exact
-names; it does call `os.listdir` on the SavedVariables folder once as a
+`SavedVariables\\Mastercraft.lua`, `SavedVariables\\Polestar.lua` and (v5,
+Merchant's Favor only) `SavedVariables\\EllesmereUIBags_Alts.lua` (exact
+names; never `Syndicator.lua`; it does call `os.listdir` on the SavedVariables folder once as a
 readability probe and ignores the listing), plus (T-007) each tracked
 character's `<realm>\\<Name>-<Surname>\\SavedVariables\\Wayscribe.lua`
 journal, read in place (it lists the realm folders to find them; the
@@ -233,7 +234,9 @@ python3 -m waypoint.daily_snapshot --date <date> --pc-json /workspace/waypoint/c
 ```
 
 That writes `/workspace/waypoint/snapshots/<date>.json` with `ah_writs` and
-`day_diff` (against the newest earlier snapshot in `snapshots/`).
+`day_diff` (against the newest earlier snapshot in `snapshots/`). Add
+`--blizzard-dir /workspace/waypoint/raw/blizzard-api/<date>` to fill a supply
+faction (2586 / 2587) Mastercraft has not scanned from the Blizzard API pull.
 
 ## Wayscribe journals (T-007, in the daily snapshot)
 

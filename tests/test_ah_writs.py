@@ -73,7 +73,8 @@ class Ranking(Base):
         prices = json.loads(raw)
         prices["prices"]["264012"]["min_unit"] = 1  # make a Horde-only writ the cheapest
         prices["prices"]["3383"]["min_unit"] = 1
-        chars = [{"slug": "x-y", "display_name": "X Y", "commerce_authority": {"standing": "Neutral", "to_next": 50}}]
+        chars = [{"slug": "x-y", "display_name": "X Y", "faction": "Alliance",
+                  "supply_factions": {"2586": {"level_name": "Neutral", "value": 0, "hi": 50}}}]
         sec = ah_writs.build(prices, raw, "2026-11-23", chars, loaded)
         self.assertEqual(sec["ranked"][0]["writ_id"], 264012)
         self.assertEqual(sec["to_next_standing"][0]["writs"], 1)

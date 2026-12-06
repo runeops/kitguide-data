@@ -74,3 +74,13 @@ bags, two Heavy Leather Ball writs (264038) in the bank, Soulmender's 2
 Refreshing Spring Water (159), and the bag item 4500. Nathan held no writs in
 the real import. Rootweaver has no `inv` entry on purpose.
 `regen.sh` regenerates every expected output.
+
+Daily snapshot v5 (KGD-aca-standing-favor): `full/SavedVariables/EllesmereUIBags_Alts.lua`
+is synthetic (test values, same GUIDs as Mastercraft.lua): Runestorm has Merchant's
+Favor `currency[3402] = 40`, Soulmender a currency table without 3402, Rootweaver
+no currency table (Galefang and Oathforge are not in it). Every expected output is
+v5 now. `prev_snapshots/2026-11-21.json` and `2026-11-22.json` stay v4 (history,
+never regenerated), so `expected-full-2026-11-23.json` is the v5-against-v4 diff
+(`supply_factions.*` and `favor` in not_compared); `prev_snapshots/regen.sh` keeps
+the v4 commands as comments. The ACA / DSL, API fallback and Favor cases live in
+`tests/fixtures/supply_factions/`.
