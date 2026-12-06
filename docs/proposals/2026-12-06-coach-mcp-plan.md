@@ -195,7 +195,7 @@ Plan choices:
 **Short answer: yes for money, no for the Free plan's D1 writes. Under $10 is realistic only on Workers Paid ($5), and Paid has no spend cap that I found.** All figures are estimates unless marked measured. Prices and limits: the design context file §10 (Cloudflare pricing excerpt, fetched 2026-12-06, not re-fetched in full).
 
 **Assumptions (mine; change them and the arithmetic changes):**
-- 30 connected members (the guild is about that size; exact count UNVERIFIED and never written in a tracked file).
+- 30 connected members (a hypothetical sizing figure for this estimate, not a count of any real guild).
 - Uploads: the worst case the Hub already prices, one upload or heartbeat per 15-minute slot, 96 a day, **9 rows written each (measured**, `budget-rows.json`: guard 2, device mark 1, claim delete 1, insert 3, slot 1, nonce trim 1; ceiling 10).
 - MCP: 40 tool calls per member per day (1,200 a day), about 20 protocol requests per member (600), 60 rows read per call.
 - Plan writes: at the §6.C cap, 20 per member per day, at most 10 rows written each (latest-only document).
