@@ -507,13 +507,13 @@ class GuildSlugConfig(unittest.TestCase):
             self.assertEqual([m['slug'] for m in guild['members']], ['testg-guildmate'])
             self.assert_quiet(out, 'example-guild')
 
-    def test_missing_config_skips_the_guild_calls(self):
-        with Tmp() as t:
-            paths, guild, out = run_guild(load(), t, {})
-        self.assertEqual(paths, [])
-        self.assertEqual(guild, {'status': None, 'reason': 'not configured'})
-        self.assertNotIn('exit:', out)
-        self.assert_quiet(out)
+    def test_missing_config_or_blank_slug_skips_the_guild_calls(self):
+        for local in (None, '{"slug": ""}', '{"slug": "   "}', '{"slug": null, "x": "example-guild-s3cret"}', '{}'):
+            with Tmp() as t:
+                paths, guild, out = run_guild(load(), t, {}, local=local)
+            self.assertEqual((paths, guild), ([], {'status': None, 'reason': 'not configured'}), local)
+            self.assertNotIn('exit:', out)
+            self.assert_quiet(out, 's3cret')
 
     def test_bad_local_file_or_slug_exits_without_echoing_it(self):
         for env, local in (({}, '{"slug": 7, "x": "example-guild-s3cret"}'), ({}, 'example-guild-s3cret'),

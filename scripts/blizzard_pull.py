@@ -78,7 +78,8 @@ S = requests.Session()
 _last = [0.0]
 
 def guild_slug():
-    """WAYPOINT_GUILD_SLUG, else config/guild.local.json's "slug", else None. Errors never echo the value."""
+    """WAYPOINT_GUILD_SLUG, else config/guild.local.json's "slug", else None (missing, null or blank
+    is not configured). Errors never echo the value."""
     slug = os.environ.get('WAYPOINT_GUILD_SLUG', '').strip()
     if not slug:
         try:
@@ -89,7 +90,9 @@ def guild_slug():
             return None
         except ValueError:  # bad JSON or encoding
             data = None
-        slug = data.get('slug') if isinstance(data, dict) else None
+        slug = data.get('slug') if isinstance(data, dict) else 0  # 0: not a dict, fails below
+        if slug is None or (isinstance(slug, str) and not slug.strip()):
+            return None
         slug = slug.strip() if isinstance(slug, str) else ''
     if not re.fullmatch(r'[\w-]+', slug):
         sys.exit('blizzard_pull: guild slug must be letters, digits, - or _ (set WAYPOINT_GUILD_SLUG or '
