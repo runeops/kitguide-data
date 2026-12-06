@@ -81,7 +81,7 @@ The 2026-11-26 library decisions still hold. Every lane, including a future hub 
 
 ## 6. Data contracts
 
-- Source of truth: `runeops/kitguide-data/contract/` (v1 exchange formats). Current daily-snapshot contract is v4 (`contract/v4/daily-snapshot.schema.json`, `DAILY_VERSION` 4); v3 is kept for reference. The app vendors exchange formats under `contract/waypoint-v1/` with fixtures.
+- Source of truth: `runeops/kitguide-data/contract/` (v1 exchange formats). Current daily-snapshot contract is v5 (`contract/v5/daily-snapshot.schema.json`, `DAILY_VERSION` 5); v4 and v3 are read as history. The app vendors exchange formats under `contract/waypoint-v1/` with fixtures.
 - A contract change is a **paired change**: pin both repos' SHAs and the fixture digest, prove old and new compatibility, ship the reader first with the new producer disabled, and turn it on only after both land (Astra).
 - Exchange formats keep "no guildmate data". Hub formats (`guildhub-*`) are a separate family; importers refuse the other family (Fable neutral, RC-G; proposed).
 - Shared values carry `source`, `observed_at` and confidence. Unknown is null with a reason, never 0.
