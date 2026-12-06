@@ -261,7 +261,7 @@ def _supply(c, where, sources):
     out = {i: (None, f"Reputation scan saved, but {n} ({i}) is not in it (not discovered yet).")
            for i, n in SUPPLY_FACTIONS.items()}
     for i, f in _as_map(rep.get("f"), f"{where}.f").items():
-        if not isinstance(f, dict) or f.get("id") not in SUPPLY_FACTIONS or f.get("h") or out[f["id"]][0]:
+        if not isinstance(f, dict) or type(f.get("id")) is not int or f["id"] not in SUPPLY_FACTIONS or f.get("h") or out[f["id"]][0]:
             continue
         fid, w = int(f["id"]), f"{where}.f[{i}]"
         s = _int(f.get("s"), f"{w}.s", 1)

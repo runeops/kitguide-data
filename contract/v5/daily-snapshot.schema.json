@@ -1449,7 +1449,12 @@
             "2586": {
               "oneOf": [
                 {
-                  "$ref": "#/$defs/supply_faction"
+                  "$ref": "#/$defs/supply_faction",
+                  "properties": {
+                    "faction_id": {
+                      "const": 2586
+                    }
+                  }
                 },
                 {
                   "type": "null"
@@ -1459,7 +1464,12 @@
             "2587": {
               "oneOf": [
                 {
-                  "$ref": "#/$defs/supply_faction"
+                  "$ref": "#/$defs/supply_faction",
+                  "properties": {
+                    "faction_id": {
+                      "const": 2587
+                    }
+                  }
                 },
                 {
                   "type": "null"
@@ -1467,7 +1477,7 @@
               ]
             }
           },
-          "description": "Exactly 2586 (Azeroth Commerce Authority) and 2587 (Durotar Supply and Logistics). Null = unknown, with the reason in missing[\"supply_factions.<id>\"] (never 0). Mastercraft first; a box --blizzard-dir run fills only a null one from the Blizzard API."
+          "description": "Exactly 2586 (Azeroth Commerce Authority) and 2587 (Durotar Supply and Logistics); each entry's faction_id equals its key. Null = unknown, with the reason in missing[\"supply_factions.<id>\"] (never 0). Mastercraft first; a box --blizzard-dir run fills only a null one from the Blizzard API."
         },
         "favor": {
           "oneOf": [
