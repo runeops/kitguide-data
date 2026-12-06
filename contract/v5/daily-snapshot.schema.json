@@ -1478,7 +1478,7 @@
               "type": "null"
             }
           ],
-          "description": "Null (reason in missing.favor) when EllesmereUIBags_Alts.lua was not read, the character is not in it, has no currency table, or has no 3402 entry: unknown, never 0."
+          "description": "Null (reason in missing.favor) when EllesmereUIBags_Alts.lua was not read, the character is not in it, or it has no 3402 entry (no currency table or no 3402 key: \"not saved by EllesmereUI yet (log in on that character)\"): unknown, never 0."
         },
         "writs": {
           "type": [
@@ -1962,14 +1962,15 @@
     },
     "favor": {
       "type": "object",
-      "description": "Merchant's Favor (currency 3402) as EllesmereUIBags_Alts saved it (EllesmereUIBagsAltsDB.chars[...].currency[3402]). The addon keeps no per-currency time: scanned_at is the entry's lastSeen (best effort).",
+      "description": "Merchant's Favor (currency 3402) as EllesmereUIBags_Alts saved it (EllesmereUIBagsAltsDB.chars[...].currency[3402]). The addon keeps no per-currency time: scanned_at is the entry's lastSeen, the character's last login time, not a currency scan time (time_basis last_login, time_note).",
       "additionalProperties": false,
       "required": [
         "currency_id",
         "balance",
         "source",
         "scanned_at",
-        "time_basis"
+        "time_basis",
+        "time_note"
       ],
       "properties": {
         "currency_id": {
@@ -1996,7 +1997,11 @@
         },
         "time_basis": {
           "type": "string",
-          "const": "last_seen_best_effort"
+          "const": "last_login"
+        },
+        "time_note": {
+          "type": "string",
+          "const": "EllesmereUI lastSeen: the character's last login time, not a currency scan time"
         }
       }
     }

@@ -62,7 +62,8 @@
         "currency_id": 3402,
         "scanned_at": "2026-11-22 20:30 CT",
         "source": "EllesmereUIBags_Alts",
-        "time_basis": "last_seen_best_effort"
+        "time_basis": "last_login",
+        "time_note": "EllesmereUI lastSeen: the character's last login time, not a currency scan time"
       },
       "gear": [
         {
@@ -312,7 +313,7 @@
       "level": 9,
       "lockouts": null,
       "missing": {
-        "favor": "EllesmereUIBags_Alts saved currencies, but not Merchant's Favor (3402).",
+        "favor": "not saved by EllesmereUI yet (log in on that character)",
         "gear": "No Mastercraft gear scan saved for this character.",
         "guild": "Mastercraft saved no guild (not in one, or not read yet).",
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
@@ -397,7 +398,7 @@
       "level": 1,
       "lockouts": null,
       "missing": {
-        "favor": "EllesmereUIBags_Alts saved no currency table for this character.",
+        "favor": "not saved by EllesmereUI yet (log in on that character)",
         "gear": "No Mastercraft gear scan saved for this character.",
         "guild": "Mastercraft saved no guild (not in one, or not read yet).",
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
