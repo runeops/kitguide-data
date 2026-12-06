@@ -13,6 +13,10 @@ Forever API facts (verified 2026-11-23):
     use achievements/statistics (dungeon entries, boss kills) for dungeon history
   - Legacy categories held 135 achievement ids >= 61000 on 2026-11-23 (more than the 65 challenges shown in game)
 
+Guild slug: $WAYPOINT_GUILD_SLUG, else {"slug": "..."} in config/guild.local.json (gitignored;
+see config/guild.local.json.example). Neither set: the guild and roster calls are skipped and
+summary.json says guild "not configured". The slug is never printed.
+
 Usage:
   python3 scripts/blizzard_pull.py              # all tracked chars + guild roster
   python3 scripts/blizzard_pull.py arcanet-runestorm shock-dog   # just these
@@ -45,7 +49,7 @@ from zoneinfo import ZoneInfo
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from onyxia_attunement import attunement_from_docs, label as attune_label, slim_completed_quests
-from waypoint import roster as roster_seed, tracked_items
+from waypoint import guarded_fs, roster as roster_seed, tracked_items
 from waypoint.daily_snapshot import InputRefused, check_input_path
 
 CT = ZoneInfo('America/Chicago')
@@ -54,7 +58,6 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB = os.path.join(BASE, 'waypoint.db')
 HOST = 'https://us.api.blizzard.com'
 NS_PROFILE, NS_STATIC = 'profile-forever-us', 'static-forever-us'
-GUILD_SLUG = 'the-immortal-chungus'
 PACE = 1.0
 SUBDOCS = ['equipment', 'statistics', 'specializations', 'professions', 'achievements',
            'achievements/statistics', 'titles', 'reputations', 'quests', 'quests/completed',
@@ -73,6 +76,25 @@ LEGACY_CAT_HINT = re.compile(r'^(Classes|Tradeskills|Dungeons|Raids|Player vs\. 
 
 S = requests.Session()
 _last = [0.0]
+
+def guild_slug():
+    """WAYPOINT_GUILD_SLUG, else config/guild.local.json's "slug", else None. Errors never echo the value."""
+    slug = os.environ.get('WAYPOINT_GUILD_SLUG', '').strip()
+    if not slug:
+        try:
+            with guarded_fs.open(os.path.join(BASE, 'config', 'guild.local.json'), encoding='utf-8',
+                                 what='guild slug') as fh:
+                data = json.load(fh)
+        except FileNotFoundError:
+            return None
+        except ValueError:  # bad JSON or encoding
+            data = None
+        slug = data.get('slug') if isinstance(data, dict) else None
+        slug = slug.strip() if isinstance(slug, str) else ''
+    if not re.fullmatch(r'[\w-]+', slug):
+        sys.exit('blizzard_pull: guild slug must be letters, digits, - or _ (set WAYPOINT_GUILD_SLUG or '
+                 'config/guild.local.json {"slug": "..."}, or delete that file)')
+    return slug
 
 def _token():
     cid, sec = os.environ.get('BLIZZARD_CLIENT_ID'), os.environ.get('BLIZZARD_CLIENT_SECRET')
@@ -731,6 +753,7 @@ def main():
         sys.exit(f'--date must be YYYY-MM-DD, got {date!r}')
     # Before login, so a bad roster leaves nothing behind. Not needed for --no-db with explicit slugs.
     nathan_roster, roster_defaults = (None, None) if (no_db and args) else load_roster(roster_path)
+    guild = guild_slug()
     _token()  # before creating the dated folder, so a failed login leaves no folder that looks like a pull
     outdir = os.path.join(BASE, 'raw', 'blizzard-api', date); os.makedirs(outdir, exist_ok=True)
     # --no-db opens the database read-only (or not at all if it is missing), so it can never write.
@@ -755,16 +778,19 @@ def main():
     now = datetime.datetime.now(CT).strftime('%Y-%m-%d %H:%M:%S')
     report = {'pulled_at_ct': now, 'guild': None, 'characters': {}}
 
-    # guild + roster
-    st, g, _ = get(f'/data/wow/guild/{GUILD_SLUG}', NS_PROFILE)
+    # guild + roster (both skipped, naming no guild, when no slug is configured)
+    st, g, _ = get(f'/data/wow/guild/{guild}', NS_PROFILE) if guild else (None, None, None)
     if st == 200: save(outdir, '_guild', 'guild', g)
-    st2, roster, _ = get(f'/data/wow/guild/{GUILD_SLUG}/roster', NS_PROFILE)
+    st2, roster, _ = get(f'/data/wow/guild/{guild}/roster', NS_PROFILE) if guild else (None, None, None)
     if st2 == 200:
         save(outdir, '_guild', 'roster', roster)
         report['guild'] = {'status': st, 'member_count': (g or {}).get('member_count'),
                            'members': sorted([{'slug': m['character'].get('slug'), 'level': m['character'].get('level'),
                                                'rank': m.get('rank'), 'id': m['character'].get('id')}
                                               for m in roster.get('members', [])], key=lambda r: -(r['level'] or 0))}
+    elif guild is None:
+        report['guild'] = {'status': None, 'reason': 'not configured'}
+        print('guild: not configured (WAYPOINT_GUILD_SLUG or config/guild.local.json); roster skipped')
     else:
         report['guild'] = {'status': st, 'roster_status': st2}
 

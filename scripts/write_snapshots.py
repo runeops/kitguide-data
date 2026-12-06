@@ -110,7 +110,7 @@ ins(
         "rested_xp": 2454,
         "played_seconds": 688707,
         "played": "191h 18m",
-        "guild": "The Immortal Chungus",
+        "guild": "the guild",
         "spec_hints": {
             "ellesmere_lastSpec": 1489,
             "forever_leveling_bis": "restoration",

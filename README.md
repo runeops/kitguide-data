@@ -59,6 +59,8 @@ pip install requests   # first time
 python3 scripts/blizzard_pull.py
 ```
 
+The guild and roster calls need the guild's slug, which this public repo does not hold: set `WAYPOINT_GUILD_SLUG`, or copy `config/guild.local.json.example` to `config/guild.local.json` (gitignored) and fill in `{"slug": "..."}`. The environment variable wins. With neither, the pull skips the guild (summary.json: `"reason": "not configured"`) and still pulls characters. The slug is never printed.
+
 Optional: pass character slugs to limit the pull, `--no-db` to skip database writes, or `--date YYYY-MM-DD` to name the raw folder.
 
 Output goes to `raw/blizzard-api/<date>/` (gitignored) and, unless `--no-db` is set, new rows in `waypoint.db` with `source='blizzard-api'`. The script never prints, logs, or stores the secret or the access token.
