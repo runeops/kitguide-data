@@ -1,5 +1,7 @@
 # Contract v4
 
+Superseded by `../v5/` (schema_version 5, supply faction standing and Merchant's Favor); read as history, kept for reference.
+
 - `daily-snapshot.schema.json`: `waypoint-daily-snapshot`, schema_version 4 (T-007).
   Changes from v3 (`../v3/daily-snapshot.schema.json`):
   - `characters[].wayscribe` (required; null with `missing.wayscribe` when the
