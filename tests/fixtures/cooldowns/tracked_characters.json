@@ -1,0 +1,14 @@
+{
+  "format": "waypoint-tracked-characters",
+  "schema_version": 1,
+  "source": "Synthetic roster for tests/test_profession_cooldowns.py (KGD-profession-cooldowns).",
+  "characters": [
+    {"name": "Fixa", "surname": "Anvil"},
+    {"name": "Fixa", "surname": "Shaker"},
+    {"name": "Fixa", "surname": "Empty"},
+    {"name": "Fixa", "surname": "Bare"},
+    {"name": "Fixa", "surname": "Broken"},
+    {"name": "Fixa", "surname": "Drift"},
+    {"name": "Fixa", "surname": "Ghost"}
+  ]
+}
