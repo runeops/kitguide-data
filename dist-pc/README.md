@@ -1,9 +1,10 @@
 # Waypoint PC bundle (T-002, tracked items and roster T-003, Wayscribe journals T-007)
 
-Read-only daily snapshot for Nathan's PC, schema_version 4. Stdlib only,
+Read-only daily snapshot for Nathan's PC, schema_version 5. Stdlib only,
 Python 3.12, no pip, no network. From `--input` it opens only
-`SavedVariables\Mastercraft.lua` and `SavedVariables\Polestar.lua` (exact
-names; it does call `os.listdir` on the SavedVariables folder once as a
+`SavedVariables\Mastercraft.lua`, `SavedVariables\Polestar.lua` and (v5,
+Merchant's Favor only) `SavedVariables\EllesmereUIBags_Alts.lua` (exact
+names; never `Syndicator.lua`; it does call `os.listdir` on the SavedVariables folder once as a
 readability probe and ignores the listing), plus (T-007) each tracked
 character's `<realm>\<Name>-<Surname>\SavedVariables\Wayscribe.lua`
 journal, read in place (it lists the realm folders to find them; the
@@ -17,8 +18,8 @@ The output names input files only (`SavedVariables/Mastercraft.lua`), never
 the folder path. It writes no files: run from the zip it compiles in memory,
 and `-B` stops `.pyc` files in any case.
 
-- File: `waypoint-pc.zip` (324688 bytes, stored, not compressed)
-- sha256: `bfdc4933b4254e1e324326d4ddbc3f64ca3a036e042a168a45152aedcde487c3`
+- File: `waypoint-pc.zip` (337944 bytes, stored, not compressed)
+- sha256: `e99d91486461eebc60addf3e101d79f03d21919c96fbb54c083e130701d1f272`
 - Install location: `$env:USERPROFILE\Waypoint\engine\waypoint-pc.zip` (copy the zip only; do not unzip)
 - Built by `python3 scripts/build_pc_bundle.py` (reproducible; `--check` verifies).
 
@@ -74,7 +75,9 @@ python3 -m waypoint.daily_snapshot --date <date> --pc-json /workspace/waypoint/c
 ```
 
 That writes `/workspace/waypoint/snapshots/<date>.json` with `ah_writs` and
-`day_diff` (against the newest earlier snapshot in `snapshots/`).
+`day_diff` (against the newest earlier snapshot in `snapshots/`). Add
+`--blizzard-dir /workspace/waypoint/raw/blizzard-api/<date>` to fill a supply
+faction (2586 / 2587) Mastercraft has not scanned from the Blizzard API pull.
 
 ## Wayscribe journals (T-007, in the daily snapshot)
 
