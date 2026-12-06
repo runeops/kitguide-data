@@ -3,12 +3,13 @@
 character folder, character SavedVariables folder or file is never opened, listed or statted by waypoint code
 (spied); main and pc_main exit 0 and, after the output, write ONE stderr JSON line {"skipped": [{reason, rule,
 kind, scan}]}: the run's last write, its only JSON line (main's --print-lines status line stays its own line
-before it). The document is the one the run gives without that child; a clean run is 5793251's bytes (BASE_*)
-with an empty stderr; a missing child is absent, never skipped; a folder that cannot be listed is read by known
-name as before; a run that does not exit 0 prints no line. A denied --input, --pc-json, --out (also found only
-in write()), --tracked-characters, --prices or --inventory-json exits 2 with one stderr line, nothing written.
-No path or component name in any output or error. A --pc-json `skipped` key is dropped; other unknown keys are
-still refused. The config is read through guarded_fs too. Synthetic temp fixtures only."""
+before it). The document is the one the run gives without that child; a clean run is the same bytes (BASE_*)
+in any listing order (sources-sorted: realm and character folders are walked in sorted() order), empty stderr;
+a missing child is absent, never skipped; a folder that cannot be listed is read by known name as before; a run
+that does not exit 0 prints no line. A denied --input, --pc-json, --out (also found only in write()),
+--tracked-characters, --prices or --inventory-json exits 2 with one stderr line, nothing written. No path or
+component name in any output or error. A --pc-json `skipped` key is dropped; other unknown keys are still refused.
+The config is read through guarded_fs too. Synthetic temp fixtures only."""
 import contextlib, hashlib, io, json, os, pathlib, shutil, stat, sys, tempfile, unittest
 from unittest import mock
 
@@ -25,9 +26,9 @@ from test_pc_readers_b import DENIED_TEXT, folded, spied  # noqa: E402  (R3b1's 
 
 FIX = os.path.join(HERE, "fixtures", "addon_integrations")
 DATE, MTIME = "2026-11-25", 1795503600
-# 5793251's output for the clean fixture below: main --stdout, pc_main and the --out file give one doc_sha
-# (BASE_DOC, the same in any listing order); main --print-lines --stdout is the same bytes in any order (BASE_LINES).
-BASE_DOC = "488d9c0e063d5251261854121fae1380c30d491720cd71e5c0f9b43139ecab3e"
+# The clean fixture below: main --stdout, pc_main and the --out file give the same bytes (BASE_DOC: 5793251's doc
+# with `sources` in the sorted walk's order); main --print-lines --stdout gives BASE_LINES. Both in any listing order.
+BASE_DOC = "4633c48cbcee661c4cfbd5d69a6a4182594d051ebcfa0828c3de99a47ff542e5"
 BASE_LINES = "c7fd879b60cf1b69409de1bdd73fde77b033ad435bfb12640c2c90983274c175"
 SV, TESTA, TESTO = "SavedVariables", os.path.join("91", "Testa-Shaman"), os.path.join("91", "Testo-Druid")
 NAMES = ("acct-in", "outq9", ".codex", "xTokenVault", "xSecretStash", "xTokenRealm", "Xtoken-Other", "xTokenIn",
@@ -45,14 +46,18 @@ def sha(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def doc_sha(text):
-    """sha256 of the doc with `sources` in a fixed order: they follow the folder listing (pre-existing, the
-    order is the filesystem's). The text must be the module's own layout, so nothing else is set aside."""
-    doc = json.loads(text)
-    if json.dumps(doc, indent=2, sort_keys=True) + "\n" != text:
-        return "not the module's JSON layout"
-    doc["sources"].sort(key=lambda s: (s["file"], s["addon"], s["sha256"]))
-    return sha(json.dumps(doc, indent=2, sort_keys=True) + "\n")
+@contextlib.contextmanager
+def listing(rev):
+    """os.listdir and os.scandir in the filesystem's own order (rev False) or reversed (rev True)."""
+    real_ls, real_scan = os.listdir, os.scandir
+
+    def scan(p="."):
+        with real_scan(p) as it:
+            entries = list(it)
+        return contextlib.nullcontext(iter(entries[::-1] if rev else entries))
+    with mock.patch.object(os, "listdir", lambda p=".": real_ls(p)[::-1] if rev else real_ls(p)), \
+            mock.patch.object(os, "scandir", scan):
+        yield
 
 
 def read(path):
@@ -138,24 +143,36 @@ class ScanSkipped(Fixture):
         return cleans[0][1], paths
 
     def test_clean_runs_are_unchanged_and_print_nothing_on_stderr(self):
-        for (code, out, err, _), how, base in ((self.ai_main(), doc_sha, BASE_DOC), (self.pc(), doc_sha, BASE_DOC),
-                                               (self.ai_main(mode=("--print-lines", "--stdout")), sha, BASE_LINES)):
-            self.assertEqual((code, err, how(out)), (0, "", base))
+        for (code, out, err, _), base in ((self.ai_main(), BASE_DOC), (self.pc(), BASE_DOC),
+                                          (self.ai_main(mode=("--print-lines", "--stdout")), BASE_LINES)):
+            self.assertEqual((code, err, sha(out)), (0, "", base))
         code, _, err, _ = self.ai_main(mode=())
-        self.assertEqual((code, err, doc_sha(read(self.file))), (0, "", BASE_DOC))
+        self.assertEqual((code, err, sha(read(self.file))), (0, "", BASE_DOC))
         os.remove(os.path.join(self.inp, SV, "Questie.lua"))  # a fixed name that is not there: absent, not skipped
         shutil.rmtree(os.path.join(self.inp, TESTO, SV))
         for code, out, err, _ in (self.ai_main(), self.pc()):
             self.assertEqual((code, err, "Questie.lua not found" in out), (0, "", True))
 
     def test_the_pins_hold_in_any_listing_order(self):
-        real = os.listdir  # `sources` follows the listing (pre-existing): the pin must not depend on it
-        for rev in (False, True):
-            listing = mock.patch.object(os, "listdir", lambda p=".": sorted(real(p), reverse=rev))
-            with self.subTest(reverse=rev), listing:
+        for rev in (False, True):  # exact bytes: `sources` follows the sorted walk, not the listing
+            with self.subTest(reverse=rev), listing(rev):
                 for code, out, err, _ in (self.ai_main(), self.pc()):
-                    self.assertEqual((code, err, doc_sha(out)), (0, "", BASE_DOC))
+                    self.assertEqual((code, err, sha(out)), (0, "", BASE_DOC))
                 self.assertEqual(sha(self.ai_main(mode=("--print-lines", "--stdout"))[1]), BASE_LINES)
+                self.assertEqual((self.ai_main(mode=())[0], sha(read(self.file))), (0, BASE_DOC))
+
+    def test_a_duplicate_in_a_later_realm_loses_on_equal_mtime_in_any_listing_order(self):
+        clean = json.loads(self.ai_main()[1])["sources"]
+        other = shutil.copytree(os.path.join(self.inp, TESTO), os.path.join(self.inp, "92", "Testo-Druid"))
+        for name in os.listdir(os.path.join(other, SV)):  # other bytes, same mtime: the first in name order wins
+            with open(os.path.join(other, SV, name), "a", encoding="utf-8") as fh:
+                fh.write("\n")
+            os.utime(os.path.join(other, SV, name), (MTIME, MTIME))
+        for rev in (False, True):
+            with self.subTest(reverse=rev), listing(rev):
+                code, out, err, _ = self.ai_main()
+                self.assertEqual((code, err, json.loads(out)["sources"]), (0, "", clean))  # realm 91's saves
+                self.assertIn("duplicate_character_folder", out)
 
     def test_denied_realm_folder_is_skipped_by_name_and_never_listed(self):
         realm = shutil.copytree(os.path.join(self.inp, "91"), os.path.join(self.inp, "xTokenRealm"))
@@ -164,7 +181,7 @@ class ScanSkipped(Fixture):
         for run in (self.ai_main, self.pc):
             with self.subTest(run=run.__name__):
                 code, out, err, seen = run()
-                self.assertEqual((code, doc_sha(out), self.line(err)), (0, BASE_DOC, {"skipped": [entry("dir", WORD)]}))
+                self.assertEqual((code, sha(out), self.line(err)), (0, BASE_DOC, {"skipped": [entry("dir", WORD)]}))
                 self.assert_untouched(seen, realm, other)
 
     def test_status_line_stays_its_own_line_and_the_skipped_line_comes_last(self):
@@ -177,7 +194,7 @@ class ScanSkipped(Fixture):
         status, last = err.splitlines()
         self.assertTrue(status.startswith("addon_integrations: ") and "written;" in status, status)
         self.assertRaises(ValueError, json.loads, status)  # the only JSON line is the last one
-        self.assertEqual((json.loads(last), err[-1], doc_sha(read(self.file))), (line, "\n", BASE_DOC))
+        self.assertEqual((json.loads(last), err[-1], sha(read(self.file))), (line, "\n", BASE_DOC))
         self.assertEqual(self.ai_main("--print-lines", mode=(), both=True)[1].splitlines()[-1], last)
         self.assert_no_names(last)
 
@@ -206,7 +223,7 @@ class ScanSkipped(Fixture):
         for folder in (os.path.join(self.inp, TESTA), os.path.join(self.inp, TESTA, SV)):
             deny_read(self, folder, posix_mode=stat.S_IXUSR)  # searchable, not listable: cannot tell, not missing
         code, out, err, _ = self.ai_main()
-        self.assertEqual((code, err, doc_sha(out)), (0, "", BASE_DOC))
+        self.assertEqual((code, err, sha(out)), (0, "", BASE_DOC))
         deny_read(self, os.path.join(self.inp, SV), posix_mode=stat.S_IXUSR)
         code, out, err, _ = self.ai_main()
         self.assertEqual((code, err, "account_sv_unreadable" in out), (0, "", True))  # base's note, no line
@@ -293,7 +310,7 @@ class PcJson(Fixture):
     def test_skipped_key_is_dropped_and_other_keys_still_refused(self):
         pc = json.loads(self.pc()[1])
         code, clean, err = self.run_pc_json(pc, "--stdout")
-        self.assertEqual((code, err, doc_sha(clean)), (0, "", BASE_DOC))
+        self.assertEqual((code, err, sha(clean)), (0, "", BASE_DOC))
         self.assertEqual(self.run_pc_json(pc)[0], 0)
         clean_file = read(self.file)
         secret, good = os.path.join(self.tmp, "xSecretStash", "auth.json"), entry("dir", NAME)
