@@ -2075,7 +2075,9 @@
         },
         "ready_at": {
           "type": "integer",
-          "minimum": 0
+          "description": "Unsigned 32-bit epoch, the same bound the PC reader applies; a larger saved value makes the whole field unreadable (null + reason).",
+          "minimum": 0,
+          "maximum": 4294967295
         },
         "ready_at_ct": {
           "oneOf": [

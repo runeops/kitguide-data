@@ -23,7 +23,7 @@ NO_TABLE = ("Mastercraft saved no cooldowns table for this character (none recor
 EMPTY = ("Mastercraft tracks no profession cooldown for this character yet (a recipe with a cooldown shows up after "
          "its profession window was opened with Mastercraft on; the file is written on logout or /reload).")
 ITEM_KEY = re.compile(r"item([0-9]{1,9})")  # bounded: int() of a huge digit run would raise
-_MAX_T = 2 ** 32  # beyond this an epoch cannot be shown (and is not a real save)
+_MAX_T = 2 ** 32  # unsigned 32-bit epoch (v5 ready_at maximum 2**32 - 1); keeps ct_time from overflowing
 
 
 def _ct(t):
