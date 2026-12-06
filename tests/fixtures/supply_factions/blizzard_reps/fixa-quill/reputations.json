@@ -1,0 +1,7 @@
+{
+  "reputations": [
+    {"faction": {"name": "Ironforge", "id": 47}, "standing": {"raw": 17577, "value": 8577, "max": 12000, "tier": 5, "name": "Honored"}},
+    {"faction": {"name": "Azeroth Commerce Authority", "id": 2586}, "standing": {"raw": 4400, "value": 1400, "max": 6000, "tier": 4, "name": "Friendly"}},
+    {"faction": {"name": "Durotar Supply and Logistics", "id": 2587}, "standing": {"raw": "4400", "value": 1400, "max": 6000, "tier": 4, "name": "Friendly"}}
+  ]
+}
