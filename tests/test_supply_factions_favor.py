@@ -24,8 +24,8 @@ DATE, SV_MTIME, API_MTIME = "2026-11-23", 1795424940, 1795410000
 SLUGS = ("fixa-ledger", "fixa-tallow", "fixa-quill", "fixa-moss")
 NOFILE = "No SavedVariables/EllesmereUIBags_Alts.lua read (only EllesmereUIBags_Alts saves Merchant's Favor)."
 NOTIN = "Not in EllesmereUIBags_Alts.lua (no entry with this saved full name, or its entry is unreadable)."
-NOTABLE = "EllesmereUIBags_Alts saved no currency table for this character."
-NOKEY = "EllesmereUIBags_Alts saved currencies, but not Merchant's Favor (3402)."
+NOTSAVED = "not saved by EllesmereUI yet (log in on that character)"  # Lead 23:24 CT: exact, no period
+TIME_NOTE = "EllesmereUI lastSeen: the character's last login time, not a currency scan time"
 UNPARSED = "EllesmereUIBags_Alts.lua could not be parsed."
 DIFFERENT = ("EllesmereUIBags_Alts and Mastercraft saved different characters with this name "
              "(deleted and recreated?): not used.")
@@ -105,6 +105,9 @@ class ShapeAndSchema(Base):
                        lambda c: c["favor"].__setitem__("balance", -1),
                        lambda c: c["favor"].__setitem__("currency_id", 3010),
                        lambda c: c["favor"].__setitem__("source", "Syndicator"),
+                       lambda c: c["favor"].__setitem__("time_basis", "last_seen_best_effort"),
+                       lambda c: c["favor"].__setitem__("time_note", "lastSeen"),
+                       lambda c: c["favor"].pop("time_note"),
                        lambda c: c.pop("favor"),
                        lambda c: c.__setitem__("commerce_authority", None)):
             d = json.loads(json.dumps(doc))
@@ -173,16 +176,16 @@ class Favor(Base):
         by = self.build()[1]
         self.assertEqual(by["fixa-ledger"]["favor"], {"currency_id": 3402, "balance": 75, "source": "EllesmereUIBags_Alts",
                                                       "scanned_at": svc.ct_time(1795400000),
-                                                      "time_basis": "last_seen_best_effort"})
+                                                      "time_basis": "last_login", "time_note": TIME_NOTE})
         self.assertNotIn("favor", by["fixa-ledger"]["missing"])
         reasons = {s: by[s]["missing"].get("favor") for s in SLUGS[1:]}
-        self.assertEqual(reasons, {"fixa-tallow": NOKEY, "fixa-quill": NOTABLE, "fixa-moss": NOTIN})
+        self.assertEqual(reasons, {"fixa-tallow": NOTSAVED, "fixa-quill": NOTSAVED, "fixa-moss": NOTIN})
         for s in SLUGS[1:]:
             self.assertIsNone(by[s]["favor"])  # unknown: never 0
         os.remove(os.path.join(self.inp, "SavedVariables", "EllesmereUIBags_Alts.lua"))
         by = self.build()[1]
         self.assertEqual({(c["favor"], c["missing"]["favor"]) for c in by.values()}, {(None, NOFILE)})
-        self.assertEqual(len({NOFILE, NOTIN, NOTABLE, NOKEY, UNPARSED, DIFFERENT}), 6)
+        self.assertEqual(len({NOFILE, NOTIN, NOTSAVED, UNPARSED, DIFFERENT}), 5)
 
     def test_saved_zero_is_zero_and_bad_value_is_null(self):
         self.eui_edit("[3402] = 75", "[3402] = 0")
