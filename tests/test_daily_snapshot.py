@@ -316,7 +316,8 @@ class JsonSchemaAgreement(unittest.TestCase):
                        lambda d: d["characters"][0].pop("tracked_items"),  # review T-003 #1: required in v3
                        lambda d: d["characters"][0]["tracked_items"][0]["target"].__setitem__("text", "x" * 161),
                        lambda d: d.pop("wayscribe_note"),  # T-007: required in v4
-                       lambda d: d["characters"][0].pop("wayscribe")):
+                       lambda d: d["characters"][0].pop("wayscribe"),
+                       lambda d: d["characters"][0].__setitem__("cooldowns", [])):  # v5: null or non-empty
             d = json.loads(json.dumps(base)); mutate(d); docs.append(d)
         for i, d in enumerate(docs):
             stdlib = []

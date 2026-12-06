@@ -117,8 +117,13 @@ class ShapeAndSchema(Base):
         d = json.loads(json.dumps(doc))
         d["characters"][anvil].pop("cooldowns")
         self.assertNotEqual(schema_check.errors_for(d, schema), [])
-        d["characters"][anvil]["cooldowns"] = 0
-        self.assertNotEqual(schema_check.errors_for(d, schema), [])
+        for bad in (0, []):  # never empty: minItems 1, also in the stdlib validator the PC uses
+            d["characters"][anvil]["cooldowns"] = bad
+            self.assertNotEqual(schema_check.errors_for(d, schema), [], bad)
+            schema_check._check(schema, schema, d, "$", errs := [])
+            self.assertTrue(errs, bad)
+        with self.assertRaisesRegex(schema_check.SchemaError, "not supported"):  # unknown keywords still refused
+            schema_check._check({}, {"minItems": 1, "maxItems": 2}, [], "$", [])
 
 
 class Entries(Base):
@@ -191,8 +196,8 @@ class Parse(unittest.TestCase):
     def test_item_id_and_name_fallbacks(self):
         got, _ = self.parse({"item15846": {"at": 0}}, {"item15846": {"name": ""}})
         self.assertEqual((got[0]["item_id"], got[0]["name"]), (15846, "item 15846"))
-        got, _ = self.parse({"item15846": {"at": 0}}, {"item15846": {"item": 15999, "name": 5}})
-        self.assertEqual((got[0]["item_id"], got[0]["spell_id"], got[0]["name"]), (15999, None, "item 15999"))
+        got, _ = self.parse({"item15846": {"at": 0}}, {"item15846": {"item": 15999, "name": 5}})  # key wins
+        self.assertEqual((got[0]["item_id"], got[0]["spell_id"], got[0]["name"]), (15846, None, "item 15846"))
         got, _ = self.parse({17187: {"at": 0}}, None)
         self.assertEqual(got[0]["name"], "spell 17187")
 
@@ -206,7 +211,9 @@ class Parse(unittest.TestCase):
                     {0: {"at": 0}}, {-17187: {"at": 0}}, {True: {"at": 0}}, {17187.5: {"at": 0}},
                     {11479: "ready"}, {11479: {"told": True}}, {11479: {"at": -1}}, {11479: {"at": "soon"}},
                     {11479: {"at": True}}, {11479: {"at": 0, "dur": 0}}, {11479: {"at": 5, "dur": "1d"}},
-                    {11479: {"at": 2 ** 40}}, {"item0": {"at": 0}}, {"item" + "9" * 5000: {"at": 0}}):
+                    {11479: {"at": 2 ** 40}}, {"item0": {"at": 0}}, {"item" + "9" * 5000: {"at": 0}},
+                    {11479: {"at": 5.0}}, {11479: {"at": float(CAST)}}, {11479: {"at": "5"}},  # strict ints only
+                    {11479: {"at": 5, "dur": 255600.0}}, {11479: {"at": 5, "dur": True}}):
             known = {k: {"name": "x"} for k in bad if isinstance(k, str)}
             got, why = self.parse({**good, **bad}, known)
             self.assertIsNone(got, bad)
