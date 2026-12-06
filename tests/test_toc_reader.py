@@ -942,7 +942,7 @@ class ReadTocFile(Base):
             p = write(os.path.join(self.tmp, "A", name), b"## Title: a\n")
             opened, patch = open_spy()
             with patch:
-                with self.assertRaises(tr.TocError, msg=name):
+                with self.assertRaises((tr.TocError, tr.TocDenied), msg=name):  # TocDenied: a credential name
                     tr.read_file_record(p)
                 self.assertRefused("file", p)
             self.assertEqual(opened, [], name)
@@ -1681,9 +1681,9 @@ class CandidateRules(Base):
     def test_forbidden_name_rule_applies_to_every_candidate(self):
         folder = self.addon("Foo", {"Foo.toc": "## Title: t\n", "Hidden.toc": "x"})
         with mock.patch.object(tr, "FORBIDDEN_NAMES", FORBIDDEN_NAMES | {"hidden.toc"}):
-            self.assertRefused("file", os.path.join(folder, "Hidden.toc"), says="credential")
-            self.assertRefused("addon", folder, says="Hidden.toc")
-            self.assertRefused("scan", self.tmp, says="Hidden.toc")  # R4: not Secret (the deny rule passes that over)
+            self.assertRefused("file", os.path.join(folder, "Hidden.toc"), says="CREDENTIAL_PATH_DENIED")
+            self.assertRefused("addon", folder, says="Foo: a TOC candidate: refusing")  # no name
+            self.assertRefused("scan", self.tmp, says="Foo: a TOC candidate: refusing")  # R4: not Secret (the deny rule passes that over)
 
     def test_candidate_problems_all_collected(self):
         folder = self.addon("ExampleBars", {"ExampleBars.toc": "a", "ExampleBars_Vanilla.toc": "b",

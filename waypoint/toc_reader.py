@@ -26,7 +26,7 @@ import stat
 import sys
 import unicodedata
 
-from waypoint import guarded_fs as gfs, schema_check
+from waypoint import guarded_fs as gfs, path_deny, schema_check
 from waypoint.lua_sv import FORBIDDEN_NAMES
 from waypoint.wayscribe import safe_rule, skipped_entry
 
@@ -88,6 +88,8 @@ class TocDenied(gfs.CredentialPathDenied):
 
 
 _DENY = {"what": "a TOC reader path", "error": TocDenied}
+CREDENTIAL_NAME = "refusing to open a credential/config file"  # said without the name it matched
+NAME_RULE = "a path component equals a denied name"  # a FORBIDDEN_NAMES name the deny rule does not know
 
 
 def _lstat(path: str):
@@ -278,7 +280,7 @@ def toc_name_problem(name: str) -> str | None:
     """Why a TOC file name is refused, or None. The one name rule for the file given in file mode,
     the selected TOC and every other candidate."""
     if name.lower() in FORBIDDEN_NAMES:
-        return "refusing to open a credential/config file"
+        return CREDENTIAL_NAME
     if not is_candidate(name):
         return "not a *.toc file name"
     if len(name) == 4:
@@ -337,12 +339,15 @@ def _version(st) -> tuple:
 
 def _read_toc_file(path: str, listed=None) -> tuple[str, bytes, dict]:
     """(holder folder name, bytes, {"size_bytes", "sha256", "mtime_utc"}) of one regular ``*.toc`` file
-    of at most MAX_TOC_BYTES. Refuses a '..' segment (before abspath). The holder folder must be a
+    of at most MAX_TOC_BYTES. A path the deny rule names (no I/O) or a credential file name refuses first
+    (TocDenied: one line, no name), then a '..' segment (before abspath). The holder folder must be a
     directory, not a link, with a name the name rule accepts; the file must not be a link (lstat,
     O_NOFOLLOW, fstat identity) and must have the identity its folder listing reported (`listed`, the
     entry's stat). Any change seen by the fstat after the read, the lstat after it or the holder
     folder's recheck refuses."""
     name = os.path.basename(path)
+    if rule := path_deny.path_rule(path) or (toc_name_problem(name) == CREDENTIAL_NAME and NAME_RULE):
+        raise TocDenied(_DENY["what"], rule)  # from the name alone, before any file system call: no name
     if dotdot(path):
         raise TocError(f"{name!r}: the path has a '..' segment (refused, never collapsed)")
     if problem := toc_name_problem(name):
@@ -515,7 +520,8 @@ def _addon_record(path: str, folder: str, skipped=None) -> dict:
         # Every candidate meets the name, link and type rules (lstat only; only the selected one is
         # opened). Every problem is collected: one failing does not hide the others.
         if problem := toc_name_problem(entry.name):
-            problems.append(f"{folder}/{entry.name!r}: {problem}")
+            where = f"{folder}: a TOC candidate" if problem == CREDENTIAL_NAME else f"{folder}/{entry.name!r}"
+            problems.append(f"{where}: {problem}")
             continue
         candidates.append(entry.name)
         try:
