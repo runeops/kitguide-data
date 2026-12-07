@@ -20,7 +20,7 @@ One-line stage pings (D-017). Handoff names every KG hard rule and D-number touc
 
 | ID | Slice | Depends on |
 |---|---|---|
-| H-00 | Preflight (no code) | Private repo exists (main `6d71946`, `build/integration`); start |
+| H-00 | Preflight (no code) | Repo exists and is public (main `6d71946`, `build/integration`); start |
 | H-01 | Scaffold + CI | H-00 |
 | H-02 | Formats, catalog, family refusal | H-01 |
 | H-03 | D1 schema, migrations, tenant layer, forget-log DB | H-01 |
@@ -39,10 +39,10 @@ One-line stage pings (D-017). Handoff names every KG hard rule and D-number touc
 D-005 allows 2 disjoint parallel slices only before G0; after, lanes run parallel and landing is serial. Inside this lane I plan one slice at a time, H-09 being the only candidate for overlap.
 
 ### H-00 Preflight (no code)
-Goal: nothing starts on a guess. Acceptance: the private repo exists (`runeops/kitguide-hub` main `6d71946`, `build/integration`); remaining items below have answers, defaults, or a pointer to `docs/lanes/hub/RULINGS-2026-12-02.md`; settled **ruling** items are recorded; packet template copied. Planning copies in `docs/lanes/hub/` and KITGUIDE v0.8 are binding. G0 remains the signed-updater product gate and is not a start blocker.
+Goal: nothing starts on a guess. Acceptance: the repo exists and is public (`runeops/kitguide-hub` main `6d71946`, `build/integration`); remaining items below have answers, defaults, or a pointer to `docs/lanes/hub/RULINGS-2026-12-02.md`; settled **ruling** items are recorded; packet template copied. Planning copies in `docs/lanes/hub/` and KITGUIDE v0.8 are binding. G0 remains the signed-updater product gate and is not a start blocker.
 
 ### H-01 Scaffold + CI
-Adds the layout in REPO-SKELETON.md as empty modules with one health route, `AGENTS.md`/`CLAUDE.md`, vendored KITGUIDE, `ci.yml`. Acceptance: CI green from a PR on a clean clone with no secrets and no Cloudflare account; secret-scan script catches a planted fake key (fixture test); `wrangler.jsonc` has no account or database id; `check-bindings` fails if any binding other than the two D1s (`members`, `forget_log`) appears; CI has no deploy step; typecheck, lint, test commands documented in MODULE.md; the default integration branch in docs and CI is `build/integration`. Depends on: the private repo, which exists at main `6d71946`.
+Adds the layout in REPO-SKELETON.md as empty modules with one health route, `AGENTS.md`/`CLAUDE.md`, vendored KITGUIDE, `ci.yml`. Acceptance: CI green from a PR on a clean clone with no secrets and no Cloudflare account; secret-scan script catches a planted fake key (fixture test); `wrangler.jsonc` has no account or database id; `check-bindings` fails if any binding other than the two D1s (`members`, `forget_log`) appears; CI has no deploy step; typecheck, lint, test commands documented in MODULE.md; the default integration branch in docs and CI is `build/integration`. Depends on: the repo, which exists and is public at main `6d71946`.
 
 ### H-02 Formats, catalog, family refusal (paired with App)
 `formats/guildhub/v1`: catalog with only `addons.inventory` (D-013: matrix from addon files only; family keys, version tokens, managed flag; GH neutral/fable §4.1), generated envelope schema, fixtures, digests. Acceptance:
