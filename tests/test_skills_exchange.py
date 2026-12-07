@@ -76,10 +76,8 @@ class Reader(Case):
     def test_example_validates_and_reads_in_roster_order(self):
         raw = load(os.path.join(ROOT, EXAMPLE_SRC))
         self.assertEqual(schema_check.errors_for(json.loads(raw), schema_check.load_schema(SCHEMA)), [])
-        rows = sx.read(raw)
-        self.assertEqual([r["display_name"] for r in rows], ["Skilla Weave", "Skilla Hide", "Skilla Ghost"])
-        self.assertEqual(sx.read(document()), [person()])
-        self.assertEqual(sx.read(document(characters=[])), [])
+        self.assertEqual([r["display_name"] for r in sx.read(raw)], ["Skilla Weave", "Skilla Hide", "Skilla Ghost"])
+        self.assertEqual((sx.read(document()), sx.read(document(characters=[]))), ([person()], []))
 
     def test_bad_documents_are_refused(self):
         alchemy, d4, d5 = prof("Alchemy"), day("2026-12-04", 5), day("2026-12-05", 6)
@@ -103,13 +101,11 @@ class Reader(Case):
                "updated without ct": {"updated_ct": None}, "ct without updated": {"updated": None},
                "ct not of updated": {"updated_ct": ct_time(1)}, "updated 0": {"updated": 0, "updated_ct": None},
                "guild key": {"guild": GUILD}, "guid key": {"guid": GUID}}
-        for label, change in bad.items():
-            for hidden in NOT_A_FLOAT:
-                with self.subTest(label, fallback=bool(hidden)), unittest.mock.patch.dict(sys.modules, hidden), \
-                        self.assertRaises(sx.SkillsError):
-                    sx.read(document(person(**change)))
-        missing = person()
-        del missing["history"]  # required: missing is invalid, never unknown
+        for (label, change), hidden in [(item, hidden) for item in bad.items() for hidden in NOT_A_FLOAT]:
+            with self.subTest(label, fallback=bool(hidden)), unittest.mock.patch.dict(sys.modules, hidden), \
+                    self.assertRaises(sx.SkillsError):
+                sx.read(document(person(**change)))
+        missing = {k: v for k, v in person().items() if k != "history"}  # required: missing is invalid, not unknown
         for change in ({"format": "profession-cooldowns"}, {"schema_version": 2}, {"schema_version": True},
                        {"generated_by": "x"}, {"extra": 1}, {"generated_at": "2026-12-07T15:00:00+00:00"},
                        {"generated_at": "0001-01-01T00:00:00Z"}, {"generated_at": "2106-02-07T06:28:16Z"},
@@ -126,9 +122,8 @@ class Reader(Case):
             with self.assertRaises(sx.SkillsError) as caught:
                 sx.read(document(person(display_name=HIDDEN, **change)))
             self.assertNotIn(HIDDEN, str(caught.exception))
-        with self.assertRaises(sx.SkillsError) as caught:
+        with self.assertRaisesRegex(sx.SkillsError, "schema_version 1"):
             sx.read(document(schema_version=2))
-        self.assertIn("schema_version 1", str(caught.exception))
 
 
 LUA_TWO = """MastercraftDB = {{ ["chars"] = {{
@@ -177,6 +172,15 @@ class Builder(Case):
                 self.assertEqual(hide["professions"], [prof("Skinning", 3, 75, 1)])  # other fields kept
                 self.assertEqual(weave["history"], [day("2026-12-05", None, [sk("Fishing", 264, 264)])])
 
+    def test_a_name_saved_twice_keeps_the_newest_scan_case_aside_never_the_file_order(self):
+        for old, new, tie in (("HIDE", "Hide", "Old"), ("Hide", "HIDE", "New")):  # a tie: the first by name, key
+            chars = {GUID: char(old, professions=[prof("Old")]), WEAVE: char(new, professions=[prof("New")])}
+            for t, want in ((9, "New"), (5, tie)):
+                for order in (chars, dict(reversed(chars.items()))):  # a nan or 1e999 stamp counts as none
+                    db = {"chars": order, "gear": {GUID: {"t": 5}, WEAVE: {"t": t}},
+                          "inv": {GUID: {"bagsScanned": float("nan")}, WEAVE: {"mailScanned": 1e999}}}
+                    self.assertEqual(self.build({"MastercraftDB": db}, ROSTER[1:2])[0]["professions"], [prof(want)])
+
     def test_malformed_field_nulls_only_that_field(self):
         good_days = {"2026-12-04": {"g": 7}}
         cases = {"profession without skill": ({"professions": [{"name": "A", "max": 75}]}, good_days, "professions"),
@@ -193,14 +197,15 @@ class Builder(Case):
                  "date not a string": ({}, {20261204: {"g": 7}}, "history"),
                  "day not a table": ({}, {"2026-12-04": 7}, "history"), "days a list": ({}, [{"g": 7}], "history"),
                  "skills a list": ({}, {"2026-12-04": {"s": [[1, 2]]}}, "history"),
-                 "only empty days": ({}, {"2026-12-04": {}, "2026-12-05": {"s": {}}}, "history")}
+                 "only empty days": ({}, {"2026-12-04": {}, "2026-12-05": {"s": {}}}, "history"),
+                 "empty day, impossible date": ({}, good_days | {"2026-02-30": {}}, "history"),  # checked, then omitted
+                 "empty day, date not a string": ({}, good_days | {7: {"s": {}}}, "history")}
         for label, (fields, days, nulled) in cases.items():
             with self.subTest(label):
                 doc = saved({GUID: char(professions=[prof("B")], updated=1796600000) | fields}, {GUID: days})
                 hide = self.build(doc, ROSTER[1:2])[0]
                 self.assertIsNone(hide[nulled])
-                kept = {"professions", "history"} - {nulled}
-                self.assertIsNotNone(hide[kept.pop()])
+                self.assertIsNotNone(hide[({"professions", "history"} - {nulled}).pop()])
                 self.assertEqual(hide["updated"], 1796600000)
         for value in (1796600000.0, True, 0, -5, 2 ** 32, "1796600000"):
             hide = self.build(saved({GUID: char(updated=value)}), ROSTER[1:2])[0]
@@ -217,16 +222,14 @@ class Builder(Case):
         self.assertIsNone(self.build(saved({GUID: char()}, "x"), ROSTER[1:2])[0]["history"])  # a bad history root
 
     def test_deterministic_pure_idempotent(self):
-        doc, roster = parsed(), ROSTER
-        before = copy.deepcopy(doc)
-        first = sx.dumps(sx.build(doc, roster, STAMP))
-        self.assertEqual((doc, sx.dumps(sx.build(before, roster, STAMP))), (before, first))
+        first, before = sx.dumps(sx.build(doc := parsed(), ROSTER, STAMP)), copy.deepcopy(doc)
+        self.assertEqual((doc, sx.dumps(sx.build(before, ROSTER, STAMP))), (parsed(), first))  # input not changed
 
         def flip(value):
             if isinstance(value, dict):
                 return {k: flip(v) for k, v in reversed(value.items())}
             return [flip(v) for v in reversed(value)] if isinstance(value, list) and len(value) != 2 else value
-        self.assertEqual(sx.dumps(sx.build(flip(doc), roster, STAMP)), first)
+        self.assertEqual(sx.dumps(sx.build(flip(doc), ROSTER, STAMP)), first)
         self.assertEqual((sx.dumps(json.loads(first)), b"\r" in first, len(sx.read(first))), (first, False, 3))
 
     def test_bad_input_is_refused(self):
@@ -265,19 +268,16 @@ class Contract(Case):
                 self.assertTrue(all(set(s) == {"name", "skill_first", "skill_last"} for s in d["skills"] or ()))
 
     def test_vendor_set_pair_no_name_scan_and_readme(self):
-        with open(os.path.join(ROOT, "contract", "vendor-set.json"), encoding="utf-8") as fh:
-            manifest = json.load(fh)
+        manifest = json.loads(load(os.path.join(ROOT, "contract", "vendor-set.json")))
         files = {f["source"]: f["vendor"] for f in manifest["files"]}
         self.assertEqual((files.get(SCHEMA_SRC), files.get(EXAMPLE_SRC)),
                          ("profession-skills.schema.json", "examples/profession-skills.json"))
         self.assertIn("contract/v5/daily-snapshot.schema.json", {n["source"] for n in manifest["not_vendored"]})
         self.assertTrue({SCHEMA_SRC, EXAMPLE_SRC} <= names.vendor_set_sources())
-        readme = load(os.path.join(ROOT, "exchange", "README.md")).decode("utf-8")
-        for rel, text in ((SCHEMA_SRC, None), (EXAMPLE_SRC, None), ("exchange/README.md", readme)):
-            text = text or load(os.path.join(ROOT, rel)).decode("utf-8")
-            self.assertFalse(names.hits(text) or names.personal_hits(text), rel)  # the owner's first name: hashed
-        self.assertIn("scripts/skills_export.py", readme)
-        self.assertIn("the player", readme.splitlines()[6].lower())
+        for rel in (SCHEMA_SRC, EXAMPLE_SRC, "exchange/README.md"):  # the README last: checked again below
+            readme = load(os.path.join(ROOT, rel)).decode("utf-8")
+            self.assertFalse(names.hits(readme) or names.personal_hits(readme), rel)  # the owner's first name: hashed
+        self.assertTrue("scripts/skills_export.py" in readme and "the player" in readme.splitlines()[6].lower())
 
 
 class Export(Case):
@@ -313,15 +313,15 @@ class Export(Case):
                 self.assertEqual((load(out), os.listdir(folder)), (written, [os.path.basename(out)]))
 
     def test_invalid_input_exits_2_one_name_free_line(self):
-        twice = json.dumps({"format": "waypoint-tracked-characters", "schema_version": 1,
-                            "characters": [{"name": HIDDEN, "surname": "Hide"}] * 2})
-        control = json.dumps({"format": "waypoint-tracked-characters", "schema_version": 1,
-                              "characters": [{"name": "Skilla", "surname": "Hide\u0001"}]})  # roster schema allows it
+        base = json.loads(load(ROSTER_PATH))
+        twice = json.dumps(base | {"characters": [{"name": HIDDEN, "surname": "Hide"}] * 2})
+        control = json.dumps(base | {"characters": [{"name": "Skilla", "surname": "Hide\u0001"}]})  # roster allows it
         lua = LUA_TWO.format(pair="{1, 2}").replace('"Hide"', '"Hide\\1"').replace("Skilla", HIDDEN)
         cases = [{"lua": f'{HIDDEN} = {{ ["name"] = "{HIDDEN}" }}'}, {"lua": f'MastercraftDB = "{HIDDEN}"'},
                  {"lua": f'MastercraftDB = {{ ["{HIDDEN}"'}, {"lua": f'X = "{HIDDEN}\xff"'.encode("latin-1")},
                  {"roster": twice}, {"roster": "{not json"}, {"stamp": "0001-01-01T00:00:00Z"}, {"stamp": ""},
-                 {"name": "auth.json"}, {"lua": lua, "roster": control.replace("Skilla", HIDDEN)}]
+                 {"name": "auth.json"}, {"lua": lua, "roster": control.replace("Skilla", HIDDEN)},
+                 {"roster": twice.replace('"Hide"}]', '"HIDE"}]')}]  # one character twice, case aside: exit 2 too
         for case in cases:
             with self.subTest(case=str(case)[:50]):
                 done = self.run_export(**case)
