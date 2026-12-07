@@ -61,7 +61,7 @@ Copied from WAYPOINT.md and Nathan's standing rules. A slice that breaks one is 
 
 ## 4.1 Shared look (rechecked 2026-12-01)
 
-The 2026-11-26 library decisions still hold. Every lane, including a future hub web page, uses `tokens.css` as the only palette, plus Segoe UI and Georgia. No second theme. New colors become named tokens first; do not add raw hex in lane UI. Extract a shared package only when a second consumer exists. Keep the handwritten dark-gold CSS; do not rewrite the desktop app or a hub page in Tailwind or shadcn. Beautiful UI is a pattern reference only. App-only library detail lives in the app MODULE.md (stubbed at `module-app.stub.md`). More in the [appendix](kitguide/APPENDIX.md#b-architecture-and-look).
+The 2026-11-26 library decisions still hold. Every lane uses `tokens.css` as the only palette, plus Segoe UI and Georgia. No second theme. New colors become named tokens first; do not add raw hex in lane UI. Extract a shared package only when a second consumer exists. Keep the handwritten dark-gold CSS; do not rewrite the desktop app in Tailwind or shadcn. Do not build a hub web page, dashboard or browser view (D-029): the Hub stays headless, and the only markup it serves (the consent/privacy notice and the OAuth callback) uses the same tokens and fonts. Beautiful UI is a pattern reference only. App-only library detail lives in the app MODULE.md (stubbed at `module-app.stub.md`). More in the [appendix](kitguide/APPENDIX.md#b-architecture-and-look).
 
 ## 5. Module boundaries
 
