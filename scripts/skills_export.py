@@ -58,7 +58,8 @@ def main(argv=None):
     p.add_argument("--root", default=ROOT, help="repo root; writes under <root>/exchange/outbox/")
     p.add_argument("--generated-at", dest="generated_at", help="UTC stamp to freeze (default now)")
     args = p.parse_args(argv)
-    stamp = args.generated_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    stamp = now if args.generated_at is None else args.generated_at  # an explicit "" is bad input: exit 2
     try:
         print(export(args.mastercraft, args.roster, args.root, stamp))
     except (sx.CooldownsError, OSError) as exc:  # an OSError message carries the path: print its kind only

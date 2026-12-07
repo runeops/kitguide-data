@@ -206,11 +206,12 @@ class Builder(Case):
             hide = self.build(saved({GUID: char(updated=value)}), ROSTER[1:2])[0]
             self.assertEqual((hide["updated"], hide["updated_ct"]), (None, None), value)
         days = {"2026-12-04": {"g": 7, "s": {}}, "2026-12-05": {}, "2026-12-06": {"s": {"A": [1, 1]}, "x": 1}}
-        hide = self.build(saved({GUID: char()}, {GUID: days}), ROSTER[1:2])[0]
-        self.assertEqual(hide["history"], [day("2026-12-04", 7), day("2026-12-06", None, [sk("A", 1, 1)])])
+        hist = lambda days: self.build(saved({GUID: char()}, {GUID: days}), ROSTER[1:2])[0]["history"]  # noqa: E731
+        self.assertEqual(hist(days), [day("2026-12-04", 7), day("2026-12-06", None, [sk("A", 1, 1)])])
         many = {d: {"g": i} for i, d in enumerate(reversed(MANY))}
-        history = self.build(saved({GUID: char()}, {GUID: many}), ROSTER[1:2])[0]["history"]
-        self.assertEqual((len(history), history[0]["date"], history[-1]["date"]), (400, MANY[1], MANY[-1]))  # newest
+        self.assertEqual((len(h := hist(many)), h[0]["date"], h[-1]["date"]), (400, MANY[1], MANY[-1]))  # newest
+        bad = ({"g": "7"}, {"s": {"A": {"skill": 1, "max": 2}}}, {"s": {"A": [1]}})  # checked before the trim
+        self.assertEqual([hist(many | {MANY[0]: old}) for old in bad], [None] * 3)  # a bad oldest day nulls history
         skipped = self.build(saved({GUID: "x", WEAVE: char("Weave")}, {WEAVE: {"2026-12-04": {"g": 1}}}), ROSTER[:2])
         self.assertEqual([p["history"] for p in skipped], [[day("2026-12-04", 1)], None])  # a non-table entry: absent
         self.assertIsNone(self.build(saved({GUID: char()}, "x"), ROSTER[1:2])[0]["history"])  # a bad history root
@@ -319,7 +320,7 @@ class Export(Case):
         lua = LUA_TWO.format(pair="{1, 2}").replace('"Hide"', '"Hide\\1"').replace("Skilla", HIDDEN)
         cases = [{"lua": f'{HIDDEN} = {{ ["name"] = "{HIDDEN}" }}'}, {"lua": f'MastercraftDB = "{HIDDEN}"'},
                  {"lua": f'MastercraftDB = {{ ["{HIDDEN}"'}, {"lua": f'X = "{HIDDEN}\xff"'.encode("latin-1")},
-                 {"roster": twice}, {"roster": "{not json"}, {"stamp": "0001-01-01T00:00:00Z"},
+                 {"roster": twice}, {"roster": "{not json"}, {"stamp": "0001-01-01T00:00:00Z"}, {"stamp": ""},
                  {"name": "auth.json"}, {"lua": lua, "roster": control.replace("Skilla", HIDDEN)}]
         for case in cases:
             with self.subTest(case=str(case)[:50]):

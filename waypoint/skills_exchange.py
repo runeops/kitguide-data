@@ -55,12 +55,12 @@ def _real(day) -> bool:
         return False
 
 
-def _rules(field, rows) -> bool:
-    """The rules a schema cannot say, for a value that already fits the schema."""
+def _rules(field, rows, most=MAX_DAYS) -> bool:
+    """The rules a schema cannot say, for a value that already fits the schema (most=None: any day count)."""
     if rows is None or field == "professions":
         return _named(rows)
     dates = [day["date"] for day in rows]
-    return (len(dates) <= MAX_DAYS and dates == sorted(set(dates)) and all(map(_real, dates))
+    return ((most is None or len(dates) <= most) and dates == sorted(set(dates)) and all(map(_real, dates))
             and all(_named(day["skills"]) for day in rows))
 
 
@@ -106,7 +106,8 @@ def _professions(value):
 
 
 def _history(days):
-    """history[GUID] -> days sorted by date (newest MAX_DAYS), or None: absent, empty, or any day malformed."""
+    """history[GUID] -> every day sorted by date, or None: absent, empty, or any day malformed. build() checks
+    all of them, then keeps the newest MAX_DAYS: a malformed old day nulls the history, never trimmed away."""
     if not isinstance(days, dict):
         return None
     out = []
@@ -121,12 +122,12 @@ def _history(days):
                 out.append({"date": when, "gold_copper": entry.get("g"), "skills": skills})
     except ValueError:
         return None
-    return sorted(out, key=lambda day: str(day["date"]))[-MAX_DAYS:] or None
+    return sorted(out, key=lambda day: str(day["date"])) or None
 
 
 def _fits(schema, field, value) -> bool:
     sub = {"$defs": schema["$defs"], "$ref": f"#/$defs/{field}"}
-    return value is None or (_plain(value) and not schema_check.errors_for(value, sub) and _rules(field, value))
+    return value is None or (_plain(value) and not schema_check.errors_for(value, sub) and _rules(field, value, None))
 
 
 def build(doc, roster, generated_at) -> dict:
@@ -153,6 +154,7 @@ def build(doc, roster, generated_at) -> dict:
         for field in ("professions", "history"):
             if not _fits(schema, field, person[field]):
                 person[field] = None
+        person["history"] = person["history"] and person["history"][-MAX_DAYS:]  # every day checked first
         people.append(person)
     out = {"format": FORMAT, "schema_version": VERSION, "generated_by": "waypoint", "generated_at": generated_at,
            "characters": people}
