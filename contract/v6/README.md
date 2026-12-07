@@ -9,6 +9,7 @@
   - Not added: rested, zone and updated (v5 `rested_xp`, `zone`, `last_seen_ct` already read them); recipes (cut, Lead 7 Dec 2026).
   - `day_diff` never compares the four new fields; against a v5 or older day they are listed in `not_compared`.
   v5, v4 and v3 snapshots are read as history (validated against their own schema, never rewritten). `--pc-json` reads v6 only: v5 PC output exits 2 naming both versions.
+  Not vendored: `contract/vendor-set.json` lists v6 under `not_vendored` and relabels v5 "superseded, read as history", as the v4 to v5 bump did (Lead, 7 Dec 2026 2:16 PM CT). Without that entry `contract_digest.py check` reports v6 UNCLASSIFIED. `files` and the digest pin are unchanged.
 
 Version rule: see `../v1/README.md` ("Waypoint-internal formats").
 
