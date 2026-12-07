@@ -1,0 +1,10 @@
+{
+  "format": "waypoint-tracked-characters",
+  "schema_version": 1,
+  "source": "Synthetic roster for tests/test_skills_exchange.py (KGD-profession-history-exchange-v1).",
+  "characters": [
+    {"name": "Skilla", "surname": "Weave"},
+    {"name": "Skilla", "surname": "Hide"},
+    {"name": "Skilla", "surname": "Ghost"}
+  ]
+}

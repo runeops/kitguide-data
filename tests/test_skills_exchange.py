@@ -1,0 +1,333 @@
+"""KGD-profession-history-exchange-v1: skills/v1 (contract/v1/profession-skills.schema.json). Reader first, then
+the builder (raw Mastercraft.lua + tracked roster -> skills/v1), then the outbox export. Synthetic names only."""
+import copy, json, os, shutil, subprocess, sys, tempfile, unittest, unittest.mock
+from datetime import date, timedelta
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path[:0] = [HERE, ROOT]
+
+from waypoint import cooldowns_exchange as cx, lua_sv, schema_check  # noqa: E402
+from waypoint.sv_characters import ct_time  # noqa: E402
+import test_no_guild_name as names  # noqa: E402
+try:
+    from waypoint import skills_exchange as sx  # noqa: E402
+except ImportError:  # tests first: absent at the base commit
+    sx = None
+
+FIX = os.path.join(HERE, "fixtures", "skills")
+LUA, ROSTER_PATH = os.path.join(FIX, "SavedVariables", "Mastercraft.lua"), os.path.join(FIX, "tracked_characters.json")
+SCHEMA, SCHEMA_SRC = "v1/profession-skills.schema.json", "contract/v1/profession-skills.schema.json"
+EXAMPLE_SRC = "contract/v1/examples/profession-skills.json"
+SCRIPT, STAMP = os.path.join(ROOT, "scripts", "skills_export.py"), "2026-12-07T15:00:00Z"
+ROSTER = (("Skilla", "Weave"), ("Skilla", "Hide"), ("Skilla", "Ghost"))
+GUID, WEAVE, GUILD, HIDDEN = "Player-0000-0000D101", "Player-0000-0000D102", "Testers", "Zyxquorn"  # HIDDEN: no print
+MANY = [(date(2020, 1, 1) + timedelta(days=i)).isoformat() for i in range(401)]  # one past MAX_DAYS
+NOT_A_FLOAT = ({}, {"jsonschema": None})  # jsonschema when installed, then the stdlib fallback
+
+
+def load(path):
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
+def parsed():
+    return lua_sv.parse_bytes(load(LUA), "Mastercraft.lua")
+
+
+def char(surname="Hide", **fields):
+    return {"name": "Skilla", "surname": surname, "guild": GUILD, "level": 40} | fields
+
+
+def saved(chars, history=None):  # a parsed Mastercraft.lua, built in Python
+    return {"MastercraftDB": {"chars": chars, "history": history or {}}}
+
+
+def prof(name, skill=10, top=75, icon=1):
+    return {"name": name, "skill": skill, "max": top, "icon": icon}
+
+
+def day(when, gold=None, skills=None):
+    return {"date": when, "gold_copper": gold, "skills": skills}
+
+
+def sk(name, first, last):
+    return {"name": name, "skill_first": first, "skill_last": last}
+
+
+def person(**change):
+    return {"display_name": "Skilla Hide", "updated": 1796600000, "updated_ct": ct_time(1796600000),
+            "professions": [prof("Alchemy"), prof("Herbalism")],
+            "history": [day("2026-12-04", 5), day("2026-12-05", None, [sk("Alchemy", 1, 2), sk("Herbalism", 3, 3)])]
+            } | change
+
+
+def document(*people, **change):
+    return {"format": "profession-skills", "schema_version": 1, "generated_by": "waypoint", "generated_at": STAMP,
+            "characters": list(people) if people else [person()]} | change
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.assertIsNotNone(sx, "waypoint.skills_exchange is missing")  # tests first: fails at the base
+
+
+class Reader(Case):
+    def test_example_validates_and_reads_in_roster_order(self):
+        raw = load(os.path.join(ROOT, EXAMPLE_SRC))
+        self.assertEqual(schema_check.errors_for(json.loads(raw), schema_check.load_schema(SCHEMA)), [])
+        rows = sx.read(raw)
+        self.assertEqual([r["display_name"] for r in rows], ["Skilla Weave", "Skilla Hide", "Skilla Ghost"])
+        self.assertEqual(sx.read(document()), [person()])
+        self.assertEqual(sx.read(document(characters=[])), [])
+
+    def test_bad_documents_are_refused(self):
+        alchemy, d4, d5 = prof("Alchemy"), day("2026-12-04", 5), day("2026-12-05", 6)
+        bad = {"unsorted professions": {"professions": [prof("Herbalism"), alchemy]},
+               "duplicate profession": {"professions": [alchemy, alchemy]}, "empty professions": {"professions": []},
+               "zero professions": {"professions": 0}, "skill past 65535": {"professions": [prof("A", 65536)]},
+               "negative skill": {"professions": [prof("A", -1)]}, "float skill": {"professions": [prof("A", 10.0)]},
+               "bool skill": {"professions": [prof("A", True)]}, "float icon": {"professions": [prof("A", icon=1.0)]},
+               "profession missing max": {"professions": [{"name": "A", "skill": 1, "icon": 1}]},
+               "newline name": {"professions": [prof("A\n")]}, "newline display": {"display_name": "Skilla\n"},
+               "unsorted history": {"history": [d5, d4]}, "duplicate date": {"history": [d4, d4]},
+               "impossible date": {"history": [day("2026-02-30", 5)]}, "short date": {"history": [day("2026-2-03", 5)]},
+               "empty history": {"history": []}, "both null": {"history": [day("2026-12-04")]},
+               "empty skills": {"history": [day("2026-12-04", 5, [])]},
+               "unsorted skills": {"history": [day("2026-12-04", 5, [sk("B", 1, 1), sk("A", 1, 1)])]},
+               "duplicate skill": {"history": [day("2026-12-04", 5, [sk("A", 1, 1), sk("A", 1, 2)])]},
+               "max on a history skill": {"history": [day("2026-12-04", None, [sk("A", 1, 1) | {"max": 75}])]},
+               "keyed pair": {"history": [day("2026-12-04", None, [{"name": "A", "skill": 1, "max": 75}])]},
+               "gold -1": {"history": [day("2026-12-04", -1)]}, "gold 2**53": {"history": [day("2026-12-04", 2 ** 53)]},
+               "too many days": {"history": [day(d, i) for i, d in enumerate(MANY)]},
+               "updated without ct": {"updated_ct": None}, "ct without updated": {"updated": None},
+               "ct not of updated": {"updated_ct": ct_time(1)}, "updated 0": {"updated": 0, "updated_ct": None},
+               "guild key": {"guild": GUILD}, "guid key": {"guid": GUID}}
+        for label, change in bad.items():
+            for hidden in NOT_A_FLOAT:
+                with self.subTest(label, fallback=bool(hidden)), unittest.mock.patch.dict(sys.modules, hidden), \
+                        self.assertRaises(sx.SkillsError):
+                    sx.read(document(person(**change)))
+        missing = person()
+        del missing["history"]  # required: missing is invalid, never unknown
+        for change in ({"format": "profession-cooldowns"}, {"schema_version": 2}, {"schema_version": True},
+                       {"generated_by": "x"}, {"extra": 1}, {"generated_at": "2026-12-07T15:00:00+00:00"},
+                       {"generated_at": "0001-01-01T00:00:00Z"}, {"generated_at": "2106-02-07T06:28:16Z"},
+                       {"generated_at": "2026-12-07T15:00:00Z\n"}, {"characters": "x"}, {"characters": [missing]}):
+            with self.subTest(change=change), self.assertRaises(sx.SkillsError):
+                sx.read(document(**change))
+        twice = json.dumps(document())[:-1] + ', "generated_by": "waypoint"}'
+        for text in ("{not json", '{"format": NaN}', twice, "[]", b"\xff", "[" * 200000):
+            with self.subTest(text=text[:20]), self.assertRaises(cx.CooldownsError):
+                sx.read(text)
+
+    def test_errors_name_no_character(self):
+        for change in ({"professions": 0}, {"history": [day("2026-02-30", 5)]}, {"updated_ct": None}):
+            with self.assertRaises(sx.SkillsError) as caught:
+                sx.read(document(person(display_name=HIDDEN, **change)))
+            self.assertNotIn(HIDDEN, str(caught.exception))
+        with self.assertRaises(sx.SkillsError) as caught:
+            sx.read(document(schema_version=2))
+        self.assertIn("schema_version 1", str(caught.exception))
+
+
+LUA_TWO = """MastercraftDB = {{ ["chars"] = {{
+  ["Player-0000-0000D101"] = {{ ["name"] = "Skilla", ["surname"] = "Hide", ["updated"] = 1796600000,
+    ["professions"] = {{ {{ ["name"] = "Skinning", ["icon"] = 1, ["skill"] = 3, ["max"] = 75 }} }} }},
+  ["Player-0000-0000D102"] = {{ ["name"] = "Skilla", ["surname"] = "Weave" }} }},
+  ["history"] = {{
+    ["Player-0000-0000D101"] = {{ ["2026-12-04"] = {{ ["g"] = 7, ["s"] = {{ ["Skinning"] = {{3, 42}} }} }},
+                                  ["2026-12-05"] = {{ ["s"] = {{ ["Skinning"] = {pair} }} }} }},
+    ["Player-0000-0000D102"] = {{ ["2026-12-05"] = {{ ["s"] = {{ ["Fishing"] = {{264, 264}} }} }} }} }} }}"""
+
+
+class Builder(Case):
+    def build(self, doc, roster=ROSTER):
+        return sx.build(doc, roster, STAMP)["characters"]
+
+    def test_fixture_shapes_roster_order_and_absent_character(self):
+        weave, hide, ghost = self.build(parsed())
+        self.assertEqual(hide["professions"], [prof("Leatherworking", 300, 300, 133611),
+                                               prof("Skinning", 280, 300, 134366)])
+        self.assertEqual(hide["history"], [
+            day("2026-12-03", 1500000), day("2026-12-04", 1650000, [sk("Leatherworking", 240, 255),
+                                                                    sk("Skinning", 280, 280)]),
+            day("2026-12-05", None, [sk("Leatherworking", 255, 300)])])
+        self.assertEqual((hide["updated"], hide["updated_ct"]), (1796600000, ct_time(1796600000)))
+        self.assertEqual((weave["professions"], weave["history"]),
+                         ([prof("Tailoring", 150, None, "Interface\\Icons\\Trade_Tailoring")], None))
+        self.assertEqual(ghost, {"display_name": "Skilla Ghost", "updated": None, "updated_ct": None,
+                                 "professions": None, "history": None})
+        lower = self.build(parsed(), (("skilla", "HIDE"),))  # matched case-insensitively; the saved case is shown
+        self.assertEqual((lower[0]["display_name"], lower[0]["history"]), ("Skilla Hide", hide["history"]))
+
+    def test_pair_is_positional_first_last_and_anything_else_nulls_that_history(self):
+        for pair, want in (("{255, 300}", (255, 300)), ("{[1] = 264, [2] = 264}", (264, 264))):
+            hide, weave = self.build(lua_sv.parse_text(LUA_TWO.format(pair=pair)), ROSTER[1::-1])
+            self.assertEqual(hide["history"][1]["skills"], [sk("Skinning", *want)])
+            self.assertEqual(hide["history"][0], day("2026-12-04", 7, [sk("Skinning", 3, 42)]))
+        refused = {"keyed {skill, max}": '{ ["skill"] = 255, ["max"] = 300 }', "one": "{255}", "three": "{1, 2, 3}",
+                   "float": "{255.0, 300}", "bool": "{true, 300}", "string": '{"255", 300}', "negative": "{-1, 300}",
+                   "missing first": "{nil, 300}", "past 65535": "{255, 65536}", "empty": "{}", "scalar": "255",
+                   "nested": "{{255}, 300}", "keyed 1 and 3": "{[1] = 1, [3] = 2}"}
+        for label, pair in refused.items():
+            with self.subTest(label):
+                hide, weave = self.build(lua_sv.parse_text(LUA_TWO.format(pair=pair)), ROSTER[1::-1])
+                self.assertIsNone(hide["history"])  # never the good 12-04 day alone: no partial data
+                self.assertEqual(hide["professions"], [prof("Skinning", 3, 75, 1)])  # other fields kept
+                self.assertEqual(weave["history"], [day("2026-12-05", None, [sk("Fishing", 264, 264)])])
+
+    def test_malformed_field_nulls_only_that_field(self):
+        good_days = {"2026-12-04": {"g": 7}}
+        cases = {"profession without skill": ({"professions": [{"name": "A", "max": 75}]}, good_days, "professions"),
+                 "profession float skill": ({"professions": [prof("A", 10.0)]}, good_days, "professions"),
+                 "profession not a table": ({"professions": ["A"]}, good_days, "professions"),
+                 "duplicate profession": ({"professions": [prof("A"), prof("A")]}, good_days, "professions"),
+                 "professions a string": ({"professions": "A"}, good_days, "professions"),
+                 "empty professions": ({"professions": {}}, good_days, "professions"),
+                 "bad name": ({"professions": [prof("A\tB")]}, good_days, "professions"),
+                 "gold a string": ({}, {"2026-12-04": {"g": "7"}}, "history"),
+                 "gold a float": ({}, {"2026-12-04": {"g": 7.0}}, "history"),
+                 "gold past 2**53": ({}, {"2026-12-04": {"g": 2 ** 53}}, "history"),
+                 "impossible date": ({}, {"2026-02-30": {"g": 7}}, "history"),
+                 "date not a string": ({}, {20261204: {"g": 7}}, "history"),
+                 "day not a table": ({}, {"2026-12-04": 7}, "history"), "days a list": ({}, [{"g": 7}], "history"),
+                 "skills a list": ({}, {"2026-12-04": {"s": [[1, 2]]}}, "history"),
+                 "only empty days": ({}, {"2026-12-04": {}, "2026-12-05": {"s": {}}}, "history")}
+        for label, (fields, days, nulled) in cases.items():
+            with self.subTest(label):
+                doc = saved({GUID: char(professions=[prof("B")], updated=1796600000) | fields}, {GUID: days})
+                hide = self.build(doc, ROSTER[1:2])[0]
+                self.assertIsNone(hide[nulled])
+                kept = {"professions", "history"} - {nulled}
+                self.assertIsNotNone(hide[kept.pop()])
+                self.assertEqual(hide["updated"], 1796600000)
+        for value in (1796600000.0, True, 0, -5, 2 ** 32, "1796600000"):
+            hide = self.build(saved({GUID: char(updated=value)}), ROSTER[1:2])[0]
+            self.assertEqual((hide["updated"], hide["updated_ct"]), (None, None), value)
+        days = {"2026-12-04": {"g": 7, "s": {}}, "2026-12-05": {}, "2026-12-06": {"s": {"A": [1, 1]}, "x": 1}}
+        hide = self.build(saved({GUID: char()}, {GUID: days}), ROSTER[1:2])[0]
+        self.assertEqual(hide["history"], [day("2026-12-04", 7), day("2026-12-06", None, [sk("A", 1, 1)])])
+        many = {d: {"g": i} for i, d in enumerate(reversed(MANY))}
+        history = self.build(saved({GUID: char()}, {GUID: many}), ROSTER[1:2])[0]["history"]
+        self.assertEqual((len(history), history[0]["date"], history[-1]["date"]), (400, MANY[1], MANY[-1]))  # newest
+        skipped = self.build(saved({GUID: "x", WEAVE: char("Weave")}, {WEAVE: {"2026-12-04": {"g": 1}}}), ROSTER[:2])
+        self.assertEqual([p["history"] for p in skipped], [[day("2026-12-04", 1)], None])  # a non-table entry: absent
+        self.assertIsNone(self.build(saved({GUID: char()}, "x"), ROSTER[1:2])[0]["history"])  # a bad history root
+
+    def test_deterministic_pure_idempotent(self):
+        doc, roster = parsed(), ROSTER
+        before = copy.deepcopy(doc)
+        first = sx.dumps(sx.build(doc, roster, STAMP))
+        self.assertEqual((doc, sx.dumps(sx.build(before, roster, STAMP))), (before, first))
+
+        def flip(value):
+            if isinstance(value, dict):
+                return {k: flip(v) for k, v in reversed(value.items())}
+            return [flip(v) for v in reversed(value)] if isinstance(value, list) and len(value) != 2 else value
+        self.assertEqual(sx.dumps(sx.build(flip(doc), roster, STAMP)), first)
+        self.assertEqual((sx.dumps(json.loads(first)), b"\r" in first, len(sx.read(first))), (first, False, 3))
+
+    def test_bad_input_is_refused(self):
+        for doc in ({}, {"MastercraftDB": "x"}, {"MastercraftDB": [1]}, {"MastercraftDB": None}, [], None,
+                    saved("x"), saved(7)):
+            with self.subTest(doc=str(doc)[:40]), self.assertRaises(sx.SkillsError):
+                sx.build(doc, ROSTER, STAMP)
+        for stamp in ("2026-02-30T00:00:00Z", "2026-12-07T15:00:00+00:00", "", None, "0001-01-01T00:00:00Z",
+                      "1969-12-31T23:59:59Z", "2106-02-07T06:28:16Z", "9999-12-31T23:59:59Z"):
+            with self.subTest(stamp=stamp), self.assertRaises(sx.SkillsError):
+                sx.build(parsed(), ROSTER, stamp)
+        self.assertEqual(self.build({"MastercraftDB": {}}, ROSTER[2:])[0]["professions"], None)
+        with self.assertRaises(cx.CooldownsError):  # valid, but not writable: one except in the export
+            sx.dumps(sx.build(saved({GUID: char(professions=[prof("A\ud800")])}), ROSTER[1:2], STAMP))
+
+
+class Contract(Case):
+    def test_repo_example_is_builder_output_for_the_fixtures(self):
+        from waypoint import tracked_items
+        raw = load(os.path.join(ROOT, EXAMPLE_SRC))
+        built = sx.build(parsed(), tracked_items.load_characters(ROSTER_PATH), STAMP)
+        self.assertEqual((json.loads(raw), b"\r" in raw), (built, False))
+
+    def test_output_holds_only_contract_keys_and_no_guid_or_guild(self):
+        out = sx.dumps(sx.build(parsed(), ROSTER, STAMP))
+        for leak in (GUID, "Player-", GUILD, "Untracked", "Mining", "Druid"):
+            self.assertNotIn(leak.encode(), out)
+        doc = json.loads(out)
+        self.assertEqual(set(doc), {"format", "schema_version", "generated_by", "generated_at", "characters"})
+        for p in doc["characters"]:
+            self.assertEqual(set(p), {"display_name", "updated", "updated_ct", "professions", "history"})
+            for row in p["professions"] or ():
+                self.assertEqual(set(row), {"name", "skill", "max", "icon"})
+            for d in p["history"] or ():
+                self.assertEqual(set(d), {"date", "gold_copper", "skills"})
+                self.assertTrue(all(set(s) == {"name", "skill_first", "skill_last"} for s in d["skills"] or ()))
+
+    def test_vendor_set_pair_no_name_scan_and_readme(self):
+        with open(os.path.join(ROOT, "contract", "vendor-set.json"), encoding="utf-8") as fh:
+            manifest = json.load(fh)
+        files = {f["source"]: f["vendor"] for f in manifest["files"]}
+        self.assertEqual((files.get(SCHEMA_SRC), files.get(EXAMPLE_SRC)),
+                         ("profession-skills.schema.json", "examples/profession-skills.json"))
+        self.assertIn("contract/v5/daily-snapshot.schema.json", {n["source"] for n in manifest["not_vendored"]})
+        self.assertTrue({SCHEMA_SRC, EXAMPLE_SRC} <= names.vendor_set_sources())
+        readme = load(os.path.join(ROOT, "exchange", "README.md")).decode("utf-8")
+        for rel, text in ((SCHEMA_SRC, None), (EXAMPLE_SRC, None), ("exchange/README.md", readme)):
+            text = text or load(os.path.join(ROOT, rel)).decode("utf-8")
+            self.assertFalse(names.hits(text) or names.personal_hits(text), rel)  # the owner's first name: hashed
+        self.assertIn("scripts/skills_export.py", readme)
+        self.assertIn("the player", readme.splitlines()[6].lower())
+
+
+class Export(Case):
+    def setUp(self):
+        super().setUp()
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.inputs = os.path.join(self.tmp, HIDDEN)  # a path no error may print
+        os.makedirs(self.inputs)
+
+    def run_export(self, lua=None, roster=None, stamp=STAMP, name="Mastercraft.lua"):
+        paths = []
+        for text, base, src in ((lua, name, LUA), (roster, "tracked_characters.json", ROSTER_PATH)):
+            paths.append(os.path.join(self.inputs, base))
+            with open(paths[-1], "wb") as fh:
+                fh.write(load(src) if text is None else text if isinstance(text, bytes) else text.encode("utf-8"))
+        # -B: a child that imports waypoint must not write waypoint/__pycache__ into the checkout.
+        return subprocess.run([sys.executable, "-B", SCRIPT, "--mastercraft", paths[0], "--tracked-characters",
+                               paths[1], "--root", self.tmp, "--generated-at", stamp],
+                              capture_output=True, text=True, timeout=60)
+
+    def test_writes_outbox_file_and_rerun_is_identical(self):
+        for stamp, day_ in ((STAMP, "2026-12-07"), ("2026-12-08T03:00:00Z", "2026-12-07")):  # 9 PM CT: that CT day
+            with self.subTest(stamp=stamp):
+                first = self.run_export(stamp=stamp)
+                self.assertEqual(first.returncode, 0, first.stderr)
+                folder = os.path.join(self.tmp, "exchange", "outbox", day_)
+                out = os.path.join(folder, f"profession-skills-{day_}.json")
+                written = load(out)
+                self.assertEqual(written, sx.dumps(sx.build(parsed(), ROSTER, stamp)))
+                self.assertFalse(GUID.encode() in written or GUILD.encode() in written)
+                self.assertEqual(self.run_export(stamp=stamp).returncode, 0)
+                self.assertEqual((load(out), os.listdir(folder)), (written, [os.path.basename(out)]))
+
+    def test_invalid_input_exits_2_one_name_free_line(self):
+        twice = json.dumps({"format": "waypoint-tracked-characters", "schema_version": 1,
+                            "characters": [{"name": HIDDEN, "surname": "Hide"}] * 2})
+        control = json.dumps({"format": "waypoint-tracked-characters", "schema_version": 1,
+                              "characters": [{"name": "Skilla", "surname": "Hide\u0001"}]})  # roster schema allows it
+        lua = LUA_TWO.format(pair="{1, 2}").replace('"Hide"', '"Hide\\1"').replace("Skilla", HIDDEN)
+        cases = [{"lua": f'{HIDDEN} = {{ ["name"] = "{HIDDEN}" }}'}, {"lua": f'MastercraftDB = "{HIDDEN}"'},
+                 {"lua": f'MastercraftDB = {{ ["{HIDDEN}"'}, {"lua": f'X = "{HIDDEN}\xff"'.encode("latin-1")},
+                 {"roster": twice}, {"roster": "{not json"}, {"stamp": "0001-01-01T00:00:00Z"},
+                 {"name": "auth.json"}, {"lua": lua, "roster": control.replace("Skilla", HIDDEN)}]
+        for case in cases:
+            with self.subTest(case=str(case)[:50]):
+                done = self.run_export(**case)
+                self.assertEqual((done.returncode, len(done.stderr.splitlines())), (2, 1), done.stderr)
+                self.assertNotIn(HIDDEN, done.stderr + done.stdout)
+                self.assertFalse(os.path.exists(os.path.join(self.tmp, "exchange")))
+
+
+if __name__ == "__main__":
+    unittest.main()
