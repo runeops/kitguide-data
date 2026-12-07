@@ -53,6 +53,51 @@ MastercraftDB = {
 				}, -- [1]
 			},
 		},
+		["Player-0000-0000D104"] = {
+			["name"] = "Skilla",
+			["surname"] = "HIDE",
+			["guild"] = "Testers",
+			["updated"] = 1796000000,
+			["professions"] = {
+				{
+					["name"] = "Mining",
+					["icon"] = 136248,
+					["skill"] = 1,
+					["max"] = 75,
+				}, -- [1]
+			},
+		},
+		["Player-0000-0000D105"] = {
+			["name"] = "Skilla",
+			["surname"] = "Weave",
+			["guild"] = "Testers",
+			["updated"] = 1796000000,
+			["professions"] = {
+				{
+					["name"] = "Mining",
+					["icon"] = 136248,
+					["skill"] = 2,
+					["max"] = 75,
+				}, -- [1]
+			},
+		},
+	},
+	["inv"] = {
+		["Player-0000-0000D104"] = {
+			["bagsScanned"] = 1796000000,
+		},
+		["Player-0000-0000D105"] = {
+			["bagsScanned"] = 1e999,
+			["mailScanned"] = 1796500000,
+		},
+	},
+	["gear"] = {
+		["Player-0000-0000D101"] = {
+			["t"] = 1796600000,
+		},
+		["Player-0000-0000D102"] = {
+			["t"] = 1796500000,
+		},
 	},
 	["history"] = {
 		["Player-0000-0000D101"] = {
@@ -84,6 +129,11 @@ MastercraftDB = {
 		["Player-0000-0000D103"] = {
 			["2026-12-04"] = {
 				["g"] = 5,
+			},
+		},
+		["Player-0000-0000D104"] = {
+			["2026-12-04"] = {
+				["g"] = 9,
 			},
 		},
 	},

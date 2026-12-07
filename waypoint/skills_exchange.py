@@ -8,7 +8,7 @@ never 0; a malformed field is null for that character only. A history skill is M
 .s[profession] = a positional pair {first, last} of two ints (Data.lua RecordHistory, Lead 2026-12-07); a keyed
 {skill, max} table, another length or a non-int nulls that character's history, never partial data. Only
 display_name, updated, professions and history are read into the output: never a GUID, the guild or another key.
-A missing or malformed MastercraftDB or a bad generated_at raises SkillsError. Error text is fixed: no name.
+A bad or missing MastercraftDB or generated_at, or a roster name twice (case aside): SkillsError, text with no name.
 """
 from __future__ import annotations
 
@@ -17,11 +17,12 @@ from datetime import date
 
 from . import schema_check
 from .cooldowns_exchange import CooldownsError, dumps, epoch, loads  # noqa: F401  (dumps: the shared writer)
-from .sv_characters import _as_map, _full_name, ct_time, mastercraft_chars
+from .sv_characters import _as_map, _full_name, ct_time
 
 FORMAT, VERSION, SCHEMA = "profession-skills", 1, "v1/profession-skills.schema.json"
 MAX_DAYS, SKILL_MAX = 400, 65535  # Mastercraft keeps 35 days; the builder keeps the newest MAX_DAYS
 CONTROL = re.compile("[\x00-\x1f\x7f]")
+SCANS = (("inv", ("bagsScanned", "bankScanned", "mailScanned")), ("gear", ("t",)))  # _mc_seen's newest scan
 
 
 class SkillsError(CooldownsError):
@@ -44,8 +45,7 @@ def _plain(value) -> bool:
 
 
 def _named(rows) -> bool:
-    names = [row["name"] for row in rows or ()]
-    return names == sorted(set(names))
+    return (names := [row["name"] for row in rows or ()]) == sorted(set(names))
 
 
 def _real(day) -> bool:
@@ -98,23 +98,19 @@ def _pair(value) -> dict:
 
 
 def _professions(value):
-    if not isinstance(value, (dict, list)):
-        return None
     rows = [{k: p.get(k) for k in ("name", "skill", "max", "icon")} if isinstance(p, dict) else None
-            for p in _as_map(value, "professions").values()]
+            for p in (_as_map(value, "professions") if isinstance(value, (dict, list)) else {}).values()]
     return None if not rows or None in rows else sorted(rows, key=lambda row: str(row["name"]))
 
 
 def _history(days):
     """history[GUID] -> every day sorted by date, or None: absent, empty, or any day malformed. build() checks
     all of them, then keeps the newest MAX_DAYS: a malformed old day nulls the history, never trimmed away."""
-    if not isinstance(days, dict):
-        return None
     out = []
-    try:
-        for when, entry in days.items():
+    try:  # every day's date and s are checked, an empty day's too: never partial data
+        for when, entry in (days if isinstance(days, dict) else {}).items():
             skills = entry.get("s") if isinstance(entry, dict) else 0
-            if skills is not None and not isinstance(skills, dict):  # a day or its s that is not a keyed table
+            if not (isinstance(when, str) and _real(when)) or skills is not None and not isinstance(skills, dict):
                 return None
             skills = sorted(({"name": name} | _pair(pair) for name, pair in (skills or {}).items()),
                             key=lambda row: str(row["name"])) or None
@@ -123,6 +119,12 @@ def _history(days):
     except ValueError:
         return None
     return sorted(out, key=lambda day: str(day["date"])) or None
+
+
+def _seen(db, guid) -> int:
+    recs = [(db[t].get(guid), keys) for t, keys in SCANS if isinstance(db.get(t), dict)]
+    return int(max([0] + [v for rec, keys in recs if isinstance(rec, dict) for v in map(rec.get, keys)
+                          if type(v) in (int, float) and 0 < v < 2 ** 32]))  # 1e999 or nan: no stamp
 
 
 def _fits(schema, field, value) -> bool:
@@ -136,12 +138,13 @@ def build(doc, roster, generated_at) -> dict:
     db = doc.get("MastercraftDB") if isinstance(doc, dict) else None
     if not isinstance(db, dict) or not isinstance(db.get("chars", {}), (dict, list)):
         raise SkillsError("the input has no MastercraftDB table with a chars table")
-    chars = {guid: c for guid, c in _as_map(db.get("chars"), "chars").items() if isinstance(c, dict)}
-    found = mastercraft_chars({"MastercraftDB": {"chars": chars} | {k: db[k] for k in ("gear", "inv")
-                                                                   if isinstance(db.get(k), dict)}})
-    index = {}
-    for full in sorted(found):  # a name saved twice in different case: the first in sort order
-        index.setdefault(full.casefold(), found[full])
+    # One name saved twice, case aside: the newest scan wins (mastercraft_chars' rule), ties the first by name, key.
+    recs = [{"c": c, "guid": g, "full": _full_name(c.get("name"), c.get("surname")), "seen": _seen(db, g)}
+            for g, c in _as_map(db.get("chars"), "chars").items() if isinstance(c, dict)]
+    recs.sort(key=lambda rec: (rec["full"], str(rec["guid"])), reverse=True)  # the dict keeps the last
+    index = {rec["full"].casefold(): rec for rec in sorted(recs, key=lambda rec: rec["seen"]) if rec["full"]}
+    if len({_full_name(*who).casefold() for who in roster}) < len(roster):  # one row each, never two for one save
+        raise SkillsError("the tracked roster lists one character twice (names differing only in case)")
     history = db.get("history") if isinstance(db.get("history"), dict) else {}
     schema, people = schema_check.load_schema(SCHEMA), []
     for name, surname in roster:
