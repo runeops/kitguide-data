@@ -156,12 +156,26 @@ class Export(Case):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp)
 
-    def run_export(self, snap, stamp=STAMP):
+    def run_export(self, snap, stamp=STAMP, script=SCRIPT, env=None):
         path = os.path.join(self.tmp, "snap.json")
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(snap if isinstance(snap, str) else json.dumps(snap))
-        return subprocess.run([sys.executable, SCRIPT, "--snapshot", path, "--root", self.tmp, "--generated-at", stamp],
-                              capture_output=True, text=True, timeout=60)
+        # -B: a child that imports waypoint must not write waypoint/__pycache__ into the checkout (CI broke
+        # test_no_links_in_package when path_deny.cpython-312.pyc appeared there).
+        return subprocess.run([sys.executable, "-B", script, "--snapshot", path, "--root", self.tmp,
+                               "--generated-at", stamp], capture_output=True, text=True, timeout=60, env=env)
+
+    def test_export_run_writes_no_pycache(self):
+        repo = os.path.join(self.tmp, "repo")
+        for folder in ("waypoint", "contract"):
+            shutil.copytree(os.path.join(ROOT, folder), os.path.join(repo, folder),
+                            ignore=shutil.ignore_patterns("__pycache__"))
+        os.makedirs(os.path.join(repo, "scripts"))
+        script = shutil.copy2(SCRIPT, os.path.join(repo, "scripts"))
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX")}
+        done = self.run_export(EXAMPLE_SNAPSHOT, script=script, env=env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([d for d, dirs, _ in os.walk(repo) if "__pycache__" in dirs], [])
 
     def test_writes_outbox_file_and_rerun_is_identical(self):
         for stamp, day in ((STAMP, "2026-12-07"), ("2026-12-08T03:00:00Z", "2026-12-07")):  # 9 PM CT, previous CT day
