@@ -45,7 +45,7 @@ GOLDEN = os.path.join(FIX, "expected-scan.json")
 SCRIPT = os.path.join(ROOT, "scripts", "toc_reader.py")
 SCHEMA_NAME = "v1/addon-toc.schema.json"
 SCHEMA_SOURCE = "contract/v1/addon-toc.schema.json"
-BASE_DIGEST = "sha256:13c5b295ef674f00ce52ece20a4873bc8f5385ce63999ace44db835590fff77a"  # pinned; updated by cooldowns-exchange-v1
+BASE_DIGEST = "sha256:fcfa6126bea5f47477a9a94b6dd5115fe0966e63fd19a50dcf786167d9708498"  # pinned; updated by profession-history-exchange-v1
 FIXED_MTIME = 1764504000  # every fixture file gets this mtime before the golden scan
 FIXED_MTIME_UTC = "2025-11-30T12:00:00Z"
 OLD_NS = FIXED_MTIME * 10 ** 9  # a directory mtime set before a change, so the change always moves it
@@ -2079,7 +2079,7 @@ class Contract(unittest.TestCase):
         self.assertEqual(len(entries), 1)
         self.assertTrue(entries[0]["reason"].strip())
         self.assertNotIn(SCHEMA_SOURCE, [f["source"] for f in self.manifest["files"]])
-        self.assertEqual((self.manifest["digest"], len(self.manifest["files"])), (BASE_DIGEST, 12))
+        self.assertEqual((self.manifest["digest"], len(self.manifest["files"])), (BASE_DIGEST, 14))
 
     def test_contract_digest_check_unchanged(self):
         import contract_digest as cd

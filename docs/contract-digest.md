@@ -18,9 +18,11 @@ It replaces hand-checking the vendored copy. KITGUIDE §6 makes a contract chang
 
 Paths use `/` only. Absolute paths, `..`, `.`, empty segments, backslashes, `:`, NUL, other control characters (Unicode category Cc: C0 such as tab and newline, DEL, and C1 such as U+0085), the Unicode line and paragraph separators U+2028 and U+2029, and text that is not valid UTF-8 are refused. The same character rule applies to every file name the guard lists (in a tree, a commit or a vendor root). A `source` may appear once across both lists, and a `vendor` once (also case-insensitively, for Windows checkouts).
 
-The vendored set today: the five `contract/v1/*.schema.json` files for `waypoint-suggestions`, `feature-owner-map`, `feature-plan-proposals`, `addon-checks` and `profession-cooldowns` (vendor path: the same file name), their five `contract/v1/examples/*.json` (vendor path `examples/<name>.json`), and `companion/schema/v2.json` and `v3.json` (vendor path `companion/schema/v2.json` and `companion/schema/v3.json`). The companion vendor path is a proposal; App slice C2 confirms it.
+The vendored set today: the six `contract/v1/*.schema.json` files for `waypoint-suggestions`, `feature-owner-map`, `feature-plan-proposals`, `addon-checks`, `profession-cooldowns` and `profession-skills` (vendor path: the same file name), their six `contract/v1/examples/*.json` (vendor path `examples/<name>.json`), and `companion/schema/v2.json` and `v3.json` (vendor path `companion/schema/v2.json` and `companion/schema/v3.json`). The companion vendor path is a proposal; App slice C2 confirms it.
 
 `profession-cooldowns` (cooldowns/v1, KGD-cooldowns-exchange-v1) joined the set on 2026-12-06; the pin moved from `sha256:b4e0e9f8...0e6e` to `sha256:13c5b295...f77a`. It is derived from the v5 daily snapshot's `characters[].cooldowns`; the v5 daily snapshot itself stays `not_vendored`. Reader and builder: `waypoint/cooldowns_exchange.py`; export: `scripts/cooldowns_export.py`.
+
+`profession-skills` (skills/v1, KGD-profession-history-exchange-v1) joined the set on 2026-12-07; the pin moved from `sha256:13c5b295...f77a` to `sha256:fcfa6126...8498`. It holds each tracked character's current profession skill and daily skill and gold history, read from a box copy of Mastercraft.lua (`MastercraftDB.chars[GUID].professions` and `.updated`, `MastercraftDB.history[GUID]`); no GUID or guild is output. Reader and builder: `waypoint/skills_exchange.py`; export: `scripts/skills_export.py`.
 
 ## Algorithm
 
