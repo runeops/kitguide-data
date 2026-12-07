@@ -506,17 +506,19 @@ def build_character(name, surname, mc, ps, slug_of, writs=(), tracked=None, eui=
         if row["professions"] is not None:
             missing["professions.max"] = "Polestar saves skill rank only; max skill needs Mastercraft."
 
+    unknown = {"durability_min": "lowest equipped-slot durability unknown", "bags": "bag slot counts unknown"}
     if not sources:
         why = "Character not in Mastercraft or Polestar SavedVariables."
-        for key in NULLABLE:
-            missing.setdefault(key, why)
+        for key in NULLABLE:  # each v6 field keeps its own reason
+            missing.setdefault(key, f"{why[:-1]}: {unknown[key]}." if key in unknown else why)
     else:
         mc_only = "Not in Mastercraft SavedVariables (only Mastercraft saves this)."
         defaults = {
             "gear": "No Mastercraft gear scan saved for this character." if c is not None else mc_only,
             "played_seconds": "Mastercraft has no /played answer saved yet." if c is not None else mc_only,
             "guild": "Mastercraft saved no guild (not in one, or not read yet)." if c is not None else mc_only,
-            "writs": mc_only, "durability_min": mc_only, "bags": mc_only,
+            "writs": mc_only,
+            **{k: f"Not in Mastercraft SavedVariables (only Mastercraft saves it): {v}." for k, v in unknown.items()},
             "cooldowns": "Not in Mastercraft SavedVariables (only Mastercraft saves profession cooldowns).",
             "tracked_items": mc_only if tracked is not None else "No tracked-items config given.",
             "professions": "No profession list saved by Mastercraft or Polestar.",

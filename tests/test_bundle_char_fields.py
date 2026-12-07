@@ -10,7 +10,7 @@ ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, ROOT]
 
 from waypoint import daily_compat, daily_snapshot as ds, day_diff, lua_sv, raid_readiness, schema_check, tracked_items  # noqa: E402
-from waypoint.sv_characters import ct_time  # noqa: E402
+from waypoint.sv_characters import build_character, ct_time  # noqa: E402
 from _symlinks import require_symlinks  # noqa: E402
 from test_pc_readers_b import NAME, spied  # noqa: E402
 
@@ -89,8 +89,7 @@ class CharFields(Snapshot):
         self.assertEqual([testo[k] for k in NEW], [None] * 4)
         self.assertEqual(len({why[k] for k in NEW}), 4)
         # v5's fields, from the same saved values, are unchanged and not duplicated
-        self.assertEqual((testa["rested_xp"], testa["zone"], testa["last_seen_ct"]),
-                         (1200, "Burning Steppes", ct_time(1795424000)))
+        self.assertEqual((testa["rested_xp"], testa["zone"], testa["last_seen_ct"]), (1200, "Burning Steppes", ct_time(1795424000)))
         props = schema_check.load_schema(schema_check.DAILY_SCHEMA)["$defs"]["character"]["properties"]
         self.assertFalse({"rested", "updated", "durability", "recipes", "dungeon_attune"} & set(props))
         self.assertTrue(set(NEW) <= set(props))
@@ -117,8 +116,9 @@ class CharFields(Snapshot):
     def test_durability_min_null_reasons(self):
         bad = self.reasons("durability_min", '["durability"] = 0.83,', ("true", '"0.5"', "-0.1", "1.01", "1e999", "{}"))
         absent = self.reasons("durability_min", '["durability"] = 0.83,', (None,))
-        gone = {self.rows((("Testu", "Ghost"),))[0][1]["durability_min"]}
-        self.assertEqual(len(bad | absent | gone), 3)
+        gone = self.rows((("Testu", "Ghost"),))[0][1]  # in no addon; then Polestar only: each field its own reason
+        ps = build_character("Pola", "Only", None, {"name": "Pola Only", "seen": 1}, lambda *n: "x")["missing"]
+        self.assertEqual(len(bad | absent | {gone["durability_min"], gone["bags"], ps["durability_min"], ps["bags"]}), 6)
         for value, want in (("0", 0), ("1", 1)):
             self.setUp()
             self.edit(MC, '= 0.83,', f"= {value},")

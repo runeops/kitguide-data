@@ -3457,11 +3457,11 @@
       "lockouts": null,
       "missing": {
         "attune_guide_steps_raw": "No per-character Polestar.lua for this character (Polestar not installed there, or not logged in since): attunement guide steps unknown.",
-        "bags": "Character not in Mastercraft or Polestar SavedVariables.",
+        "bags": "Character not in Mastercraft or Polestar SavedVariables: bag slot counts unknown.",
         "class": "Character not in Mastercraft or Polestar SavedVariables.",
         "cooldowns": "Character not in Mastercraft or Polestar SavedVariables.",
         "display_name": "Character not in Mastercraft or Polestar SavedVariables.",
-        "durability_min": "Character not in Mastercraft or Polestar SavedVariables.",
+        "durability_min": "Character not in Mastercraft or Polestar SavedVariables: lowest equipped-slot durability unknown.",
         "faction": "Character not in Mastercraft or Polestar SavedVariables.",
         "favor": "Not in EllesmereUIBags_Alts.lua (no entry with this saved full name, or its entry is unreadable).",
         "gear": "Character not in Mastercraft or Polestar SavedVariables.",

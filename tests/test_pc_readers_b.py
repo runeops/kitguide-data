@@ -28,7 +28,7 @@ FIX = os.path.join(HERE, "fixtures", "wayscribe")
 FIXED_MTIME = 1795503600  # 2026-11-24 01:00 CT, as tests/test_wayscribe.py
 DATE = "2026-11-24"
 # sha256 of the --stdout output for the clean fixture below (happy, realm folder renamed): daily snapshot v6.
-BASE_SHA256 = "4c20ed4260bc774b5223aba9585106a9f7f5ff6539dfbe0544099c09d4f0a949"
+BASE_SHA256 = "0002608c66b2bc6a7275c6a7d147ffa6af809892ca73853a70cadbdfda9d59ca"
 CONTRACT_NAMES = ("SavedVariables", "Wayscribe.lua", "Polestar.lua", "tracked_characters.json")  # fixed by v4
 NAMES = ("acct-in", "Quuxrealm", "Zedrealm", "xTokenRealm", "Testa-Shaman", "Testo-Druid", "ItemRack.lua",
          ".codex", "xTokenVault", "xSecretStash", "xSecretPc.json", "xTokenIn", "W.lua", "outlink", "inlink",
