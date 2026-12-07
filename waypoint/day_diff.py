@@ -3,9 +3,10 @@
 The previous snapshot is the newest snapshots/<YYYY-MM-DD>.json dated before
 the report date whose pc_status is "ok" (offline/no_data days carry no
 character data and are listed in skipped_previous). Its format must match,
-its schema_version must be 5 (this build), 4 or 3 (read as history and never
-rewritten; a v4 day has no supply_factions / favor and a v3 day no wayscribe
-either, so those land in not_compared), it must validate against its own version's schema, and its own
+its schema_version must be 6 (this build), 5, 4 or 3 (read as history and never rewritten; the v6 fields
+(V6_ONLY) are never compared and are listed in not_compared only against a v5 or older day; a v4 day has no
+supply_factions / favor and a v3 day no wayscribe either, so those land in not_compared), it must validate
+against its own version's schema, and its own
 `date` must equal its file name, or the run fails (exit 2): a diff against a
 document we cannot read exactly would be a guess.
 A <date>.json name that is not a real calendar date also exits 2. The history
@@ -51,7 +52,7 @@ def _load(path):
     schema = read_schema(doc)
     if schema is None:
         raise DiffError(f"previous snapshot {os.path.basename(path)} is schema_version {doc.get('schema_version')!r}; "
-                        f"this build reads and writes schema_version {VERSION} and reads 4 and 3 as history. "
+                        f"this build reads and writes schema_version {VERSION} and reads 5, 4 and 3 as history. "
                         f"Regenerate it with this build or move it out of the history folder.")
     name_date = os.path.basename(path)[:-len(".json")]
     if doc.get("date") != name_date:
@@ -162,6 +163,7 @@ def _wayscribe(prev, cur):
 
 
 SUPPLY = ("2586", "2587")
+V6_ONLY = ("durability_min", "bags", "attune_guide_steps_raw", "instance_runs")  # not compared (v6)
 
 
 def _field(row, name):
@@ -179,6 +181,7 @@ def diff_character(prev, cur):
                   "favor", "gear", "tracked_items", "wayscribe"):
         if _field(prev, field) is None or _field(cur, field) is None:
             row["not_compared"].append(field)
+    row["not_compared"] += [f for f in V6_ONLY if f not in prev]  # a v5 or older day has none of them
     nc = set(row["not_compared"])
     if "level" not in nc and prev["level"] != cur["level"]:
         row["level"] = _pair(prev["level"], cur["level"])

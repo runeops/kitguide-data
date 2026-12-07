@@ -1,4 +1,4 @@
-"""Write the cooldowns/v1 App exchange file from a v5 daily snapshot.
+"""Write the cooldowns/v1 App exchange file from a v6 daily snapshot (schema_check.DAILY_VERSION).
 
 Usage:
     python3 scripts/cooldowns_export.py --snapshot snapshots/2026-12-07.json [--generated-at 2026-12-07T15:00:00Z]
@@ -47,7 +47,7 @@ def export(snapshot_path, root, generated_at):
 @gfs.exits_2_on_denial("cooldowns_export: FAILED")
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("Usage:")[0].strip())
-    p.add_argument("--snapshot", required=True, help="a v5 daily snapshot JSON")
+    p.add_argument("--snapshot", required=True, help="a v6 daily snapshot JSON")
     p.add_argument("--root", default=ROOT, help="repo root; writes under <root>/exchange/outbox/")
     p.add_argument("--generated-at", dest="generated_at", help="UTC stamp to freeze (default now)")
     args = p.parse_args(argv)

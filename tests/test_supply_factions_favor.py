@@ -80,11 +80,11 @@ class Base(unittest.TestCase):
 
 
 class ShapeAndSchema(Base):
-    def test_v5_shape_and_schema(self):
-        self.assertEqual((schema_check.DAILY_VERSION, schema_check.DAILY_SCHEMA), (5, "v5/daily-snapshot.schema.json"))
+    def test_v6_shape_and_schema(self):
+        self.assertEqual((schema_check.DAILY_VERSION, schema_check.DAILY_SCHEMA), (6, "v6/daily-snapshot.schema.json"))
         doc, by = self.build(self.reps)
-        self.assertEqual((doc["schema_version"], list(by)), (5, list(SLUGS)))
-        schema_check.validate_or_raise(doc, "v5/daily-snapshot.schema.json")
+        self.assertEqual((doc["schema_version"], list(by)), (6, list(SLUGS)))
+        schema_check.validate_or_raise(doc, "v6/daily-snapshot.schema.json")
         for c in by.values():
             self.assertEqual(sorted(c["supply_factions"]), ["2586", "2587"])
             self.assertIn("favor", c)
@@ -94,7 +94,7 @@ class ShapeAndSchema(Base):
 
     def test_schema_rejects_bad_shapes(self):
         doc = self.build(self.reps)[0]
-        schema = schema_check.load_schema("v5/daily-snapshot.schema.json")
+        schema = schema_check.load_schema("v6/daily-snapshot.schema.json")
         self.assertEqual(schema_check.errors_for(doc, schema), [])
         for mutate in (lambda c: c["supply_factions"].pop("2587"),
                        lambda c: c["supply_factions"].__setitem__("2588", None),
@@ -306,7 +306,7 @@ class PcJson(Base):
                                    os.path.join(SNAP_FIX, "prev_snapshots", "2026-11-21.json"), "--history", self.hist,
                                    "--stdout")
         self.assertEqual((code, out), (2, ""))
-        self.assertIn("is schema_version 4; this build reads schema_version 5", err)
+        self.assertIn("is schema_version 4; this build reads schema_version 6", err)
 
 
 class DayDiff(Base):

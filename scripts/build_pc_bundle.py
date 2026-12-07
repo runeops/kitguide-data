@@ -46,7 +46,8 @@ FILES = (  # (path in zip, source path under ROOT)
     ("waypoint/schema_check.py", "waypoint/schema_check.py"),
     ("waypoint/sv_characters.py", "waypoint/sv_characters.py"),
     ("waypoint/cooldowns.py", "waypoint/cooldowns.py"),  # v5 characters[].cooldowns (Mastercraft)
-    ("waypoint/daily-snapshot.schema.json", "contract/v5/daily-snapshot.schema.json"),  # v5: supply factions, Favor
+    ("waypoint/daily-snapshot.schema.json", "contract/v6/daily-snapshot.schema.json"),  # v6: durability, bags, Polestar
+    ("waypoint/polestar_char.py", "waypoint/polestar_char.py"),  # v6: per-character Polestar.lua (attunement, runs)
     # T-007: per-character Wayscribe journals (read in place, part of the daily snapshot v4).
     ("waypoint/wayscribe.py", "waypoint/wayscribe.py"),
     ("waypoint/tracked_items.py", "waypoint/tracked_items.py"),
@@ -160,14 +161,15 @@ def readme(sha: str, size: int) -> str:
     zip_path = ENGINE + "\\" + ZIP_NAME
     return f"""# Waypoint PC bundle (T-002, tracked items and roster T-003, Wayscribe journals T-007)
 
-Read-only daily snapshot for Nathan's PC, schema_version 5. Stdlib only,
+Read-only daily snapshot for the player's PC, schema_version 6. Stdlib only,
 Python 3.12, no pip, no network. From `--input` it opens only
 `SavedVariables\\Mastercraft.lua`, `SavedVariables\\Polestar.lua` and (v5,
 Merchant's Favor only) `SavedVariables\\EllesmereUIBags_Alts.lua` (exact
 names; never `Syndicator.lua`; it does call `os.listdir` on the SavedVariables folder once as a
 readability probe and ignores the listing), plus (T-007) each tracked
 character's `<realm>\\<Name>-<Surname>\\SavedVariables\\Wayscribe.lua`
-journal, read in place (it lists the realm folders to find them; the
+journal and (v6) `<realm>\\<Name>-<Surname>\\SavedVariables\\Polestar.lua`, read in
+place (it lists the realm folders to find them; the
 account-level `SavedVariables\\Wayscribe.lua` is never opened). The roster and tracked-items
 configs are read from inside the zip; the only other file it opens is one you
 name with `--tracked-characters` / `--tracked-items`. It refuses any
@@ -252,6 +254,17 @@ recognise, exits 2 naming both schema versions and prints nothing.
 Wayscribe does not record Legacy point spends; the snapshot says so in
 `wayscribe_note` and never infers a spend from completions or journals.
 `players` (other players met) and the footsteps table are never read out.
+
+## Character fields (v6, in the daily snapshot)
+
+From Mastercraft.lua: `characters[].durability_min` (the lowest equipped-slot
+durability, 0 to 1) and `characters[].bags` (free and total bag slots). From each
+character's own Polestar.lua: `characters[].attune_guide_steps_raw` (Polestar's saved
+to-do list from its last guide build, raw, status "unverified": not progress) and
+`characters[].instance_runs` (the runs Polestar kept, in saved order). Each is `null`
+with a `missing` reason when not saved or not readable. A per-character Polestar.lua
+that will not parse costs only those two fields (one warning), never exit 2; a linked
+or denied one is passed over unopened.
 
 ## Inventory (`--inventory`)
 

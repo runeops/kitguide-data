@@ -54,9 +54,23 @@
   },
   "characters": [
     {
+      "attune_guide_steps_raw": null,
+      "bags": {
+        "free": 29,
+        "scanned_at": "2026-11-22 20:45 CT",
+        "source": "Mastercraft",
+        "time_basis": "character_updated",
+        "total": 68
+      },
       "class": "Shaman",
       "cooldowns": null,
       "display_name": "Arcanet Runestorm",
+      "durability_min": {
+        "fraction": 0.83,
+        "scanned_at": "2026-11-22 20:45 CT",
+        "source": "Mastercraft",
+        "time_basis": "character_updated"
+      },
       "faction": "Alliance",
       "favor": {
         "balance": 40,
@@ -185,12 +199,15 @@
       "gold_copper": 268426,
       "guild": "Test Guild Synthetic",
       "ilvl": null,
+      "instance_runs": null,
       "last_seen_ct": "2026-11-22 20:45 CT",
       "level": 47,
       "lockouts": null,
       "missing": {
+        "attune_guide_steps_raw": "No per-character Polestar.lua for this character (Polestar not installed there, or not logged in since): attunement guide steps unknown.",
         "cooldowns": "Mastercraft saved no cooldowns table for this character (none recorded yet; the file is written on logout or /reload).",
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
+        "instance_runs": "No per-character Polestar.lua for this character (Polestar not installed there, or not logged in since): instance runs unknown.",
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
         "supply_factions.2587": "Reputation scan saved, but Durotar Supply and Logistics (2587) is not in it (not discovered yet).",
         "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0."
@@ -258,14 +275,7 @@
           "mail_scanned_ct": "2026-11-22 19:02 CT",
           "name": "Rugged Leather",
           "note": null,
-          "target": {
-            "goal": 600,
-            "have": 0,
-            "met": false,
-            "note": "Banked for Galefang's Leatherworking 225-300 before Runestorm drops Skinning (WAYPOINT.md Tracked goals). Nathan set 600 on 2026-11-23, following Wowhead's leveling route (was 800 from fan routes 778-808).",
-            "remaining": 600,
-            "text": "Rugged Leather banked: 0 / 600"
-          },
+          "target": null,
           "total": 0,
           "total_status": "ok",
           "unknown": []
@@ -303,24 +313,32 @@
       "zone": "Stranglethorn Vale"
     },
     {
+      "attune_guide_steps_raw": null,
+      "bags": null,
       "class": "Priest",
       "cooldowns": null,
       "display_name": "Arcanet Soulmender",
+      "durability_min": null,
       "faction": "Alliance",
       "favor": null,
       "gear": null,
       "gold_copper": 1165,
       "guild": null,
       "ilvl": null,
+      "instance_runs": null,
       "last_seen_ct": "2026-11-22 23:42 CT",
       "level": 9,
       "lockouts": null,
       "missing": {
+        "attune_guide_steps_raw": "No per-character Polestar.lua for this character (Polestar not installed there, or not logged in since): attunement guide steps unknown.",
+        "bags": "Mastercraft saved no bag slot counts (bagsFree and bagsTotal) for this character.",
         "cooldowns": "Mastercraft saved no cooldowns table for this character (none recorded yet; the file is written on logout or /reload).",
+        "durability_min": "Mastercraft saved no durability for this character (it saves none when nothing equipped wears out).",
         "favor": "not saved by EllesmereUI yet (log in on that character)",
         "gear": "No Mastercraft gear scan saved for this character.",
         "guild": "Mastercraft saved no guild (not in one, or not read yet).",
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
+        "instance_runs": "No per-character Polestar.lua for this character (Polestar not installed there, or not logged in since): instance runs unknown.",
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
         "supply_factions.2586": "No reputation scan saved by Mastercraft for this character.",
         "supply_factions.2587": "No reputation scan saved by Mastercraft for this character.",
@@ -390,24 +408,32 @@
       "zone": "Dun Morogh"
     },
     {
+      "attune_guide_steps_raw": null,
+      "bags": null,
       "class": "Druid",
       "cooldowns": null,
       "display_name": "Arcanet Rootweaver",
+      "durability_min": null,
       "faction": "Alliance",
       "favor": null,
       "gear": null,
       "gold_copper": 0,
       "guild": null,
       "ilvl": null,
+      "instance_runs": null,
       "last_seen_ct": "2026-11-08 21:47 CT",
       "level": 1,
       "lockouts": null,
       "missing": {
+        "attune_guide_steps_raw": "No per-character Polestar.lua for this character (Polestar not installed there, or not logged in since): attunement guide steps unknown.",
+        "bags": "Mastercraft saved no bag slot counts (bagsFree and bagsTotal) for this character.",
         "cooldowns": "Mastercraft saved no cooldowns table for this character (none recorded yet; the file is written on logout or /reload).",
+        "durability_min": "Mastercraft saved no durability for this character (it saves none when nothing equipped wears out).",
         "favor": "not saved by EllesmereUI yet (log in on that character)",
         "gear": "No Mastercraft gear scan saved for this character.",
         "guild": "Mastercraft saved no guild (not in one, or not read yet).",
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
+        "instance_runs": "No per-character Polestar.lua for this character (Polestar not installed there, or not logged in since): instance runs unknown.",
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
         "supply_factions.2586": "No reputation scan saved by Mastercraft for this character.",
         "supply_factions.2587": "No reputation scan saved by Mastercraft for this character.",
@@ -457,28 +483,36 @@
       "zone": "Teldrassil"
     },
     {
+      "attune_guide_steps_raw": null,
+      "bags": null,
       "class": null,
       "cooldowns": null,
       "display_name": null,
+      "durability_min": null,
       "faction": null,
       "favor": null,
       "gear": null,
       "gold_copper": null,
       "guild": null,
       "ilvl": null,
+      "instance_runs": null,
       "last_seen_ct": null,
       "level": null,
       "lockouts": null,
       "missing": {
+        "attune_guide_steps_raw": "No per-character Polestar.lua for this character (Polestar not installed there, or not logged in since): attunement guide steps unknown.",
+        "bags": "Character not in Mastercraft or Polestar SavedVariables.",
         "class": "Character not in Mastercraft or Polestar SavedVariables.",
         "cooldowns": "Character not in Mastercraft or Polestar SavedVariables.",
         "display_name": "Character not in Mastercraft or Polestar SavedVariables.",
+        "durability_min": "Character not in Mastercraft or Polestar SavedVariables.",
         "faction": "Character not in Mastercraft or Polestar SavedVariables.",
         "favor": "Not in EllesmereUIBags_Alts.lua (no entry with this saved full name, or its entry is unreadable).",
         "gear": "Character not in Mastercraft or Polestar SavedVariables.",
         "gold_copper": "Character not in Mastercraft or Polestar SavedVariables.",
         "guild": "Character not in Mastercraft or Polestar SavedVariables.",
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
+        "instance_runs": "No per-character Polestar.lua for this character (Polestar not installed there, or not logged in since): instance runs unknown.",
         "last_seen_ct": "Character not in Mastercraft or Polestar SavedVariables.",
         "level": "Character not in Mastercraft or Polestar SavedVariables.",
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
@@ -515,25 +549,33 @@
       "zone": null
     },
     {
+      "attune_guide_steps_raw": null,
+      "bags": null,
       "class": "Paladin",
       "cooldowns": null,
       "display_name": "Arcanet Oathforge",
+      "durability_min": null,
       "faction": null,
       "favor": null,
       "gear": null,
       "gold_copper": 12,
       "guild": null,
       "ilvl": null,
+      "instance_runs": null,
       "last_seen_ct": "2026-11-07 19:06 CT",
       "level": 2,
       "lockouts": null,
       "missing": {
+        "attune_guide_steps_raw": "No per-character Polestar.lua for this character (Polestar not installed there, or not logged in since): attunement guide steps unknown.",
+        "bags": "Mastercraft saved no bag slot counts (bagsFree and bagsTotal) for this character.",
         "cooldowns": "Mastercraft saved no cooldowns table for this character (none recorded yet; the file is written on logout or /reload).",
+        "durability_min": "Mastercraft saved no durability for this character (it saves none when nothing equipped wears out).",
         "faction": "Not saved by Mastercraft.",
         "favor": "Not in EllesmereUIBags_Alts.lua (no entry with this saved full name, or its entry is unreadable).",
         "gear": "No Mastercraft gear scan saved for this character.",
         "guild": "Mastercraft saved no guild (not in one, or not read yet).",
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
+        "instance_runs": "No per-character Polestar.lua for this character (Polestar not installed there, or not logged in since): instance runs unknown.",
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
         "played_seconds": "Mastercraft has no /played answer saved yet.",
         "professions": "No profession list saved by Mastercraft or Polestar.",
@@ -635,7 +677,11 @@
           "supply_factions.2586",
           "supply_factions.2587",
           "favor",
-          "wayscribe"
+          "wayscribe",
+          "durability_min",
+          "bags",
+          "attune_guide_steps_raw",
+          "instance_runs"
         ],
         "professions": [
           {
@@ -703,7 +749,11 @@
           "supply_factions.2587",
           "favor",
           "gear",
-          "wayscribe"
+          "wayscribe",
+          "durability_min",
+          "bags",
+          "attune_guide_steps_raw",
+          "instance_runs"
         ],
         "professions": [],
         "slug": "arcanet-soulmender",
@@ -757,7 +807,11 @@
           "supply_factions.2587",
           "favor",
           "gear",
-          "wayscribe"
+          "wayscribe",
+          "durability_min",
+          "bags",
+          "attune_guide_steps_raw",
+          "instance_runs"
         ],
         "professions": [],
         "slug": "arcanet-rootweaver",
@@ -784,7 +838,11 @@
           "supply_factions.2587",
           "favor",
           "gear",
-          "wayscribe"
+          "wayscribe",
+          "durability_min",
+          "bags",
+          "attune_guide_steps_raw",
+          "instance_runs"
         ],
         "professions": [],
         "slug": "arcanet-oathforge",
@@ -809,7 +867,7 @@
   "format": "waypoint-daily-snapshot",
   "pc_reason": null,
   "pc_status": "ok",
-  "schema_version": 5,
+  "schema_version": 6,
   "sections": {
     "ah_writs": "unavailable",
     "characters": "ok",
@@ -848,7 +906,7 @@
     "item_ids": [
       8170
     ],
-    "sha256": "49838f3e410393b1edc22848d39a0e7c68317a396e7e81e7185689b90899e0b2"
+    "sha256": "850227ec0c2061817f07beb00112e088214f9d5f66ceeabefbc1f4a19aaecfc9"
   },
   "warnings": [
     {

@@ -138,6 +138,9 @@ LUA_TWO = """MastercraftDB = {{ ["chars"] = {{
     ["Player-0000-0000D102"] = {{ ["2026-12-05"] = {{ ["s"] = {{ ["Fishing"] = {{264, 264}} }} }} }} }} }}"""
 
 
+BOOL_PAIR = "{[1] = 7, [true] = 1, [2] = 8}"  # lua_sv keeps [true] distinct (Lead 1:36 PM CT): three keys, no pair
+
+
 class Builder(Case):
     def build(self, doc, roster=ROSTER):
         return sx.build(doc, roster, STAMP)["characters"]
@@ -167,7 +170,8 @@ class Builder(Case):
                    "float": "{255.0, 300}", "bool": "{true, 300}", "string": '{"255", 300}', "negative": "{-1, 300}",
                    "missing first": "{nil, 300}", "past 65535": "{255, 65536}", "empty": "{}", "scalar": "255",
                    "nested": "{{255}, 300}", "keyed 1 and 3": "{[1] = 1, [3] = 2}", "key true": "{[true]=3, [2]=42}",
-                   "key 1.0": "{[1.0]=3, [2]=42}", "key 2.0": "{[1]=3, [2.0]=42}"}
+                   "key 1.0": "{[1.0]=3, [2]=42}", "key 2.0": "{[1]=3, [2.0]=42}",
+                   "key true between": BOOL_PAIR}  # #82 Medium (D-007): never 1/8, never 7/8
         for label, pair in refused.items():
             with self.subTest(label):
                 hide, weave = self.build(lua_sv.parse_text(LUA_TWO.format(pair=pair)), ROSTER[1::-1])
@@ -309,6 +313,13 @@ class Export(Case):
                 self.assertFalse(GUID.encode() in written or GUILD.encode() in written)
                 self.assertEqual(self.run_export(stamp=stamp).returncode, 0)
                 self.assertEqual((load(out), os.listdir(folder)), (written, [os.path.basename(out)]))
+
+    def test_bool_key_pair_nulls_that_history_in_the_written_file(self):
+        done = self.run_export(lua=LUA_TWO.format(pair=BOOL_PAIR))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        weave, hide, ghost = sx.read(load(done.stdout.strip()))
+        self.assertEqual((hide["history"], hide["professions"]), (None, [prof("Skinning", 3, 75, 1)]))
+        self.assertEqual(weave["history"], [day("2026-12-05", None, [sk("Fishing", 264, 264)])])
 
     def test_invalid_input_exits_2_one_name_free_line(self):
         base = json.loads(load(ROSTER_PATH))

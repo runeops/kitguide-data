@@ -27,8 +27,8 @@ from _symlinks import require_symlinks  # noqa: E402  (D-010: skip only where sy
 FIX = os.path.join(HERE, "fixtures", "wayscribe")
 FIXED_MTIME = 1795503600  # 2026-11-24 01:00 CT, as tests/test_wayscribe.py
 DATE = "2026-11-24"
-# sha256 of the --stdout output for the clean fixture below (happy, realm folder renamed): daily snapshot v5 (with cooldowns).
-BASE_SHA256 = "5268b0eee7633a4ebe37d144158fcced614615d116238f7d151bbbfab682dff9"
+# sha256 of the --stdout output for the clean fixture below (happy, realm folder renamed): daily snapshot v6.
+BASE_SHA256 = "4c20ed4260bc774b5223aba9585106a9f7f5ff6539dfbe0544099c09d4f0a949"
 CONTRACT_NAMES = ("SavedVariables", "Wayscribe.lua", "Polestar.lua", "tracked_characters.json")  # fixed by v4
 NAMES = ("acct-in", "Quuxrealm", "Zedrealm", "xTokenRealm", "Testa-Shaman", "Testo-Druid", "ItemRack.lua",
          ".codex", "xTokenVault", "xSecretStash", "xSecretPc.json", "xTokenIn", "W.lua", "outlink", "inlink",
@@ -122,8 +122,8 @@ class Fixture(unittest.TestCase):
 NAME, WORD = "a path component equals a denied name", "a path component contains a denied word"
 
 
-def entry(kind, rule):
-    return {"reason": "CREDENTIAL_PATH_DENIED", "rule": rule, "kind": kind, "scan": "wayscribe"}
+def entry(kind, rule, scan="wayscribe"):  # v6: the per-character Polestar.lua walk reports its own (scan "polestar")
+    return {"reason": "CREDENTIAL_PATH_DENIED", "rule": rule, "kind": kind, "scan": scan}
 
 
 def sha(text):
@@ -151,7 +151,8 @@ class ScanSkipped(Fixture):
         self.journal("acct-in", ".codex", "Testa-Shaman", "SavedVariables", "Wayscribe.lua")
         self.journal("acct-in", "xTokenRealm", "Testo-Druid", "SavedVariables", "Wayscribe.lua")
         doc, line, seen = self.doc()
-        self.assertEqual(line, {"skipped": [entry("dir", NAME), entry("dir", WORD)]})  # .codex, Quuxrealm, xTokenRealm
+        self.assertEqual(line, {"skipped": [entry("dir", NAME), entry("dir", WORD), entry("dir", NAME, "polestar"),
+                                            entry("dir", WORD, "polestar")]})  # .codex, Quuxrealm, xTokenRealm
         self.assertEqual([c["wayscribe"] is None for c in doc["characters"]], [False, True])  # Testa from Quuxrealm
         self.assert_untouched(seen, os.path.join(self.inp, ".codex"), os.path.join(self.inp, "xTokenRealm"))
         self.assertIn(os.path.join(self.inp, "Quuxrealm", "Testa-Shaman", "SavedVariables", "Wayscribe.lua"), seen)
@@ -166,7 +167,7 @@ class ScanSkipped(Fixture):
         file_link = self.link(os.path.join(self.inp, "Zedrealm", "Testa-Shaman", "SavedVariables", "Wayscribe.lua"),
                               self.journal(".codex", "W.lua"))
         doc, line, seen = self.doc()  # Quuxrealm/Testo-Druid (into xTokenVault), then Zedrealm's journal (.codex)
-        self.assertEqual(line, {"skipped": [entry("dir", WORD), entry("file", NAME)]})
+        self.assertEqual(line, {"skipped": [entry("dir", WORD), entry("file", NAME), entry("dir", WORD, "polestar")]})
         self.assertEqual([c["wayscribe"] is None for c in doc["characters"]], [False, True])  # Testa, Testo
         self.assert_untouched(seen, dir_link, file_link, vault, os.path.join(self.tmp, ".codex"))
 
@@ -190,7 +191,7 @@ class ScanSkipped(Fixture):
             text = fh.read()
         self.assertEqual(sha(text), BASE_SHA256)
         self.assert_no_names(text)
-        self.assertEqual(self.line(err), {"skipped": [entry("dir", NAME)]})
+        self.assertEqual(self.line(err), {"skipped": [entry("dir", NAME), entry("dir", NAME, "polestar")]})
 
     def test_pc_main_prints_the_line_only_when_something_is_denied(self):
         code, clean, err = self.run_pc("--input", self.inp)
@@ -198,7 +199,7 @@ class ScanSkipped(Fixture):
         self.journal("acct-in", ".codex", "Testa-Shaman", "SavedVariables", "Wayscribe.lua")
         code, out, err = self.run_pc("--input", self.inp)
         self.assertEqual((code, out), (0, clean))
-        self.assertEqual(self.line(err), {"skipped": [entry("dir", NAME)]})
+        self.assertEqual(self.line(err), {"skipped": [entry("dir", NAME), entry("dir", NAME, "polestar")]})
         self.assertEqual(self.run_pc("--input", self.inp, both=True)[1], out + err)
 
     def test_failed_run_prints_no_skipped_line(self):

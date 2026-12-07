@@ -80,10 +80,10 @@ class Oracle(Base):
 
 
 class ShapeAndSchema(Base):
-    def test_v5_shape_and_schema(self):
+    def test_v6_shape_and_schema(self):
         doc, by = self.build()
-        self.assertEqual((doc["schema_version"], list(by)), (5, list(SLUGS)))
-        schema_check.validate_or_raise(doc, "v5/daily-snapshot.schema.json")
+        self.assertEqual((doc["schema_version"], list(by)), (6, list(SLUGS)))
+        schema_check.validate_or_raise(doc, "v6/daily-snapshot.schema.json")
         self.assertEqual(svc.check_missing_reasons(doc["characters"]), [])
         for c in by.values():
             self.assertIn("cooldowns", c)
@@ -92,7 +92,7 @@ class ShapeAndSchema(Base):
 
     def test_schema_rejects_bad_shapes(self):
         doc = self.build()[0]
-        schema = schema_check.load_schema("v5/daily-snapshot.schema.json")
+        schema = schema_check.load_schema("v6/daily-snapshot.schema.json")
         self.assertEqual(schema_check.errors_for(doc, schema), [])
         anvil = [i for i, c in enumerate(doc["characters"]) if c["slug"] == "fixa-anvil"][0]
         for mutate in (lambda e: e.__setitem__("item_id", 15846),  # both ids
@@ -126,7 +126,7 @@ class ShapeAndSchema(Base):
             schema_check._check({}, {"minItems": 1, "maxItems": 2}, [], "$", [])
 
     def test_ready_at_max_is_the_parser_bound(self):  # fix2: schema maximum 2**32 - 1, as in cooldowns.parse
-        doc, schema = self.build()[0], schema_check.load_schema("v5/daily-snapshot.schema.json")
+        doc, schema = self.build()[0], schema_check.load_schema("v6/daily-snapshot.schema.json")
         anvil = [i for i, c in enumerate(doc["characters"]) if c["slug"] == "fixa-anvil"][0]
         for at, ok in ((2 ** 32 - 1, True), (2 ** 32, False)):
             d = json.loads(json.dumps(doc))

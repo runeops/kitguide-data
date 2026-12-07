@@ -299,7 +299,7 @@ class JsonSchemaAgreement(unittest.TestCase):
 
     def test_schemas_valid_and_validators_agree(self):
         for name in ("v1/daily-snapshot.schema.json", "v2/daily-snapshot.schema.json", "v3/daily-snapshot.schema.json",
-                     "v4/daily-snapshot.schema.json", "v5/daily-snapshot.schema.json", "v1/ah-prices.schema.json", "v1/tracked-items.schema.json", "v1/tracked-characters.schema.json"):
+                     "v4/daily-snapshot.schema.json", "v5/daily-snapshot.schema.json", "v6/daily-snapshot.schema.json", "v1/ah-prices.schema.json", "v1/tracked-items.schema.json", "v1/tracked-characters.schema.json"):
             self.V.check_schema(schema_check.load_schema(name))
         v2 = schema_check.load_schema(ds.SCHEMA)
         docs = []
@@ -314,7 +314,9 @@ class JsonSchemaAgreement(unittest.TestCase):
                        lambda d: d["day_diff"].__setitem__("status", "maybe"),
                        lambda d: d.__setitem__("schema_version", 1),
                        lambda d: d["characters"][0].pop("tracked_items"),  # review T-003 #1: required in v3
-                       lambda d: d["characters"][0]["tracked_items"][0]["target"].__setitem__("text", "x" * 161),
+                       lambda d: d["characters"][0]["tracked_items"][0].__setitem__("target", {  # no default target (v6)
+                           "goal": 600, "have": 0, "met": False, "note": "n", "remaining": 600, "text": "x" * 161}),
+                       lambda d: d["characters"][0]["durability_min"].__setitem__("fraction", 1.5),  # v6: 0..1
                        lambda d: d.pop("wayscribe_note"),  # T-007: required in v4
                        lambda d: d["characters"][0].pop("wayscribe"),
                        lambda d: d["characters"][0].__setitem__("cooldowns", [])):  # v5: null or non-empty

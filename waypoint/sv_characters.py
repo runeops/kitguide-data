@@ -22,6 +22,8 @@ Mastercraft-only; Polestar professions (rank only) fill in when Mastercraft has
 none. Any field no source has is null with a reason in ``missing``.
 v5: supply_factions from Mastercraft's rep (or api_supply_faction, box); favor from EllesmereUIBags_Alts.lua.
 v5: cooldowns from Mastercraft's chars[GUID].cooldowns, names from db-level cdKnown (waypoint.cooldowns.parse).
+v6: durability_min (chars[GUID].durability, the lowest equipped slot cur/max, Data.lua ReadDurability) and bags
+(bagsFree / bagsTotal, ReadBags); per-character Polestar fields come from waypoint.polestar_char.
 """
 from __future__ import annotations
 
@@ -65,7 +67,7 @@ ALWAYS_MISSING = {
 
 NULLABLE = ("display_name", "class", "race", "faction", "level", "xp", "xp_max", "rested_xp", "gold_copper",
             "ilvl", "gear", "professions", "lockouts", "favor", "writs", "zone",
-            "guild", "last_seen_ct", "played_seconds", "tracked_items", "cooldowns")
+            "guild", "last_seen_ct", "played_seconds", "tracked_items", "cooldowns", "durability_min", "bags")
 NO_EUI = "No SavedVariables/EllesmereUIBags_Alts.lua read (only EllesmereUIBags_Alts saves Merchant's Favor)."
 
 
@@ -318,6 +320,25 @@ def _favor(eui, full, mc):
             "scanned_at": ct_time(e.get("seen")), "time_basis": "last_login", "time_note": FAVOR_TIME_NOTE}, None
 
 
+def _durability(c, when):
+    """The saved lowest equipped-slot durability, a number 0..1; Mastercraft saves none when nothing wears out."""
+    f = c.get("durability")
+    if f is None:
+        return None, "Mastercraft saved no durability for this character (it saves none when nothing equipped wears out)."
+    if type(f) not in (int, float) or not 0 <= f <= 1:  # a bool, text, NaN, inf or out of range
+        return None, "Mastercraft saved durability as something other than a number from 0 to 1."
+    return {"fraction": f, "source": "Mastercraft", **when}, None
+
+
+def _bags(c, when):
+    free, total = c.get("bagsFree"), c.get("bagsTotal")
+    if free is None or total is None:  # never half a block
+        return None, "Mastercraft saved no bag slot counts (bagsFree and bagsTotal) for this character."
+    if type(free) is not int or type(total) is not int or not 0 <= free <= total or total < 1:
+        return None, "Mastercraft saved bag slot counts that are not whole numbers with 0 <= free <= total, total >= 1."
+    return {"free": free, "total": total, "source": "Mastercraft", **when}, None
+
+
 def _eui_favor(c, full):  # fix1: Favor's own read of an entry, lastSeen and currency only (bags never parsed)
     s = c.get("lastSeen")  # unusable or absent -> 0 -> scanned_at null
     return {"seen": s if type(s) is int and 0 < s < 2 ** 32 else 0, "currency": c.get("currency")}
@@ -460,6 +481,10 @@ def build_character(name, surname, mc, ps, slug_of, writs=(), tracked=None, eui=
         row["cooldowns"], why = cooldowns.parse(c.get("cooldowns"), mc.get("known"), c.get("updated"), f"{where_c}.cooldowns")
         if why:
             missing["cooldowns"] = why
+        when = {"scanned_at": cooldowns._ct(c.get("updated")), "time_basis": "character_updated"}
+        for key, read in (("durability_min", _durability), ("bags", _bags)):
+            row[key], why = read(c, when)
+            missing.update({key: why} if why else {})
         if tracked is not None:
             from . import tracked_items
             config, report_date = tracked[0], tracked[1]
@@ -491,7 +516,7 @@ def build_character(name, surname, mc, ps, slug_of, writs=(), tracked=None, eui=
             "gear": "No Mastercraft gear scan saved for this character." if c is not None else mc_only,
             "played_seconds": "Mastercraft has no /played answer saved yet." if c is not None else mc_only,
             "guild": "Mastercraft saved no guild (not in one, or not read yet)." if c is not None else mc_only,
-            "writs": mc_only,
+            "writs": mc_only, "durability_min": mc_only, "bags": mc_only,
             "cooldowns": "Not in Mastercraft SavedVariables (only Mastercraft saves profession cooldowns).",
             "tracked_items": mc_only if tracked is not None else "No tracked-items config given.",
             "professions": "No profession list saved by Mastercraft or Polestar.",

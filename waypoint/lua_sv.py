@@ -8,7 +8,7 @@ game writes (function calls, operators, unterminated strings or tables) is a
 fails loudly instead of yielding partial data.
 
 Tables become ``list`` when their keys are exactly 1..n (Lua arrays) and
-``dict`` otherwise (integer keys stay ``int``).
+``dict`` otherwise (integer keys stay ``int``; a ``[true]`` / ``[false]`` key is a ``BoolKey``).
 
 No Lua parser existed in this repo before T-002 (scripts/write_snapshots.py
 was a hand-written one-shot import), so this is the shared one; reuse it
@@ -123,6 +123,24 @@ def _describe(tok):
     return {"str": "a string", "num": "a number", "name": "a name"}.get(kind, "a token")
 
 
+class BoolKey:
+    """A [true] / [false] table key. Python's True == 1 == 1.0 would fold it onto [1]; this key equals only the
+    same bool (or a BoolKey of it), never an int, float or string key, so its table is never a list."""
+    __slots__ = ("value",)
+
+    def __init__(self, value: bool):
+        self.value = value
+
+    def __eq__(self, other):
+        return type(other) in (BoolKey, bool) and getattr(other, "value", other) is self.value
+
+    def __hash__(self):
+        return hash(self.value)
+
+    def __repr__(self):
+        return "<lua_sv.BoolKey>"
+
+
 class _Parser:
     def __init__(self, text: str):
         self.toks = _tokens(text)
@@ -177,7 +195,7 @@ class _Parser:
                     raise SavedVariablesError(f"line {self.cur[2]}: bad table key")
                 self.expect("p", "]")
                 self.expect("p", "=")
-                keyed[key] = self.value(depth)
+                keyed[BoolKey(key) if isinstance(key, bool) else key] = self.value(depth)
             elif self.cur[0] == "name" and self.cur[1] not in ("true", "false", "nil"):
                 key = self.advance()[1]
                 self.expect("p", "=")

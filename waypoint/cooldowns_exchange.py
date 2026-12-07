@@ -1,4 +1,4 @@
-"""cooldowns/v1 App exchange file (contract/v1/profession-cooldowns.schema.json), built from a v5 daily snapshot.
+"""cooldowns/v1 App exchange file (contract/v1/profession-cooldowns.schema.json), built from a v6 daily snapshot.
 
 read(): the reference reader: the schema, then the rule a schema cannot say (a non-zero ready_at is after
 generated_at); rows sorted by (ready_at, name). build(): pure v5 snapshot -> cooldowns/v1; a ready_at at or
@@ -99,7 +99,7 @@ def _entry(item, now):
 
 
 def build(snapshot, generated_at) -> dict:
-    """A v5 daily snapshot dict -> a valid cooldowns/v1 document, or CooldownsError."""
+    """A v6 (DAILY_VERSION) daily snapshot dict -> a valid cooldowns/v1 document, or CooldownsError."""
     now = epoch(generated_at)
     if not (isinstance(snapshot, dict) and snapshot.get("format") == schema_check.DAILY_FORMAT
             and type(snapshot.get("schema_version")) is int and snapshot["schema_version"] == schema_check.DAILY_VERSION

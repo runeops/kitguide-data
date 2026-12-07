@@ -672,11 +672,11 @@ class LeatherReadsV3(unittest.TestCase):
             shutil.rmtree(tmp)
 
     def test_other_versions_refused(self):
-        for v in (1, 2, 6, "4"):
+        for v in (1, 2, 7, "4"):
             snap = load_snap(); snap["schema_version"] = v
             with self.assertRaises(lp.ReportError) as cm:
                 lp.build(snap, load_p(), TRACKED)
-            self.assertIn("schema_version 3 or 4 or 5", str(cm.exception))
+            self.assertIn("schema_version 3 or 4 or 5 or 6", str(cm.exception))
         snap = load_snap(); snap["schema_version"] = 3  # v4 shape labelled 3: fails the v3 schema
         with self.assertRaises(lp.ReportError):
             lp.build(snap, load_p(), TRACKED)

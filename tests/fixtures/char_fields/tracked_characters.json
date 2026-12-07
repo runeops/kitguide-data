@@ -1,0 +1,9 @@
+{
+  "format": "waypoint-tracked-characters",
+  "schema_version": 1,
+  "source": "Synthetic roster for tests/test_bundle_char_fields.py (KGD-bundle-char-fields-v1).",
+  "characters": [
+    {"name": "Testa", "surname": "Shaman"},
+    {"name": "Testo", "surname": "Druid"}
+  ]
+}

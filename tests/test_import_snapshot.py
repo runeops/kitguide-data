@@ -695,10 +695,10 @@ class ReadsV3History(Base):
 
     def test_other_versions_still_refused(self):
         before = dump(self.db, "snapshots")
-        for v in (1, 2, 6, "4", True):
+        for v in (1, 2, 7, "4", True):
             self.write_snap(lambda d: d.update(schema_version=v))
             code, _, err = self.run_imp()
-            self.assertEqual(code, 2, v); self.assertIn(f"schema_version {v!r} is not waypoint-daily-snapshot v3 or v4 or v5", err)
+            self.assertEqual(code, 2, v); self.assertIn(f"schema_version {v!r} is not waypoint-daily-snapshot v3 or v4 or v5 or v6", err)
         self.assertEqual(dump(self.db, "snapshots"), before)
 
 

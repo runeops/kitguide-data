@@ -18,7 +18,7 @@ from . import guarded_fs as gfs
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONTRACT_DIR = os.path.join(ROOT, "contract")
 # The daily snapshot format: (format, schema_version, schema). Bump the version on any change after merge.
-DAILY_FORMAT, DAILY_VERSION, DAILY_SCHEMA = "waypoint-daily-snapshot", 5, "v5/daily-snapshot.schema.json"
+DAILY_FORMAT, DAILY_VERSION, DAILY_SCHEMA = "waypoint-daily-snapshot", 6, "v6/daily-snapshot.schema.json"
 
 _SUPPORTED = {
     "$schema", "$id", "$ref", "$defs", "title", "description", "type", "const", "enum",

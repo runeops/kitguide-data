@@ -30,7 +30,7 @@ def entry(name, at, spell=17187, item=None, group=None, dur=169200):
 
 
 def snapshot(*people):
-    return {"format": "waypoint-daily-snapshot", "schema_version": 5, "date": "2026-12-07",
+    return {"format": "waypoint-daily-snapshot", "schema_version": 6, "date": "2026-12-07",
             "characters": [{"slug": "fixa-x", "name": n, "display_name": n, "cooldowns": c} for n, c in people]}
 
 

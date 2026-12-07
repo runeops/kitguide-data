@@ -84,3 +84,10 @@ never regenerated), so `expected-full-2026-11-23.json` is the v5-against-v4 diff
 (`supply_factions.*` and `favor` in not_compared); `prev_snapshots/regen.sh` keeps
 the v4 commands as comments. The ACA / DSL, API fallback and Favor cases live in
 `tests/fixtures/supply_factions/`.
+
+Daily snapshot v6 (KGD-bundle-char-fields-v1): every expected output above is v6 (regenerated with
+`regen.sh`, not edited). `full/` Mastercraft.lua already carried `durability` 0.83 and `bagsFree` /
+`bagsTotal`; no fixture here has a per-character Polestar.lua, so `attune_guide_steps_raw` and
+`instance_runs` are null with the "no per-character Polestar.lua" reason. The 600 Rugged Leather target
+left `config/tracked_items.json`, so `tracked_items[].target` is null. `prev_snapshots/2026-11-21.json`
+stays v4 history. The v6 field cases live in `tests/fixtures/char_fields/`.

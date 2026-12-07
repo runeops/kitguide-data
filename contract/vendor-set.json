@@ -35,6 +35,7 @@
     {"source": "contract/v2/daily-snapshot.schema.json", "reason": "Superseded daily-snapshot (v2), kept for reference; box-internal."},
     {"source": "contract/v3/daily-snapshot.schema.json", "reason": "Superseded daily-snapshot (v3), kept for reference; box-internal."},
     {"source": "contract/v4/daily-snapshot.schema.json", "reason": "Superseded daily-snapshot (v4), read as history; box-internal."},
-    {"source": "contract/v5/daily-snapshot.schema.json", "reason": "Current daily-snapshot (v5); box-internal, not vendored. Vendoring it needs a paired contract slice, reader first."}
+    {"source": "contract/v5/daily-snapshot.schema.json", "reason": "Superseded daily-snapshot (v5), read as history; box-internal."},
+    {"source": "contract/v6/daily-snapshot.schema.json", "reason": "Current daily-snapshot (v6); box-internal, not vendored. Vendoring it needs a paired contract slice, reader first."}
   ]
 }

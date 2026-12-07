@@ -1,13 +1,14 @@
 # Waypoint PC bundle (T-002, tracked items and roster T-003, Wayscribe journals T-007)
 
-Read-only daily snapshot for Nathan's PC, schema_version 5. Stdlib only,
+Read-only daily snapshot for the player's PC, schema_version 6. Stdlib only,
 Python 3.12, no pip, no network. From `--input` it opens only
 `SavedVariables\Mastercraft.lua`, `SavedVariables\Polestar.lua` and (v5,
 Merchant's Favor only) `SavedVariables\EllesmereUIBags_Alts.lua` (exact
 names; never `Syndicator.lua`; it does call `os.listdir` on the SavedVariables folder once as a
 readability probe and ignores the listing), plus (T-007) each tracked
 character's `<realm>\<Name>-<Surname>\SavedVariables\Wayscribe.lua`
-journal, read in place (it lists the realm folders to find them; the
+journal and (v6) `<realm>\<Name>-<Surname>\SavedVariables\Polestar.lua`, read in
+place (it lists the realm folders to find them; the
 account-level `SavedVariables\Wayscribe.lua` is never opened). The roster and tracked-items
 configs are read from inside the zip; the only other file it opens is one you
 name with `--tracked-characters` / `--tracked-items`. It refuses any
@@ -18,8 +19,8 @@ The output names input files only (`SavedVariables/Mastercraft.lua`), never
 the folder path. It writes no files: run from the zip it compiles in memory,
 and `-B` stops `.pyc` files in any case.
 
-- File: `waypoint-pc.zip` (349457 bytes, stored, not compressed)
-- sha256: `6a9f489af806ee115ff36a7888480648c8ad258b123eb7dfdd098c7a309727d3`
+- File: `waypoint-pc.zip` (367526 bytes, stored, not compressed)
+- sha256: `ea7239e43dc9ef05a7c544341c0c129de5031b49cd983034c99884c10bd92769`
 - Install location: `$env:USERPROFILE\Waypoint\engine\waypoint-pc.zip` (copy the zip only; do not unzip)
 - Built by `python3 scripts/build_pc_bundle.py` (reproducible; `--check` verifies).
 
@@ -92,6 +93,17 @@ recognise, exits 2 naming both schema versions and prints nothing.
 Wayscribe does not record Legacy point spends; the snapshot says so in
 `wayscribe_note` and never infers a spend from completions or journals.
 `players` (other players met) and the footsteps table are never read out.
+
+## Character fields (v6, in the daily snapshot)
+
+From Mastercraft.lua: `characters[].durability_min` (the lowest equipped-slot
+durability, 0 to 1) and `characters[].bags` (free and total bag slots). From each
+character's own Polestar.lua: `characters[].attune_guide_steps_raw` (Polestar's saved
+to-do list from its last guide build, raw, status "unverified": not progress) and
+`characters[].instance_runs` (the runs Polestar kept, in saved order). Each is `null`
+with a `missing` reason when not saved or not readable. A per-character Polestar.lua
+that will not parse costs only those two fields (one warning), never exit 2; a linked
+or denied one is passed over unopened.
 
 ## Inventory (`--inventory`)
 

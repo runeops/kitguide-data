@@ -4,7 +4,7 @@
 
 Run from the repo root. Writes <out>/<date>.json (default
 /workspace/waypoint/snapshots/), validated against
-contract/v5/daily-snapshot.schema.json (schema_version 5). Idempotent: the output depends only
+contract/v6/daily-snapshot.schema.json (schema_version 6). Idempotent: the output depends only
 on --date and the input files (no wall-clock time), and an unchanged file is
 not rewritten.
 
@@ -13,7 +13,8 @@ $WAYPOINT_SV_DIR, else /workspace/waypoint/pc/wtf/account). Only
 SavedVariables/Mastercraft.lua and SavedVariables/Polestar.lua are opened
 from it, plus (T-007, waypoint.wayscribe) each tracked character's
 <realm>/<Name>-<Surname>/SavedVariables/Wayscribe.lua, and (v5, Merchant's Favor only, not a top-level
-source) SavedVariables/EllesmereUIBags_Alts.lua; the characters reported and the tracked items come from
+source) SavedVariables/EllesmereUIBags_Alts.lua, and (v6, waypoint.polestar_char) each tracked character's
+<realm>/<Name>-<Surname>/SavedVariables/Polestar.lua; the characters reported and the tracked items come from
 config/tracked_characters.json and config/tracked_items.json (inside the
 PC zip; --tracked-characters / --tracked-items override them).
 A missing or unreadable folder gives pc_status "offline"; a readable folder
@@ -183,9 +184,12 @@ def section_characters(ctx):
         characters=ctx["characters"])
     from . import wayscribe  # T-007: per-character journals, read in place like the files above
     wayscribe.attach(rows, wayscribe.read_for_characters(ctx["input_dir"], ctx["characters"], ctx["date"], ctx["skipped"]))
+    from . import polestar_char  # v6: per-character Polestar.lua, the same walk
+    polestar_char.attach(rows, polestar_char.read_for_characters(ctx["input_dir"], ctx["characters"], ctx["skipped"]),
+                         ctx["warnings"])
     errors = sv_characters.check_missing_reasons(rows)
-    errors += [f"{r['slug']}.wayscribe is null without a reason" for r in rows
-               if r["wayscribe"] is None and "wayscribe" not in r["missing"]]
+    errors += [f"{r['slug']}.{k} is null without a reason" for r in rows for k in ("wayscribe",) + polestar_char.FIELDS
+               if r[k] is None and k not in r["missing"]]
     if errors:
         raise SchemaError("characters: " + "; ".join(errors))
     return "ok", rows
@@ -260,7 +264,7 @@ def load_pc_json(path, report_date):
     if doc.get("schema_version") != DAILY_VERSION:
         raise SchemaError(f"--pc-json {os.path.basename(path)} is schema_version {doc.get('schema_version')!r}; "
                           f"this build reads schema_version {DAILY_VERSION}. Rebuild the PC bundle output with the current zip.")
-    doc.pop("skipped", None)  # the PC's stderr line is not a v5 field: dropped unread, never carried or quoted
+    doc.pop("skipped", None)  # the PC's stderr line is not a v6 field: dropped unread, never carried or quoted
     validate_or_raise(doc, SCHEMA)
     if doc["date"] != report_date:
         raise SchemaError(f"--pc-json is for {doc['date']}, not {report_date}")

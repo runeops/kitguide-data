@@ -288,11 +288,11 @@ def _is_link(path):
     return gfs.islink(path, **_GUARD)
 
 
-def _denied(path, kind, skipped):
+def _denied(path, kind, skipped, scan="wayscribe"):
     """True if the deny rule refuses path (nothing is statted or opened); its entry goes to `skipped`."""
     rule = path_deny.rule_for(path)
     if rule and skipped is not None:
-        skipped.append(skipped_entry(rule, kind))
+        skipped.append(skipped_entry(rule, kind, scan))
     return rule is not None
 
 
@@ -305,9 +305,9 @@ def _unseen(path):
     return os.path.normcase(os.path.basename(path)) not in map(os.path.normcase, names)
 
 
-def find_journals(input_dir, characters, skipped=None):
-    """-> {"Name Surname": path or None}. Only <realm>/<Name>-<Surname>/SavedVariables/Wayscribe.lua
-    for the given characters; symlinks are never followed. Two realms with one folder: the newest file wins
+def find_journals(input_dir, characters, skipped=None, file=FILE, scan="wayscribe"):
+    """-> {"Name Surname": path or None}. Only <realm>/<Name>-<Surname>/SavedVariables/<file> (Wayscribe.lua;
+    v6 polestar_char: Polestar.lua) for the given characters; symlinks are never followed. Two realms with one folder: the newest file wins
     (ties: the first realm folder by name). A denied child (after the ignore-by-name rules) goes to `skipped`."""
     for n, sn in characters:
         for part in (n, sn):
@@ -322,14 +322,14 @@ def find_journals(input_dir, characters, skipped=None):
         return {full: None for full in wanted.values()}
     for realm in realms:
         rpath = os.path.join(input_dir, realm)
-        if realm.lower() in _SKIP_DIRS or realm.lower().endswith(".wtf") or _denied(rpath, "dir", skipped) \
+        if realm.lower() in _SKIP_DIRS or realm.lower().endswith(".wtf") or _denied(rpath, "dir", skipped, scan) \
                 or _is_link(rpath) or not gfs.isdir(rpath, **_GUARD):
             continue
         for folder, full in wanted.items():
             cdir = os.path.join(rpath, folder)
             sv = os.path.join(cdir, "SavedVariables")
-            path = os.path.join(sv, FILE)
-            if any(_unseen(p) or _denied(p, kind, skipped) or _is_link(p) for p, kind in ((cdir, "dir"), (sv, "dir"), (path, "file"))) \
+            path = os.path.join(sv, file)
+            if any(_unseen(p) or _denied(p, kind, skipped, scan) or _is_link(p) for p, kind in ((cdir, "dir"), (sv, "dir"), (path, "file"))) \
                     or not gfs.isfile(path, **_GUARD):
                 continue
             mtime = gfs.getmtime(path, **_GUARD)
