@@ -22,8 +22,8 @@ from .sv_characters import ct_time
 from .wayscribe import find_journals
 
 FILE, FIELDS = "Polestar.lua", ("attune_guide_steps_raw", "instance_runs")
-MAX_ENTRIES, MAX_STOPS, MAX_RUNS, EPOCH = 32, 64, 64, 2 ** 32
-KEY, STOP, CONTROL = re.compile(r"[A-Za-z0-9_.:-]{1,80}"), re.compile(r"[A-Za-z0-9_.:-]{1,40}"), re.compile("[\x00-\x1f\x7f]")
+MAX_ENTRIES, MAX_STOPS, MAX_RUNS, EPOCH = 32, 64, 64, 2 ** 32  # CONTROL: C0, DEL and C1; xp has no upper bound
+KEY, STOP, CONTROL = re.compile(r"[A-Za-z0-9_.:-]{1,80}"), re.compile(r"[A-Za-z0-9_.:-]{1,40}"), re.compile("[\x00-\x1f\x7f-\x9f]")
 _GUARD = {"what": "per-character Polestar.lua", "error": lua_sv.SavedVariablesDenied}
 NO_FILE = "No per-character Polestar.lua for this character (Polestar not installed there, or not logged in since)"
 UNPARSABLE = "The per-character Polestar.lua could not be parsed"
@@ -73,7 +73,7 @@ def _runs(value):
             if isinstance(run, dict) else (None,) * 5
         if not (type(name) is str and 1 <= len(name) <= 80 and not CONTROL.search(name)
                 and _int(entered, 1, EPOCH, False) and _int(left, 1, EPOCH) and _int(level, 1, 256)
-                and _int(xp, 0, 2 ** 53)):
+                and _int(xp, 0, float("inf"))):
             return None
         runs.append({"name": name, "entered": entered, "entered_ct": ct_time(entered), "left": left,
                      "left_ct": ct_time(left), "level": level, "xp": xp})

@@ -143,7 +143,8 @@ class CharFields(Snapshot):
                  "runs": [('"Blackrock Spire"', '""'), ('"Blackrock Spire"', '"a\\1b"'), ('"Blackrock Spire"', '"' + "n" * 81 + '"'),
                           ("1795390000,", '"1795390000",'), ("1795390000,", "4294967296,"), ("1795390000,", "0,"),
                           ("1795395400,", "1795395400.5,"), ("= 57,", "= 0,"), ("= 57,", "= 256,"), ("= 48210,", "= -1,"),
-                          ("= 48210,", "= true,"), ("}, -- [2]", "}, [4] = {},")]}
+                          ("= 48210,", "= true,"), ("}, -- [2]", "}, [4] = {},"), ('"Blackrock Spire"', '"a\\133b"'),
+                          ('"Blackrock Spire"', '"a\\127b"')]}  # C1 (NEL) and DEL are control characters too
         for kind, edits in cases.items():
             for old, new in edits:
                 with self.subTest(kind=kind, new=new[:20]):
@@ -156,6 +157,9 @@ class CharFields(Snapshot):
                     self.assertEqual((row["durability_min"]["fraction"], row["bags"]["free"]), (0.83, 29))
                     (attune if kind == "attune" else runs).add(why[bad])
         self.assertEqual((len(attune), len(runs)), (1, 1))
+        self.setUp()
+        self.edit(PS, "= 48210,", f"= {2 ** 53},")  # xp is any int >= 0, as the schema says
+        self.assertEqual(self.rows()[0][0]["instance_runs"]["runs"][0]["xp"], 2 ** 53)
         for old, new, field in (('["dungeonAttune"]', '["otherList"]', "attune_guide_steps_raw"),
                                 ('["instanceRuns"]', '["otherRuns"]', "instance_runs")):
             self.setUp()
@@ -189,8 +193,7 @@ class CharFields(Snapshot):
         self.assertEqual(len(reasons), 4)  # parse error and no table: each field its own text
         roster = os.path.join(self.inp, "tracked_characters.json")
         with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
-            code = ds.main(["--date", DATE, "--input", self.inp, "--tracked-characters", roster,
-                            "--history", self.tmp, "--stdout"])
+            code = ds.main(["--date", DATE, "--input", self.inp, "--tracked-characters", roster, "--history", self.tmp, "--stdout"])
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out.getvalue())["schema_version"], 6)
 
@@ -214,15 +217,13 @@ class CharFields(Snapshot):
 
     def test_day_diff_v5_against_v6_lists_new_fields(self):
         cur = self.build()
-        prev = json.loads(json.dumps(cur))
-        prev.update(date="2026-11-22", schema_version=5)
+        prev = dict(json.loads(json.dumps(cur)), date="2026-11-22", schema_version=5)
         for row in prev["characters"]:
             for k in NEW:
                 del row[k]
                 row["missing"].pop(k, None)
         schema_check.validate_or_raise(prev, "v5/daily-snapshot.schema.json")
-        hist, out = os.path.join(self.tmp, "hist"), {}
-        os.makedirs(hist)
+        hist, out = tempfile.mkdtemp(dir=self.tmp), {}
         for version, doc in ((5, prev), (6, dict(cur, date="2026-11-22"))):
             with open(os.path.join(hist, "2026-11-22.json"), "w", encoding="utf-8") as fh:
                 json.dump(doc, fh)
@@ -257,8 +258,7 @@ class Frozen(unittest.TestCase):
     def test_bundle_carries_v6_and_the_polestar_module(self):
         with open(os.path.join(ROOT, "dist-pc", "waypoint-pc.zip"), "rb") as fh:
             data = fh.read()
-        self.assertNotEqual(hashlib.sha256(data).hexdigest(),
-                            "6a9f489af806ee115ff36a7888480648c8ad258b123eb7dfdd098c7a309727d3")
+        self.assertNotEqual(hashlib.sha256(data).hexdigest(), "6a9f489af806ee115ff36a7888480648c8ad258b123eb7dfdd098c7a309727d3")
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
             for arc, src in (("waypoint/polestar_char.py", "waypoint/polestar_char.py"),
                              ("waypoint/daily-snapshot.schema.json", "contract/v6/daily-snapshot.schema.json")):
