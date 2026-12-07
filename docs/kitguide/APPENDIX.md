@@ -44,13 +44,13 @@ Shared look (rechecked 2026-12-01): keep the handwritten dark-gold CSS. Do not r
 
 ## C. Process and churn
 
-`scripts/slice_guard.py` (aligned in KG-02d, landed 2026-12-02) encodes amended D-015 as follows: it emits non-blocking warnings at 5 Request changes or 90 minutes, requires Fable and Astra evidence at the 3rd Request changes, and does not hard-stop on count or time alone. Recurring-finding enforcement is a follow-up (structured `record.json` entries, not review markdown). The decision in KITGUIDE §8 / D-015 is the binding rule; the script is the rail.
+The binding D-015 rule is the short form in KITGUIDE §8, including the 2026-12-03 and 2026-12-04 amendments (Fable splits or re-plans at a 3rd Request changes; Lead decides review Highs, fixed before landing). `scripts/slice_guard.py` (aligned in KG-02d, landed 2026-12-02) still encodes the 2026-12-02 rail: it emits non-blocking warnings at 5 Request changes or 90 minutes, requires Fable and Astra evidence at the 3rd Request changes, and does not hard-stop on count or time alone. Recurring-finding enforcement is a follow-up (structured `record.json` entries, not review markdown). KITGUIDE §8 / D-015 is the binding rule; the script is the rail and may lag the later amendments.
 
 ## D. Decision narratives
 
 Verbatim locked-decision section from KITGUIDE v0.7 (as of `18a6f02`, before this trim). If this wording and the v0.8 short forms in KITGUIDE §8 seem to disagree, the v0.8 short form is the current reference and this section is the preserved prior wording; change a decision only via ADR.
 
-D-028 (Accepted 2026-12-06) is recorded only in the live KITGUIDE §8 table; it postdates this snapshot.
+D-028 (Accepted 2026-12-06) is recorded only in the live KITGUIDE §8 table; it postdates this snapshot. D-015 was further amended 2026-12-03 12:41 PM CT and 2026-12-04 2:39 AM CT, and `runeops/kitguide-hub` is now public (Lead ruling 2026-12-06). The live short forms in KITGUIDE §8 are the current reference; the table below is preserved prior wording.
 
 ## 8. Locked decisions (dated; change only via ADR)
 

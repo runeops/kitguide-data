@@ -41,11 +41,11 @@ Test first: a failing test is committed before the code. The full suite passes i
 
 ## 6. Workflow (KITGUIDE §7, D-004, D-015, D-017)
 
-KITGUIDE §7 covers the packet, SHA-bound review, pings, the D-015 churn rule (no review-pass cap; stop and ask Nathan only for High or security findings, a hard-rule change, a release, or spend over budget) and serial landing.
+KITGUIDE §7 covers the packet, SHA-bound review, pings, the D-015 churn rule (Low/Medium: sibling audit and re-review until Approve, then land per §3 rule 8; at a 3rd Request changes, Fable splits or re-plans; Lead decides review Highs, fixed before landing, reported in the landing ping; stop and ask Nathan only for security findings, a hard-rule change, a release, or over-budget spend) and serial landing.
 
 Per Kitguide Lead, 2026-12-01: Nathan standing rule — Opus 5.5 high writes, gpt-6-sol high reviews the exact `base..candidate` SHA. OPEN-7 stays open only for anything beyond that pairing. This lane's trunk is `build/integration` in `runeops/kitguide-data`. The app trunk is `build/windows-first` in `runeops/kitguide-app`. When this lane opens a PR in `runeops/kitguide-app`, the branch prefix is `lane/coach/` (`lanes.toml`). Per Kitguide Lead, 2026-12-01: Nathan standing rule — a slice auto-lands fast-forward only (never force-push) once the SHA-bound gpt-6-sol review approves, the full suite passes, and CI is green. CI runs on one PR per slice into the trunk, because a slice-branch push alone triggers no CI. Kitguide Lead is the only one who fast-forwards the trunk. On 2026-12-02 1:55 AM CT Nathan made Kitguide Lead the manager of the App, Hub and Coach lane bots: Lead rulings stand as his within the hard rules; only merges to main and releases stay with Nathan.
 
-**Escalation:** on a 3rd request-changes, a 2nd failed fix, or a recurring CI failure, bring in Fable (`claude --model fable`) and Astra (`codex -m gpt-6.2-astra`) at high effort, post the exact prompts in chat, run them without waiting, and verify their claims.
+**Escalation:** at a 3rd request-changes, escalate the design to Fable (`claude --model fable`, high effort), which splits or re-plans the slice; the prompt must read KITGUIDE, the dev plan, this MODULE, the slice goal/acceptance, the hard rules and the open findings, and is saved in the slice folder. At a 2nd failed fix or a recurring CI failure, bring in Fable and Astra (`codex -m gpt-6.2-astra`) as independent troubleshooters at high effort, post the exact prompts in chat, run them without waiting, and verify their claims.
 
 ## 7. Planning-only gate
 
