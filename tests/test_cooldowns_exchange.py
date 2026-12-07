@@ -1,6 +1,6 @@
 """KGD-cooldowns-exchange-v1: cooldowns/v1 (contract/v1/profession-cooldowns.schema.json). Reader first, then the
 builder (v5 snapshot characters[].cooldowns -> cooldowns/v1), then the outbox export. Synthetic names only."""
-import copy, hashlib, json, os, shutil, subprocess, sys, tempfile, unittest
+import copy, hashlib, json, os, shutil, subprocess, sys, tempfile, unittest, unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -85,10 +85,23 @@ class Reader(Case):
             with self.subTest(change=change), self.assertRaises(cx.CooldownsError):
                 cx.read(document(None, **change))
         twice = json.dumps(document(None))[:-1] + ', "generated_by": "waypoint"}'  # valid but for the repeat
-        for text in ("{not json", '{"format": NaN}', twice, "[]", b"\xff", "[" * 200000):
+        for text in ("{not json", '{"format": NaN}', twice, "[]", b"\xff", "[" * 200000, "9" * 5000):
             with self.subTest(text=text[:20]), self.assertRaises(cx.CooldownsError):
                 cx.read(text)
         self.assertEqual(cx.read(document(None, characters=[])), [])
+
+    def test_values_a_validator_cannot_print_are_refused_by_either_validator(self):
+        deep = "x"
+        for _ in range(100000):
+            deep = [deep]  # repr() of this raises RecursionError
+        docs = (document([entry("x", 0, dur=-10 ** 5000)]), document(None, characters=[{"display_name": deep,
+                                                                                       "cooldowns": None}]),
+                document(None, schema_version=10 ** 5000), document(None, schema_version=deep))
+        for hidden in ({}, {"jsonschema": None}):  # jsonschema when installed, then the stdlib fallback
+            with unittest.mock.patch.dict(sys.modules, hidden):
+                for i, doc in enumerate(docs):
+                    with self.subTest(fallback=bool(hidden), doc=i), self.assertRaises(cx.CooldownsError):
+                        cx.read(doc)
 
     def test_other_version_names_both_and_errors_name_no_character(self):
         with self.assertRaises(cx.CooldownsError) as caught:
@@ -134,6 +147,10 @@ class Builder(Case):
         for stamp in ("2026-02-30T00:00:00Z", "2026-12-07T15:00:00+00:00", "2026-12-7T15:00:00Z", "", None):
             with self.subTest(stamp=stamp), self.assertRaises(cx.CooldownsError):
                 cx.build(good, stamp)
+        unwritable = (snapshot(("X", [entry("\ud800", 0)])), snapshot(("X", [entry("x", 0, dur=10 ** 5000)])))
+        for i, snap in enumerate(unwritable):
+            with self.subTest(unwritable=i), self.assertRaises(cx.CooldownsError):  # valid, but not writable
+                cx.dumps(cx.build(snap, STAMP))
 
     def test_real_v5_snapshot_from_the_cooldowns_fixtures(self):
         from waypoint import daily_snapshot as ds
@@ -191,7 +208,9 @@ class Export(Case):
 
     def test_invalid_input_exits_2_one_name_free_line(self):
         bad = snapshot(("Zyxquorn", [entry("Zyxquorn's Transmute", NOW + 5) | {"item_id": 7}]))
-        for snap in (bad, "{not json", snapshot(("Zyxquorn", [])), "[" * 200000):
+        long_int = json.dumps(snapshot(("Zyxquorn", [entry("x", NOW + 5)]))).replace("169200", "9" * 5000)
+        for snap in (bad, "{not json", snapshot(("Zyxquorn", [])), "[" * 200000, long_int,
+                     snapshot(("Zyxquorn", [entry("Zyxquorn \ud800", NOW + 5)]))):
             with self.subTest(snap=str(snap)[:40]):
                 done = self.run_export(snap)
                 self.assertEqual((done.returncode, len(done.stderr.splitlines())), (2, 1), done.stderr)

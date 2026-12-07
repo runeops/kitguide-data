@@ -31,12 +31,17 @@ def loads(raw):
     try:
         text = raw.decode("utf-8-sig") if isinstance(raw, bytes) else raw
         return json.loads(text, object_pairs_hook=_strict, parse_constant=lambda _: _strict(None))
-    except (UnicodeError, json.JSONDecodeError, RecursionError):  # RecursionError: nested too deep
-        raise CooldownsError("the file is not valid UTF-8 JSON") from None
+    except CooldownsError:
+        raise
+    except (ValueError, RecursionError):  # bad UTF-8 or JSON, an int past Python's digit limit, nested too deep
+        raise CooldownsError("the file is not valid UTF-8 JSON, or nests or a number is too long") from None
 
 
 def dumps(doc) -> bytes:
-    return (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8")  # LF only, on every OS
+    try:
+        return (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8")  # LF only, on every OS
+    except (ValueError, RecursionError):  # a lone surrogate (\ud800), an int past the digit limit, too deep
+        raise CooldownsError("the document has text or a number that cannot be written as UTF-8 JSON") from None
 
 
 def epoch(stamp) -> int:
@@ -48,9 +53,18 @@ def epoch(stamp) -> int:
 
 def validate(doc) -> None:
     if isinstance(doc, dict) and doc.get("format") == FORMAT and doc.get("schema_version") != VERSION:
-        got = str(doc.get("schema_version"))[:20]
+        try:
+            got = str(doc.get("schema_version"))[:20]
+        except (ValueError, RecursionError):  # an int past the digit limit, or nested too deep to print
+            got = "a value too long to print"
         raise CooldownsError(f"this reader reads {FORMAT} schema_version {VERSION}, not {got}")
-    errors = schema_check.errors_for(doc, schema_check.load_schema(SCHEMA))
+    schema = schema_check.load_schema(SCHEMA)
+    try:  # both validators format a bad value into the error text: an int past the digit limit raises ValueError
+        errors = schema_check.errors_for(doc, schema)
+    except schema_check.SchemaError:  # a broken schema or validator is a bug, never bad input
+        raise
+    except (ValueError, RecursionError):  # a dict from the Python API: the JSON parser never yields one this long
+        raise CooldownsError(f"not a valid {FORMAT} file (a number too long or nesting too deep to check)") from None
     if errors:
         raise CooldownsError(f"not a valid {FORMAT} file ({len(errors)} schema error(s))")
     now = epoch(doc["generated_at"])
