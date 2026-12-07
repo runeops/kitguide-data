@@ -2,7 +2,9 @@
 
 read(): the reference reader: the schema, then the rule a schema cannot say (a non-zero ready_at is after
 generated_at); rows sorted by (ready_at, name). build(): pure v5 snapshot -> cooldowns/v1; a ready_at at or
-before generated_at becomes 0 (ready now, ready_at_ct null); null cooldowns stay null, never [] and never 0.
+before generated_at becomes 0 (ready now, ready_at_ct null); null cooldowns stay null, never [] and never 0, and
+a character missing a v5-required field it reads (name, display_name, cooldowns) is refused, never made unknown.
+generated_at is bounded like ready_at, [0, 2**32), so its CT date always exists.
 dumps() gives the same bytes for the same input. Error messages are fixed text: never a character name.
 """
 from __future__ import annotations
@@ -46,9 +48,12 @@ def dumps(doc) -> bytes:
 
 def epoch(stamp) -> int:
     try:
-        return int(datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp())
+        value = int(datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp())
     except (TypeError, ValueError):
-        raise CooldownsError("generated_at must be UTC like 2026-12-07T15:00:00Z") from None
+        value = -1
+    if not 0 <= value < 2 ** 32:  # the ready_at range: year 1 or 9999 has no CT date (OverflowError)
+        raise CooldownsError("generated_at must be UTC like 2026-12-07T15:00:00Z, 1970 to 2106")
+    return value
 
 
 def validate(doc) -> None:
@@ -99,9 +104,10 @@ def build(snapshot, generated_at) -> dict:
     if not (isinstance(snapshot, dict) and snapshot.get("format") == schema_check.DAILY_FORMAT
             and type(snapshot.get("schema_version")) is int and snapshot["schema_version"] == schema_check.DAILY_VERSION
             and isinstance(snapshot.get("characters"), list)
-            and all(isinstance(person, dict) for person in snapshot["characters"])):
+            and all(isinstance(person, dict) and {"name", "display_name", "cooldowns"} <= person.keys()
+                    for person in snapshot["characters"])):  # v5 requires them: missing is invalid, not unknown
         raise CooldownsError(f"the input is not a {schema_check.DAILY_FORMAT} v{schema_check.DAILY_VERSION} file")
-    people = [{"display_name": p.get("display_name") or p.get("name"), "cooldowns": p.get("cooldowns")}
+    people = [{"display_name": p["display_name"] or p["name"], "cooldowns": p["cooldowns"]}
               for p in snapshot["characters"]]
     for person in people:
         if isinstance(person["cooldowns"], list):

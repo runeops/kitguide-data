@@ -80,6 +80,7 @@ class Reader(Case):
                 cx.read(document(cooldowns))
         for change in ({"format": "other"}, {"schema_version": True}, {"generated_by": "x"}, {"extra": 1},
                        {"generated_at": "2026-12-07 15:00"}, {"generated_at": "2026-12-07T15:00:00+00:00"},
+                       {"generated_at": "0001-01-01T00:00:00Z"}, {"generated_at": "2106-02-07T06:28:16Z"},
                        {"characters": "x"}, {"characters": [{"display_name": "Fixa\nAnvil", "cooldowns": None}]},
                        {"characters": [{"display_name": "Fixa Anvil"}]}):
             with self.subTest(change=change), self.assertRaises(cx.CooldownsError):
@@ -144,9 +145,17 @@ class Builder(Case):
                      good | {"characters": None}, good | {"characters": ["x"]}, [], None):
             with self.subTest(snap=str(snap)[:80]), self.assertRaises(cx.CooldownsError):
                 cx.build(snap, STAMP)
-        for stamp in ("2026-02-30T00:00:00Z", "2026-12-07T15:00:00+00:00", "2026-12-7T15:00:00Z", "", None):
+        for stamp in ("2026-02-30T00:00:00Z", "2026-12-07T15:00:00+00:00", "2026-12-7T15:00:00Z", "", None,
+                      "0001-01-01T00:00:00Z", "1969-12-31T23:59:59Z", "2106-02-07T06:28:16Z", "9999-12-31T23:59:59Z"):
             with self.subTest(stamp=stamp), self.assertRaises(cx.CooldownsError):
                 cx.build(good, stamp)
+        for stamp, at in (("1970-01-01T00:00:00Z", 0), ("2106-02-07T06:28:15Z", 2 ** 32 - 1)):  # both ends kept
+            self.assertEqual(cx.epoch(stamp), at)
+        for key in ("cooldowns", "display_name", "name"):  # v5-required: a missing one is invalid, never unknown
+            snap = snapshot(("X", None))
+            del snap["characters"][0][key]
+            with self.subTest(missing=key), self.assertRaises(cx.CooldownsError):
+                cx.build(snap, STAMP)
         unwritable = (snapshot(("X", [entry("\ud800", 0)])), snapshot(("X", [entry("x", 0, dur=10 ** 5000)])))
         for i, snap in enumerate(unwritable):
             with self.subTest(unwritable=i), self.assertRaises(cx.CooldownsError):  # valid, but not writable
@@ -165,6 +174,9 @@ class Builder(Case):
         lists = [c["cooldowns"] for c in doc["characters"]]
         self.assertEqual(len(lists), len(snap["characters"]))
         self.assertEqual((None in lists, [] in lists, any(lists)), (True, False, True))  # null kept, never []
+        broken = json.loads(json.dumps(snap))
+        del broken["characters"][0]["cooldowns"]  # the valid v5 file made invalid: refused, not null
+        self.assertRaises(cx.CooldownsError, cx.build, broken, "2026-11-01T00:00:00Z")
 
 
 class Export(Case):
@@ -209,10 +221,13 @@ class Export(Case):
     def test_invalid_input_exits_2_one_name_free_line(self):
         bad = snapshot(("Zyxquorn", [entry("Zyxquorn's Transmute", NOW + 5) | {"item_id": 7}]))
         long_int = json.dumps(snapshot(("Zyxquorn", [entry("x", NOW + 5)]))).replace("169200", "9" * 5000)
-        for snap in (bad, "{not json", snapshot(("Zyxquorn", [])), "[" * 200000, long_int,
-                     snapshot(("Zyxquorn", [entry("Zyxquorn \ud800", NOW + 5)]))):
-            with self.subTest(snap=str(snap)[:40]):
-                done = self.run_export(snap)
+        missing = snapshot(("Zyxquorn", None))
+        del missing["characters"][0]["cooldowns"]
+        cases = [(snap, STAMP) for snap in (bad, "{not json", snapshot(("Zyxquorn", [])), "[" * 200000, long_int,
+                                            snapshot(("Zyxquorn", [entry("Zyxquorn \ud800", NOW + 5)])), missing)]
+        for snap, stamp in cases + [(EXAMPLE_SNAPSHOT, "0001-01-01T00:00:00Z")]:  # year 1: no CT date
+            with self.subTest(snap=str(snap)[:40], stamp=stamp):
+                done = self.run_export(snap, stamp)
                 self.assertEqual((done.returncode, len(done.stderr.splitlines())), (2, 1), done.stderr)
                 self.assertNotIn("Zyxquorn", done.stderr + done.stdout)
                 self.assertFalse(os.path.exists(os.path.join(self.tmp, "exchange")))
