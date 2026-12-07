@@ -1,14 +1,14 @@
 """skills/v1 App exchange file (contract/v1/profession-skills.schema.json), built from raw Mastercraft SavedVariables.
 
-read(): the reference reader: the schema, then the rules a schema cannot say (professions and each day's skills
-sorted by name with unique names; history days ascending on unique real calendar dates, at most MAX_DAYS;
-updated_ct is ct_time(updated); no float and no control character anywhere). build(): pure parsed Mastercraft.lua
-+ tracked roster -> skills/v1, characters in roster order. A value the source does not hold is null, never [] and
-never 0; a malformed field is null for that character only. A history skill is MastercraftDB.history[GUID][date]
-.s[profession] = a positional pair {first, last} of two ints (Data.lua RecordHistory, Lead 2026-12-07); a keyed
-{skill, max} table, another length or a non-int nulls that character's history, never partial data. Only
-display_name, updated, professions and history are read into the output: never a GUID, the guild or another key.
-A bad or missing MastercraftDB or generated_at, or a roster name twice (case aside): SkillsError, text with no name.
+read(): the schema, then the rules a schema cannot say (professions and each day's skills sorted by name with
+unique names; history days ascending on unique real calendar dates, at most MAX_DAYS; updated_ct is
+ct_time(updated)). Every leaf is null, an int 0..2**53-1 (_int: never a bool or float) or text with no control
+character. build(): pure parsed Mastercraft.lua + tracked roster -> skills/v1, characters in roster order. A value
+the source does not hold is null, never [] and never 0; a malformed field is null for that character only. A
+history skill is MastercraftDB.history[GUID][date].s[profession] = a positional pair {first, last} of two ints; a
+keyed {skill, max} table, a key that is not the int 1 or 2 (true, 1.0), another length or a non-int nulls that
+character's history, never partial data. Only display_name, updated, professions and history are read into the
+output: never a GUID or the guild. A bad MastercraftDB or generated_at, or a roster name twice: SkillsError.
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from .cooldowns_exchange import CooldownsError, dumps, epoch, loads  # noqa: F40
 from .sv_characters import _as_map, _full_name, ct_time
 
 FORMAT, VERSION, SCHEMA = "profession-skills", 1, "v1/profession-skills.schema.json"
-MAX_DAYS, SKILL_MAX = 400, 65535  # Mastercraft keeps 35 days; the builder keeps the newest MAX_DAYS
+MAX_DAYS, SKILL_MAX, SAFE = 400, 65535, 2 ** 53 - 1  # Mastercraft keeps 35 days; SAFE: the largest JS-safe int
 CONTROL = re.compile("[\x00-\x1f\x7f]")
 SCANS = (("inv", ("bagsScanned", "bankScanned", "mailScanned")), ("gear", ("t",)))  # _mc_seen's newest scan
 
@@ -36,12 +36,16 @@ def _epoch(stamp) -> int:
         raise SkillsError(str(exc)) from None
 
 
+def _int(value, top, low=0) -> bool:  # exactly an int: never a bool, a float or an equal value (True == 1 == 1.0)
+    return type(value) is int and low <= value <= top
+
+
 def _plain(value) -> bool:
-    """No float or bool and no control character: jsonschema takes 255.0 as an integer, and a pattern's $ lets
-    a trailing newline through."""
+    """Every leaf is null, an int 0..2**53-1 (_int) or text with no control character: jsonschema takes 255.0 as an
+    integer, a pattern's $ lets a trailing newline through, and neither validator can print a longer int."""
     if isinstance(value, (dict, list)):
         return all(map(_plain, value.values() if isinstance(value, dict) else value))
-    return not isinstance(value, (float, bool)) and not (isinstance(value, str) and CONTROL.search(value))
+    return value is None or _int(value, SAFE) or isinstance(value, str) and not CONTROL.search(value)
 
 
 def _named(rows) -> bool:
@@ -76,10 +80,9 @@ def validate(doc) -> None:
     if errors:
         raise SkillsError(f"not a valid {FORMAT} file ({len(errors)} schema error(s))")
     _epoch(doc["generated_at"])
-    for p in doc["characters"]:
-        if not (_plain(p) and _rules("professions", p["professions"]) and _rules("history", p["history"])
-                and ct_time(p["updated"]) == p["updated_ct"]):
-            raise SkillsError(f"a character breaks the {FORMAT} order, date, uniqueness or text rules")
+    if not _plain(doc) or not all(_rules("professions", p["professions"]) and _rules("history", p["history"])
+                                  and ct_time(p["updated"]) == p["updated_ct"] for p in doc["characters"]):
+        raise SkillsError(f"the file breaks the {FORMAT} order, date, uniqueness, number or text rules")
 
 
 def read(source) -> list[dict]:
@@ -92,7 +95,7 @@ def read(source) -> list[dict]:
 def _pair(value) -> dict:
     """A positional list of exactly two ints 0..65535: the first and last skill of that day."""
     pair = dict(enumerate(value, 1)) if isinstance(value, list) else value if isinstance(value, dict) else {}
-    if set(pair) != {1, 2} or not all(type(v) is int and 0 <= v <= SKILL_MAX for v in pair.values()):
+    if len(pair) != 2 or not all(_int(key, 2, 1) and _int(skill, SKILL_MAX) for key, skill in pair.items()):
         raise ValueError("not a {first, last} pair")
     return {"skill_first": pair[1], "skill_last": pair[2]}
 
@@ -100,7 +103,7 @@ def _pair(value) -> dict:
 def _professions(value):
     rows = [{k: p.get(k) for k in ("name", "skill", "max", "icon")} if isinstance(p, dict) else None
             for p in (_as_map(value, "professions") if isinstance(value, (dict, list)) else {}).values()]
-    return None if not rows or None in rows else sorted(rows, key=lambda row: str(row["name"]))
+    return None if not rows or None in rows or not _plain(rows) else sorted(rows, key=lambda row: str(row["name"]))
 
 
 def _history(days):
@@ -116,7 +119,7 @@ def _history(days):
                             key=lambda row: str(row["name"])) or None
             if entry.get("g") is not None or skills is not None:  # a day with nothing known is omitted
                 out.append({"date": when, "gold_copper": entry.get("g"), "skills": skills})
-    except ValueError:
+    except ValueError:  # a bad pair, or a name that is an int too long to print
         return None
     return sorted(out, key=lambda day: str(day["date"])) or None
 
@@ -127,9 +130,9 @@ def _seen(db, guid) -> int:
                           if type(v) in (int, float) and 0 < v < 2 ** 32]))  # 1e999 or nan: no stamp
 
 
-def _fits(schema, field, value) -> bool:
-    sub = {"$defs": schema["$defs"], "$ref": f"#/$defs/{field}"}
-    return value is None or (_plain(value) and not schema_check.errors_for(value, sub) and _rules(field, value, None))
+def _fit(schema, field, value):
+    sub, ok = {"$defs": schema["$defs"], "$ref": f"#/$defs/{field}"}, value is not None and _plain(value)
+    return value if ok and not schema_check.errors_for(value, sub) and _rules(field, value, None) else None
 
 
 def build(doc, roster, generated_at) -> dict:
@@ -138,10 +141,10 @@ def build(doc, roster, generated_at) -> dict:
     db = doc.get("MastercraftDB") if isinstance(doc, dict) else None
     if not isinstance(db, dict) or not isinstance(db.get("chars", {}), (dict, list)):
         raise SkillsError("the input has no MastercraftDB table with a chars table")
-    # One name saved twice, case aside: the newest scan wins (mastercraft_chars' rule), ties the first by name, key.
+    # GUID text -> table entries only. One name twice, case aside: the newest scan wins, ties the first by name, key.
     recs = [{"c": c, "guid": g, "full": _full_name(c.get("name"), c.get("surname")), "seen": _seen(db, g)}
-            for g, c in _as_map(db.get("chars"), "chars").items() if isinstance(c, dict)]
-    recs.sort(key=lambda rec: (rec["full"], str(rec["guid"])), reverse=True)  # the dict keeps the last
+            for g, c in _as_map(db.get("chars"), "chars").items() if type(g) is str and isinstance(c, dict)]
+    recs.sort(key=lambda rec: (rec["full"], rec["guid"]), reverse=True)  # the dict keeps the last
     index = {rec["full"].casefold(): rec for rec in sorted(recs, key=lambda rec: rec["seen"]) if rec["full"]}
     if len({_full_name(*who).casefold() for who in roster}) < len(roster):  # one row each, never two for one save
         raise SkillsError("the tracked roster lists one character twice (names differing only in case)")
@@ -150,15 +153,12 @@ def build(doc, roster, generated_at) -> dict:
     for name, surname in roster:
         rec = index.get(_full_name(name, surname).casefold())
         c = rec["c"] if rec else {}
-        updated = c.get("updated") if type(c.get("updated")) is int and 0 < c["updated"] < 2 ** 32 else None
-        person = {"display_name": rec["full"] if rec else _full_name(name, surname), "updated": updated,
-                  "updated_ct": ct_time(updated), "professions": _professions(c.get("professions")),
-                  "history": _history(history.get(rec["guid"])) if rec else None}
-        for field in ("professions", "history"):
-            if not _fits(schema, field, person[field]):
-                person[field] = None
-        person["history"] = person["history"] and person["history"][-MAX_DAYS:]  # every day checked first
-        people.append(person)
+        updated = c.get("updated") if _int(c.get("updated"), 2 ** 32 - 1, 1) else None
+        days = _fit(schema, "history", _history(history.get(rec["guid"])) if rec else None)
+        people.append({"display_name": rec["full"] if rec else _full_name(name, surname), "updated": updated,
+                       "updated_ct": ct_time(updated),
+                       "professions": _fit(schema, "professions", _professions(c.get("professions"))),
+                       "history": days and days[-MAX_DAYS:]})  # every day is checked before the trim
     out = {"format": FORMAT, "schema_version": VERSION, "generated_by": "waypoint", "generated_at": generated_at,
            "characters": people}
     validate(out)

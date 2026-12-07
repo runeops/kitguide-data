@@ -7,9 +7,8 @@ Usage:
 Writes exchange/outbox/<CT date of generated_at>/profession-skills-<that date>.json, the gitignored outbox
 scripts/cooldowns_export.py uses; the player moves it to the App inbox by hand. The copy is read once through
 waypoint.lua_sv (credential-name refusal, byte cap); the roster is config/tracked_characters.json by default.
-Built and read back before anything is written, then replaced atomically: a rerun with the same inputs writes the
-same bytes. Invalid input exits 2 with one stderr line naming no character and no path. Paths go through
-waypoint.guarded_fs.
+Built and read back before anything is written, then replaced atomically through waypoint.guarded_fs: the same
+inputs write the same bytes. Invalid input (an empty option too) exits 2, one stderr line, no character, no path.
 """
 from __future__ import annotations
 
@@ -52,16 +51,17 @@ def export(mastercraft, roster_path, root, generated_at):
 
 @gfs.exits_2_on_denial("skills_export: FAILED")
 def main(argv=None):
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")  # argparse, not a None test, knows "not given"
     p = argparse.ArgumentParser(description=__doc__.split("Usage:")[0].strip())
     p.add_argument("--mastercraft", required=True, help="a box copy of Mastercraft.lua (never the PC's file)")
     p.add_argument("--tracked-characters", dest="roster", help="roster JSON (default config/tracked_characters.json)")
     p.add_argument("--root", default=ROOT, help="repo root; writes under <root>/exchange/outbox/")
-    p.add_argument("--generated-at", dest="generated_at", help="UTC stamp to freeze (default now)")
+    p.add_argument("--generated-at", dest="generated_at", default=now, help="UTC stamp to freeze (default now)")
     args = p.parse_args(argv)
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    stamp = now if args.generated_at is None else args.generated_at  # an explicit "" is bad input: exit 2
     try:
-        print(export(args.mastercraft, args.roster, args.root, stamp))
+        if not all(v is None or v.strip() for v in (args.mastercraft, args.roster, args.root)):
+            raise sx.SkillsError("an option was given an empty value")  # never read as "not given"
+        print(export(args.mastercraft, args.roster, args.root, args.generated_at))
     except (sx.CooldownsError, OSError) as exc:  # an OSError message carries the path: print its kind only
         why = exc if isinstance(exc, sx.CooldownsError) else f"cannot read or write a file ({type(exc).__name__})"
         print(f"skills_export: FAILED: {why}", file=sys.stderr, flush=True)
