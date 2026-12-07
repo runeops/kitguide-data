@@ -2228,7 +2228,8 @@ class RealRepo(unittest.TestCase):
         self.assertEqual((schemas | {n["source"] for n in doc["not_vendored"]}) - found, set())
 
     def test_vendored_set_is_the_acceptance_list(self):
-        names = ("waypoint-suggestions", "feature-owner-map", "feature-plan-proposals", "addon-checks")
+        names = ("waypoint-suggestions", "feature-owner-map", "feature-plan-proposals", "addon-checks",
+                 "profession-cooldowns")
         want = {(f"contract/v1/{n}.schema.json", f"{n}.schema.json", "schema") for n in names}
         want |= {(f"contract/v1/examples/{n}.json", f"examples/{n}.json", "example") for n in names}
         want |= {(f"companion/schema/v{n}.json", f"companion/schema/v{n}.json", "schema") for n in (2, 3)}

@@ -2,7 +2,7 @@
   "format": "kitguide-vendor-set",
   "version": 1,
   "description": "Official vendored contract set (coach MODULE §2.1) and its pinned digest. See docs/contract-digest.md. Change only in a paired contract slice; re-pin with scripts/contract_digest.py update.",
-  "digest": "sha256:b4e0e9f86e90cbd4337baa28848b27e4a742285eb9e380d8c1350a26ca210e6e",
+  "digest": "sha256:13c5b295ef674f00ce52ece20a4873bc8f5385ce63999ace44db835590fff77a",
   "files": [
     {"source": "contract/v1/waypoint-suggestions.schema.json", "vendor": "waypoint-suggestions.schema.json", "role": "schema"},
     {"source": "contract/v1/feature-owner-map.schema.json", "vendor": "feature-owner-map.schema.json", "role": "schema"},
@@ -12,6 +12,8 @@
     {"source": "contract/v1/examples/feature-owner-map.json", "vendor": "examples/feature-owner-map.json", "role": "example"},
     {"source": "contract/v1/examples/feature-plan-proposals.json", "vendor": "examples/feature-plan-proposals.json", "role": "example"},
     {"source": "contract/v1/examples/addon-checks.json", "vendor": "examples/addon-checks.json", "role": "example"},
+    {"source": "contract/v1/profession-cooldowns.schema.json", "vendor": "profession-cooldowns.schema.json", "role": "schema"},
+    {"source": "contract/v1/examples/profession-cooldowns.json", "vendor": "examples/profession-cooldowns.json", "role": "example"},
     {"source": "companion/schema/v2.json", "vendor": "companion/schema/v2.json", "role": "schema"},
     {"source": "companion/schema/v3.json", "vendor": "companion/schema/v3.json", "role": "schema"}
   ],

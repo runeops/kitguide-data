@@ -79,8 +79,9 @@ def without_wayscribe_note(rel, text):
     return text.replace(literal, '""')
 
 
-def tracked_files():
-    out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout
+def tracked_files(root=ROOT, env=None):
+    cmd = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]  # + uncommitted, not ignored
+    out = subprocess.run(cmd, cwd=root, env=env, capture_output=True, check=True).stdout
     return sorted(f for f in out.decode("utf-8").split("\0") if f)
 
 
@@ -143,6 +144,17 @@ class NoGuildName(unittest.TestCase):
         required = set().union(*groups.values())
         missing = sorted(required - {rel for rel, _ in tracked_text()})
         self.assertEqual(missing, [], "required paths missing from the guild-name scan (paths only)")
+
+    def test_file_list_includes_uncommitted_but_not_ignored(self):
+        import tempfile
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}  # no outer index
+        with tempfile.TemporaryDirectory() as repo:
+            subprocess.run(["git", "init", "-q", repo], env=env, capture_output=True, check=True)
+            for name in (".gitignore", "staged.json", "new.json", "ignored.json"):
+                with open(os.path.join(repo, name), "w", encoding="utf-8") as fh:
+                    fh.write("ignored.json\n" if name == ".gitignore" else "{}")
+            subprocess.run(["git", "-C", repo, "add", "staged.json"], env=env, capture_output=True, check=True)
+            self.assertEqual(tracked_files(repo, env), [".gitignore", "new.json", "staged.json"])
 
     def test_detector(self):
         banned = {sha("the example guild"), sha("example guild"), sha("example-guild"), sha("about 7 members")}
