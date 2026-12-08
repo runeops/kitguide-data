@@ -261,16 +261,16 @@ class Builder(Case):
         snap = changed(goldfix_day("", "South"), (("characters", 1, "display_name"), "Test South"))
         self.assertEqual([p["display_name"] for p in rx.build(snap, STAMP)["characters"]], ["Goldfix", "Test South"])
         snap = changed(goldfix_day("North", "South"), ((*T, "name"), ""))  # v6 allows name "": the rule, no extra gate
-        self.assertEqual([p["display_name"] for p in rx.build(snap, STAMP)["characters"]], [" North", "Goldfix South"])
+        self.assertEqual([p["display_name"] for p in rx.build(snap, STAMP)["characters"]], ["North", "Goldfix South"])
         for person, want in (({"name": "Goldfix", "display_name": None}, "Goldfix"),  # no surname key: no KeyError
                              ({"name": "Goldfix", "display_name": None, "surname": None}, "Goldfix"),
                              ({"name": "Goldfix", "display_name": None, "surname": 7}, "Goldfix"),
                              ({"name": "Goldfix", "display_name": "", "surname": "North"}, "Goldfix North"),
-                             ({"name": "", "display_name": None, "surname": "North"}, " North"),  # as saved
+                             ({"name": "", "display_name": None, "surname": "North"}, "North"),  # as saved
                              ({"name": "", "display_name": None, "surname": ""}, ""),
                              ({"name": "göldfix", "display_name": None, "surname": " north "}, "göldfix  north ")):
             with self.subTest(person=person):
-                self.assertEqual(rx._display_name(person), want)  # as saved: no trim, no case change
+                self.assertEqual(importlib.import_module("waypoint.display_name").display_name(person), want)  # no trim
 
     def test_only_a_v6_day_is_read(self):
         day, bare = v6_day(), {"format": "waypoint-daily-snapshot", "schema_version": 6, "characters": []}

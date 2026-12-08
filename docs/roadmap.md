@@ -119,6 +119,7 @@ Do not build that desktop shell this week. First have Nathan manually open a `la
 | Full `waypoint writs plan` script | Waypoint bot | Idea | Only if Craftman’s Helper leaves a named gap | Read-only shopping list and route; never buys or moves anything |
 | Release-notes digest | Waypoint bot | Idea | Needs a safe folder read | Daily report cites `changes` with names and versions |
 | Inbox banner | Shared | Idea | After the manual import loop has run once, and after the exception is in `WAYPOINT.md` | Opening Addonwell with a new proposals file in `Downloads\Waypoint` shows the banner. Addonwell must track seen state so the banner does not re-fire every launch |
+| Stable character key for the App exchange (post-raid) | Shared | Idea | The App joins on `display_name`, a display string. The shared fallback (`waypoint/display_name.py`) and `skills_exchange`’s name handling differ for a name that already ends with its surname | A contract proposal gives each exchange character a stable key the App joins on. At that time, update the “else the v6 name” `display_name` wording in `contract/v1/raid-readiness-exchange.schema.json` and the v5 wording in the cooldowns schema |
 
 ## Risks / cut list
 

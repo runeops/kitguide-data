@@ -24,6 +24,9 @@ anonymized real daily snapshot. `tests/test_golden_exchange.py` regenerates both
 
 - Characters are renamed by roster index. No guild, GUID, hostname, email, gear, day diff or auction data.
 - Real values are copied unchanged: cooldowns and professions (name, skill, max). Unknown stays null.
+- In `snapshot.json` the last two characters keep `display_name` null, as in the real day, so the cooldowns
+  golden exercises the shared fallback (`waypoint/display_name.py`, name and surname). The exchange files
+  still name them `Goldfix Delta` and `Goldfix Echo` (KGD-display-name-helper-v1: no fixture byte changed).
 - The cooldowns exporter reads v6 only, so the v5 day was upgraded to v6 by the box-only anonymizer (the four
   v6 character fields null with the reason "not in a v5 day (golden upgrade)"). The full anonymized snapshot,
   with every missing reason, stays on the box; only the projection is committed, and the exporter gives the

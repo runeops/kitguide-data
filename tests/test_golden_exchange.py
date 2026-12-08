@@ -263,9 +263,12 @@ class Golden(unittest.TestCase):
         for i, c in enumerate(snap["characters"]):
             surname = PLACEHOLDERS[i].split()[1]
             self.assertEqual(set(c), PROJECTION[1], i)
-            self.assertEqual((c["name"], c["surname"], c["display_name"], c["slug"]),
-                             ("Goldfix", surname, PLACEHOLDERS[i], "goldfix-" + surname.lower()))
-        self.assertEqual(len(snap["characters"]), 5)
+            self.assertEqual((c["name"], c["surname"], c["display_name"], c["slug"]),  # null for the last two, as
+                             ("Goldfix", surname, PLACEHOLDERS[i] if i < 3 else None, "goldfix-" + surname.lower()))
+        self.assertEqual(len(snap["characters"]), 5)  # in the real day: the cooldowns golden proves the shared fallback
+        cool = [p["display_name"] for p in self.doc[COOLDOWNS]["characters"]]
+        self.assertEqual(cool[3:], ["Goldfix Delta", "Goldfix Echo"])
+        self.assertEqual(cool, [cx.display_name(c) for c in snap["characters"]])  # cx.display_name: the shared helper
 
     def test_no_names_guids_or_raw_save_text(self):
         for name in FILES:

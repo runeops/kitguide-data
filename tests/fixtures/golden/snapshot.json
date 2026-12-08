@@ -126,7 +126,7 @@
     },
     {
       "cooldowns": null,
-      "display_name": "Goldfix Delta",
+      "display_name": null,
       "name": "Goldfix",
       "professions": null,
       "slug": "goldfix-delta",
@@ -134,7 +134,7 @@
     },
     {
       "cooldowns": null,
-      "display_name": "Goldfix Echo",
+      "display_name": null,
       "name": "Goldfix",
       "professions": null,
       "slug": "goldfix-echo",

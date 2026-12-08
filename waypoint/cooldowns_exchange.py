@@ -13,6 +13,7 @@ import json
 from datetime import datetime, timezone
 
 from . import schema_check
+from .display_name import display_name  # the shared fallback, also raid_readiness_exchange's
 
 FORMAT, VERSION, SCHEMA = "profession-cooldowns", 1, "v1/profession-cooldowns.schema.json"
 FIELDS = ("spell_id", "item_id", "name", "shared_group", "ready_at", "ready_at_ct", "dur", "source", "scanned_at",
@@ -107,7 +108,7 @@ def build(snapshot, generated_at) -> dict:
             and all(isinstance(person, dict) and {"name", "display_name", "cooldowns"} <= person.keys()
                     for person in snapshot["characters"])):  # v5 requires them: missing is invalid, not unknown
         raise CooldownsError(f"the input is not a {schema_check.DAILY_FORMAT} v{schema_check.DAILY_VERSION} file")
-    people = [{"display_name": p["display_name"] or p["name"], "cooldowns": p["cooldowns"]}
+    people = [{"display_name": display_name(p), "cooldowns": p["cooldowns"]}
               for p in snapshot["characters"]]
     for person in people:
         if isinstance(person["cooldowns"], list):
