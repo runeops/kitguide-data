@@ -5,6 +5,7 @@ import contextlib, hashlib, importlib.util, io, os, re, shutil, sys, tempfile, u
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _symlinks import require_symlinks  # noqa: E402  (D-010: skip only where symlinks cannot be made)
 from _winperm import deny_read  # noqa: E402  (chmod on POSIX, an icacls deny ACE on Windows)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -190,7 +191,10 @@ class HashFile(unittest.TestCase):
             "dangling link": lambda: os.symlink(os.path.join(self.tmp, "nowhere"), self.out),
             "file": lambda: open(self.out, "wb").close(),
         }.items():
-            with self.subTest(label), self.out_removed_after():
+            with self.subTest(label), contextlib.ExitStack() as stack:
+                if "link" in label:  # make() calls os.symlink; skip before out_removed_after, which removes dist-pc
+                    require_symlinks(self)
+                stack.enter_context(self.out_removed_after())
                 make()
                 before = snapshot(self.tmp, age=True)
                 rc, out, err = run([])
