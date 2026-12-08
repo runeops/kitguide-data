@@ -227,7 +227,8 @@ class Builder(Case):
     def test_display_name_fallback_and_refusals(self):
         snap = changed(v6_day(), (("characters", 1, "display_name"), None))
         self.assertEqual(rx.build(snap, STAMP)["characters"][1]["display_name"], "Testo Druid")  # name + surname
-        bad = {"neither": [(("characters", 1, "name"), None)], "both empty": [(("characters", 1, "name"), "")],
+        bad = {"neither": [(("characters", 1, "name"), None)],
+               "all empty": [(("characters", 1, "name"), ""), (("characters", 1, "surname"), "")],  # "" is refused
                "twice": [(("characters", 1, "display_name"), "Testa Shaman")]}
         for key in ("name", "display_name", *FIELDS):  # v6 requires them: missing is invalid, never unknown
             bad[f"no {key}"] = [(("characters", 0, key), DROP)]
@@ -259,11 +260,14 @@ class Builder(Case):
                          ["Test Placeholder", "Goldfix South"])
         snap = changed(goldfix_day("", "South"), (("characters", 1, "display_name"), "Test South"))
         self.assertEqual([p["display_name"] for p in rx.build(snap, STAMP)["characters"]], ["Goldfix", "Test South"])
+        snap = changed(goldfix_day("North", "South"), ((*T, "name"), ""))  # v6 allows name "": the rule, no extra gate
+        self.assertEqual([p["display_name"] for p in rx.build(snap, STAMP)["characters"]], [" North", "Goldfix South"])
         for person, want in (({"name": "Goldfix", "display_name": None}, "Goldfix"),  # no surname key: no KeyError
                              ({"name": "Goldfix", "display_name": None, "surname": None}, "Goldfix"),
                              ({"name": "Goldfix", "display_name": None, "surname": 7}, "Goldfix"),
                              ({"name": "Goldfix", "display_name": "", "surname": "North"}, "Goldfix North"),
-                             ({"name": "", "display_name": None, "surname": "North"}, ""),  # never " North"
+                             ({"name": "", "display_name": None, "surname": "North"}, " North"),  # as saved
+                             ({"name": "", "display_name": None, "surname": ""}, ""),
                              ({"name": "göldfix", "display_name": None, "surname": " north "}, "göldfix  north ")):
             with self.subTest(person=person):
                 self.assertEqual(rx._display_name(person), want)  # as saved: no trim, no case change
