@@ -204,10 +204,12 @@ class Builder(Case):
         self.assertEqual([testo[k] for k in FIELDS], [None] * 4)  # no sources: unknown, never 0 or []
 
     def test_output_holds_only_contract_keys(self):
-        snap = v6_day()
-        for person in snap["characters"]:
-            person |= {"guild": "Example Guild Placeholder", "guid": "Player-0000-0000C0F1",
-                       "cooldowns": [{"name": "Transmute: Arcanite"}]}
+        snap, cd = v6_day(), {"spell_id": 17187, "item_id": None, "name": "Transmute: Arcanite", "shared_group": None,
+                              "ready_at": 0, "ready_at_ct": None, "dur": None, "source": "Mastercraft",
+                              "scanned_at": None, "time_basis": "character_updated"}
+        for person in snap["characters"]:  # the v6 keys the file must not carry, valid so the day is still v6
+            person |= {"guild": "Example Guild Placeholder", "cooldowns": [cd], "surname": "Player-0000-0000C0F1"}
+        self.assertEqual(schema_check.errors_for(snap, schema_check.load_schema(schema_check.DAILY_SCHEMA)), [])
         raw = rx.dumps(rx.build(snap, STAMP))
         doc = json.loads(raw)
         self.assertEqual(list(doc), ["format", "schema_version", "generated_by", "generated_at", "characters"])
@@ -229,7 +231,10 @@ class Builder(Case):
             self.assertNotIn("Testa", str(caught.exception))
 
     def test_only_a_v6_day_is_read(self):
-        day = v6_day()
+        day, bare = v6_day(), {"format": "waypoint-daily-snapshot", "schema_version": 6, "characters": []}
+        with self.assertRaises(rx.CooldownsError) as caught:  # the whole day fits the v6 schema, not only the 4 fields
+            rx.build(bare, STAMP)
+        self.assertIn("not a valid waypoint-daily-snapshot v6 file", str(caught.exception))
         with self.assertRaises(rx.CooldownsError) as caught:
             rx.build(day | {"schema_version": 5}, STAMP)
         self.assertTrue({"v5", "v6"} <= set(str(caught.exception).replace(",", " ").split()), caught.exception)
@@ -237,7 +242,9 @@ class Builder(Case):
                                   day | {"schema_version": "6"}, day | {"schema_version": 10 ** 5000}, day | {"format": "x"},
                                   day | {"characters": None}, day | {"characters": ["x"]}, [], None,
                                   changed(day, ((*T, "bags", "free"), 99)), changed(day, ((*T, "durability_min"), 0)),
-                                  changed(day, ((*T, "instance_runs", "runs", 0, "name"), "Spire \ud800")))):
+                                  changed(day, ((*T, "instance_runs", "runs", 0, "name"), "Spire \ud800")),
+                                  bare, changed(day, (("date",), DROP)), day | {"extra": 1},
+                                  changed(day, ((*T, "level"), "60")), changed(day, (("ah_writs",), 10 ** 5000)))):
             with self.subTest(i), self.assertRaises(rx.CooldownsError):  # refused, never repaired
                 rx.dumps(rx.build(snap, STAMP))
         for stamp in ("2026-02-30T00:00:00Z", "2026-12-07T15:00:00+00:00", "", None, "1969-12-31T23:59:59Z",
@@ -295,6 +302,24 @@ class Export(Case):
                     self.assertNotIn(text, done.stderr + done.stdout)
                 self.assertFalse(os.path.exists(os.path.join(self.tmp, "exchange")))
         self.assertIn("v5", self.run_export(cases[0][0]).stderr)
+
+    def test_empty_options_and_a_malformed_day_exit_2(self):
+        path = os.path.join(self.tmp, "snap.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(v6_day(), fh)
+        bare = os.path.join(self.tmp, "bare.json")
+        with open(bare, "w", encoding="utf-8") as fh:
+            json.dump({"format": "waypoint-daily-snapshot", "schema_version": 6, "characters": []}, fh)
+        for args in (["--snapshot", path, "--root", self.tmp, "--generated-at", ""],  # never read as "now"
+                     ["--snapshot", path, "--root", self.tmp, "--generated-at", " "],
+                     ["--snapshot", path, "--root", "", "--generated-at", STAMP],  # never the cwd
+                     ["--snapshot", "", "--root", self.tmp], ["--snapshot", bare, "--root", self.tmp]):
+            with self.subTest(args=args[1::2]):
+                done = subprocess.run([sys.executable, "-B", SCRIPT, *args], capture_output=True, text=True,
+                                      timeout=60, cwd=self.tmp)
+                self.assertEqual((done.returncode, len(done.stderr.splitlines()), done.stdout), (2, 1, ""), done.stderr)
+                self.assertNotIn(self.tmp, done.stderr)
+                self.assertFalse(os.path.exists(os.path.join(self.tmp, "exchange")))
 
     def test_snapshot_over_the_byte_cap_is_refused_unread(self):
         spec = importlib.util.spec_from_file_location("raid_readiness_export", SCRIPT)

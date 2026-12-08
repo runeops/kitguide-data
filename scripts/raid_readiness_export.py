@@ -47,14 +47,16 @@ def export(snapshot_path, root, generated_at):
 
 @gfs.exits_2_on_denial("raid_readiness_export: FAILED")
 def main(argv=None):
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")  # argparse, not a falsy test, knows "not given"
     p = argparse.ArgumentParser(description=__doc__.split("Usage:")[0].strip())
     p.add_argument("--snapshot", required=True, help="a v6 daily snapshot JSON")
     p.add_argument("--root", default=ROOT, help="repo root; writes under <root>/exchange/outbox/")
-    p.add_argument("--generated-at", dest="generated_at", help="UTC stamp to freeze (default now)")
+    p.add_argument("--generated-at", dest="generated_at", default=now, help="UTC stamp to freeze (default now)")
     args = p.parse_args(argv)
-    stamp = args.generated_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
-        print(export(args.snapshot, args.root, stamp))
+        if not all(v.strip() for v in (args.snapshot, args.root)):  # '' --root would write under the cwd
+            raise rx.CooldownsError("an option was given an empty value")
+        print(export(args.snapshot, args.root, args.generated_at))  # '' --generated-at: refused by epoch()
     except (rx.CooldownsError, OSError) as exc:  # an OSError message carries the path: print its kind only
         why = exc if isinstance(exc, rx.CooldownsError) else f"cannot read or write a file ({type(exc).__name__})"
         print(f"raid_readiness_export: FAILED: {why}", file=sys.stderr, flush=True)

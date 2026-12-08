@@ -4,7 +4,8 @@ read(): the reference reader: the schema, then the rules a schema cannot say (di
 <= total; attunement entries sorted by attunement with unique keys, at most 32 entries and 64 stops each; at most 64
 runs; entered_ct and left_ct are entered and left in CT, both null together; scanned_at null or real CT text; no C0,
 DEL or C1 character in any string; every int exactly an int 0..2**53-1, never a bool or a float; fraction 0..1, never
-a bool). build(): pure v6 (schema_check.DAILY_VERSION) snapshot -> raid-readiness/v1, characters in snapshot order:
+a bool). build(): pure v6 (schema_check.DAILY_VERSION) snapshot, valid against the whole v6 schema (DAILY_SCHEMA)
+-> raid-readiness/v1, characters in snapshot order:
 display_name (the v6 display_name, else the v6 name) and the four v6 fields durability_min, bags,
 attune_guide_steps_raw and instance_runs copied unchanged (null stays null, never 0 and never []). Never the guild, a
 GUID, the slug, missing reasons or cooldowns, and never progress from the attunement steps. Nothing is repaired: a
@@ -58,17 +59,21 @@ def _rules(person) -> bool:
             and all(_ct(block["scanned_at"]) for block in (durability, bags, steps, runs) if block))
 
 
-def validate(doc) -> None:
-    if isinstance(doc, dict) and doc.get("format") == FORMAT and doc.get("schema_version") != VERSION:
-        raise CooldownsError(f"this reader reads {FORMAT} schema_version {VERSION} only")
+def _schema(doc, name, what) -> None:
     try:  # both validators format a bad value into the error text: an int past the digit limit raises ValueError
-        errors = schema_check.errors_for(doc, schema_check.load_schema(SCHEMA))
+        errors = schema_check.errors_for(doc, schema_check.load_schema(name))
     except schema_check.SchemaError:  # a broken schema or validator is a bug, never bad input
         raise
     except (ValueError, RecursionError):  # a dict from the Python API: the JSON parser never yields one this long
-        raise CooldownsError(f"not a valid {FORMAT} file (a number too long or nesting too deep to check)") from None
+        raise CooldownsError(f"not a valid {what} file (a number too long or nesting too deep to check)") from None
     if errors:
-        raise CooldownsError(f"not a valid {FORMAT} file ({len(errors)} schema error(s))")
+        raise CooldownsError(f"not a valid {what} file ({len(errors)} schema error(s))")
+
+
+def validate(doc) -> None:
+    if isinstance(doc, dict) and doc.get("format") == FORMAT and doc.get("schema_version") != VERSION:
+        raise CooldownsError(f"this reader reads {FORMAT} schema_version {VERSION} only")
+    _schema(doc, SCHEMA, FORMAT)
     epoch(doc["generated_at"])
     if not _plain(doc) or not all(map(_rules, doc["characters"])):
         raise CooldownsError(f"the file breaks the {FORMAT} order, limit, CT time, number or text rules")
@@ -93,10 +98,8 @@ def build(snapshot, generated_at) -> dict:
     if type(got) is not int or got != want:
         shown = f"v{got}" if type(got) is int and 0 <= got < 1000 else "of another schema_version"
         raise CooldownsError(f"the snapshot is {daily} {shown} and this export reads v{want} only")
-    people = snapshot.get("characters")
-    if not (isinstance(people, list) and all(isinstance(person, dict) and {"name", "display_name", *FIELDS} <= person.keys()
-                                             for person in people)):  # v6 requires them: missing is invalid, not unknown
-        raise CooldownsError(f"the snapshot's characters do not have the v{want} fields this export reads")
+    _schema(snapshot, schema_check.DAILY_SCHEMA, f"{daily} v{want}")  # the whole day, so a malformed day is refused
+    people = snapshot["characters"]  # the v6 schema requires name, display_name and the four fields: never unknown
     doc = {"format": FORMAT, "schema_version": VERSION, "generated_by": "waypoint", "generated_at": generated_at,
            "characters": [{"display_name": person["display_name"] or person["name"]} | {k: person[k] for k in FIELDS}
                           for person in people]}
