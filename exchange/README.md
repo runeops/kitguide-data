@@ -13,3 +13,5 @@ python3 scripts/addonwell_export.py
 Profession cooldowns for the App (cooldowns/v1, `contract/v1/profession-cooldowns.schema.json`): `python3 scripts/cooldowns_export.py --snapshot snapshots/<date>.json` writes `outbox/<CT date>/profession-cooldowns-<CT date>.json`; move it into the App inbox by hand like the other files.
 
 Profession skill and daily skill and gold history for the App (skills/v1, `contract/v1/profession-skills.schema.json`): `python3 scripts/skills_export.py --mastercraft <box copy>/Mastercraft.lua` writes `outbox/<CT date>/profession-skills-<CT date>.json`; move it by hand the same way.
+
+Raid readiness for the App (raid-readiness/v1, `contract/v1/raid-readiness-exchange.schema.json`): `python3 scripts/raid_readiness_export.py --snapshot snapshots/<date>.json` (a v6 day) writes `outbox/<CT date>/raid-readiness-<CT date>.json`; move it by hand the same way.

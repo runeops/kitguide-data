@@ -2,7 +2,7 @@
   "format": "kitguide-vendor-set",
   "version": 1,
   "description": "Official vendored contract set (coach MODULE §2.1) and its pinned digest. See docs/contract-digest.md. Change only in a paired contract slice; re-pin with scripts/contract_digest.py update.",
-  "digest": "sha256:a388db1e5d9badbcd8e5a01f4dccd7514dfcb9ad0648fdbe9653269c406947e7",
+  "digest": "sha256:58743191cb501912c5d60640831e3d21696c4cc7ced8562ec0d164130705f397",
   "files": [
     {"source": "contract/v1/waypoint-suggestions.schema.json", "vendor": "waypoint-suggestions.schema.json", "role": "schema"},
     {"source": "contract/v1/feature-owner-map.schema.json", "vendor": "feature-owner-map.schema.json", "role": "schema"},
@@ -16,6 +16,8 @@
     {"source": "contract/v1/examples/profession-cooldowns.json", "vendor": "examples/profession-cooldowns.json", "role": "example"},
     {"source": "contract/v1/profession-skills.schema.json", "vendor": "profession-skills.schema.json", "role": "schema"},
     {"source": "contract/v1/examples/profession-skills.json", "vendor": "examples/profession-skills.json", "role": "example"},
+    {"source": "contract/v1/raid-readiness-exchange.schema.json", "vendor": "raid-readiness.schema.json", "role": "schema"},
+    {"source": "contract/v1/examples/raid-readiness-exchange.json", "vendor": "examples/raid-readiness.json", "role": "example"},
     {"source": "companion/schema/v2.json", "vendor": "companion/schema/v2.json", "role": "schema"},
     {"source": "companion/schema/v3.json", "vendor": "companion/schema/v3.json", "role": "schema"}
   ],

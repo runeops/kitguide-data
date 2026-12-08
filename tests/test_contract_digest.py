@@ -29,6 +29,8 @@ from _tempfail import refuse_creating  # noqa: E402
 
 MANIFEST = "contract/vendor-set.json"
 ZERO = "sha256:" + "0" * 64
+# The one canonical pin of contract/vendor-set.json's digest (moved by raid-readiness-exchange-v1).
+VENDOR_SET_DIGEST = "sha256:58743191cb501912c5d60640831e3d21696c4cc7ced8562ec0d164130705f397"
 # source -> (vendor, role, bytes): one file of each kind (contract schema, example,
 # companion schema).
 FILES = {
@@ -2233,9 +2235,12 @@ class RealRepo(unittest.TestCase):
         want = {(f"contract/v1/{n}.schema.json", f"{n}.schema.json", "schema") for n in names}
         want |= {(f"contract/v1/examples/{n}.json", f"examples/{n}.json", "example") for n in names}
         want |= {(f"companion/schema/v{n}.json", f"companion/schema/v{n}.json", "schema") for n in (2, 3)}
+        want |= {("contract/v1/raid-readiness-exchange.schema.json", "raid-readiness.schema.json", "schema"),
+                 ("contract/v1/examples/raid-readiness-exchange.json", "examples/raid-readiness.json", "example")}
         doc = self.load()
         self.assertEqual({(f["source"], f["vendor"], f["role"]) for f in doc["files"]}, want)
         self.assertEqual((doc["format"], doc["version"]), ("kitguide-vendor-set", 1))
+        self.assertEqual(doc["digest"], VENDOR_SET_DIGEST)  # the one canonical pin; contract_digest check recomputes it
         for n in doc["not_vendored"]:
             self.assertTrue(n["reason"].strip(), n["source"])
 

@@ -246,8 +246,7 @@ class Frozen(unittest.TestCase):
             with open(os.path.join(ROOT, rel), "rb") as fh:
                 self.assertEqual(hashlib.sha256(fh.read()).hexdigest(), want, rel)
         with open(os.path.join(ROOT, "contract", "vendor-set.json"), encoding="utf-8") as fh:
-            vs = json.load(fh)  # v6 is box-internal: not_vendored, never in files; the digest pin is unchanged
-        self.assertEqual(vs["digest"], "sha256:a388db1e5d9badbcd8e5a01f4dccd7514dfcb9ad0648fdbe9653269c406947e7")
+            vs = json.load(fh)  # v6 is box-internal: not_vendored, never in files (digest: test_contract_digest pins it)
         self.assertNotIn("contract/v6/daily-snapshot.schema.json", [f["source"] for f in vs["files"]])
         self.assertIn("contract/v6/daily-snapshot.schema.json", [f["source"] for f in vs["not_vendored"]])
 
