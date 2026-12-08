@@ -54,6 +54,8 @@ anonymized real daily snapshot. `tests/test_golden_exchange.py` regenerates both
   null in the day get the exporter's shared fallback (name + surname). The exchange file carries no reason
   text: null means unknown.
 - Drift is per input: an edit of `snapshot-v6.json` or `raid-readiness.json` drifts only `raid-readiness.json`.
+  Both inputs are pinned by their `MANIFEST.json` sha256, so an input edit the exporters do not read (gold,
+  date, whitespace) still drifts every fixture built from that input.
 - Refresh: replace `snapshot-v6.json` with the anonymizer's output minus `wayscribe_note`, set `RAID_SOURCE` in
   the test, then run the `--write` and unittest steps above and review the diff.
 
