@@ -6,7 +6,8 @@ runs; entered_ct and left_ct are entered and left in CT, both null together; sca
 DEL or C1 character in any string; every int exactly an int 0..2**53-1, never a bool or a float; fraction 0..1, never
 a bool). build(): pure v6 (schema_check.DAILY_VERSION) snapshot, valid against the whole v6 schema (DAILY_SCHEMA)
 -> raid-readiness/v1, characters in snapshot order:
-display_name (the v6 display_name, else the v6 name) and the four v6 fields durability_min, bags,
+display_name (the v6 display_name, else the v6 name + " " + surname as saved, since characters can share a name; the
+name alone when the name or the surname is empty, missing or not text) and the four v6 fields durability_min, bags,
 attune_guide_steps_raw and instance_runs copied unchanged (null stays null, never 0 and never []). Never the guild, a
 GUID, the slug, missing reasons or cooldowns, and never progress from the attunement steps. Nothing is repaired: a
 block that breaks a rule refuses the whole file. Error messages are fixed text: never a character name or a path.
@@ -88,6 +89,14 @@ def read(source) -> list[dict]:
     return doc["characters"]
 
 
+def _display_name(person) -> str:
+    """The saved display_name, else name + " " + surname (both non-empty text), else the name alone."""
+    name, surname = person["name"], person.get("surname")
+    if person["display_name"]:
+        return person["display_name"]
+    return f"{name} {surname}" if name and isinstance(surname, str) and surname else name
+
+
 def build(snapshot, generated_at) -> dict:
     """A v6 (DAILY_VERSION) daily snapshot dict -> a valid raid-readiness/v1 document, or CooldownsError."""
     epoch(generated_at)
@@ -101,7 +110,7 @@ def build(snapshot, generated_at) -> dict:
     _schema(snapshot, schema_check.DAILY_SCHEMA, f"{daily} v{want}")  # the whole day, so a malformed day is refused
     people = snapshot["characters"]  # the v6 schema requires name, display_name and the four fields: never unknown
     doc = {"format": FORMAT, "schema_version": VERSION, "generated_by": "waypoint", "generated_at": generated_at,
-           "characters": [{"display_name": person["display_name"] or person["name"]} | {k: person[k] for k in FIELDS}
+           "characters": [{"display_name": _display_name(person)} |{k: person[k] for k in FIELDS}
                           for person in people]}
     validate(doc)
     return copy.deepcopy(doc)  # the output shares nothing with the snapshot

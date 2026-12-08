@@ -54,6 +54,12 @@ def v6_day():
     return json.loads(_snapshot_text())
 
 
+def goldfix_day(*surnames):
+    """v6_day() with every character renamed Goldfix, display_name null and the given surnames (placeholders)."""
+    return changed(v6_day(), *[(("characters", i, key), value) for i, surname in enumerate(surnames)
+                               for key, value in (("name", "Goldfix"), ("surname", surname), ("display_name", None))])
+
+
 def changed(doc, *edits):
     """doc with each (path, value) set, or deleted for DROP; paths index dicts and lists."""
     doc = copy.deepcopy(doc)
@@ -220,7 +226,7 @@ class Builder(Case):
 
     def test_display_name_fallback_and_refusals(self):
         snap = changed(v6_day(), (("characters", 1, "display_name"), None))
-        self.assertEqual(rx.build(snap, STAMP)["characters"][1]["display_name"], "Testo")  # v6 name
+        self.assertEqual(rx.build(snap, STAMP)["characters"][1]["display_name"], "Testo Druid")  # name + surname
         bad = {"neither": [(("characters", 1, "name"), None)], "both empty": [(("characters", 1, "name"), "")],
                "twice": [(("characters", 1, "display_name"), "Testa Shaman")]}
         for key in ("name", "display_name", *FIELDS):  # v6 requires them: missing is invalid, never unknown
@@ -229,6 +235,38 @@ class Builder(Case):
             with self.subTest(label), self.assertRaises(rx.CooldownsError) as caught:
                 rx.build(changed(snap, *edits), STAMP)
             self.assertNotIn("Testa", str(caught.exception))
+
+    def test_same_name_null_display_name_different_surnames(self):
+        doc = rx.build(goldfix_day("North", "South"), STAMP)  # the real-data shape: one name, surnames differ
+        self.assertEqual([p["display_name"] for p in doc["characters"]], ["Goldfix North", "Goldfix South"])
+        self.assertEqual(rx.read(rx.dumps(doc)), doc["characters"])
+        self.assertEqual(rx.build(goldfix_day("South", "North"), STAMP)["characters"][0]["display_name"],
+                         "Goldfix South")  # snapshot order
+        for person, saved in zip(doc["characters"], v6_day()["characters"], strict=True):
+            self.assertEqual({k: person[k] for k in FIELDS}, {k: saved[k] for k in FIELDS})
+
+    def test_same_name_same_surname_still_refused(self):
+        for snap in (goldfix_day("North", "North"), goldfix_day("", ""),
+                     changed(goldfix_day("North", "South"), ((*T, "display_name"), "Goldfix South"))):
+            with self.assertRaises(rx.CooldownsError) as caught:
+                rx.build(snap, STAMP)
+            self.assertEqual(str(caught.exception),
+                             "two characters have the same display_name (the App joins on it): the file is refused")
+
+    def test_saved_display_name_wins_and_edge_surnames(self):
+        snap = changed(goldfix_day("North", "South"), ((*T, "display_name"), "Test Placeholder"))
+        self.assertEqual([p["display_name"] for p in rx.build(snap, STAMP)["characters"]],
+                         ["Test Placeholder", "Goldfix South"])
+        snap = changed(goldfix_day("", "South"), (("characters", 1, "display_name"), "Test South"))
+        self.assertEqual([p["display_name"] for p in rx.build(snap, STAMP)["characters"]], ["Goldfix", "Test South"])
+        for person, want in (({"name": "Goldfix", "display_name": None}, "Goldfix"),  # no surname key: no KeyError
+                             ({"name": "Goldfix", "display_name": None, "surname": None}, "Goldfix"),
+                             ({"name": "Goldfix", "display_name": None, "surname": 7}, "Goldfix"),
+                             ({"name": "Goldfix", "display_name": "", "surname": "North"}, "Goldfix North"),
+                             ({"name": "", "display_name": None, "surname": "North"}, ""),  # never " North"
+                             ({"name": "göldfix", "display_name": None, "surname": " north "}, "göldfix  north ")):
+            with self.subTest(person=person):
+                self.assertEqual(rx._display_name(person), want)  # as saved: no trim, no case change
 
     def test_only_a_v6_day_is_read(self):
         day, bare = v6_day(), {"format": "waypoint-daily-snapshot", "schema_version": 6, "characters": []}
@@ -285,6 +323,12 @@ class Export(Case):
                 self.assertEqual(written, rx.dumps(rx.build(v6_day(), stamp)))
                 self.assertEqual(self.run_export(v6_day(), stamp).returncode, 0)
                 self.assertEqual((load(out), os.listdir(folder)), (written, [os.path.basename(out)]))
+
+    def test_same_name_characters_export_exit_0(self):
+        done = self.run_export(goldfix_day("North", "South"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        out = os.path.join(self.tmp, "exchange", "outbox", "2026-12-07", "raid-readiness-2026-12-07.json")
+        self.assertEqual([p["display_name"] for p in rx.read(load(out))], ["Goldfix North", "Goldfix South"])
 
     def test_invalid_input_exits_2_one_name_free_line(self):
         who = "Zyxquorn Qel"
