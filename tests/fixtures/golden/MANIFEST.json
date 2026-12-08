@@ -1,0 +1,14 @@
+{
+  "format": "kitguide-golden-exchange",
+  "version": 1,
+  "generated_at": "2026-12-07T19:00:00Z",
+  "source_date": "2026-12-07",
+  "source_schema_version": 5,
+  "upgraded_from_v5": true,
+  "snapshot_schema_version": 6,
+  "sha256": {
+    "snapshot.json": "9cc5b5a02f5a901c711d906d09c1f77d8620018efa2f5b9f449a640e644970b8",
+    "profession-cooldowns.json": "281c607ddc48d5e43a6166a317ab950ad1ef32a0b75a4878ec8fe57a69c983b1",
+    "profession-skills.json": "1ba3da23980b189a788235f93cf194d755dde18c83b7404ed5f4f9d205cf5d38"
+  }
+}

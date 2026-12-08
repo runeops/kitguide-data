@@ -1,0 +1,147 @@
+{
+  "characters": [
+    {
+      "cooldowns": [
+        {
+          "dur": 169200,
+          "item_id": null,
+          "name": "Transmute: Arcanite",
+          "ready_at": 1796703384,
+          "ready_at_ct": "2026-12-07 22:16 CT",
+          "scanned_at": "2026-12-06 03:46 CT",
+          "shared_group": "310",
+          "source": "Mastercraft",
+          "spell_id": 17187,
+          "time_basis": "character_updated"
+        },
+        {
+          "dur": 169200,
+          "item_id": null,
+          "name": "Transmute: Fire to Earth",
+          "ready_at": 1796703384,
+          "ready_at_ct": "2026-12-07 22:16 CT",
+          "scanned_at": "2026-12-06 03:46 CT",
+          "shared_group": "310",
+          "source": "Mastercraft",
+          "spell_id": 17560,
+          "time_basis": "character_updated"
+        },
+        {
+          "dur": 255600,
+          "item_id": 15846,
+          "name": "Salt Shaker",
+          "ready_at": 1796792832,
+          "ready_at_ct": "2026-12-08 23:07 CT",
+          "scanned_at": "2026-12-06 03:46 CT",
+          "shared_group": null,
+          "source": "Mastercraft",
+          "spell_id": null,
+          "time_basis": "character_updated"
+        }
+      ],
+      "display_name": "Goldfix Alpha",
+      "name": "Goldfix",
+      "professions": [
+        {
+          "max": 300,
+          "name": "Alchemy",
+          "skill": 300
+        },
+        {
+          "max": 300,
+          "name": "Cooking",
+          "skill": 300
+        },
+        {
+          "max": 225,
+          "name": "First Aid",
+          "skill": 225
+        },
+        {
+          "max": 300,
+          "name": "Fishing",
+          "skill": 264
+        },
+        {
+          "max": 300,
+          "name": "Leatherworking",
+          "skill": 300
+        }
+      ],
+      "slug": "goldfix-alpha",
+      "surname": "Alpha"
+    },
+    {
+      "cooldowns": null,
+      "display_name": "Goldfix Bravo",
+      "name": "Goldfix",
+      "professions": [
+        {
+          "max": 75,
+          "name": "Cooking",
+          "skill": 4
+        },
+        {
+          "max": 150,
+          "name": "Enchanting",
+          "skill": 150
+        },
+        {
+          "max": 75,
+          "name": "First Aid",
+          "skill": 1
+        },
+        {
+          "max": 150,
+          "name": "Tailoring",
+          "skill": 150
+        }
+      ],
+      "slug": "goldfix-bravo",
+      "surname": "Bravo"
+    },
+    {
+      "cooldowns": null,
+      "display_name": "Goldfix Charlie",
+      "name": "Goldfix",
+      "professions": [
+        {
+          "max": 75,
+          "name": "Cooking",
+          "skill": 1
+        },
+        {
+          "max": 75,
+          "name": "Mining",
+          "skill": 2
+        },
+        {
+          "max": 75,
+          "name": "Skinning",
+          "skill": 42
+        }
+      ],
+      "slug": "goldfix-charlie",
+      "surname": "Charlie"
+    },
+    {
+      "cooldowns": null,
+      "display_name": "Goldfix Delta",
+      "name": "Goldfix",
+      "professions": null,
+      "slug": "goldfix-delta",
+      "surname": "Delta"
+    },
+    {
+      "cooldowns": null,
+      "display_name": "Goldfix Echo",
+      "name": "Goldfix",
+      "professions": null,
+      "slug": "goldfix-echo",
+      "surname": "Echo"
+    }
+  ],
+  "date": "2026-12-07",
+  "format": "waypoint-daily-snapshot",
+  "schema_version": 6
+}
