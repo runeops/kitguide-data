@@ -39,3 +39,35 @@ anonymized real daily snapshot. `tests/test_golden_exchange.py` regenerates both
    in `tests/test_golden_exchange.py` to the day's date and schema_version (`upgraded_from_v5` false).
 3. Run `python3 -B tests/test_golden_exchange.py --write`, then `python3 -B -m unittest tests.test_golden_exchange`.
 4. Review the diff: only real values may change. Tell the App: its copies of the fixtures change too.
+
+## Raid readiness (KGD-golden-raid-readiness-v1)
+
+| File | What it is |
+| --- | --- |
+| `snapshot-v6.json` | Second input, used only for raid-readiness: the full anonymized real 2026-12-08 day (the first v6 day) minus its top-level `wayscribe_note`. That required v6 const names the player, so it is never committed: the test reads it from `contract/v6/daily-snapshot.schema.json` and adds it in memory to a temp copy. The file alone is therefore not valid against the v6 schema (asserted), and valid once the const is added (asserted). Every null character field has a missing reason. |
+| `raid-readiness.json` | raid-readiness/v1 (`contract/v1/raid-readiness-exchange.schema.json`), written by `scripts/raid_readiness_export.py` `export()` at `MANIFEST.json` `raid_readiness.generated_at` (`2026-12-08T12:00:00Z`, frozen). |
+
+- Design choice (a): a second input, so `snapshot.json`, `profession-cooldowns.json` and `profession-skills.json`
+  are unchanged and the App's asserted cooldowns and skills values do not move. Moving every golden to a v6
+  day is a later refresh slice.
+- Values are the real day's, copied unchanged; unknown stays null. The two characters whose `display_name` is
+  null in the day get the exporter's shared fallback (name + surname). The exchange file carries no reason
+  text: null means unknown.
+- Drift is per input: an edit of `snapshot-v6.json` or `raid-readiness.json` drifts only `raid-readiness.json`.
+- Refresh: replace `snapshot-v6.json` with the anonymizer's output minus `wayscribe_note`, set `RAID_SOURCE` in
+  the test, then run the `--write` and unittest steps above and review the diff.
+
+## FORWARD TO APP
+
+Real values in `raid-readiness.json` the App can assert (all change with a new real day or a rebuild; the
+names, levels and xp of past runs do not):
+
+1. `characters[0].durability_min.fraction` is `0.9866666666666667`.
+2. `characters[0].bags`: `free` 28, `total` 90.
+3. `characters[0].attune_guide_steps_raw.entries`: 4 entries; first `blackrock-depths:prison-cell-key` with
+   no stops, second `blackrock-depths:shadowforge-key` with stops `q3801`, `q3802`.
+4. `characters[0].instance_runs.runs`: 20 runs; first `The Hall of Thanes` level 20 xp 5943, last
+   `Blackrock Depths` level 58 xp 83338.
+5. `characters[3]` and `characters[4]`: all four fields null (the unknown state; characters 2 and 3 have
+   null `attune_guide_steps_raw` and `instance_runs`), `display_name` `Goldfix Delta` and `Goldfix Echo`
+   via the fallback. Stable until the roster changes.

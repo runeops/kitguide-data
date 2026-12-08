@@ -1,21 +1,28 @@
 """KGD-e2e-golden-exchange-v1: golden cooldowns/v1 and skills/v1 App exchange files, built by the real builders from
 one committed anonymized snapshot projection (tests/fixtures/golden/, see its README). Any byte of drift fails.
-Refresh after replacing snapshot.json: python3 -B tests/test_golden_exchange.py --write"""
+KGD-golden-raid-readiness-v1: raid-readiness/v1 from a second input, the anonymized v6 day minus wayscribe_note
+(added here in memory from the vendored v6 schema, never committed: it names the player).
+Refresh after replacing an input: python3 -B tests/test_golden_exchange.py --write"""
 import hashlib, importlib.util, io, json, os, re, shutil, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, ROOT]
 
-from waypoint import cooldowns_exchange as cx, schema_check, skills_exchange as sx  # noqa: E402
+from waypoint import cooldowns_exchange as cx, raid_readiness_exchange as rx, schema_check, \
+    skills_exchange as sx  # noqa: E402
 import test_no_guild_name as names, test_no_third_party_ids as third  # noqa: E402
 
 GOLDEN = os.path.join(HERE, "fixtures", "golden")
 SNAPSHOT, COOLDOWNS, SKILLS, MANIFEST = "snapshot.json", "profession-cooldowns.json", "profession-skills.json", \
     "MANIFEST.json"
-FILES, FIXTURES = (SNAPSHOT, COOLDOWNS, SKILLS, MANIFEST, "README.md"), (COOLDOWNS, SKILLS)
-STAMP = "2026-12-07T19:00:00Z"
+SNAPSHOT_V6, RAID = "snapshot-v6.json", "raid-readiness.json"
+FILES = (SNAPSHOT, SNAPSHOT_V6, COOLDOWNS, SKILLS, RAID, MANIFEST, "README.md")
+FIXTURES = (COOLDOWNS, SKILLS, RAID)
+STAMP, RAID_STAMP = "2026-12-07T19:00:00Z", "2026-12-08T12:00:00Z"
 SOURCE = {"source_date": "2026-12-07", "source_schema_version": 5, "upgraded_from_v5": True}  # the real day
+RAID_SOURCE = {"generated_at": RAID_STAMP, "source_date": "2026-12-08", "source_schema_version": 6,
+               "snapshot": SNAPSHOT_V6}  # the real first v6 day
 PLACEHOLDERS = ["Goldfix " + s for s in ("Alpha", "Bravo", "Charlie", "Delta", "Echo")]
 PROJECTION = {"format", "schema_version", "date", "characters"}, \
     {"name", "surname", "display_name", "slug", "cooldowns", "professions"}
@@ -27,9 +34,9 @@ def load(path):
         return fh.read()
 
 
-def _export():
-    path = os.path.join(ROOT, "scripts", "cooldowns_export.py")
-    spec, keep = importlib.util.spec_from_file_location("golden_cooldowns_export", path), sys.dont_write_bytecode
+def _export(script):
+    path = os.path.join(ROOT, "scripts", script + ".py")
+    spec, keep = importlib.util.spec_from_file_location("golden_" + script, path), sys.dont_write_bytecode
     module, sys.dont_write_bytecode = importlib.util.module_from_spec(spec), True  # no scripts/__pycache__
     try:
         spec.loader.exec_module(module)
@@ -38,7 +45,13 @@ def _export():
     return module.export
 
 
-export = _export()
+export, raid_export = _export("cooldowns_export"), _export("raid_readiness_export")
+
+
+def note():
+    """The v6 wayscribe_note const, read from the vendored schema. Never printed, never committed in a fixture."""
+    return json.loads(load(os.path.join(ROOT, "contract", schema_check.DAILY_SCHEMA)))["properties"][
+        "wayscribe_note"]["const"]
 
 
 def mastercraft(snapshot):
@@ -50,7 +63,7 @@ def mastercraft(snapshot):
     return {"MastercraftDB": {"chars": chars, "history": {}}}
 
 
-def regenerate(folder, stamp):
+def professions(folder, stamp):
     snapshot = cx.loads(load(os.path.join(folder, SNAPSHOT)))
     with tempfile.TemporaryDirectory() as root:
         cooldowns = load(export(os.path.join(folder, SNAPSHOT), root, stamp))
@@ -60,13 +73,30 @@ def regenerate(folder, stamp):
     return {COOLDOWNS: cooldowns, SKILLS: skills}
 
 
+def raid_readiness(folder, stamp):
+    """The real exporter on the full v6 day: the committed input plus the const, in a temp root only."""
+    with tempfile.TemporaryDirectory() as root:
+        day = os.path.join(root, SNAPSHOT_V6)
+        with open(day, "wb") as fh:
+            fh.write(cx.dumps(cx.loads(load(os.path.join(folder, SNAPSHOT_V6))) | {"wayscribe_note": note()}))
+        return {RAID: load(raid_export(day, root, stamp))}
+
+
+def regenerate(folder, stamp, raid_stamp=RAID_STAMP):
+    return professions(folder, stamp) | raid_readiness(folder, raid_stamp)
+
+
 def drift(folder):
-    """The fixtures whose committed bytes differ from a regeneration at the manifest's generated_at."""
-    try:
-        fresh = regenerate(folder, cx.loads(load(os.path.join(folder, MANIFEST)))["generated_at"])
-    except (cx.CooldownsError, KeyError, TypeError):  # SkillsError is a CooldownsError
-        return list(FIXTURES)
-    return [name for name in FIXTURES if load(os.path.join(folder, name)) != fresh[name]]
+    """The fixtures whose committed bytes differ from a regeneration at the manifest's stamps. A malformed input
+    or manifest stamp drifts every fixture built from it, and only those."""
+    fresh = {}
+    for build, stamp in ((professions, lambda m: m["generated_at"]),
+                         (raid_readiness, lambda m: m["raid_readiness"]["generated_at"])):
+        try:
+            fresh |= build(folder, stamp(cx.loads(load(os.path.join(folder, MANIFEST)))))
+        except (cx.CooldownsError, KeyError, TypeError):  # SkillsError is a CooldownsError, rx raises it too
+            pass
+    return [name for name in FIXTURES if load(os.path.join(folder, name)) != fresh.get(name)]
 
 
 def digest(folder, name):
@@ -79,7 +109,8 @@ def write():
             fh.write(data)
     manifest = {"format": "kitguide-golden-exchange", "version": 1, "generated_at": STAMP, **SOURCE,
                 "snapshot_schema_version": schema_check.DAILY_VERSION,
-                "sha256": {name: digest(GOLDEN, name) for name in (SNAPSHOT, *FIXTURES)}}
+                "sha256": {name: digest(GOLDEN, name) for name in (SNAPSHOT, SNAPSHOT_V6, *FIXTURES)},
+                "raid_readiness": RAID_SOURCE}
     with open(os.path.join(GOLDEN, MANIFEST), "wb") as fh:
         fh.write(cx.dumps(manifest))
 
@@ -89,7 +120,7 @@ class Golden(unittest.TestCase):
         missing = [name for name in FILES if not os.path.isfile(os.path.join(GOLDEN, name))]
         self.assertEqual(missing, [], "golden files missing")  # fails at the base
         self.raw = {name: load(os.path.join(GOLDEN, name)) for name in FILES}
-        self.doc = {name: cx.loads(self.raw[name]) for name in (SNAPSHOT, *FIXTURES, MANIFEST)}
+        self.doc = {name: cx.loads(self.raw[name]) for name in (SNAPSHOT, SNAPSHOT_V6, *FIXTURES, MANIFEST)}
 
     def test_committed_fixtures_regenerate_byte_for_byte(self):
         self.assertEqual(drift(GOLDEN), [])
@@ -104,7 +135,10 @@ class Golden(unittest.TestCase):
                  (SKILLS, b'"skill": 264', b'"skill": 265', [SKILLS]),
                  (SNAPSHOT, b'"skill": 264', b'"skill": 265', [SKILLS]),
                  (SNAPSHOT, b"1796792832", b"1796792833", [COOLDOWNS]),
-                 (SNAPSHOT, b"{", b"[", list(FIXTURES))]  # not JSON any more: both fail, never a crash
+                 (SNAPSHOT, b"{", b"[", [COOLDOWNS, SKILLS]),  # not JSON any more: both fail, never a crash
+                 (RAID, b'"free": 28', b'"free": 29', [RAID]),
+                 (SNAPSHOT_V6, b'"xp": 83338', b'"xp": 83339', [RAID]),
+                 (SNAPSHOT_V6, b"{", b"[", [RAID])]  # each input drifts only the fixtures built from it
         for name, old, new, expected in cases:
             with self.subTest(name=name, old=old), tempfile.TemporaryDirectory() as tmp:
                 folder = shutil.copytree(GOLDEN, os.path.join(tmp, "golden"))
@@ -119,17 +153,60 @@ class Golden(unittest.TestCase):
         vendor = {e["vendor"]: e["source"] for e in json.loads(load(os.path.join(ROOT, "contract", "vendor-set.json")))
                   ["files"]}
         rows = {COOLDOWNS: set(cx.FIELDS), SKILLS: {"name", "skill", "max", "icon"}}
-        for name, module, field in ((COOLDOWNS, cx, "cooldowns"), (SKILLS, sx, "professions")):
+        for name, module, field, stamp in ((COOLDOWNS, cx, "cooldowns", STAMP), (SKILLS, sx, "professions", STAMP),
+                                           (RAID, rx, None, RAID_STAMP)):
             doc, schema = self.doc[name], json.loads(load(os.path.join(ROOT, vendor[name.replace("json", "schema.json")])))
             self.assertEqual(schema_check.errors_for(doc, schema), [], name)
             module.read(self.raw[name])
             self.assertEqual(set(doc), {"format", "schema_version", "generated_by", "generated_at", "characters"})
-            self.assertEqual((doc["format"], doc["schema_version"], doc["generated_at"]), (name[:-5], 1, STAMP))
+            self.assertEqual((doc["format"], doc["schema_version"], doc["generated_at"]), (name[:-5], 1, stamp))
             self.assertEqual([p["display_name"] for p in doc["characters"]], PLACEHOLDERS)
-            for person in doc["characters"]:
+            for person in doc["characters"] if field else ():
                 self.assertTrue(all(set(row) == rows[name] for row in person[field] or ()), name)
         self.assertEqual({k for p in self.doc[SKILLS]["characters"] for k in p},
                          {"display_name", "updated", "updated_ct", "professions", "history"})
+        self.assertEqual(vendor["raid-readiness.schema.json"], "contract/v1/raid-readiness-exchange.schema.json")
+        self.assertTrue(all(set(p) == {"display_name", *rx.FIELDS} for p in self.doc[RAID]["characters"]))
+        self.assertEqual(len({p["display_name"] for p in self.doc[RAID]["characters"]}), 5)  # the App's join key
+
+    def test_raid_readiness_real_values_and_fallback(self):
+        raid, snap = self.doc[RAID]["characters"], self.doc[SNAPSHOT_V6]["characters"]
+        for p, s in zip(raid, snap):
+            self.assertEqual({k: p[k] for k in rx.FIELDS}, {k: s[k] for k in rx.FIELDS})  # copied unchanged
+        self.assertEqual([s["display_name"] for s in snap], PLACEHOLDERS[:3] + [None, None])  # as in the real day
+        self.assertEqual([p["display_name"] for p in raid[3:]], ["Goldfix Delta", "Goldfix Echo"])  # the fallback
+        first = raid[0]
+        self.assertEqual((first["bags"]["free"], first["bags"]["total"]), (28, 90))
+        self.assertEqual(first["durability_min"]["fraction"], 0.9866666666666667)
+        entries, runs = first["attune_guide_steps_raw"]["entries"], first["instance_runs"]["runs"]
+        self.assertEqual([(e["attunement"], e["stops"]) for e in entries[:2]],
+                         [("blackrock-depths:prison-cell-key", []), ("blackrock-depths:shadowforge-key",
+                                                                     ["q3801", "q3802"])])
+        self.assertEqual((len(entries), len(runs)), (4, 20))
+        self.assertEqual([(r["name"], r["level"], r["xp"]) for r in (runs[0], runs[-1])],
+                         [("The Hall of Thanes", 20, 5943), ("Blackrock Depths", 58, 83338)])
+        present = [tuple(p[k] is not None for k in rx.FIELDS) for p in raid]
+        self.assertEqual(present, [(True,) * 4] + [(True, True, False, False)] * 2 + [(False,) * 4] * 2)
+
+    def test_snapshot_v6_is_the_day_minus_the_note(self):
+        """The full anonymized v6 day minus its top-level wayscribe_note: invalid alone, valid with the const."""
+        snap, raw, const = self.doc[SNAPSHOT_V6], self.raw[SNAPSHOT_V6], note()
+        schema = schema_check.load_schema(schema_check.DAILY_SCHEMA)
+        self.assertEqual(set(snap), set(schema["required"]) - {"wayscribe_note"})
+        self.assertFalse(b"wayscribe_note" in raw or const.encode("utf-8") in raw)  # never echo the const
+        self.assertNotEqual(schema_check.errors_for(snap, schema), [])
+        self.assertTrue(schema_check.errors_for(snap | {"wayscribe_note": const}, schema) == [])
+        self.assertEqual((snap["format"], snap["schema_version"], snap["date"]),
+                         (schema_check.DAILY_FORMAT, 6, RAID_SOURCE["source_date"]))
+        self.assertEqual(len(snap["characters"]), 5)
+        for i, c in enumerate(snap["characters"]):
+            surname = PLACEHOLDERS[i].split()[1]
+            self.assertEqual((c["name"], c["surname"], c["slug"]), ("Goldfix", surname, "goldfix-" + surname.lower()))
+            nulls = [k for k, v in c.items() if v is None]
+            nulls += ["supply_factions." + k for k, v in (c["supply_factions"] or {}).items() if v is None]
+            self.assertTrue({*rx.FIELDS} & set(nulls) or i == 0, i)  # characters 2 to 5 hold unknown fields
+            self.assertEqual([k for k in nulls if not (isinstance(c["missing"].get(k), str)
+                                                       and c["missing"][k].strip())], [], i)
 
     def test_real_values_and_unknown_null(self):
         cool, skills, snap = (self.doc[n]["characters"] for n in (COOLDOWNS, SKILLS, SNAPSHOT))
@@ -179,7 +256,11 @@ class Golden(unittest.TestCase):
         manifest = self.doc[MANIFEST]
         self.assertEqual({k: manifest[k] for k in SOURCE}, SOURCE)
         self.assertEqual((manifest["generated_at"], manifest["snapshot_schema_version"]), (STAMP, 6))
-        self.assertEqual(manifest["sha256"], {name: digest(GOLDEN, name) for name in (SNAPSHOT, *FIXTURES)})
+        self.assertEqual(manifest["sha256"], {name: digest(GOLDEN, name) for name in (SNAPSHOT, SNAPSHOT_V6, *FIXTURES)})
+        self.assertEqual((manifest["raid_readiness"], manifest["format"], manifest["version"]),
+                         (RAID_SOURCE, "kitguide-golden-exchange", 1))
+        self.assertEqual(set(manifest), {"format", "version", "generated_at", *SOURCE, "snapshot_schema_version",
+                                         "sha256", "raid_readiness"})
 
 
 if __name__ == "__main__":

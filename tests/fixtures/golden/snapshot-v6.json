@@ -1,0 +1,717 @@
+{
+  "ah_writs": {
+    "ah_status": "unavailable",
+    "as_of_ct": null,
+    "assumptions": [],
+    "house": "us-111",
+    "pouch_avg_copper": {
+      "ARTISAN": 0,
+      "EXPERT": 0,
+      "JOURNEYMAN": 0
+    },
+    "prices_sha256": null,
+    "ranked": [],
+    "reason": "not kept in the golden snapshot (golden scrub)",
+    "rep_by_tier": {
+      "ARTISAN": 0,
+      "EXPERT": 0,
+      "JOURNEYMAN": 0
+    },
+    "source": null,
+    "to_next_standing": [],
+    "unpriced": []
+  },
+  "characters": [
+    {
+      "attune_guide_steps_raw": {
+        "entries": [
+          {
+            "attunement": "blackrock-depths:prison-cell-key",
+            "stops": []
+          },
+          {
+            "attunement": "blackrock-depths:shadowforge-key",
+            "stops": [
+              "q3801",
+              "q3802"
+            ]
+          },
+          {
+            "attunement": "dire-maul:crescent-key",
+            "stops": []
+          },
+          {
+            "attunement": "onyxias-lair:drakefire-a",
+            "stops": [
+              "q6402",
+              "q6403",
+              "q6501",
+              "q6502"
+            ]
+          }
+        ],
+        "scanned_at": "2026-12-07 22:30 CT",
+        "source": "Polestar",
+        "status": "unverified",
+        "time_basis": "file_mtime"
+      },
+      "bags": {
+        "free": 28,
+        "scanned_at": "2026-12-07 22:30 CT",
+        "source": "Mastercraft",
+        "time_basis": "character_updated",
+        "total": 90
+      },
+      "class": "Shaman",
+      "cooldowns": [
+        {
+          "dur": null,
+          "item_id": null,
+          "name": "Transmute: Arcanite",
+          "ready_at": 0,
+          "ready_at_ct": null,
+          "scanned_at": "2026-12-07 22:30 CT",
+          "shared_group": "310",
+          "source": "Mastercraft",
+          "spell_id": 17187,
+          "time_basis": "character_updated"
+        },
+        {
+          "dur": null,
+          "item_id": null,
+          "name": "Transmute: Fire to Earth",
+          "ready_at": 0,
+          "ready_at_ct": null,
+          "scanned_at": "2026-12-07 22:30 CT",
+          "shared_group": "310",
+          "source": "Mastercraft",
+          "spell_id": 17560,
+          "time_basis": "character_updated"
+        },
+        {
+          "dur": 255600,
+          "item_id": 15846,
+          "name": "Salt Shaker",
+          "ready_at": 1796792833,
+          "ready_at_ct": "2026-12-08 23:07 CT",
+          "scanned_at": "2026-12-07 22:30 CT",
+          "shared_group": null,
+          "source": "Mastercraft",
+          "spell_id": null,
+          "time_basis": "character_updated"
+        }
+      ],
+      "display_name": "Goldfix Alpha",
+      "durability_min": {
+        "fraction": 0.9866666666666667,
+        "scanned_at": "2026-12-07 22:30 CT",
+        "source": "Mastercraft",
+        "time_basis": "character_updated"
+      },
+      "faction": "Alliance",
+      "favor": null,
+      "gear": null,
+      "gold_copper": 2631895,
+      "guild": null,
+      "ilvl": null,
+      "instance_runs": {
+        "runs": [
+          {
+            "entered": 1794189943,
+            "entered_ct": "2026-11-08 20:05 CT",
+            "left": 1794196316,
+            "left_ct": "2026-11-08 21:51 CT",
+            "level": 20,
+            "name": "The Hall of Thanes",
+            "xp": 5943
+          },
+          {
+            "entered": 1794375101,
+            "entered_ct": "2026-11-10 23:31 CT",
+            "left": 1794380046,
+            "left_ct": "2026-11-11 00:54 CT",
+            "level": 23,
+            "name": "Wailing Caverns",
+            "xp": 9219
+          },
+          {
+            "entered": 1794540844,
+            "entered_ct": "2026-11-12 21:34 CT",
+            "left": 1794547758,
+            "left_ct": "2026-11-12 23:29 CT",
+            "level": 32,
+            "name": "Excavation Site: Wetlands",
+            "xp": 18629
+          },
+          {
+            "entered": 1794548938,
+            "entered_ct": "2026-11-12 23:48 CT",
+            "left": 1794553945,
+            "left_ct": "2026-11-13 01:12 CT",
+            "level": 32,
+            "name": "Stormwind Stockade",
+            "xp": 2066
+          },
+          {
+            "entered": 1794630132,
+            "entered_ct": "2026-11-13 22:22 CT",
+            "left": 1794631270,
+            "left_ct": "2026-11-13 22:41 CT",
+            "level": 34,
+            "name": "Ruins of Lordaeron",
+            "xp": 0
+          },
+          {
+            "entered": 1794632564,
+            "entered_ct": "2026-11-13 23:02 CT",
+            "left": 1794634190,
+            "left_ct": "2026-11-13 23:29 CT",
+            "level": 34,
+            "name": "Shadowfang Keep",
+            "xp": 0
+          },
+          {
+            "entered": 1794636843,
+            "entered_ct": "2026-11-14 00:14 CT",
+            "left": 1794643129,
+            "left_ct": "2026-11-14 01:58 CT",
+            "level": 34,
+            "name": "City of Dalaran",
+            "xp": 11032
+          },
+          {
+            "entered": 1794687366,
+            "entered_ct": "2026-11-14 14:16 CT",
+            "left": 1794687586,
+            "left_ct": "2026-11-14 14:19 CT",
+            "level": 35,
+            "name": "City of Dalaran",
+            "xp": 0
+          },
+          {
+            "entered": 1794714963,
+            "entered_ct": "2026-11-14 21:56 CT",
+            "left": 1794717455,
+            "left_ct": "2026-11-14 22:37 CT",
+            "level": 36,
+            "name": "Gnomeregan",
+            "xp": 6305
+          },
+          {
+            "entered": 1794720058,
+            "entered_ct": "2026-11-14 23:20 CT",
+            "left": 1794723202,
+            "left_ct": "2026-11-15 00:13 CT",
+            "level": 36,
+            "name": "Razorfen Kraul",
+            "xp": 11857
+          },
+          {
+            "entered": 1794971247,
+            "entered_ct": "2026-11-17 21:07 CT",
+            "left": 1794983120,
+            "left_ct": "2026-11-18 00:25 CT",
+            "level": 40,
+            "name": "The Drowned City",
+            "xp": 33230
+          },
+          {
+            "entered": 1795061233,
+            "entered_ct": "2026-11-18 22:07 CT",
+            "left": 1795066620,
+            "left_ct": "2026-11-18 23:37 CT",
+            "level": 42,
+            "name": "Scarlet Monastery",
+            "xp": 11832
+          },
+          {
+            "entered": 1795335163,
+            "entered_ct": "2026-11-22 02:12 CT",
+            "left": 1795337898,
+            "left_ct": "2026-11-22 02:58 CT",
+            "level": 46,
+            "name": "Razorfen Downs",
+            "xp": 13026
+          },
+          {
+            "entered": 1795382777,
+            "entered_ct": "2026-11-22 15:26 CT",
+            "left": 1795385705,
+            "left_ct": "2026-11-22 16:15 CT",
+            "level": 46,
+            "name": "Krol'dok Stronghold",
+            "xp": 11729
+          },
+          {
+            "entered": 1795918656,
+            "entered_ct": "2026-11-28 20:17 CT",
+            "left": 1795923130,
+            "left_ct": "2026-11-28 21:32 CT",
+            "level": 50,
+            "name": "Zul'Farrak",
+            "xp": 31174
+          },
+          {
+            "entered": 1795925789,
+            "entered_ct": "2026-11-28 22:16 CT",
+            "left": 1795928454,
+            "left_ct": "2026-11-28 23:00 CT",
+            "level": 51,
+            "name": "Uldaman",
+            "xp": 15629
+          },
+          {
+            "entered": 1795934458,
+            "entered_ct": "2026-11-29 00:40 CT",
+            "left": 1795941849,
+            "left_ct": "2026-11-29 02:44 CT",
+            "level": 51,
+            "name": "Maraudon",
+            "xp": 47010
+          },
+          {
+            "entered": 1796009426,
+            "entered_ct": "2026-11-29 21:30 CT",
+            "left": 1796010872,
+            "left_ct": "2026-11-29 21:54 CT",
+            "level": 52,
+            "name": "Alcaz Prison",
+            "xp": 27196
+          },
+          {
+            "entered": 1796152577,
+            "entered_ct": "2026-12-01 13:16 CT",
+            "left": 1796157615,
+            "left_ct": "2026-12-01 14:40 CT",
+            "level": 53,
+            "name": "Sunken Temple",
+            "xp": 44280
+          },
+          {
+            "entered": 1796538396,
+            "entered_ct": "2026-12-06 00:26 CT",
+            "left": 1796550377,
+            "left_ct": "2026-12-06 03:46 CT",
+            "level": 58,
+            "name": "Blackrock Depths",
+            "xp": 83338
+          }
+        ],
+        "scanned_at": "2026-12-07 22:30 CT",
+        "source": "Polestar",
+        "time_basis": "file_mtime"
+      },
+      "last_seen_ct": null,
+      "level": 60,
+      "lockouts": null,
+      "missing": {
+        "favor": "not kept in the golden snapshot (golden scrub)",
+        "gear": "not kept in the golden snapshot (golden scrub)",
+        "guild": "guild removed (golden scrub)",
+        "ilvl": "not kept in the golden snapshot (golden scrub)",
+        "last_seen_ct": "not kept in the golden snapshot (golden scrub)",
+        "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "played_seconds": "not kept in the golden snapshot (golden scrub)",
+        "rested_xp": "not kept in the golden snapshot (golden scrub)",
+        "supply_factions.2586": "not kept in the golden snapshot (golden scrub)",
+        "supply_factions.2587": "Reputation scan saved, but Durotar Supply and Logistics (2587) is not in it (not discovered yet).",
+        "tracked_items": "not kept in the golden snapshot (golden scrub)",
+        "wayscribe": "not kept in the golden snapshot (golden scrub)",
+        "writs": "not kept in the golden snapshot (golden scrub)",
+        "zone": "not kept in the golden snapshot (golden scrub)"
+      },
+      "name": "Goldfix",
+      "played_seconds": null,
+      "professions": [
+        {
+          "max": 300,
+          "name": "Alchemy",
+          "skill": 300
+        },
+        {
+          "max": 300,
+          "name": "Cooking",
+          "skill": 300
+        },
+        {
+          "max": 225,
+          "name": "First Aid",
+          "skill": 225
+        },
+        {
+          "max": 300,
+          "name": "Fishing",
+          "skill": 264
+        },
+        {
+          "max": 300,
+          "name": "Leatherworking",
+          "skill": 300
+        }
+      ],
+      "race": "Dwarf",
+      "rested_xp": null,
+      "slug": "goldfix-alpha",
+      "sources": [
+        "Mastercraft",
+        "Polestar"
+      ],
+      "supply_factions": {
+        "2586": null,
+        "2587": null
+      },
+      "surname": "Alpha",
+      "tracked_items": null,
+      "wayscribe": null,
+      "writs": null,
+      "xp": 0,
+      "xp_max": 217400,
+      "zone": null
+    },
+    {
+      "attune_guide_steps_raw": null,
+      "bags": {
+        "free": 39,
+        "scanned_at": "2026-11-23 20:39 CT",
+        "source": "Mastercraft",
+        "time_basis": "character_updated",
+        "total": 68
+      },
+      "class": "Priest",
+      "cooldowns": null,
+      "display_name": "Goldfix Bravo",
+      "durability_min": {
+        "fraction": 1,
+        "scanned_at": "2026-11-23 20:39 CT",
+        "source": "Mastercraft",
+        "time_basis": "character_updated"
+      },
+      "faction": "Alliance",
+      "favor": null,
+      "gear": null,
+      "gold_copper": 256,
+      "guild": null,
+      "ilvl": null,
+      "instance_runs": null,
+      "last_seen_ct": null,
+      "level": 10,
+      "lockouts": null,
+      "missing": {
+        "attune_guide_steps_raw": "Polestar saved no dungeonAttune for this character.",
+        "cooldowns": "Mastercraft tracks no profession cooldown for this character yet (a recipe with a cooldown shows up after its profession window was opened with Mastercraft on; the file is written on logout or /reload).",
+        "favor": "not saved by EllesmereUI yet (log in on that character)",
+        "gear": "not kept in the golden snapshot (golden scrub)",
+        "guild": "guild removed (golden scrub)",
+        "ilvl": "not kept in the golden snapshot (golden scrub)",
+        "instance_runs": "Polestar saved an empty instanceRuns for this character.",
+        "last_seen_ct": "not kept in the golden snapshot (golden scrub)",
+        "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "played_seconds": "not kept in the golden snapshot (golden scrub)",
+        "rested_xp": "not kept in the golden snapshot (golden scrub)",
+        "supply_factions.2586": "Reputation scan saved, but Azeroth Commerce Authority (2586) is not in it (not discovered yet).",
+        "supply_factions.2587": "Reputation scan saved, but Durotar Supply and Logistics (2587) is not in it (not discovered yet).",
+        "tracked_items": "not kept in the golden snapshot (golden scrub)",
+        "wayscribe": "not kept in the golden snapshot (golden scrub)",
+        "writs": "not kept in the golden snapshot (golden scrub)",
+        "zone": "not kept in the golden snapshot (golden scrub)"
+      },
+      "name": "Goldfix",
+      "played_seconds": null,
+      "professions": [
+        {
+          "max": 75,
+          "name": "Cooking",
+          "skill": 4
+        },
+        {
+          "max": 150,
+          "name": "Enchanting",
+          "skill": 150
+        },
+        {
+          "max": 75,
+          "name": "First Aid",
+          "skill": 1
+        },
+        {
+          "max": 150,
+          "name": "Tailoring",
+          "skill": 150
+        }
+      ],
+      "race": "Gnome",
+      "rested_xp": null,
+      "slug": "goldfix-bravo",
+      "sources": [
+        "Mastercraft",
+        "Polestar"
+      ],
+      "supply_factions": {
+        "2586": null,
+        "2587": null
+      },
+      "surname": "Bravo",
+      "tracked_items": null,
+      "wayscribe": null,
+      "writs": null,
+      "xp": 1517,
+      "xp_max": 7600,
+      "zone": null
+    },
+    {
+      "attune_guide_steps_raw": null,
+      "bags": {
+        "free": 46,
+        "scanned_at": "2026-11-25 23:02 CT",
+        "source": "Mastercraft",
+        "time_basis": "character_updated",
+        "total": 72
+      },
+      "class": "Druid",
+      "cooldowns": null,
+      "display_name": "Goldfix Charlie",
+      "durability_min": {
+        "fraction": 0.8,
+        "scanned_at": "2026-11-25 23:02 CT",
+        "source": "Mastercraft",
+        "time_basis": "character_updated"
+      },
+      "faction": "Alliance",
+      "favor": null,
+      "gear": null,
+      "gold_copper": 8788,
+      "guild": null,
+      "ilvl": null,
+      "instance_runs": null,
+      "last_seen_ct": null,
+      "level": 6,
+      "lockouts": null,
+      "missing": {
+        "attune_guide_steps_raw": "Polestar saved no dungeonAttune for this character.",
+        "cooldowns": "Mastercraft tracks no profession cooldown for this character yet (a recipe with a cooldown shows up after its profession window was opened with Mastercraft on; the file is written on logout or /reload).",
+        "favor": "not saved by EllesmereUI yet (log in on that character)",
+        "gear": "not kept in the golden snapshot (golden scrub)",
+        "guild": "guild removed (golden scrub)",
+        "ilvl": "not kept in the golden snapshot (golden scrub)",
+        "instance_runs": "Polestar saved an empty instanceRuns for this character.",
+        "last_seen_ct": "not kept in the golden snapshot (golden scrub)",
+        "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "played_seconds": "not kept in the golden snapshot (golden scrub)",
+        "rested_xp": "not kept in the golden snapshot (golden scrub)",
+        "supply_factions.2586": "Reputation scan saved, but Azeroth Commerce Authority (2586) is not in it (not discovered yet).",
+        "supply_factions.2587": "Reputation scan saved, but Durotar Supply and Logistics (2587) is not in it (not discovered yet).",
+        "tracked_items": "not kept in the golden snapshot (golden scrub)",
+        "wayscribe": "not kept in the golden snapshot (golden scrub)",
+        "writs": "not kept in the golden snapshot (golden scrub)",
+        "zone": "not kept in the golden snapshot (golden scrub)"
+      },
+      "name": "Goldfix",
+      "played_seconds": null,
+      "professions": [
+        {
+          "max": 75,
+          "name": "Cooking",
+          "skill": 1
+        },
+        {
+          "max": 75,
+          "name": "Mining",
+          "skill": 2
+        },
+        {
+          "max": 75,
+          "name": "Skinning",
+          "skill": 42
+        }
+      ],
+      "race": "Night Elf",
+      "rested_xp": null,
+      "slug": "goldfix-charlie",
+      "sources": [
+        "Mastercraft",
+        "Polestar"
+      ],
+      "supply_factions": {
+        "2586": null,
+        "2587": null
+      },
+      "surname": "Charlie",
+      "tracked_items": null,
+      "wayscribe": null,
+      "writs": null,
+      "xp": 2807,
+      "xp_max": 3600,
+      "zone": null
+    },
+    {
+      "attune_guide_steps_raw": null,
+      "bags": null,
+      "class": null,
+      "cooldowns": null,
+      "display_name": null,
+      "durability_min": null,
+      "faction": null,
+      "favor": null,
+      "gear": null,
+      "gold_copper": null,
+      "guild": null,
+      "ilvl": null,
+      "instance_runs": null,
+      "last_seen_ct": null,
+      "level": null,
+      "lockouts": null,
+      "missing": {
+        "attune_guide_steps_raw": "character not saved by any addon (golden scrub)",
+        "bags": "character not saved by any addon (golden scrub)",
+        "class": "character not saved by any addon (golden scrub)",
+        "cooldowns": "character not saved by any addon (golden scrub)",
+        "display_name": "character not saved by any addon (golden scrub)",
+        "durability_min": "character not saved by any addon (golden scrub)",
+        "faction": "character not saved by any addon (golden scrub)",
+        "favor": "character not saved by any addon (golden scrub)",
+        "gear": "character not saved by any addon (golden scrub)",
+        "gold_copper": "character not saved by any addon (golden scrub)",
+        "guild": "guild removed (golden scrub)",
+        "ilvl": "not kept in the golden snapshot (golden scrub)",
+        "instance_runs": "character not saved by any addon (golden scrub)",
+        "last_seen_ct": "character not saved by any addon (golden scrub)",
+        "level": "character not saved by any addon (golden scrub)",
+        "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "played_seconds": "character not saved by any addon (golden scrub)",
+        "professions": "character not saved by any addon (golden scrub)",
+        "race": "character not saved by any addon (golden scrub)",
+        "rested_xp": "character not saved by any addon (golden scrub)",
+        "supply_factions.2586": "character not saved by any addon (golden scrub)",
+        "supply_factions.2587": "character not saved by any addon (golden scrub)",
+        "tracked_items": "character not saved by any addon (golden scrub)",
+        "wayscribe": "character not saved by any addon (golden scrub)",
+        "writs": "character not saved by any addon (golden scrub)",
+        "xp": "character not saved by any addon (golden scrub)",
+        "xp_max": "character not saved by any addon (golden scrub)",
+        "zone": "character not saved by any addon (golden scrub)"
+      },
+      "name": "Goldfix",
+      "played_seconds": null,
+      "professions": null,
+      "race": null,
+      "rested_xp": null,
+      "slug": "goldfix-delta",
+      "sources": [],
+      "supply_factions": {
+        "2586": null,
+        "2587": null
+      },
+      "surname": "Delta",
+      "tracked_items": null,
+      "wayscribe": null,
+      "writs": null,
+      "xp": null,
+      "xp_max": null,
+      "zone": null
+    },
+    {
+      "attune_guide_steps_raw": null,
+      "bags": null,
+      "class": null,
+      "cooldowns": null,
+      "display_name": null,
+      "durability_min": null,
+      "faction": null,
+      "favor": null,
+      "gear": null,
+      "gold_copper": null,
+      "guild": null,
+      "ilvl": null,
+      "instance_runs": null,
+      "last_seen_ct": null,
+      "level": null,
+      "lockouts": null,
+      "missing": {
+        "attune_guide_steps_raw": "character not saved by any addon (golden scrub)",
+        "bags": "character not saved by any addon (golden scrub)",
+        "class": "character not saved by any addon (golden scrub)",
+        "cooldowns": "character not saved by any addon (golden scrub)",
+        "display_name": "character not saved by any addon (golden scrub)",
+        "durability_min": "character not saved by any addon (golden scrub)",
+        "faction": "character not saved by any addon (golden scrub)",
+        "favor": "character not saved by any addon (golden scrub)",
+        "gear": "character not saved by any addon (golden scrub)",
+        "gold_copper": "character not saved by any addon (golden scrub)",
+        "guild": "guild removed (golden scrub)",
+        "ilvl": "not kept in the golden snapshot (golden scrub)",
+        "instance_runs": "character not saved by any addon (golden scrub)",
+        "last_seen_ct": "character not saved by any addon (golden scrub)",
+        "level": "character not saved by any addon (golden scrub)",
+        "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
+        "played_seconds": "character not saved by any addon (golden scrub)",
+        "professions": "character not saved by any addon (golden scrub)",
+        "race": "character not saved by any addon (golden scrub)",
+        "rested_xp": "character not saved by any addon (golden scrub)",
+        "supply_factions.2586": "character not saved by any addon (golden scrub)",
+        "supply_factions.2587": "character not saved by any addon (golden scrub)",
+        "tracked_items": "character not saved by any addon (golden scrub)",
+        "wayscribe": "character not saved by any addon (golden scrub)",
+        "writs": "character not saved by any addon (golden scrub)",
+        "xp": "character not saved by any addon (golden scrub)",
+        "xp_max": "character not saved by any addon (golden scrub)",
+        "zone": "character not saved by any addon (golden scrub)"
+      },
+      "name": "Goldfix",
+      "played_seconds": null,
+      "professions": null,
+      "race": null,
+      "rested_xp": null,
+      "slug": "goldfix-echo",
+      "sources": [],
+      "supply_factions": {
+        "2586": null,
+        "2587": null
+      },
+      "surname": "Echo",
+      "tracked_items": null,
+      "wayscribe": null,
+      "writs": null,
+      "xp": null,
+      "xp_max": null,
+      "zone": null
+    }
+  ],
+  "date": "2026-12-08",
+  "day_diff": {
+    "added": [],
+    "characters": [],
+    "previous_date": null,
+    "previous_sha256": null,
+    "removed": [],
+    "skipped_previous": [],
+    "status": "skipped"
+  },
+  "format": "waypoint-daily-snapshot",
+  "pc_reason": null,
+  "pc_status": "ok",
+  "schema_version": 6,
+  "sections": {
+    "ah_writs": "unavailable",
+    "characters": "ok",
+    "day_diff": "skipped"
+  },
+  "sources": [],
+  "timezone": "America/Chicago",
+  "tracked_characters_config": {
+    "characters": [
+      "Goldfix Alpha",
+      "Goldfix Bravo",
+      "Goldfix Charlie",
+      "Goldfix Delta",
+      "Goldfix Echo"
+    ],
+    "file": "tracked_characters.json (golden placeholders)",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "tracked_items_config": {
+    "file": "tracked_items.json (golden: none)",
+    "item_ids": [],
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "warnings": []
+}
