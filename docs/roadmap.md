@@ -3,6 +3,8 @@
 As of Monday, Nov 23, 2026, about 10:30 AM CT (America/Chicago).
 Cross-reviewed the same morning by Fable (`claude-fable-5-2`) and Astra (`gpt-6.2-astra`). Sources are cited. Box-only state is labeled as such.
 
+> Historical (2026-11-23), kept as written. Names have changed since: Waypoint's repo is now `runeops/kitguide-data` (the contract is under `contract/` there), Addonwell is now the Kitguide App (`runeops/kitguide-app`, formerly PRIVATE-Addonwell), and the product is Kitguide. The current project reference is [`docs/KITGUIDE.md`](KITGUIDE.md), which wins any conflict with this file.
+
 ## Purpose
 
 Waypoint is Nathan Merritt’s World of Warcraft: Forever character coach. It tracks every character, watches guildmates for synergy, and suggests the next useful step. It is advice and tracking only. It never plays the game.
