@@ -1,0 +1,141 @@
+{
+  "format": "patch-impact",
+  "schema_version": 1,
+  "generated_at": "2026-12-02T00:00:00Z",
+  "evidence_note": "Name matches between patch-note headings and the addon list. Evidence only, not a judgement.",
+  "counts": {
+    "items": 5,
+    "addons": 5,
+    "matches": 8
+  },
+  "matches": [
+    {
+      "addon": "Alpha Quest Log",
+      "source": {
+        "id": "news:24300002",
+        "url": "https://worldofwarcraft.blizzard.com/en-us/news/24300002/synthetic-notes",
+        "title": "Alpha Quest Log notes",
+        "published_at": "2026-11-28T09:30:00Z",
+        "age_days": 3
+      },
+      "heading": "Alpha Quest Log notes",
+      "heading_from": "title",
+      "confidence": "likely",
+      "matched_on": "name",
+      "matched_text": "Alpha Quest Log",
+      "reason": "The heading names the addon \"Alpha Quest Log\"."
+    },
+    {
+      "addon": "Alpha Tooltips",
+      "source": {
+        "id": "news:24300002",
+        "url": "https://worldofwarcraft.blizzard.com/en-us/news/24300002/synthetic-notes",
+        "title": "Alpha Quest Log notes",
+        "published_at": "2026-11-28T09:30:00Z",
+        "age_days": 3
+      },
+      "heading": "Alpha Quest Log notes",
+      "heading_from": "title",
+      "confidence": "possible",
+      "matched_on": "token",
+      "matched_text": "alpha",
+      "reason": "The heading shares the word \"alpha\" with the addon name or folders."
+    },
+    {
+      "addon": "Goldfix Bars",
+      "source": {
+        "id": "news:24300004",
+        "url": "https://news.blizzard.com/en-us/article/24300004/synthetic-update",
+        "title": "Goldfix Bars",
+        "published_at": "2026-12-01T20:00:00Z",
+        "age_days": 0
+      },
+      "heading": "Goldfix",
+      "heading_from": "heading",
+      "confidence": "possible",
+      "matched_on": "token",
+      "matched_text": "goldfix",
+      "reason": "The heading shares the word \"goldfix\" with the addon name or folders."
+    },
+    {
+      "addon": "Goldfix Bars",
+      "source": {
+        "id": "news:24300004",
+        "url": "https://news.blizzard.com/en-us/article/24300004/synthetic-update",
+        "title": "Goldfix Bars",
+        "published_at": "2026-12-01T20:00:00Z",
+        "age_days": 0
+      },
+      "heading": "Goldfix Bars",
+      "heading_from": "heading",
+      "confidence": "likely",
+      "matched_on": "folder",
+      "matched_text": "GoldfixBars",
+      "reason": "The heading names the addon folder \"GoldfixBars\"."
+    },
+    {
+      "addon": "Goldfix Bars",
+      "source": {
+        "id": "news:24300001",
+        "url": "https://news.blizzard.com/en-us/article/24300001/synthetic-hotfixes",
+        "title": "Synthetic hotfixes - December 1, 2026",
+        "published_at": "2026-12-01T18:00:00Z",
+        "age_days": 0
+      },
+      "heading": "Goldfix Bars",
+      "heading_from": "heading",
+      "confidence": "likely",
+      "matched_on": "folder",
+      "matched_text": "GoldfixBars",
+      "reason": "The heading names the addon folder \"GoldfixBars\"."
+    },
+    {
+      "addon": "Goldfix Bars",
+      "source": {
+        "id": "news:24300002",
+        "url": "https://worldofwarcraft.blizzard.com/en-us/news/24300002/synthetic-notes",
+        "title": "Alpha Quest Log notes",
+        "published_at": "2026-11-28T09:30:00Z",
+        "age_days": 3
+      },
+      "heading": "GOLDFIX BARS OPTIONS",
+      "heading_from": "heading",
+      "confidence": "likely",
+      "matched_on": "folder",
+      "matched_text": "GoldfixBars_Options",
+      "reason": "The heading names the addon folder \"GoldfixBars_Options\"."
+    },
+    {
+      "addon": "Goldfix Bars",
+      "source": {
+        "id": "news:24300003",
+        "url": "https://news.blizzard.com/en-us/article/24300003/synthetic-weekly",
+        "title": "Synthetic weekly notes",
+        "published_at": "2026-11-20T00:00:00Z",
+        "age_days": 12
+      },
+      "heading": "Goldfix",
+      "heading_from": "heading",
+      "confidence": "possible",
+      "matched_on": "token",
+      "matched_text": "goldfix",
+      "reason": "The heading shares the word \"goldfix\" with the addon name or folders."
+    },
+    {
+      "addon": "Test Frames",
+      "source": {
+        "id": "news:24300003",
+        "url": "https://news.blizzard.com/en-us/article/24300003/synthetic-weekly",
+        "title": "Synthetic weekly notes",
+        "published_at": "2026-11-20T00:00:00Z",
+        "age_days": 12
+      },
+      "heading": "Test Frames",
+      "heading_from": "heading",
+      "confidence": "likely",
+      "matched_on": "folder",
+      "matched_text": "TestFrames",
+      "reason": "The heading names the addon folder \"TestFrames\"."
+    }
+  ]
+}
