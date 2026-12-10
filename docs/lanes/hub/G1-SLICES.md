@@ -1,3 +1,5 @@
+> **Superseded planning copy (2026-12-10).** The live Hub MODULE is `docs/MODULE.md` in `runeops/kitguide-hub` (`build/integration`); it and `docs/KITGUIDE.md` win over this file. Kept as history: the hub repo was re-created 2026-12-06, so hub main `6d71946` cited below no longer exists.
+
 # Hub lane: first slices to gate G1 (PLANNING ONLY)
 
 Written Tue Dec 1, 2026, about 11:50 PM CT; revised after the Kitguide Lead ruling of 2026-12-01 23:52 CT (hereafter **ruling**) and again on 2026-12-02 after Nathan's 1:18 AM / 1:56 AM / 2:02 AM cards and Lead **RULINGS**. The repo exists and is public; H-00 may start. A rule attributed to Nathan is a **Nathan rule as relayed by Kitguide Lead**, unless this file or **RULINGS** records his own words or a Lead decision under the 2:02 AM CT delegation.

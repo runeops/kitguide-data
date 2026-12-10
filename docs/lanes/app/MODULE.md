@@ -1,6 +1,6 @@
 # App MODULE.md (planning copy; additive only)
 
-> Additive only (D-021). Read `docs/KITGUIDE.md` first; it wins every conflict. If anything here conflicts, stop and report; do not pick. Builds on `module-app.stub.md`; the stub's UI-library list is not repeated. Planning copy in `runeops/kitguide-data` at `docs/lanes/app/`; after G0, lives in `runeops/kitguide-app`. Tracks KITGUIDE v0.8 (D-015 amended 2026-12-03 and 2026-12-04; App rename/G0 start gate waived 2026-12-02).
+> Additive only (D-021). Read `docs/KITGUIDE.md` first; it wins every conflict. If anything here conflicts, stop and report; do not pick. Builds on `module-app.stub.md`; the stub's UI-library list is not repeated. Lives in `runeops/kitguide-data` at `docs/lanes/app/` until the App lane moves it into `runeops/kitguide-app` (G0 start gate waived for App, D-020; KITGUIDE §5). Tracks KITGUIDE v0.8 (D-015 amended 2026-12-03 and 2026-12-04; App rename/G0 start gate waived 2026-12-02).
 
 ## 1. Owns
 Windows app: manager, updater, Today, News UI, Guild tab UI, installer, Gate and logbook rails, Windows CI. Provisional paths (rewritten by the rename slice): `tools/desktop/` (React UI in `src/`, Rust host in `src-tauri/`), `tools/portable_steward/`, `tools/desktop_bridge.py`, `tools/build_windows.ps1`, `.github/workflows/`, and app-side tests for those trees. Not owned: Worker/D1 (Hub), SavedVariables parser and `contract/` (Coach/data). The Guild tab talks to the hub only through the hub contract, and only through the Gate.

@@ -1,6 +1,6 @@
 # Coach/data lane: MODULE.md (planning copy; additive only)
 
-> Updated 2026-12-02 to track `docs/KITGUIDE.md` v0.8 (D-015 amended; Lead is manager). Additive: `KITGUIDE.md` wins every conflict. Daily ops, roster and report format stay in `WAYPOINT.md`. Planning copy in `runeops/kitguide-data` at `docs/lanes/coach/`; after G0, lives in this tree (KITGUIDE §10).
+> Updated 2026-12-02 to track `docs/KITGUIDE.md` v0.8 (D-015 amended; Lead is manager). Additive: `KITGUIDE.md` wins every conflict. Daily ops, roster and report format stay in `WAYPOINT.md`. Lives in `runeops/kitguide-data` at `docs/lanes/coach/`, this lane's own tree (KITGUIDE §5, §10).
 
 ## 1. Scope and ownership (D-020)
 
