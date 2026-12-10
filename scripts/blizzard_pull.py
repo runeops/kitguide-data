@@ -437,7 +437,7 @@ def build_journey_row(con, cid, name, surname, owner, cls, first_seen):
             continue
         if last_login is None and data.get('last_login_ct'):
             last_login = data['last_login_ct']
-        if not legacy_seen and data.get('legacy_completed') is not None:  # newest list decides, even if unknown
+        if not legacy_seen and 'legacy_completed' in data:  # newest pull decides; null there is unknown, no older count
             legacy_ids, legacy_count = _legacy_from_extra(ex); legacy_seen = True
         if attune is None and data.get('attunement') is not None:
             attune = data['attunement']
@@ -857,9 +857,9 @@ def main():
             report['characters'][slug] = summ
             att_s = attune_label(attune)
             print(f"{slug}: L{summ['level']} ilvl {summ['ilvl_equipped']} quests {summ['quests_completed']} legacy {'?' if summ['legacy_completed'] is None else legacy_points.score_entries(summ['legacy_completed'], _legacy_table())[1]} {att_s}")
-            if unknown:
-                legacy_errors.append(slug)
-                print(f"{slug}: FAILED: Legacy unknown: {legacy_points.UNKNOWN_TEXT}: {', '.join(map(str, unknown))}", file=sys.stderr)
+            if unknown:  # reason and ids go to the error list and the log only, never to summary.json
+                legacy_errors.append(f"{slug}: FAILED: Legacy unknown: {legacy_points.UNKNOWN_TEXT}: {', '.join(map(str, unknown))}")
+                print(legacy_errors[-1], file=sys.stderr)
         if not no_db:
             if cid is None:
                 cid = ensure_char(con, summ['name'], summ['surname'], owner, summ['class'], summ['race'] if owner != 'guildmate' else None, summ['faction'] if owner != 'guildmate' else None)
@@ -904,7 +904,8 @@ def main():
     if targets and not any(x in (200, 404) for x in statuses):
         sys.exit('no character could be pulled')
     if errors:
-        sys.exit(f'{len(errors)} character pull(s) failed (not 404); see summary.json')
+        sys.exit('\n'.join([f'{len(errors)} character pull(s) failed (not 404)'
+                             + ('; see summary.json' if len(errors) > len(legacy_errors) else '')] + legacy_errors))
 
 if __name__ == '__main__':
     main()

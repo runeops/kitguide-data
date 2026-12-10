@@ -458,6 +458,13 @@ class LegacyPoints(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()):
                 row = m.build_journey_row(con, 1, 'Goldfix', 'Test', 'Test', None, None)
             self.assertEqual((row['legacy_ids_json'], row['legacy_count']), (None, None))
+            # A newer pull that stored legacy_completed null (unknown) is unknown too, never the older count;
+            # a still newer row from another source without the key does not hide it.
+            for at, ex in (('2026-11-03 03:00:00', old), ('2026-11-04 03:00:00', '{"legacy_completed": null}'),
+                           ('2026-11-05 03:00:00', '{"last_login_ct": "x"}')):
+                con.execute("INSERT INTO snapshots(character_id,taken_at,source,extra_json) VALUES(1,?,'blizzard-api',?)", (at, ex))
+            row = m.build_journey_row(con, 1, 'Goldfix', 'Test', 'Test', None, None)
+            self.assertEqual((row['legacy_ids_json'], row['legacy_count']), (None, None))
             con.close()
 
     def test_unknown_id_exits_nonzero_after_saving_everything_else(self):
@@ -483,6 +490,9 @@ class LegacyPoints(unittest.TestCase):
             con = sqlite3.connect(t.db)
             con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Goldfix','Test','us','Test')")
             con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testchar','Test','us','Test')")
+            # An older valid pull (1 point): the new pull's unknown must not fall back to it.
+            con.execute("INSERT INTO snapshots(character_id,taken_at,source,extra_json) SELECT id,'2000-01-01 00:00:00',"
+                        "'blizzard-api','{\"legacy_completed\": [{\"id\": 62006}]}' FROM characters WHERE name='Testchar'")
             con.commit(); con.close()
             m.BASE, m.DB = t.d, t.db
             with mock.patch.object(m, '_token'), mock.patch.object(m, 'get', side_effect=g), \
@@ -490,7 +500,9 @@ class LegacyPoints(unittest.TestCase):
                  mock.patch('builtins.print') as pr, mock.patch.dict(os.environ, {'WAYPOINT_GUILD_SLUG': 'example-guild'}):
                 with self.assertRaises(SystemExit) as cm:
                     m.main()
-            self.assertIn('1 character pull(s) failed', str(cm.exception.code))
+            code = str(cm.exception.code)  # the reason and the ids are in the error list and log, not summary.json
+            self.assertIn('1 character pull(s) failed', code); self.assertNotIn('see summary.json', code)
+            self.assertIn('testchar-test: FAILED: Legacy unknown', code); self.assertIn('64999', code)
             lines = [' '.join(str(a) for a in c.args) for c in pr.call_args_list]
             bad = [x for x in lines if '64999' in x]
             self.assertEqual(len(bad), 1)
@@ -506,8 +518,8 @@ class LegacyPoints(unittest.TestCase):
                                                            "AND character_id IN (SELECT id FROM characters WHERE name IN ('Testchar','Goldfix'))")]
             gid = con.execute("SELECT id FROM characters WHERE name='Goldfix'").fetchone()[0]
             con.close()
-            self.assertEqual((got, len(extras)), ({'Testchar': None, 'Goldfix': 13}, 2))
-            stored = [e for x in extras for e in (x['legacy_completed'] or [])]
+            self.assertEqual((got, len(extras)), ({'Testchar': None, 'Goldfix': 13}, 3))
+            stored = [e for x in extras if 'raw_dir' in x for e in (x['legacy_completed'] or [])]  # this pull's rows
             self.assertEqual(len(stored), 13)
             # Format unchanged: entries stay {id, name, at}; legacy_unknown is never written anywhere.
             for e in stored + chars['goldfix-test']['legacy_completed']:
