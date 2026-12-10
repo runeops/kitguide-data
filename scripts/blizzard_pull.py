@@ -904,8 +904,9 @@ def main():
     if targets and not any(x in (200, 404) for x in statuses):
         sys.exit('no character could be pulled')
     if errors:
-        sys.exit('\n'.join([f'{len(errors)} character pull(s) failed (not 404)'
-                             + ('; see summary.json' if len(errors) > len(legacy_errors) else '')] + legacy_errors))
+        sys.exit(f'{len(errors)} character pull(s) failed (not 404)'  # Legacy ids were already printed once above
+                 + ('; see summary.json' if len(errors) > len(legacy_errors) else '')
+                 + ('; Legacy unknown: see the FAILED line above' if legacy_errors else ''))
 
 if __name__ == '__main__':
     main()

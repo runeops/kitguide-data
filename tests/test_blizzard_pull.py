@@ -502,8 +502,10 @@ class LegacyPoints(unittest.TestCase):
                     m.main()
             code = str(cm.exception.code)  # the reason and the ids are in the error list and log, not summary.json
             self.assertIn('1 character pull(s) failed', code); self.assertNotIn('see summary.json', code)
-            self.assertIn('testchar-test: FAILED: Legacy unknown', code); self.assertIn('64999', code)
-            lines = [' '.join(str(a) for a in c.args) for c in pr.call_args_list]
+            self.assertIn('Legacy unknown: see the FAILED line above', code)
+            # One clear error line in all output: the printed line plus the exit message (stderr on a CLI run).
+            lines = [' '.join(str(a) for a in c.args) for c in pr.call_args_list] + [code]
+            self.assertEqual(sum('FAILED: Legacy unknown' in x for x in lines), 1)
             bad = [x for x in lines if '64999' in x]
             self.assertEqual(len(bad), 1)
             self.assertIn('testchar-test', bad[0]); self.assertNotIn('62006', bad[0])
