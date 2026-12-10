@@ -1,14 +1,17 @@
 """Offline tests for scripts/export_companion.py. No network, no secrets, no live DB."""
-import hashlib, importlib.util, json, os, sqlite3, sys, tempfile, unittest
+import contextlib, hashlib, importlib.util, io, json, os, sqlite3, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+# Synthetic Legacy allowlist (13 one-point ids, 2 zero-point ids): no test here depends on the production ids.
+SYNTH = {'points': {61001 + i: 1 for i in range(13)}, 'zero_point_ids': frozenset({62354, 62356})}
 
 
 def load():
     spec = importlib.util.spec_from_file_location(
         'export_companion', os.path.join(ROOT, 'scripts', 'export_companion.py'))
     m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    m.LEGACY_TABLE = SYNTH
     return m
 
 
@@ -145,6 +148,57 @@ class CompanionExport(unittest.TestCase):
             blob = json.dumps(data)
             self.assertNotIn('"steps_done"', blob)
             con.close()
+
+    def legacy_row(self, ids, real=False):
+        """Export after storing a newer owner row whose legacy_completed lists `ids`; (latest, stderr)."""
+        m = load()
+        if real:
+            m.LEGACY_TABLE = m.legacy_points.load()  # the committed allowlist
+        with Tmp() as t:
+            con = sqlite3.connect(t.db); con.row_factory = sqlite3.Row
+            con.execute("INSERT INTO snapshots(character_id,taken_at,source,level,extra_json) "
+                        "VALUES(1,'2026-11-24 03:00:00','blizzard-api',47,?)",
+                        (json.dumps({'legacy_completed': [{'id': i, 'name': 'Test'} for i in ids]}),))
+            con.commit()
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                _, data = m.export_from_db(con, os.path.join(t.d, 'latest.json'))
+            con.close()
+        return next(s for s in data['latest_snapshots'] if s['character_id'] == 1), err.getvalue()
+
+    def test_stored_fifteen_ids_export_thirteen_points(self):
+        fifteen = [61001 + i for i in range(13)] + [62354, 62356]  # stored before the fix: explore ids included
+        rec, err = self.legacy_row(fifteen)
+        self.assertEqual((rec['legacy_ids'], rec['legacy_count']), (fifteen[:13], 13))
+        self.assertEqual(err, '')
+
+    def test_real_ids_stored_fifteen_export_thirteen_points(self):
+        # Modeled on the real completed Legacy id set (real achievement ids, ids only): 13 point ids + 2 explore ids.
+        real = [62006, 62007, 62008, 62012, 62013, 62014, 62018, 62024, 62025, 62026, 62028, 62031, 62032, 62354, 62356]
+        rec, err = self.legacy_row(real, real=True)
+        self.assertEqual((rec['legacy_ids'], rec['legacy_count'], err), (real[:13], 13, ''))
+
+    def test_stored_unknown_id_exports_as_unknown_with_one_stderr_line(self):
+        rec, err = self.legacy_row([61001, 61999])
+        self.assertEqual((rec['legacy_ids'], rec['legacy_count']), (None, None))
+        lines = err.splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertIn('61999', lines[0]); self.assertNotIn('61001', lines[0])
+
+    def test_unknown_id_keeps_the_exit_code(self):
+        m = load()
+        with Tmp() as t:
+            con = sqlite3.connect(t.db)
+            con.execute("INSERT INTO snapshots(character_id,taken_at,source,extra_json) "
+                        "VALUES(1,'2026-11-24 03:00:00','blizzard-api','{\"legacy_completed\": [{\"id\": 61999}]}')")
+            con.commit(); con.close()
+            out = os.path.join(t.d, 'latest.json')
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertIsNone(m.main(['--db', t.db, '--out', out]))
+            self.assertIn('61999', err.getvalue())
+            with open(out) as fh:
+                rec = next(s for s in json.load(fh)['latest_snapshots'] if s['character_id'] == 1)
+            self.assertEqual((rec['legacy_ids'], rec['legacy_count']), (None, None))
 
     def test_schema_file_lists_required_keys(self):
         schema = json.loads(open(os.path.join(ROOT, 'companion', 'schema', 'v3.json')).read())

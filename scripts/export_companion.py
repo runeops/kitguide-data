@@ -22,6 +22,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = os.path.dirname(HERE)
 DEFAULT_DB = os.path.join(BASE, 'waypoint.db')
 DEFAULT_OUT = os.path.join(BASE, 'companion', 'latest.json')
+if BASE not in sys.path:
+    sys.path.insert(0, BASE)
+from waypoint import legacy_points  # noqa: E402  (box only; legacy_count = Legacy points earned)
+LEGACY_TABLE = None  # config/legacy_points.json, loaded on first use; tests inject a synthetic one
 
 # Fields a guildmate record may carry in the export. No gear, achievements,
 # statistics, quests, gold, ilvl, or other detail.
@@ -45,6 +49,17 @@ def _load_json(value):
         return json.loads(value)
     except (TypeError, ValueError):
         return None
+
+
+def _legacy(done):
+    """(point-awarding ids, Legacy points) for a stored legacy_completed list; unknown -> (None, None) + stderr."""
+    global LEGACY_TABLE
+    try:
+        LEGACY_TABLE = LEGACY_TABLE or legacy_points.load()
+        return legacy_points.score_entries(done, LEGACY_TABLE)
+    except legacy_points.LegacyPointsError as e:
+        print(f'export_companion: Legacy unknown: {e}', file=sys.stderr)
+        return None, None
 
 
 _ONYXIA = []
@@ -127,9 +142,7 @@ def _latest(con, char_index):
             rec['legacy_count'] = None
             done = extra.get('legacy_completed') if isinstance(extra, dict) else None
             if done is not None:
-                ids = sorted({int(x['id']) for x in done if isinstance(x, dict) and x.get('id') is not None})
-                rec['legacy_ids'] = ids
-                rec['legacy_count'] = len(ids)
+                rec['legacy_ids'], rec['legacy_count'] = _legacy(done)
         else:
             rec['gold_copper'] = None
             rec = {k: rec[k] for k in GUILDMATE_SNAP_KEYS}

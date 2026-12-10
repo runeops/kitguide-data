@@ -10,10 +10,14 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import test_no_guild_name  # noqa: E402
 
+# Synthetic Legacy allowlist (13 one-point ids, 2 zero-point ids): no test here depends on the production ids.
+SYNTH = {'points': {61001 + i: 1 for i in range(13)}, 'zero_point_ids': frozenset({62354, 62356})}
+
 
 def load():
     spec = importlib.util.spec_from_file_location('bp', os.path.join(ROOT, 'scripts', 'blizzard_pull.py'))
     m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    m.LEGACY_TABLE = SYNTH
     return m
 
 
@@ -390,6 +394,132 @@ class BlizzardPull(unittest.TestCase):
             self.assertEqual(removed, [])
             self.assertTrue(__import__('os').path.isfile(__import__('os').path.join(raw, 'summary.json')))
             con.close()
+
+
+class LegacyPoints(unittest.TestCase):
+    """Legacy counts POINTS from the allowlist; zero-point ids are dropped; an unknown id is unknown, loudly."""
+    FIFTEEN = [61001 + i for i in range(13)] + [62354, 62356]  # pre-fix shape: 13 point ids + 2 explore ids
+    CAT = {i: 'Test' for i in FIFTEEN + [61999]}
+    # Modeled on the real completed Legacy id set (real achievement ids, ids only): 13 point ids + 2 explore ids.
+    REAL = [62006, 62007, 62008, 62012, 62013, 62014, 62018, 62024, 62025, 62026, 62028, 62031, 62032, 62354, 62356]
+
+    def docs(self, ids):
+        return {'profile': {}, 'achievements': {'achievements': [
+            {'id': i, 'completed_timestamp': 1763884800000 + i} for i in ids]}}
+
+    def test_summarize_thirteen_of_fifteen(self):
+        out = load().summarize(self.docs(self.FIFTEEN + [500]), self.CAT)
+        self.assertEqual(sorted(e['id'] for e in out['legacy_completed']), self.FIFTEEN[:13])
+        self.assertTrue(all(set(e) == {'id', 'name', 'at'} for e in out['legacy_completed']))  # no 'points' stored
+        self.assertNotIn('legacy_unknown', out)
+
+    def test_real_ids_count_thirteen_through_summarize_and_the_journey_reader(self):
+        m = load(); m.LEGACY_TABLE = m.legacy_points.load()  # the committed allowlist
+        out = m.summarize(self.docs(self.REAL), {i: 'Test' for i in self.REAL})
+        self.assertEqual(sorted(e['id'] for e in out['legacy_completed']), self.REAL[:13])
+        stored = json.dumps({'legacy_completed': [{'id': i, 'name': 'Test'} for i in self.REAL]})  # pre-fix row
+        self.assertEqual(m._legacy_from_extra(stored), (self.REAL[:13], 13))
+
+    def test_summarize_sums_points_from_the_given_table(self):
+        table = {'points': {61001: 2, 61002: 1}, 'zero_point_ids': frozenset({62354})}
+        m = load()
+        out = m.summarize(self.docs([61001, 61002, 62354]), {61001: 'T', 61002: 'T', 62354: 'T'}, table)
+        self.assertEqual(m.legacy_points.score_entries(out['legacy_completed'], table), ([61001, 61002], 3))
+
+    def test_summarize_unknown_id_is_unknown(self):
+        out = load().summarize(self.docs([61001, 61999, 62354]), self.CAT)
+        self.assertIsNone(out['legacy_completed'])
+        self.assertEqual(out['legacy_unknown'], [61999])
+
+    def test_journey_reader_corrects_stored_rows(self):
+        m = load()
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            ids, pts = m._legacy_from_extra(json.dumps({'legacy_completed': [{'id': i} for i in self.FIFTEEN]}))
+            self.assertEqual((ids, pts), (self.FIFTEEN[:13], 13))
+            self.assertEqual(m._legacy_from_extra('{"legacy_completed": []}'), ([], 0))
+        self.assertEqual(err.getvalue(), '')
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(m._legacy_from_extra('{"legacy_completed": [{"id": 61001}, {"id": 61999}]}'), (None, None))
+        lines = err.getvalue().splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertIn('61999', lines[0]); self.assertNotIn('61001', lines[0])
+
+    def test_journey_row_counts_points_and_never_falls_back_past_an_unknown_row(self):
+        m = load()
+        with Tmp() as t:
+            con = sqlite3.connect(t.db)
+            old = json.dumps({'legacy_completed': [{'id': i} for i in self.FIFTEEN]})
+            con.execute("INSERT INTO snapshots(character_id,taken_at,source,extra_json) VALUES(1,'2026-11-01 03:00:00','blizzard-api',?)", (old,))
+            row = m.build_journey_row(con, 1, 'Goldfix', 'Test', 'Test', None, None)
+            self.assertEqual((json.loads(row['legacy_ids_json']), row['legacy_count']), (self.FIFTEEN[:13], 13))
+            con.execute("INSERT INTO snapshots(character_id,taken_at,source,extra_json) VALUES(1,'2026-11-02 03:00:00','blizzard-api',?)",
+                        ('{"legacy_completed": [{"id": 61999}]}',))
+            with contextlib.redirect_stderr(io.StringIO()):
+                row = m.build_journey_row(con, 1, 'Goldfix', 'Test', 'Test', None, None)
+            self.assertEqual((row['legacy_ids_json'], row['legacy_count']), (None, None))
+            con.close()
+
+    def test_unknown_id_exits_nonzero_after_saving_everything_else(self):
+        m = load(); m.LEGACY_TABLE = m.legacy_points.load()  # committed allowlist, as the in-process export uses
+        ach = {'testchar-test': [62006, 64999], 'goldfix-test': self.REAL}  # 64999: on neither table
+        cat = self.REAL + [64999]
+        prof = {'testchar-test': {'id': 9, 'name': 'Testchar', 'surname': 'Test', 'level': 20},
+                'goldfix-test': {'id': 8, 'name': 'Goldfix', 'surname': 'Test', 'level': 20}}
+
+        def g(path, ns, **params):
+            if path == '/data/wow/achievement-category/index':
+                return 200, {'root_categories': [{'id': 1, 'name': 'Classes'}]}, None
+            if path == '/data/wow/achievement-category/1':
+                return 200, {'achievements': [{'id': i, 'name': 'Test'} for i in cat]}, None
+            parts = path.split('/')
+            slug = parts[4] if path.startswith('/profile/wow/character/') and len(parts) > 4 else None
+            if slug in prof and len(parts) == 5:
+                return 200, prof[slug], None
+            if slug in ach and path.endswith('/achievements'):
+                return 200, self.docs(ach[slug])['achievements'], None
+            return fake_get(path, ns, **params)
+        with Tmp() as t:
+            con = sqlite3.connect(t.db)
+            con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Goldfix','Test','us','Test')")
+            con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testchar','Test','us','Test')")
+            con.commit(); con.close()
+            m.BASE, m.DB = t.d, t.db
+            with mock.patch.object(m, '_token'), mock.patch.object(m, 'get', side_effect=g), \
+                 mock.patch.object(sys, 'argv', ['b', '--date=2026-01-13', 'testchar-test', 'goldfix-test']), \
+                 mock.patch('builtins.print') as pr, mock.patch.dict(os.environ, {'WAYPOINT_GUILD_SLUG': 'example-guild'}):
+                with self.assertRaises(SystemExit) as cm:
+                    m.main()
+            self.assertIn('1 character pull(s) failed', str(cm.exception.code))
+            lines = [' '.join(str(a) for a in c.args) for c in pr.call_args_list]
+            bad = [x for x in lines if '64999' in x]
+            self.assertEqual(len(bad), 1)
+            self.assertIn('testchar-test', bad[0]); self.assertNotIn('62006', bad[0])
+            with open(os.path.join(t.d, 'raw', 'blizzard-api', '2026-01-13', 'summary.json')) as fh:
+                chars = json.load(fh)['characters']
+            self.assertIsNone(chars['testchar-test']['legacy_completed'])
+            self.assertEqual(sorted(e['id'] for e in chars['goldfix-test']['legacy_completed']), self.REAL[:13])
+            con = sqlite3.connect(t.db)
+            got = dict(con.execute("SELECT c.name, j.legacy_count FROM journey_summaries j "
+                                   "JOIN characters c ON c.id=j.character_id WHERE c.name IN ('Testchar','Goldfix')"))
+            extras = [json.loads(x) for (x,) in con.execute("SELECT extra_json FROM snapshots WHERE source='blizzard-api' "
+                                                           "AND character_id IN (SELECT id FROM characters WHERE name IN ('Testchar','Goldfix'))")]
+            gid = con.execute("SELECT id FROM characters WHERE name='Goldfix'").fetchone()[0]
+            con.close()
+            self.assertEqual((got, len(extras)), ({'Testchar': None, 'Goldfix': 13}, 2))
+            stored = [e for x in extras for e in (x['legacy_completed'] or [])]
+            self.assertEqual(len(stored), 13)
+            # Format unchanged: entries stay {id, name, at}; legacy_unknown is never written anywhere.
+            for e in stored + chars['goldfix-test']['legacy_completed']:
+                self.assertEqual(set(e), {'id', 'name', 'at'})
+            with open(os.path.join(t.d, 'companion', 'latest.json')) as fh:
+                rec = next(s for s in json.load(fh)['latest_snapshots'] if s['character_id'] == gid)
+            self.assertEqual((rec['legacy_ids'], rec['legacy_count']), (self.REAL[:13], 13))
+            for dirpath, _, files in os.walk(t.d):
+                for f in files:
+                    with open(os.path.join(dirpath, f), 'rb') as fh:
+                        blob = fh.read()
+                    self.assertNotIn(b'legacy_unknown', blob, f)
 
 
 class LockedDatabase(unittest.TestCase):

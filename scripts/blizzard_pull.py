@@ -49,7 +49,7 @@ from zoneinfo import ZoneInfo
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from onyxia_attunement import attunement_from_docs, label as attune_label, slim_completed_quests
-from waypoint import guarded_fs, roster as roster_seed, tracked_items
+from waypoint import guarded_fs, legacy_points, roster as roster_seed, tracked_items
 from waypoint.daily_snapshot import InputRefused, check_input_path
 
 CT = ZoneInfo('America/Chicago')
@@ -73,6 +73,13 @@ JOURNEY_SOURCE = 'journey-summary'
 # Legacy challenge achievements live under this category name in the static data
 # Forever's achievement root categories ARE the 6 Legacy challenge categories (65 at launch)
 LEGACY_CAT_HINT = re.compile(r'^(Classes|Tradeskills|Dungeons|Raids|Player vs\. Player|Adventure)$')
+
+LEGACY_TABLE = None  # config/legacy_points.json, loaded once (waypoint.legacy_points); tests inject a synthetic one
+
+def _legacy_table():
+    global LEGACY_TABLE
+    if LEGACY_TABLE is None: LEGACY_TABLE = legacy_points.load()
+    return LEGACY_TABLE
 
 S = requests.Session()
 _last = [0.0]
@@ -196,7 +203,7 @@ def ms_to_ct(ms):
     if not ms: return None
     return datetime.datetime.fromtimestamp(ms / 1000, tz=CT).strftime('%Y-%m-%d %H:%M CT')
 
-def summarize(docs, legacy):
+def summarize(docs, legacy, table=None):
     p = docs.get('profile') or {}
     out = {'id': p.get('id'), 'name': p.get('name'), 'surname': p.get('surname'),
            'level': p.get('level'), 'experience': p.get('experience'),
@@ -212,9 +219,19 @@ def summarize(docs, legacy):
     a = docs.get('achievements')
     done = [x for x in (a or {}).get('achievements', []) if x.get('completed_timestamp')]
     out['achievements_completed'] = len(done) if a is not None else None
-    out['legacy_completed'] = sorted(
-        [{'id': x['id'], 'name': (x.get('achievement') or {}).get('name'), 'at': ms_to_ct(x['completed_timestamp'])}
-         for x in done if x['id'] in legacy], key=lambda r: r['at'] or '') if (a is not None and legacy) else None
+    # Legacy POINTS: point-awarding catalog ids only ({id, name, at}; points recomputed from the allowlist on read).
+    # An id on neither allowlist table is unknown: legacy_completed None, legacy_unknown kept in memory (main pops it).
+    out['legacy_completed'] = None
+    if a is not None and legacy:
+        table = table or _legacy_table()
+        leg = [x for x in done if x['id'] in legacy]
+        try:
+            legacy_points.score([x['id'] for x in leg], table)
+            out['legacy_completed'] = sorted(
+                [{'id': x['id'], 'name': (x.get('achievement') or {}).get('name'), 'at': ms_to_ct(x['completed_timestamp'])}
+                 for x in leg if x['id'] in table['points']], key=lambda r: r['at'] or '')
+        except legacy_points.LegacyPointsError as e:
+            out['legacy_unknown'] = e.ids
     out['recent_achievements'] = sorted(
         [{'id': x['id'], 'name': (x.get('achievement') or {}).get('name'), 'at': ms_to_ct(x['completed_timestamp'])}
          for x in done], key=lambda r: r['at'] or '', reverse=True)[:8]
@@ -377,8 +394,11 @@ def _legacy_from_extra(extra):
     done = data.get('legacy_completed') if isinstance(data, dict) else None
     if done is None:
         return None, None
-    ids = sorted({int(x['id']) for x in done if isinstance(x, dict) and x.get('id') is not None})
-    return ids, len(ids)
+    try:  # points from the allowlist, never len(ids): rows stored before it listed zero-point ids too
+        return legacy_points.score_entries(done, _legacy_table())
+    except legacy_points.LegacyPointsError as e:
+        print(f'journey summary: Legacy unknown: {e}', file=sys.stderr)
+        return None, None
 
 def _latest_value(con, cid, column, extra_pred=''):
     row = con.execute(
@@ -403,7 +423,7 @@ def build_journey_row(con, cid, name, surname, owner, cls, first_seen):
             last_level_up = at
         prev = lv
     last_login = None
-    legacy_ids, legacy_count = None, None
+    legacy_ids, legacy_count, legacy_seen = None, None, False
     attune = None
     extras = con.execute(
         "SELECT extra_json FROM snapshots WHERE character_id=? AND extra_json IS NOT NULL "
@@ -417,11 +437,11 @@ def build_journey_row(con, cid, name, surname, owner, cls, first_seen):
             continue
         if last_login is None and data.get('last_login_ct'):
             last_login = data['last_login_ct']
-        if legacy_ids is None and data.get('legacy_completed') is not None:
-            legacy_ids, legacy_count = _legacy_from_extra(ex)
+        if not legacy_seen and data.get('legacy_completed') is not None:  # newest list decides, even if unknown
+            legacy_ids, legacy_count = _legacy_from_extra(ex); legacy_seen = True
         if attune is None and data.get('attunement') is not None:
             attune = data['attunement']
-        if last_login is not None and legacy_ids is not None and attune is not None:
+        if last_login is not None and legacy_seen and attune is not None:
             break
     attune_json = None if attune is None else json.dumps(attune, sort_keys=True)
     if owner == 'guildmate':
@@ -758,6 +778,10 @@ def main():
         sys.exit(f'--date must be YYYY-MM-DD, got {date!r}')
     # Before login, so a bad roster leaves nothing behind. Not needed for --no-db with explicit slugs.
     nathan_roster, roster_defaults = (None, None) if (no_db and args) else load_roster(roster_path)
+    try:
+        _legacy_table()
+    except legacy_points.LegacyPointsError as e:
+        sys.exit(f'blizzard_pull: {e}')
     guild = guild_slug()
     _token()  # before creating the dated folder, so a failed login leaves no folder that looks like a pull
     outdir = os.path.join(BASE, 'raw', 'blizzard-api', date); os.makedirs(outdir, exist_ok=True)
@@ -801,6 +825,7 @@ def main():
 
     legacy = legacy_ids(outdir)
     report['legacy_achievement_ids_found'] = len(legacy)
+    legacy_errors = []
 
     if args:
         # Explicit slugs: every us row keeps its own owner (roster not used); unknown slugs are guildmates as before.
@@ -817,6 +842,7 @@ def main():
             print(f'{slug}: HTTP {st}' + (' (expected: under level 10 or hidden; skipped)' if st == 404 else ''))
             continue
         summ = summarize(docs, legacy)
+        unknown = summ.pop('legacy_unknown', None)  # memory only: never written to summary.json or extra_json
         attune = attunement_from_docs(docs, summ.get('faction'))
         if owner == 'guildmate':
             pub = guildmate_public(summ, docs)
@@ -830,7 +856,10 @@ def main():
             summ['attunement'] = attune
             report['characters'][slug] = summ
             att_s = attune_label(attune)
-            print(f"{slug}: L{summ['level']} ilvl {summ['ilvl_equipped']} quests {summ['quests_completed']} legacy {'?' if summ['legacy_completed'] is None else len(summ['legacy_completed'])} {att_s}")
+            print(f"{slug}: L{summ['level']} ilvl {summ['ilvl_equipped']} quests {summ['quests_completed']} legacy {'?' if summ['legacy_completed'] is None else legacy_points.score_entries(summ['legacy_completed'], _legacy_table())[1]} {att_s}")
+            if unknown:
+                legacy_errors.append(slug)
+                print(f"{slug}: FAILED: Legacy unknown: {legacy_points.UNKNOWN_TEXT}: {', '.join(map(str, unknown))}", file=sys.stderr)
         if not no_db:
             if cid is None:
                 cid = ensure_char(con, summ['name'], summ['surname'], owner, summ['class'], summ['race'] if owner != 'guildmate' else None, summ['faction'] if owner != 'guildmate' else None)
@@ -871,7 +900,7 @@ def main():
     # 404s are expected (sub-10 characters); any other failure counts.
     # Failed entries carry 'why'; successful summaries do not.
     statuses = [c['status'] if 'why' in c else 200 for c in report['characters'].values()]
-    errors = [x for x in statuses if x not in (200, 404)]
+    errors = [x for x in statuses if x not in (200, 404)] + legacy_errors  # an unknown Legacy id fails the pull
     if targets and not any(x in (200, 404) for x in statuses):
         sys.exit('no character could be pulled')
     if errors:
