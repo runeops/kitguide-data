@@ -420,6 +420,22 @@ class LegacyPoints(unittest.TestCase):
         stored = json.dumps({'legacy_completed': [{'id': i, 'name': 'Test'} for i in self.REAL]})  # pre-fix row
         self.assertEqual(m._legacy_from_extra(stored), (self.REAL[:13], 13))
 
+    def test_onyxia_684_joins_the_catalog_136_and_counts(self):  # Lead 00:40 CT pin: legacy_catalog_size 136
+        m = load(); m.LEGACY_TABLE = t = m.legacy_points.load()  # the committed allowlist
+        base = sorted(i for i in list(t['points']) + list(t['zero_point_ids']) if i >= 61000)  # the 135 ids of the base
+        cats = {1: base, 2: [684, 500]}  # Raids lists Onyxia and a classic id 500 that is on no allowlist
+
+        def g(path, ns, **params):
+            if path == '/data/wow/achievement-category/index':
+                return 200, {'root_categories': [{'id': 1, 'name': 'Classes'}, {'id': 2, 'name': 'Raids'}]}, None
+            return 200, {'achievements': [{'id': i, 'name': 'Test'} for i in cats[int(path.rsplit('/', 1)[1])]]}, None
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(m, 'get', side_effect=g):
+            legacy = m.legacy_ids(d)
+        self.assertEqual((len(base), len(legacy), 684 in legacy, 500 in legacy), (135, 136, True, False))
+        out = m.summarize(self.docs([684, 62006, 500]), legacy)
+        self.assertEqual(sorted(e['id'] for e in out['legacy_completed']), [684, 62006])
+        self.assertEqual(m.legacy_points.score_entries(out['legacy_completed'], t), ([684, 62006], 2))
+
     def test_summarize_sums_points_from_the_given_table(self):
         table = {'points': {61001: 2, 61002: 1}, 'zero_point_ids': frozenset({62354})}
         m = load()

@@ -10,9 +10,9 @@ EXPLORE = {62053, 62353, 62354, 62355, 62356, 63684}
 SYNTH = {'points': {61001: 1, 61002: 1, 61003: 1}, 'zero_point_ids': frozenset({62354, 62356})}
 
 
-def good():
-    return {'format': 'kitguide-legacy-points', 'version': 1, 'source': 'synthetic',
-            'points': {'61001': 1, '61002': 1}, 'zero_point_ids': [62354]}
+def good(n=65):
+    return {'format': 'kitguide-legacy-challenges', 'version': 2, 'source': 'synthetic', 'zero_point_ids': [62354],
+            'challenges': [{'category': 'Raids', 'ids': [61001 + i, 63001 + i]} for i in range(n)]}
 
 
 class Score(unittest.TestCase):
@@ -58,14 +58,18 @@ class CommittedFile(unittest.TestCase):
         table = lp.load()
         with open(os.path.join(ROOT, 'config', 'legacy_points.json'), encoding='utf-8') as fh:
             raw = json.load(fh)
-        self.assertEqual((raw['format'], raw['version']), ('kitguide-legacy-points', 1))
-        self.assertEqual(set(raw), {'format', 'version', 'source', 'points', 'zero_point_ids'})
-        self.assertEqual(len(table['points']), 129)
+        self.assertEqual((raw['format'], raw['version']), ('kitguide-legacy-challenges', 2))
+        self.assertEqual(set(raw), {'format', 'version', 'source', 'challenges', 'zero_point_ids'})
+        cats = [c['category'] for c in raw['challenges']]
+        self.assertEqual({k: cats.count(k) for k in cats}, {'Classes': 27, 'Tradeskills': 18, 'Player vs. Player': 12,
+                                                            'Adventure': 2, 'Dungeons': 3, 'Raids': 3})
+        self.assertEqual([len(c['ids']) for c in raw['challenges']], [2] * 65)  # Lead 00:40 CT pin: 65 x 2 ids
+        self.assertEqual(len(table['points']), 130)  # every id once: 65 challenges x 2
+        self.assertIn({'category': 'Raids', 'ids': [684, 64030]}, raw['challenges'])  # Onyxia
         self.assertEqual(set(table['points'].values()), {1})
         self.assertEqual(set(table['zero_point_ids']), EXPLORE)
         self.assertEqual(len(raw['zero_point_ids']), 6)
         self.assertFalse(set(table['points']) & set(table['zero_point_ids']))
-        self.assertTrue(all(i >= 61000 for i in list(table['points']) + list(table['zero_point_ids'])))
         self.assertEqual(lp.load(os.path.join(ROOT, 'config', 'legacy_points.json')), table)
         self.assertIn('Blizzard static achievement data', raw['source'])  # traceable: source and date recorded
         self.assertIn('2026-12-10', raw['source'])
@@ -75,6 +79,13 @@ class CommittedFile(unittest.TestCase):
         some = sorted(table['points'])[:3]
         self.assertEqual(lp.score(sorted(EXPLORE), table), ([], 0))
         self.assertEqual(lp.score(some + sorted(EXPLORE), table), (some, 3))
+
+    def test_a_challenge_counts_once_by_either_id_and_onyxia_counts(self):
+        table = lp.load()
+        self.assertEqual(lp.score([684], table), ([684], 1))
+        self.assertEqual(lp.score([63990], table), ([63990], 1))  # second copy alone, not unknown
+        self.assertEqual(lp.score([62006, 63990, 62354], table), ([62006, 63990], 1))
+        self.assertEqual(lp.score([62006, 63990, 684, 64030, 62007], table)[1], 3)
 
 
 class Malformed(unittest.TestCase):
@@ -99,32 +110,48 @@ class Malformed(unittest.TestCase):
 
     def test_good_synthetic_file_loads(self):
         self.write(json.dumps(good()))
-        self.assertEqual(lp.load(self.path), {'points': {61001: 1, 61002: 1}, 'zero_point_ids': frozenset({62354})})
+        t = lp.load(self.path)
+        self.assertEqual((len(t['points']), t['zero_point_ids']), (130, frozenset({62354})))
+        self.assertEqual(lp.score([61001, 63001, 61002], t), ([61001, 61002, 63001], 2))
+
+    def test_old_flat_format_rejected_loudly(self):
+        self.assert_refused(json.dumps({'format': 'kitguide-legacy-points', 'version': 1, 'source': 'x',
+                                        'points': {'61001': 1}, 'zero_point_ids': [62354]}), 'old flat')
+        with self.assertRaises(lp.LegacyPointsError) as cm:
+            lp.load(self.path)
+        self.assertEqual(str(cm.exception), lp.OLD_FORMAT_TEXT)
 
     def test_malformed_files_raise_fixed_text(self):
         def mut(**kw):
             d = good(); d.update(kw); return json.dumps(d)
+        def ch(i, **kw):
+            d = good(); d['challenges'][i].update(kw); return json.dumps(d)
         extra = good(); extra['names'] = ['Test']
         missing = good(); del missing['source']
         cases = {
             'bad format': mut(format='other'),
-            'bad version': mut(version=2),
+            'bad version': mut(version=3),
             'bool version': mut(version=True),
             'string zero id': mut(zero_point_ids=['62354']),
-            'non-digit points key': mut(points={'abc': 1}),
-            'padded points key': mut(points={'061001': 1}),
-            'points 0': mut(points={'61001': 0}),
-            'points bool': mut(points={'61001': True}),
-            'points string': mut(points={'61001': '1'}),
-            'id below 61000': mut(points={'1234': 1}),
-            'zero id below 61000': mut(zero_point_ids=[1234]),
+            '66 challenges': json.dumps(good(66)),
+            '64 challenges': json.dumps(good(64)),
+            'bad category': ch(0, category='Explore'),
+            'id in two challenges': ch(0, ids=[61001, 61002]),
+            'same id twice': ch(0, ids=[61001, 61001]),
+            'three ids': ch(0, ids=[61001, 63001, 64999]),
+            'no ids': ch(0, ids=[]),
+            'id 0': ch(0, ids=[0, 63001]),
+            'id bool': ch(0, ids=[True, 63001]),
+            'id string': ch(0, ids=['61001', 63001]),
+            'extra challenge key': ch(0, points=1),
+            'zero id 0': mut(zero_point_ids=[0]),
             'id on both lists': mut(zero_point_ids=[61001]),
             'duplicate zero id': mut(zero_point_ids=[62354, 62354]),
-            'duplicate points key': mut(points={}).replace('"points": {}', '"points": {"61001": 1, "61001": 2}'),
+            'duplicate key': mut(source='x').replace('"source": "x"', '"source": "x", "source": "y"'),
             'extra key': json.dumps(extra),
             'missing key': json.dumps(missing),
             'source not text': mut(source=7),
-            'points not a dict': mut(points=[61001]),
+            'challenges not a list': mut(challenges={'0': 1}),
             'zero not a list': mut(zero_point_ids={'62354': 0}),
             'top level list': '[]',
             'bad json': '{"format": ',

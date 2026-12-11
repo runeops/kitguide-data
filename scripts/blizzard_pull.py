@@ -183,6 +183,7 @@ def legacy_ids(outdir):
     save(outdir, '_static', 'achievement-category-index', idx)
     cats = idx.get('root_categories', [])
     seen = set()
+    keep = lambda i, t=_legacy_table(): i >= 61000 or i in t['points'] or i in t['zero_point_ids']  # noqa: E731  (684)
     for c in cats:
         if c['id'] in seen or not LEGACY_CAT_HINT.search(c.get('name', '')): continue
         seen.add(c['id'])
@@ -190,13 +191,13 @@ def legacy_ids(outdir):
         if st != 200: continue
         save(outdir, '_static', f"achievement-category-{c['id']}", cat)
         for a in cat.get('achievements', []):
-            if a['id'] >= 61000: _ach_cat_cache[a['id']] = a['name']  # <61000 = classic Explore-zone achievements, not Legacy
+            if keep(a['id']): _ach_cat_cache[a['id']] = a['name']  # other <61000 = classic Explore-zone achievements
         for sub in cat.get('subcategories', []):
             st, sc, _ = get(f"/data/wow/achievement-category/{sub['id']}", NS_STATIC)
             if st == 200:
                 save(outdir, '_static', f"achievement-category-{sub['id']}", sc)
                 for a in sc.get('achievements', []):
-                    if a['id'] >= 61000: _ach_cat_cache[a['id']] = a['name']
+                    if keep(a['id']): _ach_cat_cache[a['id']] = a['name']
     return _ach_cat_cache
 
 def ms_to_ct(ms):
