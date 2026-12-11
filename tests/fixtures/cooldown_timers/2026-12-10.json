@@ -1,0 +1,9 @@
+{
+  "characters": [],
+  "date": "2026-12-10",
+  "format": "waypoint-daily-snapshot",
+  "pc_reason": "Input folder not found (--input).",
+  "pc_status": "offline",
+  "schema_version": 6,
+  "timezone": "America/Chicago"
+}
