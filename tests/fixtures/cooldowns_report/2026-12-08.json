@@ -1,0 +1,28 @@
+{
+  "characters": [
+    {
+      "cooldowns": null,
+      "display_name": "Goldfix",
+      "missing": {},
+      "name": "Goldfix",
+      "slug": "goldfix-test",
+      "surname": ""
+    },
+    {
+      "cooldowns": null,
+      "display_name": "Testchar",
+      "missing": {
+        "cooldowns": "Mastercraft saved no cooldowns table for this character (none recorded yet; the file is written on logout or /reload)."
+      },
+      "name": "Testchar",
+      "slug": "testchar-test",
+      "surname": ""
+    }
+  ],
+  "date": "2026-12-08",
+  "format": "waypoint-daily-snapshot",
+  "pc_reason": null,
+  "pc_status": "ok",
+  "schema_version": 6,
+  "timezone": "America/Chicago"
+}

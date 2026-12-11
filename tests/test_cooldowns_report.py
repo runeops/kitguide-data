@@ -1,0 +1,194 @@
+"""KGD-cooldowns-report-wiring-v1: scripts/cooldowns_report.py writes the daily report's cooldown section to
+reports/cooldowns-<CT date>.md from the landed cooldown_timers block(), with the Salt Shaker 71 h duration labelled a
+saved cooldown, not confirmed (Lead 00:01 CT Dec 11). Synthetic names only (Goldfix, Testchar)."""
+import contextlib, io, json, os, sys, tempfile, unittest, unittest.mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path[:0] = [HERE, ROOT, os.path.join(ROOT, "scripts")]
+
+import test_cooldown_timers as tct  # noqa: E402  (snapshot builders and the zoneinfo formatter)
+try:
+    import cooldowns_report as rep  # noqa: E402
+except ImportError:  # tests first: absent at the base commit
+    rep = None
+
+FIX = os.path.join(HERE, "fixtures", "cooldowns_report")
+NOW = tct.NOW  # Thu Dec 10, 9:39 AM CT
+HEAD = "**Cooldowns** (paste into the daily report as is)"
+LABEL = " (71 h saved cooldown, not confirmed)"
+NOW_EPOCH = 1796917140
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.assertIsNotNone(rep, "scripts/cooldowns_report.py is missing")  # tests first: fails at the base
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.snaps, self.reports = os.path.join(temp.name, "snaps"), os.path.join(temp.name, "reports")
+        os.mkdir(self.snaps)
+
+    def put(self, date, *people, raw=None):
+        with open(os.path.join(self.snaps, f"{date}.json"), "wb") as fh:
+            fh.write(raw if raw is not None else json.dumps(tct.snap(date, *people)).encode("utf-8"))
+
+    def run_main(self, *extra, folder=None, now=NOW, module=None):
+        out, err = io.TextIOWrapper(io.BytesIO(), encoding="utf-8"), io.StringIO()
+        argv = ["--snapshots-dir", folder or self.snaps, *([] if module else ["--reports-dir", self.reports]),
+                *(["--now", now] if now else []), *extra]
+        with unittest.mock.patch.object(sys, "stdout", out), contextlib.redirect_stderr(err):
+            code = (module or rep).main(argv)
+        out.flush()
+        return code, out.buffer.getvalue(), err.getvalue()
+
+    def section(self, *extra, folder=None, now=NOW):
+        code, raw, err = self.run_main("--stdout", *extra, folder=folder, now=now)
+        self.assertEqual((code, err), (0, ""))
+        self.assertTrue(raw.endswith(b"\n") and b"\r" not in raw)
+        return raw
+
+    def check_label(self, folder=None, now=NOW, days=7):
+        """Only the heading line and the Salt Shaker suffix differ from block(); returns the output lines."""
+        block = rep.ctm.block(folder or self.snaps, rep.ctm.epoch(now), days)
+        lines = self.section("--days", str(days), folder=folder, now=now).decode("utf-8").split("\n")
+        self.assertEqual((lines[0], lines[-1], len(lines)), (HEAD, "", len(block) + 2))
+        for got, base in zip(lines[1:-1], block):
+            self.assertEqual(got, base + LABEL if "Salt Shaker" in base else base)
+            if "Salt Shaker" in got:
+                self.assertTrue(got.endswith(LABEL))
+                self.assertEqual(got.count(LABEL), 1)
+            if "Arcanite" in got:
+                self.assertNotIn("saved cooldown", got)
+        return lines
+
+
+class Golden(Case):
+    def test_fixture_folder_gives_expected_bytes_in_the_file_and_on_stdout(self):
+        with open(os.path.join(FIX, "expected.md"), "rb") as fh:
+            expected = fh.read()
+        self.assertEqual(self.section(folder=FIX), expected)
+        self.assertEqual(self.run_main(folder=FIX), (0, b"", ""))  # success prints nothing
+        self.assertEqual(os.listdir(self.reports), ["cooldowns-2026-12-10.md"])
+        with open(os.path.join(self.reports, "cooldowns-2026-12-10.md"), "rb") as fh:
+            self.assertEqual(fh.read(), expected)
+
+    def test_cooldown_timers_cli_is_byte_identical_to_the_base(self):
+        for folder, name in ((FIX, "expected-timers.txt"), (tct.FIX, "expected.txt")):
+            with open(os.path.join(folder, name), "rb") as fh:
+                self.assertEqual(self.run_main(folder=folder, module=rep.ctm), (0, fh.read(), ""))
+
+    def test_imports_the_landed_file_and_uses_its_block(self):
+        self.assertEqual(os.path.normcase(os.path.abspath(rep.ctm.__file__)),
+                         os.path.normcase(os.path.join(ROOT, "scripts", "cooldown_timers.py")))
+        fake = ["Profession cooldowns (x)", "- Salt Shaker: unknown (y)", "- Arcanite: z", "foot"]
+        with unittest.mock.patch.object(rep.ctm, "block", return_value=fake) as block:
+            raw = self.section("--days", "3")
+        block.assert_called_once_with(self.snaps, NOW_EPOCH, 3)
+        self.assertEqual(raw.decode(), "\n".join([HEAD, fake[0], fake[1] + LABEL, *fake[2:]]) + "\n")
+
+
+class Cases(Case):
+    def test_pending_ready_times_are_ct_as_cooldown_timers_prints_them(self):
+        lines = self.check_label(folder=FIX)
+        self.assertEqual(lines[3], f"- Goldfix: Salt Shaker: ready {tct.ct_fmt(tct.SALT)}{LABEL}")
+        self.assertIn(f"Arcanite: ready {tct.ct_fmt(tct.ARC)} (shares", lines[2])
+
+    def test_stale_flag_is_kept_and_same_day_is_not_stale(self):
+        self.assertIn("snapshot 2026-12-09, older than today; stale if used since", self.check_label(folder=FIX)[1])
+        self.put("2026-12-10", tct.person("Goldfix", [tct.arc(), tct.salt()]))
+        self.assertNotIn("stale", self.check_label()[1])
+
+    def test_unknown_cases_stay_unknown_and_never_ready(self):
+        offline = self.check_label(folder=FIX, days=0)
+        why = "unknown (no snapshot with character data in the last 0 days)"
+        self.assertEqual(offline[2:4], [f"- Transmute: Arcanite: {why}", f"- Salt Shaker: {why}{LABEL}"])
+        null = self.check_label(folder=FIX, now="2026-12-08T15:39:00Z")
+        self.assertEqual(null[2:4], ["- Goldfix: Transmute: Arcanite: unknown (not saved by Mastercraft)",
+                                     f"- Goldfix: Salt Shaker: unknown (not saved by Mastercraft){LABEL}"])
+        self.assertTrue(null[5].startswith("- Testchar: Salt Shaker: unknown (Mastercraft saved no cooldowns"))
+        self.put("2026-12-10", tct.person("Goldfix", [tct.arc()]))
+        self.assertEqual(self.check_label()[3], f"- Goldfix: Salt Shaker: unknown (not saved by Mastercraft){LABEL}")
+        for lines in (offline, null):
+            self.assertNotIn("ready", "\n".join(lines[2:-2]))
+
+    def test_every_status_form_and_a_unicode_name_get_the_label(self):
+        self.put("2026-12-10", tct.person("Goldfix", [tct.arc(0), tct.salt(0, scanned=None)]),
+                 tct.person("Tëstchar", [tct.arc(NOW_EPOCH), tct.salt(NOW_EPOCH - 3600)]))
+        lines = self.check_label()
+        self.assertEqual(lines[3], f"- Goldfix: Salt Shaker: ready as of the last save, save time unknown{LABEL}")
+        self.assertEqual(lines[5], f"- Tëstchar: Salt Shaker: ready since {tct.ct_fmt(NOW_EPOCH - 3600)} "
+                                   f"(as of the Wed Dec 9, 2:14 AM CT save){LABEL}")
+        self.run_main()
+        with open(os.path.join(self.reports, "cooldowns-2026-12-10.md"), "rb") as fh:
+            self.assertIn("Tëstchar".encode("utf-8"), fh.read())
+
+    def test_a_line_already_labelled_is_not_labelled_twice(self):
+        fake = ["h", "- Salt Shaker: x" + LABEL]
+        with unittest.mock.patch.object(rep.ctm, "block", return_value=fake):
+            self.assertEqual(self.section().decode().split("\n")[2], fake[1])
+
+
+class Files(Case):
+    def test_rerun_same_bytes_same_file_stdout_writes_nothing_and_daily_untouched(self):
+        os.mkdir(self.reports)
+        daily = os.path.join(self.reports, "daily-2026-12-10.md")
+        with open(daily, "wb") as fh:
+            fh.write(b"daily report \xc3\xa9\r\n")
+        before = (os.stat(daily).st_mtime_ns, b"daily report \xc3\xa9\r\n")
+        self.assertEqual(self.section(folder=FIX), self.section(folder=FIX))
+        self.assertEqual(os.listdir(self.reports), ["daily-2026-12-10.md"])  # --stdout wrote nothing
+        target = os.path.join(self.reports, "cooldowns-2026-12-10.md")
+        outputs = []
+        for _ in range(2):
+            self.assertEqual(self.run_main(folder=FIX), (0, b"", ""))
+            with open(target, "rb") as fh:
+                outputs.append(fh.read())
+        self.assertEqual(outputs, [self.section(folder=FIX)] * 2)
+        self.assertEqual(sorted(os.listdir(self.reports)), ["cooldowns-2026-12-10.md", "daily-2026-12-10.md"])
+        with open(daily, "rb") as fh:
+            self.assertEqual((os.stat(daily).st_mtime_ns, fh.read()), before)
+
+    def test_file_date_is_the_ct_date_of_now_and_the_folder_is_created(self):
+        self.assertFalse(os.path.exists(self.reports))
+        self.assertEqual(self.run_main(folder=FIX, now="2026-12-11T05:30:00Z")[0], 0)  # Dec 10, 11:30 PM CT
+        self.assertEqual(os.listdir(self.reports), ["cooldowns-2026-12-10.md"])
+
+    def test_failed_replace_keeps_the_old_file_and_leaves_no_temp(self):
+        self.assertEqual(self.run_main(folder=FIX)[0], 0)
+        with unittest.mock.patch.object(rep.gfs, "replace", side_effect=PermissionError(13, "x", self.reports)):
+            code, out, err = self.run_main(folder=FIX, now="2026-12-08T15:39:00Z")
+        self.assertEqual((code, out), (2, b""))
+        self.assertEqual(err, "cooldowns_report: FAILED: cannot write the report file (PermissionError)\n")
+        self.assertEqual(os.listdir(self.reports), ["cooldowns-2026-12-10.md"])
+
+
+class Errors(Case):
+    def test_bad_input_exits_2_with_one_fixed_line_naming_no_path(self):
+        bad_now = "cooldowns_report: FAILED: --now must be UTC like 2026-12-10T15:39:00Z, 1970 to 2106\n"
+        bad_days = "cooldowns_report: FAILED: --days must be a whole number, 0 or more\n"
+        cases = [((), "2026-12-10 15:39", bad_now), ((), "9999-12-31T00:00:00Z", bad_now),
+                 (("--days", "x"), NOW, bad_days), (("--days", "-1"), NOW, bad_days), (("--days", "1.5"), NOW, bad_days)]
+        for extra, now, want in cases:
+            with self.subTest(extra=extra, now=now):
+                self.assertEqual(self.run_main(*extra, now=now), (2, b"", want))
+        self.put("2026-12-10", raw=b"{not json")
+        self.assertEqual(self.run_main(), (2, b"", "cooldowns_report: FAILED: a snapshot file is unreadable or "
+                                                    "not valid JSON\n"))
+        code, out, err = self.run_main(folder=os.path.join(self.snaps, "absent"))
+        self.assertEqual((code, out, err), (2, b"", "cooldowns_report: FAILED: cannot list the snapshots folder "
+                                                    "(FileNotFoundError)\n"))
+        self.assertFalse(os.path.exists(self.reports))
+
+    def test_guarded_main_not_in_pc_bundle_and_doc_facts(self):
+        self.assertTrue(hasattr(rep.main, "__wrapped__"))  # exits_2_on_denial (functools.wraps)
+        with open(os.path.join(ROOT, "scripts", "build_pc_bundle.py"), encoding="utf-8") as fh:
+            self.assertNotIn("cooldowns_report", fh.read())
+        with open(os.path.join(ROOT, "docs", "cooldowns-report.md"), encoding="utf-8") as fh:
+            doc = fh.read()
+        for fact in (HEAD, LABEL.strip(), "reports/cooldowns-", "--stdout", "--now", "--days", "--reports-dir",
+                     "older than today; stale if used since", "unknown (", "daily-", "cooldown-timers.md"):
+            self.assertIn(fact, doc)
+
+
+if __name__ == "__main__":
+    unittest.main()

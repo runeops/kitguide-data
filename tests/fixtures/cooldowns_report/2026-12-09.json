@@ -1,0 +1,86 @@
+{
+  "characters": [
+    {
+      "cooldowns": [
+        {
+          "dur": 169200,
+          "item_id": null,
+          "name": "Transmute: Arcanite",
+          "ready_at": 1796965320,
+          "ready_at_ct": "2026-12-10 23:02 CT",
+          "scanned_at": "2026-12-09 02:14 CT",
+          "shared_group": "310",
+          "source": "Mastercraft",
+          "spell_id": 17187,
+          "time_basis": "character_updated"
+        },
+        {
+          "dur": 169200,
+          "item_id": null,
+          "name": "Transmute: Fire to Earth",
+          "ready_at": 1796965320,
+          "ready_at_ct": "2026-12-10 23:02 CT",
+          "scanned_at": "2026-12-09 02:14 CT",
+          "shared_group": "310",
+          "source": "Mastercraft",
+          "spell_id": 17560,
+          "time_basis": "character_updated"
+        },
+        {
+          "dur": 255600,
+          "item_id": 15846,
+          "name": "Salt Shaker",
+          "ready_at": 1797048480,
+          "ready_at_ct": "2026-12-11 22:08 CT",
+          "scanned_at": "2026-12-09 02:14 CT",
+          "shared_group": null,
+          "source": "Mastercraft",
+          "spell_id": null,
+          "time_basis": "character_updated"
+        }
+      ],
+      "display_name": "Goldfix",
+      "missing": {},
+      "name": "Goldfix",
+      "slug": "goldfix-test",
+      "surname": ""
+    },
+    {
+      "cooldowns": [
+        {
+          "dur": null,
+          "item_id": null,
+          "name": "Mooncloth",
+          "ready_at": 0,
+          "ready_at_ct": null,
+          "scanned_at": "2026-12-09 02:14 CT",
+          "shared_group": null,
+          "source": "Mastercraft",
+          "spell_id": 18560,
+          "time_basis": "character_updated"
+        }
+      ],
+      "display_name": "Goldfix Bravo",
+      "missing": {},
+      "name": "Goldfix",
+      "slug": "goldfix-bravo",
+      "surname": "Bravo"
+    },
+    {
+      "cooldowns": null,
+      "display_name": "Testchar",
+      "missing": {
+        "cooldowns": "Mastercraft saved no cooldowns table for this character (none recorded yet; the file is written on logout or /reload)."
+      },
+      "name": "Testchar",
+      "slug": "testchar-test",
+      "surname": ""
+    }
+  ],
+  "date": "2026-12-09",
+  "format": "waypoint-daily-snapshot",
+  "pc_reason": null,
+  "pc_status": "ok",
+  "schema_version": 6,
+  "timezone": "America/Chicago"
+}
