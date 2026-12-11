@@ -163,6 +163,9 @@ class Outputs(unittest.TestCase):
     def test_o7_any_other_exception_is_one_line_without_a_traceback(self):
         with mock.patch.object(nl, "scan_tree", side_effect=RuntimeError("Quillanor")):
             self.assertEqual(run(["--root", self.root]), (2, "", "names lint: internal error (RuntimeError)\n"))
+        with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(io.StringIO()) as err:
+            nl.main(["--bogus=Quillanor"])  # argparse would print usage and echo the argument
+        self.assertEqual((stop.exception.code, err.getvalue()), (2, nl.SAFE_FALLBACK + "\n"))
 
     def test_o8_every_emitted_line_passes_the_lint_and_holds_no_word(self):
         rc, out, err = run(["--root", self.root])
@@ -183,20 +186,19 @@ class Outputs(unittest.TestCase):
         self.assertEqual(nl.scan_text("\n".join(msgs), DENY), [])
         self.assertEqual(nl.emit("[redacted-path] quil/lanor quil/lanor", DENY, "x"), nl.SAFE_FALLBACK)
 
-    def test_missing_guild_file_with_a_roster_fails_closed(self):
+    def test_currency_check_passes_fails_closed_or_skips_by_the_local_files_present(self):
         root = local_files(tempfile.mkdtemp(), ROSTER, SLUG)
         self.addCleanup(shutil.rmtree, root)
-        os.remove(os.path.join(root, "config", "guild.local.json"))
-        try:
-          with mock.patch.object(nl, "ROSTER_LOCAL", os.path.join(root, "config", "tracked_characters.local.json")), \
-                mock.patch.object(nl, "GUILD_LOCAL", os.path.join(root, "config", "guild.local.json")), \
-                mock.patch.object(nl, "DENYLIST", nl.DENYLIST):
-            c = Repo("test_denylist_is_current_with_the_local_roster")
-            getattr(c, c._testMethodName).__wrapped__(c)  # body only: skipUnless would skip it without a local roster
-        except AssertionError as e:  # guild file absent
-            self.assertIn("local guild file is missing", str(e))
-        else:
-            self.fail("the currency check did not fail closed")
+        roster, guild, deny = (os.path.join(root, "config", n) for n in ("tracked_characters.local.json", "guild.local.json", "names_denylist.json"))
+        with open(deny, "w", encoding="utf-8") as fh:
+            fh.write(nl.dump(DENY))
+        check = Repo("test_denylist_is_current_with_the_local_roster")
+        with mock.patch.object(nl, "ROSTER_LOCAL", roster), mock.patch.object(nl, "GUILD_LOCAL", guild), mock.patch.object(nl, "DENYLIST", deny):
+            check.test_denylist_is_current_with_the_local_roster()  # roster + guild + current denylist
+            for gone, outcome, text in ((guild, AssertionError, "local guild file is missing"), (roster, unittest.SkipTest, "no local roster")):
+                os.remove(gone)
+                with self.assertRaisesRegex(outcome, text):
+                    check.test_denylist_is_current_with_the_local_roster()
 
     def test_hostile_denylist_every_emitted_line_rescans_clean(self):
         strings = [v for k, v in vars(nl).items() if k.isupper() and isinstance(v, str)] + [
@@ -247,8 +249,9 @@ class Repo(unittest.TestCase):
                     if {i.compress_type for i in z.infolist()} != {zipfile.ZIP_STORED}:  # O8: never the path in an assertion message
                         self.fail("a tracked zip has a member that is not stored (path withheld)")
 
-    @unittest.skipUnless(os.path.isfile(nl.ROSTER_LOCAL), "no local roster: the committed hashes still enforce")
     def test_denylist_is_current_with_the_local_roster(self):
+        if not os.path.isfile(nl.ROSTER_LOCAL):  # decided when the test runs, never at import
+            self.skipTest("no local roster: the committed hashes still enforce")
         if not os.path.isfile(nl.GUILD_LOCAL):  # fail closed: the guild words cannot be checked without the guild file
             self.fail("local roster is present but the local guild file is missing; cannot prove the denylist is current")
         deny = nl.load_denylist(nl.DENYLIST)

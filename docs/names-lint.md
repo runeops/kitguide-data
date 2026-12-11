@@ -16,6 +16,8 @@ public-repo cleanup (KITGUIDE: no real names in public repos).
 ## Output
 A failure prints the repo-relative path (a path component holding a denylisted word becomes `[redacted]`), the line number and
 fixed text. It never prints a word or a hash. Errors are fixed strings or the exception type, with no traceback.
+A line that would still hold a denylisted word shows `[redacted-path]`; failing that, or with no readable denylist or bad arguments,
+the line is `[*]`.
 
 ## Regenerate
 `python3 tests/names_lint.py --regenerate [--salt HEX]` rebuilds the denylist from `config/tracked_characters.local.json` and

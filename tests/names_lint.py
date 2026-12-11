@@ -238,6 +238,7 @@ def main(argv=None):
     ap.add_argument("--regenerate", action="store_true")
     ap.add_argument("--salt")
     ap.add_argument("--root", default=ROOT)
+    ap.error = lambda _msg: sys.exit(print(emit("names lint: bad arguments"), file=sys.stderr) or 2)  # argparse would echo argv
     a = ap.parse_args(argv)
     cfg = os.path.join(a.root, "config")
     deny = None
