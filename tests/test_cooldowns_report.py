@@ -77,29 +77,31 @@ class Golden(Case):
             with open(os.path.join(folder, name), "rb") as fh:
                 self.assertEqual(self.run_main(folder=folder, module=rep.ctm), (0, fh.read(), ""))
 
-    def test_a_same_named_module_already_loaded_is_never_used_and_is_put_back(self):
-        """Review 1 H1: a plain import would take any 'cooldown_timers' already in sys.modules. CI fix 2: sys.path
-        is put back even where normcase changes the path's spelling (Windows lowercases it; '//' stands in here)."""
+    def test_no_cached_or_path_shadowing_module_is_ever_used(self):
+        """Review 2 H1: a module cached as 'cooldown_timers' whose __file__ claims the landed path, and a
+        cooldown_timers.py earlier on sys.path, are both ignored; sys.modules and sys.path are left as they were."""
+        landed = os.path.join(ROOT, "scripts", "cooldown_timers.py")
         fake = types.ModuleType("cooldown_timers")
-        fake.__file__, fake.block = os.path.join(HERE, "cooldown_timers.py"), lambda *a: ["- Salt Shaker: fake"]
-        names = ("cooldown_timers", "cooldowns_report")
-        saved = {name: sys.modules.get(name) for name in names}
+        fake.__file__, fake.block = landed, lambda *a: ["- Salt Shaker: fake"]
+        decoy = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, decoy)
+        with open(os.path.join(decoy, "cooldown_timers.py"), "w", encoding="utf-8") as fh:
+            fh.write("def block(*a):\n    return ['- Salt Shaker: decoy']\n")
+        saved = {name: sys.modules.get(name) for name in ("cooldown_timers", "cooldowns_report")}
         self.addCleanup(lambda: [sys.modules.pop(n, None) if m is None else sys.modules.__setitem__(n, m)
                                  for n, m in saved.items()])
-        respelled = lambda p: "/" + p if p.startswith("/") and not p.startswith("//") else p  # noqa: E731
-        for normcase in (os.path.normcase, respelled):
-            with self.subTest(normcase=normcase), unittest.mock.patch.object(os.path, "normcase", normcase):
-                path = list(sys.path)
-                sys.modules["cooldown_timers"] = fake
-                sys.modules.pop("cooldowns_report", None)
-                fresh = importlib.import_module("cooldowns_report")
-                self.assertTrue(fresh.landed(fresh.ctm))
-                self.assertIsNot(fresh.ctm, fake)
-                self.assertIs(sys.modules["cooldown_timers"], fake)
-                self.assertEqual(sys.path, path)
-                self.assertFalse(fresh.landed(fake))
-                sys.modules["cooldown_timers"] = fresh.ctm
-                self.assertIs(fresh.load_timers(), fresh.ctm)  # the landed module loaded is reused, not reloaded
+        self.addCleanup(lambda: decoy in sys.path and sys.path.remove(decoy))
+        sys.path.insert(0, decoy)
+        path, sys.modules["cooldown_timers"] = list(sys.path), fake
+        sys.modules.pop("cooldowns_report", None)
+        fresh = importlib.import_module("cooldowns_report")
+        self.assertIs(sys.modules["cooldown_timers"], fake)
+        self.assertEqual(sys.path, path)
+        for module in (fresh.ctm, fresh.load_timers()):
+            self.assertEqual((module.__file__, module.block.__code__.co_filename), (landed, landed))
+        out = "\n".join(fresh.ctm.block(FIX, NOW_EPOCH, 7))
+        self.assertNotIn("fake", out)
+        self.assertNotIn("decoy", out)
 
     def test_imports_the_landed_file_and_uses_its_block(self):
         self.assertEqual(os.path.normcase(os.path.abspath(rep.ctm.__file__)),
@@ -208,6 +210,9 @@ class Errors(Case):
         cases = [((), "2026-12-10 15:39", bad_now), ((), "9999-12-31T00:00:00Z", bad_now),
                  (("--days", "x"), NOW, bad_days), (("--days", "-1"), NOW, bad_days), (("--days", "1.5"), NOW, bad_days),
                  (("--days", "9" * 4301), NOW, bad_days), (("--days", "100000"), NOW, bad_days)]  # review 1 H2
+        bad_arg = "cooldowns_report: FAILED: bad or missing argument value (see --help)\n"  # review 2 H2
+        cases += [(("--days", "--stdout"), NOW, bad_arg), (("--days",), NOW, bad_arg), (("--now",), None, bad_arg),
+                  (("--now", "--stdout"), None, bad_arg), (("--bogus", self.snaps), NOW, bad_arg)]
         for extra, now, want in cases:
             with self.subTest(extra=extra, now=now):
                 self.assertEqual(self.run_main(*extra, now=now), (2, b"", want))

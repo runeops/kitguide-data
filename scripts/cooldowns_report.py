@@ -12,7 +12,7 @@ See docs/cooldowns-report.md.
 """
 from __future__ import annotations
 
-import argparse, os, sys
+import argparse, os, sys, types
 from datetime import datetime, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -21,32 +21,20 @@ if ROOT not in sys.path:
 from waypoint import guarded_fs as gfs  # noqa: E402
 from waypoint.cooldowns_exchange import CooldownsError  # noqa: E402
 
-SCRIPTS = os.path.join(ROOT, "scripts")  # spelled as ROOT, never normcased: it goes on sys.path (Windows CI)
-TIMERS = os.path.normcase(os.path.join(SCRIPTS, "cooldown_timers.py"))
+TIMERS = os.path.join(ROOT, "scripts", "cooldown_timers.py")  # spelled as ROOT, never normcased (Windows CI)
 MAX_DAYS_DIGITS = 5  # checked before int(): a longer all-digit --days is refused, never a traceback
 
 
-def landed(module) -> bool:
-    return os.path.normcase(os.path.abspath(getattr(module, "__file__", None) or "")) == TIMERS
-
-
 def load_timers():
-    """The landed scripts/cooldown_timers.py by its exact path (review 1 H1), via a plain import from that folder,
-    since spec_from_file_location is a raw-fs lint hit. Another module already holding the name is set aside and
-    put back; a result from any other file is refused."""
-    held = sys.modules.pop("cooldown_timers", None)
-    if held is not None and landed(held):
-        sys.modules["cooldown_timers"] = held
-        return held
-    sys.path.insert(0, SCRIPTS)  # a normcased (lowercased) entry made the module add a second, lowercased ROOT
-    try:
-        import cooldown_timers as module
-    finally:
-        sys.path.remove(SCRIPTS)
-        if held is not None:
-            sys.modules["cooldown_timers"] = held
-    if not landed(module):
-        raise ImportError("cooldowns_report: cooldown_timers did not load from scripts/cooldown_timers.py")
+    """The landed scripts/cooldown_timers.py, run from its exact file (review 2 H1, Lead H1): its bytes are read
+    through guarded_fs, compiled under that path and run in a new module object. No name is looked up, so neither
+    sys.path nor a module already in sys.modules (whatever its __file__ says) can stand in for it, and neither is
+    changed. Not spec_from_file_location: that needs a raw-fs baseline entry plus an OWNERS line outside this slice."""
+    module = types.ModuleType("cooldown_timers")
+    module.__file__ = TIMERS  # cooldown_timers derives ROOT from it: the same string already on sys.path
+    with gfs.open(TIMERS, "rb", what="scripts/cooldown_timers.py") as fh:
+        code = compile(fh.read(), TIMERS, "exec")
+    exec(code, module.__dict__)  # noqa: S102 (the repo's own landed file, by exact path)
     return module
 
 
@@ -82,16 +70,21 @@ def write(folder, day, payload) -> None:
         raise
 
 
+class Args(argparse.ArgumentParser):
+    def error(self, message):  # review 2 H2: argparse's error is a multi-line usage text that may echo a path
+        raise CooldownsError("bad or missing argument value (see --help)")
+
+
 @gfs.exits_2_on_denial(PREFIX)
 def main(argv=None):
-    p = argparse.ArgumentParser(description=__doc__.split("Usage:")[0].strip())
+    p = Args(description=__doc__.split("Usage:")[0].strip())
     p.add_argument("--snapshots-dir", default=os.path.join(ROOT, "snapshots"), help="daily snapshot folder")
     p.add_argument("--reports-dir", default=os.path.join(ROOT, "reports"), help="where cooldowns-<date>.md goes")
     p.add_argument("--now", help="UTC stamp like 2026-12-10T15:39:00Z (default: the current time)")
     p.add_argument("--days", default="7", help="look back at most this many days (default 7)")
     p.add_argument("--stdout", action="store_true", help="print the section instead of writing the file")
-    args = p.parse_args(argv)
     try:
+        args = p.parse_args(argv)
         try:
             now = ctm.epoch(args.now) if args.now is not None else int(datetime.now(timezone.utc).timestamp())
         except CooldownsError:
