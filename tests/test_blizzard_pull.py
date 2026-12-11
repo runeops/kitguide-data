@@ -9,6 +9,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import test_no_guild_name  # noqa: E402
+import test_tracked_characters_hygiene as hyg  # noqa: E402
+
+setUpModule, tearDownModule = hyg.pin_fixture_roster, hyg.unpin_fixture_roster  # the roster the tests seed from
 
 # Synthetic Legacy allowlist (13 one-point ids, 2 zero-point ids): no test here depends on the production ids.
 SYNTH = {'points': {61001 + i: 1 for i in range(13)}, 'zero_point_ids': frozenset({62354, 62356})}

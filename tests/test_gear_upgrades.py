@@ -761,10 +761,9 @@ class Cli(unittest.TestCase):
 
 class Config(unittest.TestCase):
     def test_every_roster_character_has_weights(self):
-        with open(os.path.join(ROOT, "config", "tracked_characters.json"), encoding="utf-8") as fh:
-            roster = json.load(fh)["characters"]
+        import test_tracked_characters_hygiene as hyg  # the real roster's names, from the fixture saves
         from waypoint.daily_snapshot import _companion
-        slugs = {_companion().slug_of(c["name"], c["surname"]) for c in roster}
+        slugs = {_companion().slug_of(n, s) for n, s in hyg.fixture_characters()}
         self.assertEqual(slugs, set(REAL_CFG["characters"]))
         self.assertIn("ESTIMATES", REAL_CFG["weights_note"])
         for c in REAL_CFG["characters"].values():

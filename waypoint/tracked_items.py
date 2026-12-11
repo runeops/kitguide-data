@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from datetime import date as _date
 
 from . import guarded_fs as gfs
@@ -32,8 +33,23 @@ PLACES = (("bags", "bags", "bagsScanned"), ("bank", "bank", "bankScanned"), ("ma
 
 # Which characters the snapshot reports (WAYPOINT.md roster); same loading rules.
 CHARACTERS_DEFAULT_PATH = os.path.join(ROOT, "config", "tracked_characters.json")
+PC_PLACEHOLDER_WARNING = ("WAYPOINT WARNING: no tracked_characters.local.json in the Waypoint folder; "
+                          "tracking the bundled PLACEHOLDER characters, not the real roster")
+
+
+def pc_local_path(zip_path, env=os.environ):
+    """PC: <Waypoint>\\tracked_characters.local.json, outside engine\\; else %USERPROFILE%\\Waypoint (if set)."""
+    engine = os.path.dirname(zip_path)
+    if os.path.basename(engine).lower() == "engine":
+        return os.path.join(os.path.dirname(engine), "tracked_characters.local.json")
+    return env.get("USERPROFILE") and os.path.join(env["USERPROFILE"], "Waypoint", "tracked_characters.local.json")
+
+
+CHARACTERS_LOCAL_PATH = (pc_local_path(ROOT) if os.path.isfile(ROOT)  # real roster, gitignored; PC: ROOT is the zip
+                         else os.path.join(ROOT, "config", "tracked_characters.local.json"))
 CHARACTERS_BUNDLED_NAME = "tracked_characters.json"  # inside the PC zip (waypoint/tracked_characters.json)
 CHARACTERS_SCHEMA = "v1/tracked-characters.schema.json"
+_warned = []  # PC_PLACEHOLDER_WARNING already printed in this run
 
 
 class TrackedConfigError(ValueError):
@@ -44,7 +60,15 @@ class TrackedConfigDenied(TrackedConfigError, gfs.CredentialPathDenied):
     """A config path that names or resolves into a credential/token/config location."""
 
 
+def characters_path(path: str | None = None) -> str | None:
+    """Explicit path as given, else the local roster if present (a bad one fails), else None (committed/bundled)."""
+    local = not path and CHARACTERS_LOCAL_PATH and gfs.lexists(CHARACTERS_LOCAL_PATH, what="tracked characters config", error=TrackedConfigDenied)
+    return CHARACTERS_LOCAL_PATH if local else (path or None)
+
+
 def _load_json(path, default_path, bundled_name, schema, label):
+    if not path and default_path == CHARACTERS_DEFAULT_PATH:  # also roster.load_details
+        path = characters_path()
     name = os.path.basename(path) if path else bundled_name
     guard = {"what": f"{label} config", "error": TrackedConfigDenied}
     try:
@@ -52,6 +76,9 @@ def _load_json(path, default_path, bundled_name, schema, label):
             raw = gfs.bundled_data(__package__ or "waypoint", __file__, bundled_name, **guard)
             if raw is None:
                 raise OSError("not bundled")
+            if bundled_name == CHARACTERS_BUNDLED_NAME and not _warned:  # one loud line per run
+                _warned.append(bundled_name)
+                print(PC_PLACEHOLDER_WARNING, file=sys.stderr)
             doc = json.loads(raw.decode("utf-8"))
         else:
             with gfs.open(path or default_path, encoding="utf-8", **guard) as fh:
@@ -67,7 +94,7 @@ def _load_json(path, default_path, bundled_name, schema, label):
 
 
 def load_characters(path: str | None = None) -> tuple:
-    """-> ((name, surname), ...) in config order. Default config/tracked_characters.json."""
+    """-> ((name, surname), ...) in config order. Default: characters_path()."""
     name, doc = _load_json(path, CHARACTERS_DEFAULT_PATH, CHARACTERS_BUNDLED_NAME, CHARACTERS_SCHEMA,
                            "tracked characters")
     if not doc["characters"]:

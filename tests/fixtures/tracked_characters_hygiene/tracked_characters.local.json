@@ -1,0 +1,9 @@
+{
+  "format": "waypoint-tracked-characters",
+  "schema_version": 1,
+  "source": "Test fixture: a stand-in for the gitignored local roster (placeholder names).",
+  "characters": [
+    {"name": "Locala", "surname": "Alpha", "class": "Mage", "race": "Gnome", "faction": "Alliance"},
+    {"name": "Localb", "surname": "Beta", "note": "second placeholder"}
+  ]
+}

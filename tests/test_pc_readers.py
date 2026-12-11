@@ -136,7 +136,8 @@ class BundledBranch(RefusalChecks):
     def test_clean_zip_reads_the_same_data_as_the_repo(self):
         out = self.probe(_build_zip(os.path.join(self.tmp, "clean", "waypoint-pc.zip")))
         expected = {"schema": schema_check.load_schema("v1/tracked-items.schema.json"),
-                    "items": tracked_items.load(), "characters": tracked_items.load_characters(),
+                    "items": tracked_items.load(),  # the committed roster: green with a local one present
+                    "characters": tracked_items.load_characters(tracked_items.CHARACTERS_DEFAULT_PATH),
                     "writs": ah_writs.load_writs()}
         for name, value in expected.items():
             self.assertEqual(out[name], {"ok": json.loads(json.dumps(value))}, name)

@@ -98,7 +98,8 @@ class Case(unittest.TestCase):
         self.assertEqual(recipes[990004]["vendors"], [])  # its only NPCs have no zone or no row
 
     def test_ensure_cache_order_env_isolation_then_no_calls(self):
-        self.assertEqual((qr.PIN, qr.LUA_SHA256[:12]), ("fd2269f554a8a27947ac252c1de539eca3b07946", "09ed2876c2a5"))
+        self.assertEqual((qr.PIN, qr.LUA_SHA256), ("fd2269f554a8a27947ac252c1de539eca3b07946",
+                                                   "09ed2876c2a50bf92dcac38e6db97555f1ab3fef812bdc9b9b823a4c19e33ff2"))
         self.assertEqual(self.ensure(), self.dest)
         want = [["git", "init", "-q", "."], ["git", "fetch", "-q", "--depth", "1", qr.URL, qr.PIN],
                 ["git", "checkout", "-q", "FETCH_HEAD"], ["git", "rev-parse", "HEAD"],

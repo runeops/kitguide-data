@@ -11,6 +11,9 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 
 from waypoint import import_snapshot as imp, roster  # noqa: E402
+import test_tracked_characters_hygiene as hyg  # noqa: E402
+
+setUpModule, tearDownModule = hyg.pin_fixture_roster, hyg.unpin_fixture_roster  # the roster the tests seed from
 
 FIX = os.path.join(HERE, "fixtures", "import_snapshot")
 SNAPS = os.path.join(FIX, "days")  # not "snapshots/": .gitignore ignores that name

@@ -282,10 +282,12 @@ ROSTER = os.path.join(FIX, "tracked_characters.json")
 class Roster(Base):
     """config/tracked_characters.json replaces the hardcoded list (WAYPOINT.md roster)."""
 
-    def test_default_roster_is_waypoint_md(self):
-        self.assertEqual(tracked_items.load_characters(),
-                         (("Arcanet", "Runestorm"), ("Arcanet", "Soulmender"), ("Arcanet", "Rootweaver"),
-                          ("Arcanet", "Galefang"), ("Arcanet", "Oathforge")))
+    def test_default_roster_is_the_synthetic_example_without_a_local_file(self):
+        from unittest import mock
+        with mock.patch.object(tracked_items, "CHARACTERS_LOCAL_PATH", os.path.join(self.tmp, "absent.json")):
+            self.assertEqual(tracked_items.load_characters(),
+                             (("Testa", "Banker"), ("Testo", "Stale"), ("Testi", "Nobank"), ("Testu", "Noinv"),
+                              ("Testn", "Ever")))
 
     def test_cli_roster_override_and_not_found_warning(self):
         code, out, err = run("--date", "2026-11-23", "--input", self.inp, "--tracked-items", CONFIG,
