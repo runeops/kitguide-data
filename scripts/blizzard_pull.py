@@ -402,9 +402,10 @@ def _legacy_from_extra(extra):
         return None, None
 
 def _latest_value(con, cid, column, extra_pred=''):
+    # Real snapshots only: a journey-summary row is this rebuild's own earlier output (stale-gold fix).
     row = con.execute(
-        f"SELECT {column} FROM snapshots WHERE character_id=? AND {column} IS NOT NULL {extra_pred} "
-        "ORDER BY taken_at DESC, id DESC LIMIT 1", (cid,)).fetchone()
+        f"SELECT {column} FROM snapshots WHERE character_id=? AND {column} IS NOT NULL AND source != ? {extra_pred} "
+        "ORDER BY taken_at DESC, id DESC LIMIT 1", (cid, JOURNEY_SOURCE)).fetchone()
     return row[0] if row else None
 
 def build_journey_row(con, cid, name, surname, owner, cls, first_seen):
