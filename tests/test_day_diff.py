@@ -8,7 +8,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, HERE)
 
 from waypoint import daily_snapshot as ds  # noqa: E402
-from test_daily_snapshot import FIX, fixture_copy, run  # noqa: E402
+from test_daily_snapshot import FIX, fixture_copy, run, setUpModule, tearDownModule  # noqa: E402,F401
 
 HISTORY = os.path.join(FIX, "prev_snapshots")
 PRICES = os.path.join(FIX, "prices", "us-111-2026-11-23.json")

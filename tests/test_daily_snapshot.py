@@ -8,6 +8,9 @@ sys.path.insert(0, ROOT)
 
 from waypoint import daily_snapshot as ds  # noqa: E402
 from waypoint import lua_sv, schema_check, sv_characters  # noqa: E402
+import test_tracked_characters_hygiene as hyg  # noqa: E402
+
+setUpModule, tearDownModule = hyg.pin_fixture_roster, hyg.unpin_fixture_roster  # the fixture saves' roster
 
 FIX = os.path.join(HERE, "fixtures", "daily_snapshot")
 FIXED_MTIME = 1795424940  # 2026-11-23 03:09 CT
@@ -473,15 +476,18 @@ class PcBundle(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         try:
             inputs = {n: fixture_copy(n, tmp) for n in ("full", "polestar_only", "gear_real_shape", "malformed")}
+            roster = hyg.fixture_roster_path(tmp)  # the zip carries the synthetic example
             before = sorted(os.walk(tmp))
             for py in self.pythons:
                 for name in ("full", "polestar_only", "gear_real_shape"):
-                    r = subprocess.run([py, "-B", self.zip, "--input", inputs[name], "--date", "2026-11-23"],
+                    r = subprocess.run([py, "-B", self.zip, "--input", inputs[name], "--date", "2026-11-23",
+                                        "--tracked-characters", roster],
                                        cwd=tmp, capture_output=True, env={"PATH": os.environ.get("PATH", ""),
                                                                           "PYTHONTZPATH": "/nonexistent"})
                     self.assertEqual(r.returncode, 0, r.stderr)
                     with open(os.path.join(FIX, name, "expected.json"), "rb") as fh:
                         want = json.loads(fh.read())
+                    want["tracked_characters_config"]["file"] = "tracked_characters.json"  # by flag, not "(default)"
                     got = json.loads(r.stdout)
                     # The PC has no snapshot history: day_diff is "skipped" there, the box adds it.
                     self.assertEqual((got["sections"]["day_diff"], got["day_diff"]["status"]), ("skipped", "skipped"))

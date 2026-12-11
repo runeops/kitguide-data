@@ -1,0 +1,9 @@
+{
+  "format": "waypoint-tracked-characters",
+  "schema_version": 1,
+  "source": "Synthetic example. Copied from Xyzzy's notes.",
+  "characters": [
+    {"name": "Testa", "surname": "Banker", "note": "Placeholder: bank alt of Élodie."},
+    {"name": "Plugh", "surname": "Ever"}
+  ]
+}

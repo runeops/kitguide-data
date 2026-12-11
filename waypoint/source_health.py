@@ -53,7 +53,7 @@ from datetime import date as _date, datetime, timedelta
 from . import path_deny
 from .daily_snapshot import InputRefused, check_input_path
 from .schema_check import SchemaError, validate_or_raise
-from .tracked_items import TrackedConfigError, load_characters
+from .tracked_items import TrackedConfigError, characters_path, load_characters
 
 FORMAT, VERSION, SCHEMA = "waypoint-source-health", 1, "v1/source-health.schema.json"
 PC_FORMAT, PC_SCHEMA = "waypoint-source-health-pc", "v1/source-health-pc.schema.json"
@@ -174,8 +174,7 @@ def load_config(path: str | None):
 def load_roster(path: str | None):
     if path:
         check_input_path(path, "--tracked-characters")
-    chars = load_characters(path)
-    src = path or os.path.join(ROOT, "config", "tracked_characters.json")
+    chars = load_characters(src := characters_path(path) or os.path.join(ROOT, "config", "tracked_characters.json"))
     with open(src, "rb") as fh:
         raw = fh.read()
     slugs = [f"{n}-{s}".lower() for n, s in chars]

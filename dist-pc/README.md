@@ -10,8 +10,8 @@ character's `<realm>\<Name>-<Surname>\SavedVariables\Wayscribe.lua`
 journal and (v6) `<realm>\<Name>-<Surname>\SavedVariables\Polestar.lua`, read in
 place (it lists the realm folders to find them; the
 account-level `SavedVariables\Wayscribe.lua` is never opened). The roster and tracked-items
-configs are read from inside the zip; the only other file it opens is one you
-name with `--tracked-characters` / `--tracked-items`. It refuses any
+configs are read from inside the zip; the only other files it opens are the local
+roster (below) and one you name with `--tracked-characters` / `--tracked-items`. It refuses any
 `--input`, `--tracked-characters` or `--tracked-items` path with a
 credential/config name in it (Config.wtf, config-cache.wtf, auth.json, cap_sid, .sandbox-secrets,
 .codex, token, secret, credential), and prints one JSON document to stdout.
@@ -19,8 +19,8 @@ The output names input files only (`SavedVariables/Mastercraft.lua`), never
 the folder path. It writes no files: run from the zip it compiles in memory,
 and `-B` stops `.pyc` files in any case.
 
-- File: `waypoint-pc.zip` (367991 bytes, stored, not compressed)
-- sha256: `6f7789865f509d118db6bd3cef7ce071aa6a1d540488a2a8b3e1d1055bc028ee`
+- File: `waypoint-pc.zip` (368905 bytes, stored, not compressed)
+- sha256: `ac84b97b1203c9356f9f3c4a7d0de46fce65d87a9d856987e2da58ba551f6224`
 - Install location: `$env:USERPROFILE\Waypoint\engine\waypoint-pc.zip` (copy the zip only; do not unzip)
 - Built by `python3 scripts/build_pc_bundle.py` (reproducible; `--check` verifies).
 
@@ -56,6 +56,10 @@ In cmd.exe drop the leading `& ` and use `%LOCALAPPDATA%` / `%USERPROFILE%`.
 reported (WAYPOINT.md roster) and the tracked items (T-003, e.g. Rugged
 Leather 8170) come from the configs inside the zip; `--tracked-characters
 <file>` and `--tracked-items <file>` override them (same credential-name guard).
+Roster order: `--tracked-characters`, else `tracked_characters.local.json` in the
+Waypoint folder above `engine\` (else `$env:USERPROFILE\Waypoint`), which a reinstall
+keeps: place the real roster there once. Else the zip's PLACEHOLDER characters
+and one WARNING line on stderr. An invalid local file exits 2.
 
 Exit 0: JSON on stdout (UTF-8), `pc_status` "ok", "offline" (folder missing or
 unreadable) or "no_data" (no Mastercraft.lua/Polestar.lua). Exit 2: malformed
