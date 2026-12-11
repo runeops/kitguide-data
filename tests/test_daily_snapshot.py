@@ -75,9 +75,9 @@ class ExpectedOutputs(Base):
         doc = json.loads(self.snap("full"))
         by = {c["slug"]: c for c in doc["characters"]}
         # config/tracked_characters.json (WAYPOINT.md roster): Veilwind (deleted) and Tenacra are not tracked
-        self.assertEqual(list(by), ["arcanet-runestorm", "arcanet-soulmender", "arcanet-rootweaver",
-                                    "arcanet-galefang", "arcanet-oathforge"])
-        rs = by["arcanet-runestorm"]
+        self.assertEqual(list(by), ["arbrook-rosandale", "arbrook-selorbrook", "arbrook-rosanbrook",
+                                    "arbrook-garanley", "arbrook-norordale"])
+        rs = by["arbrook-rosandale"]
         self.assertEqual((rs["level"], rs["gold_copper"], rs["xp"], rs["played_seconds"]), (47, 268426, 17898, 688707))
         self.assertEqual([rs["supply_factions"]["2586"][k] for k in ("level_name", "value", "lo", "hi")], ["Neutral", 2650, 0, 3000])
         self.assertEqual(len(rs["gear"]), 19)
@@ -86,28 +86,28 @@ class ExpectedOutputs(Base):
         self.assertEqual(rs["last_seen_ct"], "2026-11-22 20:45 CT")
         self.assertIsNone(rs["ilvl"]); self.assertIn("ilvl", rs["missing"])
         self.assertIsNone(rs["lockouts"]); self.assertIn("lockouts", rs["missing"])
-        sm = by["arcanet-soulmender"]  # Polestar's 23:42 save beats Mastercraft's 23:40 one
+        sm = by["arbrook-selorbrook"]  # Polestar's 23:42 save beats Mastercraft's 23:40 one
         self.assertEqual((sm["level"], sm["gold_copper"], sm["xp"], sm["xp_max"]), (9, 1165, 393, 6500))
         self.assertEqual(sm["played_seconds"], 6229)
-        self.assertEqual(by["arcanet-rootweaver"]["professions"], [])
-        of = by["arcanet-oathforge"]
+        self.assertEqual(by["arbrook-rosanbrook"]["professions"], [])
+        of = by["arbrook-norordale"]
         self.assertEqual((of["level"], of["gold_copper"], of["class"], of["sources"]), (2, 12, "Paladin", ["Mastercraft"]))
-        gf = by["arcanet-galefang"]  # in the roster, saved by neither addon in this fixture
+        gf = by["arbrook-garanley"]  # in the roster, saved by neither addon in this fixture
         self.assertEqual((gf["level"], gf["display_name"], gf["sources"]), (None, None, []))
         self.assertEqual(doc["warnings"], [{"section": "characters", "code": "tracked_character_not_found",
-                                            "text": "Arcanet Galefang is in the tracked-characters config but neither "
+                                            "text": "Arbrook Garanley is in the tracked-characters config but neither "
                                                     "Mastercraft nor Polestar saved it (not logged in with the addons "
                                                     "yet, or the name differs)."}])
         self.assertEqual(doc["tracked_characters_config"]["characters"],
-                         ["Arcanet Runestorm", "Arcanet Soulmender", "Arcanet Rootweaver", "Arcanet Galefang", "Arcanet Oathforge"])
+                         ["Arbrook Rosandale", "Arbrook Selorbrook", "Arbrook Rosanbrook", "Arbrook Garanley", "Arbrook Norordale"])
         self.assertNotIn("Veilwind", json.dumps(doc)); self.assertNotIn("Tenacra", json.dumps(doc))
         self.assertNotIn("Player-0000", json.dumps(doc))  # GUIDs never leave the parser
 
     def test_display_name_from_saves(self):
         by = {c["slug"]: c for c in json.loads(self.snap("full"))["characters"]}
         self.assertEqual([c["display_name"] for c in by.values()],
-                         ["Arcanet Runestorm", "Arcanet Soulmender", "Arcanet Rootweaver", None, "Arcanet Oathforge"])
-        self.assertEqual(by["arcanet-runestorm"]["name"], "Arcanet")  # name stays the first name
+                         ["Arbrook Rosandale", "Arbrook Selorbrook", "Arbrook Rosanbrook", None, "Arbrook Norordale"])
+        self.assertEqual(by["arbrook-rosandale"]["name"], "Arbrook")  # name stays the first name
         shutil.rmtree(self.tmp); os.makedirs(self.tmp)
         sm = json.loads(self.snap("polestar_only"))["characters"][1]
         self.assertIsNone(sm["display_name"]); self.assertIn("display_name", sm["missing"])
@@ -116,32 +116,32 @@ class ExpectedOutputs(Base):
         """Behaviour through build_characters on saved-file text: Polestar's full
         name first, else Mastercraft's (name + surname, or an older full `name`)."""
         mc = lua_sv.parse_text('''MastercraftDB = { ["chars"] = {
-            ["G-1"] = { ["name"] = "Arcanet Rootweaver", ["updated"] = 5 },
-            ["G-2"] = { ["name"] = "Arcanet", ["surname"] = "Runestorm", ["updated"] = 5 },
+            ["G-1"] = { ["name"] = "Arbrook Rosanbrook", ["updated"] = 5 },
+            ["G-2"] = { ["name"] = "Arbrook", ["surname"] = "Rosandale", ["updated"] = 5 },
         } }''')
         ps = lua_sv.parse_text('''PolestarDB = { ["alts"] = { ["chars"] = {
-            ["Arcanet Veilwind"] = { ["name"] = "Arcanet Veilwind", ["seen"] = 5 },
-            ["Arcanet Runestorm"] = { ["name"] = "Arcanet", ["seen"] = 4 },
+            ["Arbrook Veilwind"] = { ["name"] = "Arbrook Veilwind", ["seen"] = 5 },
+            ["Arbrook Rosandale"] = { ["name"] = "Arbrook", ["seen"] = 4 },
         } } }''')
         rows = sv_characters.build_characters({"Mastercraft": mc, "Polestar": ps}, ds._BundledCompanion.slug_of, writs=[],
-                                              characters=(("Arcanet", "Runestorm"), ("Arcanet", "Soulmender"),
-                                                          ("Arcanet", "Rootweaver"), ("Arcanet", "Veilwind")))
+                                              characters=(("Arbrook", "Rosandale"), ("Arbrook", "Selorbrook"),
+                                                          ("Arbrook", "Rosanbrook"), ("Arbrook", "Veilwind")))
         self.assertEqual({r["slug"]: r["display_name"] for r in rows},
-                         {"arcanet-runestorm": "Arcanet Runestorm", "arcanet-soulmender": None,
-                          "arcanet-rootweaver": "Arcanet Rootweaver", "arcanet-veilwind": "Arcanet Veilwind"})
+                         {"arbrook-rosandale": "Arbrook Rosandale", "arbrook-selorbrook": None,
+                          "arbrook-rosanbrook": "Arbrook Rosanbrook", "arbrook-veilwind": "Arbrook Veilwind"})
 
     def test_writs_held_from_mastercraft_inventory(self):
         """Review #5: writ items held come from MastercraftDB.inv (bags/bank/mail counts)."""
         by = {c["slug"]: c for c in json.loads(self.snap("full"))["characters"]}
-        rs = by["arcanet-runestorm"]["writs"]
+        rs = by["arbrook-rosandale"]["writs"]
         self.assertEqual([(h["writ_id"], h["bags"], h["bank"], h["mail"], h["total"]) for h in rs["held"]],
                          [(264038, 0, 2, 0, 2), (264039, 1, 0, 0, 1)])  # leather/iron in bags are not writs
         self.assertEqual((rs["bags_scanned_ct"], rs["bank_scanned_ct"], rs["mail_scanned_ct"], rs["note"]),
                          ("2026-11-22 20:40 CT", "2026-11-22 19:09 CT", "2026-11-22 19:02 CT", None))
-        sm = by["arcanet-soulmender"]["writs"]
+        sm = by["arbrook-selorbrook"]["writs"]
         self.assertEqual((sm["held"], sm["bank_scanned_ct"]), ([], None))
         self.assertIn("bank", sm["note"])
-        for slug, why in (("arcanet-rootweaver", "No Mastercraft bag scan"), ("arcanet-galefang", "Character not in Mastercraft")):
+        for slug, why in (("arbrook-rosanbrook", "No Mastercraft bag scan"), ("arbrook-garanley", "Character not in Mastercraft")):
             self.assertIsNone(by[slug]["writs"]); self.assertIn(why, by[slug]["missing"]["writs"])
         self.assertNotIn("T-002 item 2", json.dumps(by))  # the stale note is gone
 
@@ -180,12 +180,12 @@ class RealGearShape(Base):
 
     def test_values(self):
         by = {c["slug"]: c for c in json.loads(self.snap("gear_real_shape"))["characters"]}
-        self.assertEqual(by["arcanet-soulmender"]["gear"], [
+        self.assertEqual(by["arbrook-selorbrook"]["gear"], [
             {"slot": "Shirt", "slot_id": 4, "item_id": 53, "name": "Neophyte's Shirt"},
             {"slot": "Hands", "slot_id": 10, "item_id": 2400, "name": "Test Gloves"},
             {"slot": "Back", "slot_id": 15, "item_id": 2401, "name": "Test Cloak"},
         ])
-        rw = by["arcanet-rootweaver"]
+        rw = by["arbrook-rosanbrook"]
         self.assertIsNone(rw["gear"])
         self.assertTrue(rw["missing"]["gear"].startswith("Gear scan unreadable"))
         self.assertEqual(rw["level"], 1)  # the rest of the character survives
@@ -368,7 +368,7 @@ class StdlibFallbacks(unittest.TestCase):
         import importlib.util
         spec = importlib.util.spec_from_file_location("ec", os.path.join(ROOT, "scripts", "export_companion.py"))
         ec = importlib.util.module_from_spec(spec); spec.loader.exec_module(ec)
-        for n, s in (("Arcanet", "Runestorm"), ("Testp", "Guildmate"), ("Test Dog", None)):
+        for n, s in (("Arbrook", "Rosandale"), ("Testp", "Guildmate"), ("Test Dog", None)):
             self.assertEqual(ds._BundledCompanion.slug_of(n, s), ec.slug_of(n, s))
         doc = {"b": [1, {"é": None}], "a": "ü"}
         self.assertEqual(ds._BundledCompanion._dump(doc), ec._dump(doc))

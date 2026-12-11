@@ -4,7 +4,7 @@ Also the shared fixture roster: tests that read the real-character fixture saves
 to one rebuilt from tests/fixtures/daily_snapshot/full/expected.json (no name is written in this file):
     setUpModule, tearDownModule = hyg.pin_fixture_roster, hyg.unpin_fixture_roster
 """
-import hashlib, json, os, re, shutil, subprocess, sys, tempfile, unittest
+import contextlib, hashlib, io, json, os, re, runpy, shutil, sqlite3, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -100,6 +100,58 @@ class Loader(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         self.committed = tracked_items.load_characters(COMMITTED)
+
+    def test_owner_comes_from_config(self):
+        """The owner value stored by scripts/write_snapshots.py is the roster config's, never a name in the code."""
+        with open(COMMITTED, encoding="utf-8") as fh:
+            placeholder = json.load(fh)["owner"]
+        self.assertEqual(tracked_items.load_owner(), placeholder)  # local file absent -> committed placeholder
+        with open(LOCAL_FIX, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        doc["owner"] = "Zowner"
+        with open(self.local, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+        self.assertEqual(tracked_items.load_owner(), "Zowner")  # local file wins
+        script = os.path.join(ROOT, "scripts", "write_snapshots.py")
+        with open(script, encoding="utf-8") as fh:
+            others = re.findall(r'^ins\(\s+"(\w+)"', fh.read(), re.M)
+        db = os.path.join(self.tmp, "waypoint.db")
+        con = sqlite3.connect(db)
+        with open(os.path.join(ROOT, "db", "schema.sql"), encoding="utf-8") as fh:
+            con.executescript(fh.read())
+        for sur in set(others) - {"Veilwind"}:
+            con.execute("INSERT INTO characters(name,surname,region,owner,first_seen) VALUES('Arbrook',?,'us','x','2026-11-01 00:00:00')", (sur,))
+        con.commit(); con.close()
+        with mock.patch.dict(os.environ, {"WAYPOINT_DB": db}), contextlib.redirect_stdout(io.StringIO()):
+            runpy.run_path(script, run_name="__main__")
+        con = sqlite3.connect(db)
+        try:
+            self.assertEqual(con.execute("SELECT owner FROM characters WHERE surname='Veilwind'").fetchone(), ("Zowner",))
+        finally:
+            con.close()
+        del doc["owner"]
+        with open(self.local, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+        with self.assertRaises(tracked_items.TrackedConfigError) as ctx:  # local roster without an owner: fail closed, no default
+            tracked_items.load_owner()
+        self.assertEqual(str(ctx.exception), tracked_items.OWNER_MISSING)
+        bad = os.path.join(self.tmp, "Zzyzxfile.json")  # explicit files: the error never carries the file name or a value
+        for case, text in (("no owner", json.dumps(doc)), ("bad json", "{"), ("long owner", json.dumps({**doc, "owner": "x" * 41})),
+                           ("missing", None)):
+            if text is None:
+                os.remove(bad)
+            else:
+                with open(bad, "w", encoding="utf-8") as fh:
+                    fh.write(text)
+            with self.subTest(case=case), self.assertRaises(tracked_items.TrackedConfigError) as ctx:
+                tracked_items.load_owner(bad)
+            self.assertEqual(str(ctx.exception), tracked_items.OWNER_MISSING if case == "no owner" else tracked_items.OWNER_UNREADABLE)
+            self.assertIsNone(ctx.exception.__cause__)
+        self.assertEqual(tracked_items.OWNER_MISSING, "tracked characters config: no owner listed")
+        os.remove(self.local)  # no local file: the placeholder, with one WAYPOINT WARNING
+        with mock.patch.object(tracked_items, "_warned", []), contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual((tracked_items.load_owner(), tracked_items.load_owner()), (placeholder, placeholder))
+        self.assertEqual(err.getvalue().count("WAYPOINT WARNING"), 1)
 
     def test_committed_when_local_absent(self):
         self.assertIsNone(tracked_items.characters_path())

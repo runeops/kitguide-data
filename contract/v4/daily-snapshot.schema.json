@@ -1241,7 +1241,7 @@
             "null"
           ],
           "minLength": 3,
-          "description": "Full name as the addons saved it (Polestar name, else Mastercraft name + surname), e.g. \"Arcanet Runestorm\". Null with a missing note when no save has it."
+          "description": "Full name as the addons saved it (Polestar name, else Mastercraft name + surname), e.g. \"Arbrook Rosandale\". Null with a missing note when no save has it."
         },
         "class": {
           "type": [

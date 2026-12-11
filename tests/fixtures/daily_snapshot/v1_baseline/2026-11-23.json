@@ -138,7 +138,7 @@
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
         "writs": "Writ item counts are not mapped yet; T-002 item 2 adds the writs list."
       },
-      "name": "Arcanet",
+      "name": "Arbrook",
       "played_seconds": 688707,
       "professions": [
         {
@@ -169,12 +169,12 @@
       ],
       "race": "Dwarf",
       "rested_xp": 2454,
-      "slug": "arcanet-runestorm",
+      "slug": "arbrook-rosandale",
       "sources": [
         "Mastercraft",
         "Polestar"
       ],
-      "surname": "Runestorm",
+      "surname": "Rosandale",
       "writs": null,
       "xp": 17898,
       "xp_max": 129100,
@@ -199,7 +199,7 @@
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
         "writs": "Writ item counts are not mapped yet; T-002 item 2 adds the writs list."
       },
-      "name": "Arcanet",
+      "name": "Arbrook",
       "played_seconds": 6229,
       "professions": [
         {
@@ -220,12 +220,12 @@
       ],
       "race": "Gnome",
       "rested_xp": 0,
-      "slug": "arcanet-soulmender",
+      "slug": "arbrook-selorbrook",
       "sources": [
         "Mastercraft",
         "Polestar"
       ],
-      "surname": "Soulmender",
+      "surname": "Selorbrook",
       "writs": null,
       "xp": 393,
       "xp_max": 6500,
@@ -250,16 +250,16 @@
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
         "writs": "Writ item counts are not mapped yet; T-002 item 2 adds the writs list."
       },
-      "name": "Arcanet",
+      "name": "Arbrook",
       "played_seconds": 5,
       "professions": [],
       "race": "Night Elf",
       "rested_xp": 0,
-      "slug": "arcanet-rootweaver",
+      "slug": "arbrook-rosanbrook",
       "sources": [
         "Mastercraft"
       ],
-      "surname": "Rootweaver",
+      "surname": "Rosanbrook",
       "writs": null,
       "xp": 0,
       "xp_max": 400,
@@ -286,12 +286,12 @@
         "professions": "No profession list saved by Mastercraft or Polestar.",
         "writs": "Writ item counts are not mapped yet; T-002 item 2 adds the writs list."
       },
-      "name": "Arcanet",
+      "name": "Arbrook",
       "played_seconds": null,
       "professions": null,
       "race": "Skyborne",
       "rested_xp": 0,
-      "slug": "arcanet-veilwind",
+      "slug": "arbrook-veilwind",
       "sources": [
         "Polestar"
       ],
@@ -326,7 +326,7 @@
       "bytes": 1691,
       "file": "SavedVariables/Polestar.lua",
       "modified_ct": "2026-11-23 03:09 CT",
-      "sha256": "d2bbb393a3cd34a015e18c471c74c916219bfc3c8e3fe21ae755485252a469b7"
+      "sha256": "685366926ca0897d0720e9e77a228cebdffc51ef403be04948827ed038520a21"
     }
   ],
   "timezone": "America/Chicago"

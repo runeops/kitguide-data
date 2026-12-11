@@ -20,10 +20,10 @@ Blizzard's written rule on the Armory page: a character must be at least level 1
 
 Example search URLs (region in the path, query is the full name):
 
-- Americas & Oceania: https://worldofwarcraft.blizzard.com/en-us/forever/us/armory?q=Arcanet%20Rootweaver
-- Europe: https://worldofwarcraft.blizzard.com/en-us/forever/eu/armory?q=Arcanet%20Rootweaver
-- Korea: https://worldofwarcraft.blizzard.com/en-us/forever/kr/armory?q=Arcanet%20Rootweaver
-- Taiwan: https://worldofwarcraft.blizzard.com/en-us/forever/tw/armory?q=Arcanet%20Rootweaver
+- Americas & Oceania: https://worldofwarcraft.blizzard.com/en-us/forever/us/armory?q=Arbrook%20Rosanbrook
+- Europe: https://worldofwarcraft.blizzard.com/en-us/forever/eu/armory?q=Arbrook%20Rosanbrook
+- Korea: https://worldofwarcraft.blizzard.com/en-us/forever/kr/armory?q=Arbrook%20Rosanbrook
+- Taiwan: https://worldofwarcraft.blizzard.com/en-us/forever/tw/armory?q=Arbrook%20Rosanbrook
 
 Community-reported character page form (no realm in the path):
 
@@ -34,8 +34,8 @@ Community-reported character page form (no realm in the path):
 
 - The Forever Armory page loads with game version "World of Warcraft: Forever" and region selectors for Americas & Oceania, Europe, Korea, and Taiwan. Citation: https://worldofwarcraft.blizzard.com/en-us/forever/us/armory
 - A no-login search for `Arthas` on the US Armory returned many public rows, each with full name, level, class, and (usually) ruleset. Examples from that result: Arthas Afterlife, 29 Paladin, Normal; Arthas Asmodeo, 26 Shaman, PvP; Arthas Aurelius, 29 Paladin, Roleplay PvP. Citation: https://worldofwarcraft.blizzard.com/en-us/forever/us/armory?q=Arthas
-- `Arcanet Rootweaver` (Night Elf Druid; realm unknown, and Forever has no realms) returned **0 results** on US, EU, KR, and TW. Unverified why: below level 10, has not logged out, spelling or region issue, or the character is not in the public catalog yet.
-- Direct fetches of character profile pages (`.../armory/character/arthas-afterlife` and `.../armory/character/daxan-windfury`) returned only site chrome ("Follow Warcraft"), likely because the page is a JavaScript app. The US URL `.../armory/character/arcanet-rootweaver` returned HTTP 500. **Unverified in this pass:** the exact contents of an official character profile page (item level, equipped gear, professions, talents). Community descriptions of those pages (wowarmoryforever.com, Nov 16, 2026 review; loreforeverwow.com guide, Nov 18, 2026) say a profile can show level, item level, race, class, faction, ruleset, equipped items, stats, specialization, and professions. Those claims were not independently rendered here.
+- `Arbrook Rosanbrook` (Night Elf Druid; realm unknown, and Forever has no realms) returned **0 results** on US, EU, KR, and TW. Unverified why: below level 10, has not logged out, spelling or region issue, or the character is not in the public catalog yet.
+- Direct fetches of character profile pages (`.../armory/character/arthas-afterlife` and `.../armory/character/daxan-windfury`) returned only site chrome ("Follow Warcraft"), likely because the page is a JavaScript app. The US URL `.../armory/character/arbrook-rosanbrook` returned HTTP 500. **Unverified in this pass:** the exact contents of an official character profile page (item level, equipped gear, professions, talents). Community descriptions of those pages (wowarmoryforever.com, Nov 16, 2026 review; loreforeverwow.com guide, Nov 18, 2026) say a profile can show level, item level, race, class, faction, ruleset, equipped items, stats, specialization, and professions. Those claims were not independently rendered here.
 
 ### 2. Battle.net Profile API (developer client-credentials token, not a player login)
 
@@ -87,7 +87,7 @@ Hardcore Helper is therefore evidence that Blizzard character data is reachable 
 ### Practical takeaway for Nathan's characters
 
 - To check a character without any login: open the official Forever Armory, pick the region, and search the full two-part name.
-- `Arcanet Rootweaver` was not in the public catalog on US, EU, KR, or TW at this check. If the character is below 10 or has not logged out, that is the usual explanation given by Blizzard and community armories.
+- `Arbrook Rosanbrook` was not in the public catalog on US, EU, KR, or TW at this check. If the character is below 10 or has not logged out, that is the usual explanation given by Blizzard and community armories.
 - Programmatic reads of level, item level, gear, and professions appear possible through `profile-forever-{region}` with a **developer client-credentials token** (not Nathan's Battle.net password). That route is still unofficial. Do not create a developer account or request keys unless Nathan explicitly asks.
 - Listing every character on his Battle.net account still needs **his** OAuth login (`/profile/user/wow`). SavedVariables on his PC remain the fallback for characters that are not yet public.
 

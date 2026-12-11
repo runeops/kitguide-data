@@ -2,9 +2,9 @@
 
 Researched 23 Nov 2026 (America/Chicago) for Waypoint planning around Nathan Merritt's Alliance US roster:
 
-- **Arcanet Rootweaver** — Night Elf Druid, level 1
-- **Arcanet Soulmender** — Gnome Priest, level 9; Enchanting + Tailoring planned (main profession pair)
-- **Arcanet Runestorm** — class and level unknown; holds cloth and gold to fund Soulmender
+- **Arbrook Rosanbrook** — Night Elf Druid, level 1
+- **Arbrook Selorbrook** — Gnome Priest, level 9; Enchanting + Tailoring planned (main profession pair)
+- **Arbrook Rosandale** — class and level unknown; holds cloth and gold to fund Selorbrook
 
 Nathan said Legacy is an important part of the setup. This file is the working brief. Claims are tagged **Official**, **Client** (community sites or connectors reading the live/beta client), **Community**, or **Unverified**.
 
@@ -65,7 +65,7 @@ There is **no official heirloom gear** tied to Legacy. The closest "heirloom-lik
 
 Nathan's characters are levels 1 and 9, so the account almost certainly does not have Legacy yet unless an unseen character already did one of the above. (**Guess**, pending an in-game check.)
 
-> **Superseded (2026-11-23):** the sentence above was written before Runestorm was counted. Runestorm (Shaman main) is level 47, and the Nov 21 screenshots show Legacy at 4/65 with 0 points available. Legacy is unlocked on the account. Advice below that assumes it is locked, or plans to rush Soulmender to unlock it, no longer applies. Individual point spends are still unverified.
+> **Superseded (2026-11-23):** the sentence above was written before Rosandale was counted. Rosandale (Shaman main) is level 47, and the Nov 21 screenshots show Legacy at 4/65 with 0 points available. Legacy is unlocked on the account. Advice below that assumes it is locked, or plans to rush Selorbrook to unlock it, no longer applies. Individual point spends are still unverified.
 
 ---
 
@@ -107,7 +107,7 @@ Blizzard's math for "alts are optional": one character can earn up to **29 point
 
 For **each of the nine classes**, reach level **25**, **45**, and **60** (3 points per class). A second Priest does not grant another Novice/Experienced/Master Priest point. (**Official**; class names and "first time" wording **Client**, ForeverDB.)
 
-Nathan already has two different class tracks in play: **Druid** (Rootweaver) and **Priest** (Soulmender). That is 6 possible points if both reach 60. Runestorm's class is the open question: a third class adds 3 more; a second Priest or Druid adds none.
+The owner already has two different class tracks in play: **Druid** (Rosanbrook) and **Priest** (Selorbrook). That is 6 possible points if both reach 60. Rosandale's class is the open question: a third class adds 3 more; a second Priest or Druid adds none.
 
 ### Tradeskills — 18 points
 
@@ -117,7 +117,7 @@ The six, per **Client** (wiki, ForeverDB) matching the official count of 18: Alc
 
 **Mining, Herbalism, Skinning, Cooking, First Aid, and Fishing do not award challenge points.** (**Official** says "non-gathering primary"; secondaries confirmed **Client**.)
 
-Soulmender's planned Enchanting + Tailoring pair can earn up to **6 account points** if he is first to those thresholds. Putting the same two professions on Runestorm would not add more challenge points.
+Selorbrook's planned Enchanting + Tailoring pair can earn up to **6 account points** if he is first to those thresholds. Putting the same two professions on Rosandale would not add more challenge points.
 
 ### Player vs. Player — 12 points
 
@@ -247,29 +247,29 @@ Do not plan Nathan's current roster around Hardcore until it exists.
 
 ## 8. Mail, gold, cloth, and a banker / funder alt
 
-Legacy does **not** move cloth or gold. Runestorm funding Soulmender is a normal same-account transfer problem, not a Legacy perk.
+Legacy does **not** move cloth or gold. Rosandale funding Selorbrook is a normal same-account transfer problem, not a Legacy perk.
 
 What is reasonably established:
 
 - **Official:** characters can group, guild, dungeon, and raid only with the **same Ruleset and faction**. PvP rulesets are one faction per account. Names are two-part (first name + surname), unique per region. The starter guide tells new players to store materials in a **bank**.
-- **Community:** gold, bank space, and bags are per character. There is no confirmed working account bank, so mail (and optionally a guild bank) is the practical transfer path. Mail is **same faction**; community guides also say **same ruleset**. A letter can hold up to **12 item stacks** plus gold, with a postage fee. Soulbound items cannot be mailed. Type the full name (`Arcanet Soulmender`).
+- **Community:** gold, bank space, and bags are per character. There is no confirmed working account bank, so mail (and optionally a guild bank) is the practical transfer path. Mail is **same faction**; community guides also say **same ruleset**. A letter can hold up to **12 item stacks** plus gold, with a postage fee. Soulbound items cannot be mailed. Type the full name (`Arbrook Selorbrook`).
 - **Unverified / disagreed:** whether same-account mail is instant (WarcraftMaps says yes; other guides say they have not timed it in Forever). New-account mail limits are unverified. Whether a hidden account-bank feature is enabled is unverified; plan as if it is not.
 
-Implications for Runestorm:
+Implications for Rosandale:
 
-- He only helps Soulmender if he is **Alliance** and on the **same ruleset**. Confirm both.
+- He only helps Selorbrook if he is **Alliance** and on the **same ruleset**. Confirm both.
 - Park him by a mailbox, bank, and auction house if he is primarily a funder. (**Community** bank-alt pattern.)
 - Legacy perks on a parked banker are low value, except maybe later Bartering if he buys vendor materials in bulk — and Bartering is a column-2 perk, so it is not an early-game banker trick.
-- If Runestorm is also being leveled, his **class** and **professions** should be chosen for account challenges, not to copy Soulmender.
+- If Rosandale is also being leveled, his **class** and **professions** should be chosen for account challenges, not to copy Selorbrook.
 
 ---
 
 ## 9. What this changes about leveling order
 
-1. **First Legacy Point is the bottleneck.** Until someone hits 25, or 150 in Enchanting/Tailoring/another crafting primary, or full-map exploration, nobody can spend perks. Soulmender (level 9) is the natural first 25. A **possible** earlier unlock: use Runestorm's cloth to push Soulmender's Tailoring to 150 before level 25, then immediately put Well Rested and/or Working Overtime on him for the rest of leveling. Whether the cloth pile is large enough is an in-game question. (**Plan / guess.**)
-2. **Once the account has points, every character can spend them**, including a fresh alt. That is the actual "heirloom" effect: Well Rested on Rootweaver later will make his 1–60 faster, using points Soulmender earned. (**Official** sharing rules; the "spend on the baby alt" part follows and is a recommendation, not a quote.)
-3. **Class diversity pays; duplicate classes do not.** Rootweaver (Druid) and Soulmender (Priest) are already a good split. Runestorm should be a third class if he is going to be leveled.
-4. **Profession diversity pays the same way.** Soulmender should keep Enchanting + Tailoring. Runestorm should not take those two if the goal is Legacy points. Gathering on a traveler is still useful for Bountiful Harvest later, but it earns **zero** challenge points.
+1. **First Legacy Point is the bottleneck.** Until someone hits 25, or 150 in Enchanting/Tailoring/another crafting primary, or full-map exploration, nobody can spend perks. Selorbrook (level 9) is the natural first 25. A **possible** earlier unlock: use Rosandale's cloth to push Selorbrook's Tailoring to 150 before level 25, then immediately put Well Rested and/or Working Overtime on him for the rest of leveling. Whether the cloth pile is large enough is an in-game question. (**Plan / guess.**)
+2. **Once the account has points, every character can spend them**, including a fresh alt. That is the actual "heirloom" effect: Well Rested on Rosanbrook later will make his 1–60 faster, using points Selorbrook earned. (**Official** sharing rules; the "spend on the baby alt" part follows and is a recommendation, not a quote.)
+3. **Class diversity pays; duplicate classes do not.** Rosanbrook (Druid) and Selorbrook (Priest) are already a good split. Rosandale should be a third class if he is going to be leveled.
+4. **Profession diversity pays the same way.** Selorbrook should keep Enchanting + Tailoring. Rosandale should not take those two if the goal is Legacy points. Gathering on a traveler is still useful for Bountiful Harvest later, but it earns **zero** challenge points.
 5. **Challenges are long-term account goals**, not a weekly loop. The only time-gated Legacy points are Field of Honor journey weeks 4, 7, and 10 (and those persist into later seasons). Raid challenges wait until raids open.
 6. **A funder alt is still necessary.** Legacy does not replace mailing cloth and gold.
 
@@ -279,24 +279,24 @@ Implications for Runestorm:
 
 Labeled **Guess** where this is a plan, not a rule.
 
-1. **Keep Soulmender as the unlock character, and consider a Tailoring-150 rush if the cloth is there.** (**Guess.**) Level 25 is the default unlock. If Runestorm can feed enough cloth for Tailoring 150 first, Soulmender can open Legacy early and spend points while still in the teens. Otherwise, just play him to 25. Either way, he should take Enchanting and Tailoring as planned: that pair is up to 6 unique account points and is the point of the funder setup.
+1. **Keep Selorbrook as the unlock character, and consider a Tailoring-150 rush if the cloth is there.** (**Guess.**) Level 25 is the default unlock. If Rosandale can feed enough cloth for Tailoring 150 first, Selorbrook can open Legacy early and spend points while still in the teens. Otherwise, just play him to 25. Either way, he should take Enchanting and Tailoring as planned: that pair is up to 6 unique account points and is the point of the funder setup.
 
-2. **First points on Soulmender: Working Overtime while he is burning cloth, Well Rested when he is questing.** (**Guess.**) Both are column-1 and can be bought with the first points. ForeverDB's generic tip is to put the first five into Thrill of Adventure; that is a solo-leveling comfort perk and is fine, but it does not save cloth or speed rested XP. Given this roster's stated plan, profession and rested-XP perks are the better first spend. Respec later if a reset is cheap (cost **unverified**). Aim later, once ~11 profession-tree points exist, at **Dedicated Study** (daily / 23-hour free skill-up, then essences at 300). That path is Bartering 2 + Working Overtime and/or other profession ranks to reach the 10-point gate.
+2. **First points on Selorbrook: Working Overtime while he is burning cloth, Well Rested when he is questing.** (**Guess.**) Both are column-1 and can be bought with the first points. ForeverDB's generic tip is to put the first five into Thrill of Adventure; that is a solo-leveling comfort perk and is fine, but it does not save cloth or speed rested XP. Given this roster's stated plan, profession and rested-XP perks are the better first spend. Respec later if a reset is cheap (cost **unverified**). Aim later, once ~11 profession-tree points exist, at **Dedicated Study** (daily / 23-hour free skill-up, then essences at 300). That path is Bartering 2 + Working Overtime and/or other profession ranks to reach the 10-point gate.
 
-3. **Do not copy Soulmender's class or professions onto Runestorm if he will be more than a mailbox.** (**Guess**, based on official "once per class / once per profession" challenges.) Keep him Alliance, same ruleset, and use mail to send cloth and gold to `Arcanet Soulmender` (full two-part name). If he gets leveled, pick a **third class** and two **other** crafting professions (for example Engineering + Alchemy, or Blacksmithing + Leatherworking) so the account gains new points instead of repeats. If he stays a parked banker, skip spending perks on him until the 16-cap is raised or there is a clear Bartering use.
+3. **Do not copy Selorbrook's class or professions onto Rosandale if he will be more than a mailbox.** (**Guess**, based on official "once per class / once per profession" challenges.) Keep him Alliance, same ruleset, and use mail to send cloth and gold to `Arbrook Selorbrook` (full two-part name). If he gets leveled, pick a **third class** and two **other** crafting professions (for example Engineering + Alchemy, or Blacksmithing + Leatherworking) so the account gains new points instead of repeats. If he stays a parked banker, skip spending perks on him until the 16-cap is raised or there is a clear Bartering use.
 
-4. **Leave Rootweaver as the Druid point-farm, not the current focus.** (**Guess.**) At level 1 he is not the unlock path. After the account has points, put **Well Rested** on him when he starts leveling so Soulmender's earlier challenges speed the Druid. He can take gathering or a third/fourth crafting pair later; he should not also take Enchanting + Tailoring if Soulmender is doing those.
+4. **Leave Rosanbrook as the Druid point-farm, not the current focus.** (**Guess.**) At level 1 he is not the unlock path. After the account has points, put **Well Rested** on him when he starts leveling so Selorbrook's earlier challenges speed the Druid. He can take gathering or a third/fourth crafting pair later; he should not also take Enchanting + Tailoring if Selorbrook is doing those.
 
-5. **At 60, Soulmender may have to choose one deep tree.** (**Guess.**) Only one column-3 perk fits in the 16-point cap. For a Priest who crafts and heals, the live choice is probably **Dedicated Study** (if professions stay central) versus **Reagent Economy** (vendor reagents gone; official also claimed free tier-1 camp features, unverified in the tooltip) plus The Quick and the Dead, which officially now correctly cheapens **Divine Spirit**. Do not spend toward both column-3 perks on the same character. Frequent Flier is the other column-3 option and is less important if gold is coming from Runestorm.
+5. **At 60, Selorbrook may have to choose one deep tree.** (**Guess.**) Only one column-3 perk fits in the 16-point cap. For a Priest who crafts and heals, the live choice is probably **Dedicated Study** (if professions stay central) versus **Reagent Economy** (vendor reagents gone; official also claimed free tier-1 camp features, unverified in the tooltip) plus The Quick and the Dead, which officially now correctly cheapens **Divine Spirit**. Do not spend toward both column-3 perks on the same character. Frequent Flier is the other column-3 option and is less important if gold is coming from Rosandale.
 
 ---
 
 ## 11. Open questions only an in-game screen can answer
 
-- **Arcanet Runestorm:** class, level, professions, ruleset, and where he is parked. This is the biggest missing input.
+- **Arbrook Rosandale:** class, level, professions, ruleset, and where he is parked. This is the biggest missing input.
 - Confirm all three characters are **Alliance** and on the **same ruleset** (Normal / PvP / RP / RP-PvP). Mail and play-together both depend on this.
 - Whether any other character already exists and has already unlocked Legacy (level 25, profession 150, or Explore Azeroth).
-- Soulmender's current Enchanting / Tailoring skill, and how much cloth and gold Runestorm actually holds (enough for a 150-skill rush or not).
+- Selorbrook's current Enchanting / Tailoring skill, and how much cloth and gold Rosandale actually holds (enough for a 150-skill rush or not).
 - In the Legacy window, once it opens: current account points, which challenges are done, respec / reset cost, reward thresholds, and whether Innkeeper Wiley is the claim NPC.
 - Same-account mail delivery time, and whether an account bank is actually usable.
 

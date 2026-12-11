@@ -1,4 +1,4 @@
-writ_item,name,tier,profession,rep,writ_copper,item_copper,pouch_avg_copper,net_copper,net_copper_per_rep,craft_copper_runestorm,recipe_skill,recipe_source,customer,zone,x,y,customer_faction
+writ_item,name,tier,profession,rep,writ_copper,item_copper,pouch_avg_copper,net_copper,net_copper_per_rep,craft_copper_rosandale,recipe_skill,recipe_source,customer,zone,x,y,customer_faction
 264057,Lesser Invisibility Potion,EXPERT,ALCHEMY,125,5000,669,7507,-1838,-14.7,,165,trainer,Centaur Pariah,Desolace,50.4,86.7,AH
 264090,Mechanical Repair Kit,EXPERT,ENGINEERING,125,3999,2554,7507,-954,-7.6,,200,trainer,Rhapsody Shindigger,The Hinterlands,26.9,48.5,
 264059,Nature Protection Potion,EXPERT,ALCHEMY,125,6500,300,7507,-707,-5.7,,190,vendor,Greta Mosshoof,Felwood,51.2,82.1,AH

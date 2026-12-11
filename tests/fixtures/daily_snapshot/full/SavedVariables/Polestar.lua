@@ -1,14 +1,14 @@
 
 PolestarDB = {
 	["profileKeys"] = {
-		["Arcanet Runestorm"] = "Default",
+		["Arbrook Rosandale"] = "Default",
 	},
 	["alts"] = {
 		["sort"] = "seen",
 		["chars"] = {
-			["Arcanet Runestorm"] = {
-				["key"] = "Arcanet Runestorm",
-				["name"] = "Arcanet Runestorm",
+			["Arbrook Rosandale"] = {
+				["key"] = "Arbrook Rosandale",
+				["name"] = "Arbrook Rosandale",
 				["class"] = "SHAMAN",
 				["race"] = "Dwarf",
 				["faction"] = "Alliance",
@@ -38,9 +38,9 @@ PolestarDB = {
 				["active"] = 1,
 				["seen"] = 1795401600,
 			},
-			["Arcanet Soulmender"] = {
-				["key"] = "Arcanet Soulmender",
-				["name"] = "Arcanet Soulmender",
+			["Arbrook Selorbrook"] = {
+				["key"] = "Arbrook Selorbrook",
+				["name"] = "Arbrook Selorbrook",
 				["class"] = "PRIEST",
 				["race"] = "Gnome",
 				["faction"] = "Alliance",
@@ -58,9 +58,9 @@ PolestarDB = {
 				},
 				["seen"] = 1795412520,
 			},
-			["Arcanet Veilwind"] = {
-				["key"] = "Arcanet Veilwind",
-				["name"] = "Arcanet Veilwind",
+			["Arbrook Veilwind"] = {
+				["key"] = "Arbrook Veilwind",
+				["name"] = "Arbrook Veilwind",
 				["class"] = "ROGUE",
 				["race"] = "Skyborne",
 				["faction"] = "Alliance",

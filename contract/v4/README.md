@@ -56,8 +56,8 @@ Account-level `SavedVariables/Wayscribe.lua` (`WayscribeDB`: schema 1,
 `characters` keyed by GUID with name / savedAt / seq, `log`, `settings`) is
 not opened.
 
-Live data on 2026-11-27: Runestorm 16 sessions (Nov 23–27 CT, 18 h 45 m),
-Rootweaver 6, Soulmender 5; Galefang and Oathforge have no file yet. Every
+Live data on 2026-11-27: Rosandale 16 sessions (Nov 23–27 CT, 18 h 45 m),
+Rosanbrook 6, Selorbrook 5; Garanley and Norordale have no file yet. Every
 saved session had an end time; an open session (no `e`) is still handled
 (counted, never given a length). Wayscribe keeps no played-time total
 (`/played` stays Mastercraft's `played_seconds`): session time covers only

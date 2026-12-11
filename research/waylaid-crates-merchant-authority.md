@@ -26,7 +26,7 @@ Sources (fetched 2026-11-23):
 12. **Caps / timers:** writs are daily [EGT]. No weekly cap or crate limit found in any source → "NOT FOUND", not "none".
 
 ## Who benefits (Nathan's roster)
-- Runestorm (47): can fill Apprentice–Expert crates; Artisan from 35. Profession recipes matter only for alts with the listed crafts. Herbalism/Mining/Skinning output fills white crates directly.
+- Rosandale (47): can fill Apprentice–Expert crates; Artisan from 35. Profession recipes matter only for alts with the listed crafts. Herbalism/Mining/Skinning output fills white crates directly.
 - Gold angle: green crates often cheaper per Favor via crafted mats (Cured Heavy Hide = 15 Favor/item) [EGT]; price-check first. Selling crates on the AH vs filling is an addon-computed decision (below).
 
 ## Pack coverage (verified in files)
@@ -45,7 +45,7 @@ Sources (fetched 2026-11-23):
 
 ## What Waypoint could track (proposal, not built)
 - Merchant's Favor balance (currency 3402) and ACA standing per character: from SavedVariables of WAH (`WaylaidHelperDB`) or MFO (`MFO_DB`) if installed; ACA rep possibly via Blizzard profile API reputations on `profile-forever-us` (unverified that the faction is exposed).
-- Shipping Label done: Runestorm's 23 Nov 2026 9:38 AM CT `quests_completed` lists 98248 and 98247 (both named Shipping Label). Nathan confirmed it. ACA standing from the same pull is Neutral 2,650 / 3,000 (faction 2586).
+- Shipping Label done: Rosandale's 23 Nov 2026 9:38 AM CT `quests_completed` lists 98248 and 98247 (both named Shipping Label). The owner confirmed it. ACA standing from the same pull is Neutral 2,650 / 3,000 (faction 2586).
 - Crates/sealed crates in bags across alts from Bags: Alts SavedVariables (item 248549, sealed 248765–248773 per WAH).
 - Daily writ done/not-done reminder (writs are daily).
 

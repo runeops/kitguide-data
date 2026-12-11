@@ -1,12 +1,12 @@
 {
   "planned_flb": {
-    "arcanet-runestorm": {
+    "arbrook-rosandale": {
       "main": "elemental",
       "off_specs": ["restoration"],
       "label": "Elemental main + Restoration off-spec"
     }
   },
   "retired": [
-    ["Arcanet", "Veilwind"]
+    ["Arbrook", "Veilwind"]
   ]
 }

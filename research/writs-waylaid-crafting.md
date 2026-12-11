@@ -21,7 +21,7 @@ Fan-out: `fanout-2026-11-23/writs/codex.md` (merged below after checking). Claud
   - Alliance only: Practice Lock.
   - Craftman's Helper lists those customers as "AH" (both factions). Check one in game before buying.
 - **Rep ladder.** From Neutral: Friendly 3,000, Honored 9,000, Revered 21,000, Exalted 42,000.
-  - The first crate's Shipping Label quest (98248 / 98247, both named Shipping Label) gives 2,000 rep and 50 Favor, worth about 26 Journeyman writs. **Runestorm already completed it** (Nathan, and the 23 Nov 2026 9:38 AM CT API pull: both quest ids in `quests_completed`; ACA Neutral 2,650 / 3,000, faction 2586). **Soulmender and Rootweaver should still do it on day one after level 10**, before buying writs.
+  - The first crate's Shipping Label quest (98248 / 98247, both named Shipping Label) gives 2,000 rep and 50 Favor, worth about 26 Journeyman writs. **Rosandale already completed it** (the owner, and the 23 Nov 2026 9:38 AM CT API pull: both quest ids in `quests_completed`; ACA Neutral 2,650 / 3,000, faction 2586). **Selorbrook and Rosanbrook should still do it on day one after level 10**, before buying writs.
   - Sources: conquestcapped; [Endgame Tools, updated Nov 5](https://endgametools.com/en/wow-forever/news/wow-forever-merchants-favor).
 - **Uncertified Scribe.** Alliance: Dianne Softstep, Redridge (9.1, 76.5). Horde: Kurvelk Shadowhoof (49.8, 30.0).
   - **Forger's Quill** (15 Favor, Honored): rerolls a named writ into a random one of the same tier.
@@ -36,7 +36,7 @@ Fan-out: `fanout-2026-11-23/writs/codex.md` (merged below after checking). Claud
   - Reins of the Pack Kodo: 6,000 Favor, level 60. Its Exalted + Journeyman Riding requirement is only on wowforever.be (unverified).
 
 ## 2. Cost per rep (Forever AH / forever-ah.com, house us-111 "US Normal Alliance", snapshot Nov 23 9:25 AM CT)
-House mapping is in `WAYPOINT.md`: Nathan's Normal Alliance house is `us-111`, not `us-110` (that's US PvP Alliance). Method is unchanged: named writ lowest unit buyout + requested item × count − average pouch, divided by rep. The connector / forever-ah shopping API prices whole auctions; per-unit = cost ÷ units. 144 of 150 were priced (6 Artisan items weren't listed). Craft-vs-buy copper in the CSV's `craft_copper_runestorm` column is still the earlier us-110 reagent pass and was not re-priced.
+House mapping is in `WAYPOINT.md`: the owner's Normal Alliance house is `us-111`, not `us-110` (that's US PvP Alliance). Method is unchanged: named writ lowest unit buyout + requested item × count − average pouch, divided by rep. The connector / forever-ah shopping API prices whole auctions; per-unit = cost ÷ units. 144 of 150 were priced (6 Artisan items weren't listed). Craft-vs-buy copper in the CSV's `craft_copper_rosandale` column is still the earlier us-110 reagent pass and was not re-priced.
 
 Sealed writs on us-111: Journeyman 35s 34c, Expert 20s, Artisan 30s. Sealed Expert writs are still cheaper than Journeyman ones because the items they ask for cost more.
 
@@ -62,7 +62,7 @@ Cheapest net writs on us-111 right now (negative = the pouch pays more than the 
 - Elixir of Agility (E, Juo, Hinterlands 80.1, 55.4) +11s 39c
 - Frost Protection Potion (E, Lotwil Veriatus, Badlands 25.9, 44.9) +12s 53c
 
-### Runestorm: 350 rep to Friendly (so he can use receipts)
+### Rosandale: 350 rep to Friendly (so he can use receipts)
 From the 9:38 AM CT API pull he is Neutral 2,650 / 3,000 with ACA, with the Shipping Label already done and no Diplomat perk. He needs **350 rep**. Three Expert writs give 375.
 
 The cheapest three on us-111 are a **15s credit** (net −14s 91c after the average pouches): Lesser Invisibility Potion (Centaur Pariah, Desolace), Mithril Frag Bomb (Bullets Bigblast, Swamp of Sorrows), and Thick Leather Ammo Pouch (Nergal, Un'Goro). That is the cheapest gold, but it is a long run across Kalimdor and the Swamp.
@@ -72,7 +72,7 @@ A tighter Eastern Kingdoms set for the same 375 rep is about **11s net**: Mithri
 He clicks each AH purchase himself. Skip the Archmage Xylem Potion of Demonslaying writ (reported bugged, Nov 21).
 
 ### Per character
-- **Runestorm** (LW 197; Skinning 286 / Cooking 300 / Fishing 251 / First Aid 225 aren't writ professions).
+- **Rosandale** (LW 197; Skinning 286 / Cooking 300 / Fishing 251 / First Aid 225 aren't writ professions).
   - 18 LW writ recipes are at or below skill 197 (recipe skills from Mastercraft RecipeData.lua). Leather prices on us-111: Heavy 2s 99c, Thick 7s 15c (us-110 had Heavy 2.2s, Thick 6.2s).
   - Crafting beats buying on a handful:
     - Comfortable Leather Hat: craft 67s vs buy 1.02g
@@ -83,13 +83,13 @@ He clicks each AH purchase himself. Skip the Archmage Xylem Potion of Demonslayi
   - For the rest, buying is the same or cheaper: Heavy Quiver, Guardian Cloak, Big Voodoo Mask and Dusky Bracers are cheaper bought.
   - Several of these recipes are world-drop or vendor recipes he may not know. Mastercraft's saved recipe list can confirm this in game.
   - Leather he skins himself makes crafting nearly free, and the savings are a few silver per writ. **Practical answer: buy the cheapest writ + item pairs whatever the profession, and craft LW only where it saves 10s or more.**
-- **Soulmender** (Herbalism, Enchanting/Tailoring planned): Tailoring has 31 writs (Journeyman ones at skill 70+). Until then, the buy route is the same as Runestorm's. Rep is per character, so each character needs its own Shipping Label.
-- **Rootweaver** (Mining/Skinning planned): gatherers only, so buy route. Bars feed green Ingots crates (Favor), not writs.
+- **Selorbrook** (Herbalism, Enchanting/Tailoring planned): Tailoring has 31 writs (Journeyman ones at skill 70+). Until then, the buy route is the same as Rosandale's. Rep is per character, so each character needs its own Shipping Label.
+- **Rosanbrook** (Mining/Skinning planned): gatherers only, so buy route. Bars feed green Ingots crates (Favor), not writs.
 - **Blackwater / Horde:** Nathan's Normal Blackwater house is `us-117` (Horde `us-114`). Spreads between houses are still large; do not use PvP (`us-110`) or RP houses for his prices.
 
 
 ### Receipts vs writs (from Friendly onward)
-A Forged Delivery Receipt (15 Favor) plus any empty crate gives 50 rep and 1s at camp, with no travel. Runestorm cannot use this until Friendly (350 more ACA rep).
+A Forged Delivery Receipt (15 Favor) plus any empty crate gives 50 rep and 1s at camp, with no travel. Rosandale cannot use this until Friendly (350 more ACA rep).
 
 Favor cost today on us-111 (crate + cheapest fill ÷ Favor, before the crate's hand-in silver), from Waylaid Auction Helper crate/bundle ids:
 
@@ -123,11 +123,11 @@ Overlap with Nathan's pack:
 
 **Pick: Craftman's Helper.** It's the only one that covers AH-optimal writs, cheapest path to the next standing, and a time-ordered daily route with nothing automatic. It needs Auctionator (or TSM/SnapPrice) for prices.
 - Runner-up: WritPath, with `/writs accept` and `/writs share` turned off.
-- Add Forever Favor only if Soulmender's Tailoring makes craft-vs-buy matter.
+- Add Forever Favor only if Selorbrook's Tailoring makes craft-vs-buy matter.
 - Gap in all of them: none combines skill-aware craft cost and routing.
 
-## 4. Sample daily route: Runestorm (Alliance, level 47, Ironforge start)
-EK north loop on Alliance flight paths. Customer coordinates are from Craftman's Helper TurnIns.lua; flight masters are from its FlightMasters.lua. Rep is base (Runestorm has no Diplomat); net is after the average pouch at us-111 prices.
+## 4. Sample daily route: Rosandale (Alliance, level 47, Ironforge start)
+EK north loop on Alliance flight paths. Customer coordinates are from Craftman's Helper TurnIns.lua; flight masters are from its FlightMasters.lua. Rep is base (Rosandale has no Diplomat); net is after the average pouch at us-111 prices.
 
 1. **Ironforge AH.** Buy about 25 named writs + items (one click each).
 2. **Fly to Menethil** (Wetlands). Kixxle (50.2, 37.7) takes 5 orders: Solid Shot ×200, Red Whelp Gloves, Spider Silk Slippers, Green Iron Boots, Water Breathing. 375 rep, about 2.5g net (the most expensive stop; drop Green Iron Boots and Water Breathing first).
@@ -154,13 +154,13 @@ EK north loop on Alliance flight paths. Customer coordinates are from Craftman's
    - 500 rep, about 1g.
 8. **Hearth.**
 
-Total on us-111: **24 writs, 2,050 rep, 8g 10s net** (the earlier us-110 pass on this same loop was about 25 writs, about 2,250 rep, about 7.5g; the count difference is the optional Bath'rah / Phoenix Pants stop, which was not in this 24). No Diplomat on Runestorm.
+Total on us-111: **24 writs, 2,050 rep, 8g 10s net** (the earlier us-110 pass on this same loop was about 25 writs, about 2,250 rep, about 7.5g; the count difference is the optional Bath'rah / Phoenix Pants stop, which was not in this 24). No Diplomat on Rosandale.
 - The time estimate (likely 60–90 min) is not measured. Craftman's Helper and WritPath compute it from real flight times.
 - If one-customer-per-day turns out to be true, Kixxle/Alyce/Sneeks pay 1 writ each and the loop drops to about 1,000 rep. Then add the south loop:
   - Badlands: Lotwil (25.9, 44.9) and Steel Plate Helm (44.4, 11.4), both net-negative.
   - Swamp of Sorrows: Bullets Bigblast (70.1, 41.7).
   - There's no Alliance flight path in either zone; ride in from Thorium Point or Lakeshire.
-- Runestorm has already turned in the Shipping Label. Soulmender and Rootweaver should still do their first Waylaid Crate at Marcy Baker (Redridge 9.5, 71) for the 2,000-rep quest once they hit level 10.
+- Rosandale has already turned in the Shipping Label. Selorbrook and Rosanbrook should still do their first Waylaid Crate at Marcy Baker (Redridge 9.5, 71) for the 2,000-rep quest once they hit level 10.
 
 ## 5. What Waypoint could build (proposal only, not built)
 A deterministic `waypoint writs plan` script, read-only, which outputs a plan and a page:
@@ -182,7 +182,7 @@ A deterministic `waypoint writs plan` script, read-only, which outputs a plan an
 - The 0-rep hand-in bug status.
 - Whether wowfah's house-to-ruleset labels stay confirmed (current mapping: Normal Alliance `us-111`, Blackwater `us-117`; see WAYPOINT.md).
 - Route minutes.
-- Whether Runestorm knows the world-drop LW recipes.
+- Whether Rosandale knows the world-drop LW recipes.
 - The 41 turn-ins Craftman's Helper doesn't know yet.
 - Codex-listed addons not checked in files: WaylaidMaster, Forever Writs & Crates.
 
@@ -191,7 +191,7 @@ A deterministic `waypoint writs plan` script, read-only, which outputs a plan an
 - **Codex claims I verified from files:** WritPath has auto accept/hand-in and one purchase per click; Forever Favor reads profession skill and does craft vs buy.
 - **Disagreements:**
   - Same-customer limit: Codex flagged it correctly as disputed.
-  - Codex gives skill 135/140 for Herbalist's Gloves / Dark Leather Shoulders (conquestcapped). Mastercraft's learn skill is 110/115. These are probably different measures (orange vs learn). Both are under 197, so this doesn't matter for Runestorm.
+  - Codex gives skill 135/140 for Herbalist's Gloves / Dark Leather Shoulders (conquestcapped). Mastercraft's learn skill is 110/115. These are probably different measures (orange vs learn). Both are under 197, so this doesn't matter for Rosandale.
   - Codex gives the pouch for Artisan as "price conservatively" (agrees).
 - **Codex-only, not checked:** WaylaidMaster and Forever Writs & Crates features; the Wowhead route suggestions (Duskwood→STV, Arathi→Hillsbrad); the "Sealed Apprentice's Writ" in client data.
 - **Codex missed:** Craftman's Helper (the best fit) and CrateScope's default auto turn-in.

@@ -699,17 +699,17 @@ class Goals(unittest.TestCase):
 
     def test_lines(self):
         doc = {"characters": [
-            {"slug": "arcanet-runestorm", "equipped_source": "blizzard-api", "level": 49, "checked": ["us-111 AH"],
+            {"slug": "arbrook-rosandale", "equipped_source": "blizzard-api", "level": 49, "checked": ["us-111 AH"],
              "upgrades": [{"slot": "Neck", "name": "AH Neck", "gain": 14.45, "kind": "ah", "price": 50000,
                            "where": "us-111 AH"}],
              "goals": [{"text": "Rugged Leather banked: unknown / 600 (no inventory scan on the box)"}]},
-            {"slug": "arcanet-soulmender", "equipped_source": "blizzard-api", "level": 10, "checked": ["us-111 AH"],
+            {"slug": "arbrook-selorbrook", "equipped_source": "blizzard-api", "level": 10, "checked": ["us-111 AH"],
              "upgrades": []},
-            {"slug": "arcanet-galefang", "equipped_source": None, "level": None, "upgrades": []}]}
+            {"slug": "arbrook-garanley", "equipped_source": None, "level": None, "upgrades": []}]}
         self.assertEqual(gu.lines(doc), [
-            "Runestorm: Neck: AH Neck (+14.45 est., AH 5g) · Rugged Leather banked: unknown / 600 (no inventory scan on the box)",
-            "Soulmender: no upgrades found (checked us-111 AH)",
-            "Galefang: gear unknown"])
+            "Rosandale: Neck: AH Neck (+14.45 est., AH 5g) · Rugged Leather banked: unknown / 600 (no inventory scan on the box)",
+            "Selorbrook: no upgrades found (checked us-111 AH)",
+            "Garanley: gear unknown"])
         self.assertEqual((gu.money(238), gu.money(57400), gu.money(80000)), ("2s 38c", "5g 74s", "8g"))
 
 

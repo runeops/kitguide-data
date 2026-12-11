@@ -10,8 +10,8 @@ MastercraftDB = {
 	},
 	["chars"] = {
 		["Player-0000-0000000A"] = {
-			["name"] = "Arcanet",
-			["surname"] = "Runestorm",
+			["name"] = "Arbrook",
+			["surname"] = "Rosandale",
 			["class"] = "Shaman",
 			["classFile"] = "SHAMAN",
 			["race"] = "Dwarf",

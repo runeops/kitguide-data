@@ -6,6 +6,11 @@ WAYPOINT_DB overrides the database path (used for testing on a copy).
 """
 import os, sqlite3, json, sys
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from waypoint import tracked_items  # noqa: E402
+
+OWNER = tracked_items.load_owner()  # roster config: CLI/local file, else the placeholder (one WAYPOINT WARNING on the PC)
+
 taken_at = "2026-11-23 03:09:00"
 source = "savedvariables"
 
@@ -15,18 +20,18 @@ cur = con.cursor()
 if cur.execute("SELECT COUNT(*) FROM snapshots WHERE taken_at=? AND source=?", (taken_at, source)).fetchone()[0]:
     sys.exit(f"already imported ({source} @ {taken_at}); refusing to write duplicate rows")
 
-cur.execute("SELECT id FROM characters WHERE name=? AND surname=? AND region=?", ("Arcanet", "Veilwind", "us"))
+cur.execute("SELECT id FROM characters WHERE name=? AND surname=? AND region=?", ("Arbrook", "Veilwind", "us"))
 row = cur.fetchone()
 if row:
     print("Veilwind already exists", row[0])
 else:
     cur.execute(
         "INSERT INTO characters(name,surname,region,owner,class,race,faction,nickname,first_seen) VALUES (?,?,?,?,?,?,?,?,?)",
-        ("Arcanet", "Veilwind", "us", "Nathan", "Rogue", "Skyborne", "Alliance", "Veil", taken_at),
+        ("Arbrook", "Veilwind", "us", OWNER, "Rogue", "Skyborne", "Alliance", "Veil", taken_at),
     )
     print("inserted Veilwind id", cur.lastrowid)
 
-ids = {r[1]: r[0] for r in cur.execute("SELECT id, surname FROM characters WHERE name='Arcanet'")}
+ids = {r[1]: r[0] for r in cur.execute("SELECT id, surname FROM characters WHERE name='Arbrook'")}
 print("character ids", ids)
 
 
@@ -51,7 +56,7 @@ def ins(surname, level, gold, profs, extra):
     print("snapshot", surname, "id", cur.lastrowid)
 
 
-runestorm_profs = {
+rosandale_profs = {
     "primaries": [
         {"name": "Leatherworking", "id": 165, "skill": 197, "max": 225},
         {"name": "Skinning", "id": 393, "skill": 286, "max": 300},
@@ -94,10 +99,10 @@ runestorm_profs = {
 }
 
 ins(
-    "Runestorm",
+    "Rosandale",
     47,
     268426,
-    runestorm_profs,
+    rosandale_profs,
     {
         "guid": "Player-0000-000000A1",
         "last_seen": "2026-11-22 08:45 PM CT",
@@ -230,7 +235,7 @@ soul_profs = {
     },
 }
 ins(
-    "Soulmender",
+    "Selorbrook",
     9,
     1165,
     soul_profs,
@@ -277,7 +282,7 @@ root_profs = {
     "note": "No professions recorded. Level-1 character, about 5 seconds played.",
 }
 ins(
-    "Rootweaver",
+    "Rosanbrook",
     1,
     0,
     root_profs,
@@ -308,7 +313,7 @@ ins(
                 "Red Leather Bag": 1,
             },
         },
-        "mail_note": "Large material stash in Rootweaver's mailbox, likely mailed from Runestorm for storage or a future profession.",
+        "mail_note": "Large material stash in Rosanbrook's mailbox, likely mailed from Rosandale for storage or a future profession.",
         "cooldowns": {},
         "legacy": None,
         "data_sources": ["Polestar alts", "EllesmereUIDB", "Mastercraft chars/inv", "Syndicator", "Posty Forever"],

@@ -60,10 +60,10 @@ class Ranking(Base):
         self.assertEqual(by[264037]["flags"], ["multi_item_min_unit_estimate"])
         self.assertEqual(by[264037]["item_copper"], 800)  # 200 x 4c
         plan = doc["ah_writs"]["to_next_standing"]
-        self.assertEqual(len(plan), 1)  # only Runestorm has a Commerce Authority scan
+        self.assertEqual(len(plan), 1)  # only Rosandale has a Commerce Authority scan
         p = plan[0]
         self.assertEqual((p["slug"], p["to_next"], p["writs"], p["rep"], p["reachable_today"]),
-                         ("arcanet-runestorm", 350, 3, 375, True))
+                         ("arbrook-rosandale", 350, 3, 375, True))
         self.assertEqual(p["net_copper"], sum(r["net_copper"] for r in doc["ah_writs"]["ranked"][:3]))
 
     def test_plan_skips_flagged(self):

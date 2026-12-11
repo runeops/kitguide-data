@@ -42,13 +42,13 @@ otherwise skip them (do not invent counts).
 
 - ForeverLevelingBiS: picked spec, off-specs, wish-list hunt line (AH price +
   bag/bank/mail counts). Flag when the picked spec differs from the planned
-  main (Runestorm: Elemental main + Restoration off-spec; he has not locked a
+  main (Rosandale: Elemental main + Restoration off-spec; he has not locked a
   final spec). Never copy FLB weight tables or item data (license).
 - Auctionator: PvE Alliance 21-day history as a labeled fallback / cross-check
   to forever-ah (us-111), with the last scan day in CT. Do not write these
   prices into waypoint.db.
 - Questie: completed-quest and journey counts for Nathan's roster only.
-  Veilwind is retired (deleted, replaced by Galefang) and is skipped.
+  Veilwind is retired (deleted, replaced by Garanley) and is skipped.
 - Wayscribe: Legacy challenges done and mount counts. Do not ingest its gear
   store, gold, or Wayfarer/Emberkeep.
 - Craftman's Helper: held writs and Merchant's Favor standing.
@@ -73,5 +73,5 @@ Add a short bullet under the daily pipeline / addons section:
 - Merge of this PR (and/or PR #1).
 - Applying the routine and WAYPOINT.md text above.
 - Copying the new `dist-pc/waypoint-pc.zip` to his PC for a real read-only run.
-- Runestorm's final spec (main / dual / off-tank). Gear weights stay as they
+- Rosandale's final spec (main / dual / off-tank). Gear weights stay as they
   are until he picks.

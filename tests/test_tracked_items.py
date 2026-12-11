@@ -335,7 +335,7 @@ class Config(Base):
         doc = json.loads(out)
         self.assertEqual((doc["tracked_items_config"]["file"], doc["tracked_items_config"]["item_ids"]),
                          ("tracked_items.json", [8170, 4304]))
-        self.assertEqual({w["code"] for w in doc["warnings"]},  # synthetic targets; Galefang not in this fixture
+        self.assertEqual({w["code"] for w in doc["warnings"]},  # synthetic targets; Garanley not in this fixture
                          {"target_character_not_found", "tracked_character_not_found"})
         code, out, _ = run("--date", "2026-11-23", "--input", inp, "--stdout")
         self.assertEqual(json.loads(out)["tracked_items_config"]["file"], "tracked_items.json (default)")
@@ -501,7 +501,7 @@ class SyntheticOnly(unittest.TestCase):
                 if f.endswith(".json") and '"ah_writs"' in text:
                     doc = json.loads(text); doc.pop("ah_writs")  # generated assumption text, not fixture data
                     text = json.dumps(doc)
-                for real in ("Arcanet", "Runestorm"):
+                for real in ("Arbrook", "Rosandale"):
                     self.assertNotIn(real, text, f)
                 # GUIDs use the synthetic realm id 0000 only (the real one is never spelled here)
                 import re

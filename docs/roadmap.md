@@ -37,7 +37,7 @@ These follow `WAYPOINT.md`. This plan does not narrow them.
 
 Box state, not committed (from `companion/latest.json` and the 9:38 AM CT Blizzard pull, plus decisions in chat today):
 
-- Runestorm is level 47, item level 39, 350 ACA rep from Friendly (2,650 / 3,000). The Shipping Label quest is done. The export shows Onyxia attunement `steps_done` 0 / `total` 16. Treat that as **unknown**, not “not started”: `scripts/onyxia_attunement.py` uses Classic ids plus one community Forever id, which may never match.
+- Rosandale is level 47, item level 39, 350 ACA rep from Friendly (2,650 / 3,000). The Shipping Label quest is done. The export shows Onyxia attunement `steps_done` 0 / `total` 16. Treat that as **unknown**, not “not started”: `scripts/onyxia_attunement.py` uses Classic ids plus one community Forever id, which may never match.
 - Official raids unlock Dec 9, 2026 for level 60s (16 days). Confirmed: [Blizzard raid overview](https://worldofwarcraft.blizzard.com/en-us/news/24303009) (October 20). US unlock hour and reset time: not found in an official source. The Nov 20 hotfix wording is: reset and enter **each** dungeon a maximum of 5 times per hour.
 - Pending installs: Deadly Boss Mods, DBM Dungeons, and DBM Forever and Vanilla (`DBM-Raids-Vanilla`) before Dec 9; also ForeverTotems, Sonah Forever, Waylaid Auction Helper, LFG Forever, and Craftman’s Helper. Auctionator is already installed. Presence of the raid pack is not the same as named modules for Barrow Deeps or Hyjal Summit (those names were not found on the CurseForge page, Nov 23).
 
@@ -145,7 +145,7 @@ Do not build that desktop shell this week. First have Nathan manually open a `la
 - The first proposal batch may seed the feature plan from `addons.md`. Nathan accepts item by item.
 - Add Craftman’s Helper for writ runs. Auctionator is already installed. The full Waypoint writs solver is deferred.
 - Prefer GitHub addon links when they exist.
-- Runestorm has done the Shipping Label quest. The 2,000-rep tip applies to Soulmender and Rootweaver once they reach level 10.
+- Rosandale has done the Shipping Label quest. The 2,000-rep tip applies to Selorbrook and Rosanbrook once they reach level 10.
 - Companion stack is Addonwell’s split: thin Tauri 2 Rust host, TypeScript/Vite UI, frozen Python engine sidecar over JSON-lines. All-Rust is rejected. Rust only for a measured hot spot. Deterministic logic stays in the Python engine. (Nathan, 10:22 AM CT.)
 - Model policy (Nathan, 10:23 AM CT): daily reports and saved-data parsing are scripts first, then Haiku or Luna for the short write-up; research fan-out is Sonnet or Sol with live web search; cross-review is Fable and `gpt-6.2-astra` for a single final pass; code is Opus or Sol; the companion is provider-agnostic; always pin the model.
 

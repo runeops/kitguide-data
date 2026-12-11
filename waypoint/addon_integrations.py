@@ -71,16 +71,16 @@ CHAR_FILES = (
     ("Polestar", "Polestar.lua"),
 )
 
-# Planned FLB settings (not a final spec lock). Runestorm: Elemental main + Resto off-spec.
+# Planned FLB settings (not a final spec lock). Rosandale: Elemental main + Resto off-spec.
 # Overridden by config/addon_integrations.json, or by build(planned=..., retired=...).
 DEFAULT_PLANNED = {
-    "arcanet-runestorm": {
+    "arbrook-rosandale": {
         "main": "elemental",
         "off_specs": ["restoration"],
         "label": "Elemental main + Restoration off-spec",
     },
 }
-DEFAULT_RETIRED = frozenset({("arcanet", "veilwind")})
+DEFAULT_RETIRED = frozenset({("arbrook", "veilwind")})
 PLANNED_FLB = dict(DEFAULT_PLANNED)
 RETIRED = set(DEFAULT_RETIRED)
 ADDON_CONFIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -170,7 +170,7 @@ def display(surname: str) -> str:
 
 
 def parse_char_key(key) -> tuple[str, str] | None:
-    """'Arcanet Runestorm-', 'Arcanet Runestorm', '-Arcanet Runestorm', 'Arcanet-Runestorm'.
+    """'Arbrook Rosandale-', 'Arbrook Rosandale', '-Arbrook Rosandale', 'Arbrook-Rosandale'.
 
     Exactly two name parts: 'Testa Other Shaman' is not a match for Testa Shaman.
     """

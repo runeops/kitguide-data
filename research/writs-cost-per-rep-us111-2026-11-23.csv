@@ -1,4 +1,4 @@
-writ_item,name,tier,profession,rep,writ_copper,item_copper,pouch_avg_copper,net_copper,net_copper_per_rep,craft_copper_runestorm,recipe_skill,recipe_source,customer,zone,x,y,customer_faction,item_id,item_count,map_id
+writ_item,name,tier,profession,rep,writ_copper,item_copper,pouch_avg_copper,net_copper,net_copper_per_rep,craft_copper_rosandale,recipe_skill,recipe_source,customer,zone,x,y,customer_faction,item_id,item_count,map_id
 264011,Elixir of Ogre's Strength,JOURNEYMAN,ALCHEMY,75,7074,280,3490,3864,51.5,,150,world,Sos'mol,Alterac Mountains,38.4,61.1,AH,3391,1,1416
 264012,Elixir of Wisdom,JOURNEYMAN,ALCHEMY,75,9894,100,3490,6504,86.7,,90,trainer,Muggol Breezebeard,Arathi Highlands,48.7,55.8,AH,3383,1,1417
 264013,Lesser Mana Potion,JOURNEYMAN,ALCHEMY,75,7298,34,3490,3842,51.2,,120,trainer,Ash'alari,Ashenvale,60.2,72.7,AH,3385,1,1440

@@ -10,8 +10,8 @@ MastercraftDB = {
 	},
 	["chars"] = {
 		["Player-0000-0000000A"] = {
-			["name"] = "Arcanet",
-			["surname"] = "Runestorm",
+			["name"] = "Arbrook",
+			["surname"] = "Rosandale",
 			["class"] = "Shaman",
 			["classFile"] = "SHAMAN",
 			["race"] = "Dwarf",
@@ -116,8 +116,8 @@ MastercraftDB = {
 			},
 		},
 		["Player-0000-0000000B"] = {
-			["name"] = "Arcanet",
-			["surname"] = "Soulmender",
+			["name"] = "Arbrook",
+			["surname"] = "Selorbrook",
 			["class"] = "Priest",
 			["classFile"] = "PRIEST",
 			["race"] = "Gnome",
@@ -153,7 +153,7 @@ MastercraftDB = {
 			["updated"] = 1795412400,
 		},
 		["Player-0000-0000000C"] = {
-			["name"] = "Arcanet Rootweaver",
+			["name"] = "Arbrook Rosanbrook",
 			["class"] = "Druid",
 			["classFile"] = "DRUID",
 			["race"] = "Night Elf",
@@ -171,8 +171,8 @@ MastercraftDB = {
 			["updated"] = 1794196020,
 		},
 		["Player-0000-0000000D"] = {
-			["name"] = "Arcanet",
-			["surname"] = "Oathforge",
+			["name"] = "Arbrook",
+			["surname"] = "Norordale",
 			["class"] = "Paladin",
 			["level"] = 2,
 			["money"] = 12,

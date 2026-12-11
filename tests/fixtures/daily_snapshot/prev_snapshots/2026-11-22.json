@@ -31,7 +31,7 @@
       {
         "disputed": false,
         "id": "no_diplomat_bonus",
-        "text": "No Diplomat reputation bonus (Runestorm has none)."
+        "text": "No Diplomat reputation bonus (Rosandale has none)."
       }
     ],
     "house": "us-111",
@@ -58,7 +58,7 @@
     "added": [],
     "characters": [],
     "previous_date": "2026-11-21",
-    "previous_sha256": "4d6055a5cbf8bc1d9d899f727954c44ed333dd5d6c72f8980df3e329e2081620",
+    "previous_sha256": "f61eae906d34e199e43a80baec199e23b1a9a8a38261916434486c5a52d7ea39",
     "removed": [],
     "skipped_previous": [],
     "status": "no_current_data"
@@ -76,14 +76,14 @@
   "timezone": "America/Chicago",
   "tracked_characters_config": {
     "characters": [
-      "Arcanet Runestorm",
-      "Arcanet Soulmender",
-      "Arcanet Rootweaver",
-      "Arcanet Galefang",
-      "Arcanet Oathforge"
+      "Arbrook Rosandale",
+      "Arbrook Selorbrook",
+      "Arbrook Rosanbrook",
+      "Arbrook Garanley",
+      "Arbrook Norordale"
     ],
     "file": "tracked_characters.json (default)",
-    "sha256": "52481dd483481dc68293ef8bb2d3195b7db77076e4b9d3559846b0a66ef6b389"
+    "sha256": "b9a34614a98e2d12d52306bc9c3e95bff3486250f1ac333226764a3e7d8e96e1"
   },
   "tracked_items_config": {
     "file": "tracked_items.json (default)",
