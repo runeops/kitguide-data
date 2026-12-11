@@ -16,13 +16,40 @@ import argparse, os, sys
 from datetime import datetime, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-for _path in (os.path.join(ROOT, "scripts"), ROOT):  # the landed scripts/cooldown_timers.py, then waypoint/
-    if _path not in sys.path:
-        sys.path.insert(0, _path)
-import cooldown_timers as ctm  # noqa: E402  (a plain import: spec_from_file_location is a raw-fs lint hit)
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 from waypoint import guarded_fs as gfs  # noqa: E402
 from waypoint.cooldowns_exchange import CooldownsError  # noqa: E402
 
+TIMERS = os.path.normcase(os.path.join(ROOT, "scripts", "cooldown_timers.py"))
+MAX_DAYS_DIGITS = 5  # checked before int(): a longer all-digit --days is refused, never a traceback
+
+
+def landed(module) -> bool:
+    return os.path.normcase(os.path.abspath(getattr(module, "__file__", None) or "")) == TIMERS
+
+
+def load_timers():
+    """The landed scripts/cooldown_timers.py by its exact path (review 1 H1), via a plain import from that folder,
+    since spec_from_file_location is a raw-fs lint hit. Another module already holding the name is set aside and
+    put back; a result from any other file is refused."""
+    held = sys.modules.pop("cooldown_timers", None)
+    if held is not None and landed(held):
+        sys.modules["cooldown_timers"] = held
+        return held
+    sys.path.insert(0, os.path.dirname(TIMERS))
+    try:
+        import cooldown_timers as module
+    finally:
+        sys.path.remove(os.path.dirname(TIMERS))
+        if held is not None:
+            sys.modules["cooldown_timers"] = held
+    if not landed(module):
+        raise ImportError("cooldowns_report: cooldown_timers did not load from scripts/cooldown_timers.py")
+    return module
+
+
+ctm = load_timers()
 PREFIX = "cooldowns_report: FAILED"
 HEAD = "**Cooldowns** (paste into the daily report as is)"
 SALT, LABEL = "Salt Shaker", " (71 h saved cooldown, not confirmed)"  # Lead 00:01 CT Dec 11: 71 h not confirmed
@@ -45,7 +72,7 @@ def write(folder, day, payload) -> None:
             out.write(payload)
         gfs.replace(temp, os.path.join(folder, f"cooldowns-{day}.md"), what="--reports-dir")
     except BaseException:
-        os.unlink(temp)
+        os.unlink(temp)  # raw unlink allowed as in cooldowns_export.py:42 (Lead H3; the lint does not record it)
         raise
 
 
@@ -63,8 +90,8 @@ def main(argv=None):
             now = ctm.epoch(args.now) if args.now is not None else int(datetime.now(timezone.utc).timestamp())
         except CooldownsError:
             raise CooldownsError("--now must be UTC like 2026-12-10T15:39:00Z, 1970 to 2106") from None
-        if not (args.days.isascii() and args.days.isdigit()):
-            raise CooldownsError("--days must be a whole number, 0 or more")
+        if not (args.days.isascii() and args.days.isdigit() and len(args.days) <= MAX_DAYS_DIGITS):
+            raise CooldownsError("--days must be a whole number, 0 to 99999")
         payload = section(args.snapshots_dir, now, int(args.days))
         if not args.stdout:
             try:

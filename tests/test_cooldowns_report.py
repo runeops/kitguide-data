@@ -1,7 +1,7 @@
 """KGD-cooldowns-report-wiring-v1: scripts/cooldowns_report.py writes the daily report's cooldown section to
 reports/cooldowns-<CT date>.md from the landed cooldown_timers block(), with the Salt Shaker 71 h duration labelled a
 saved cooldown, not confirmed (Lead 00:01 CT Dec 11). Synthetic names only (Goldfix, Testchar)."""
-import contextlib, io, json, os, sys, tempfile, unittest, unittest.mock
+import contextlib, importlib, io, json, os, shutil, subprocess, sys, tempfile, types, unittest, unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -76,6 +76,25 @@ class Golden(Case):
         for folder, name in ((FIX, "expected-timers.txt"), (tct.FIX, "expected.txt")):
             with open(os.path.join(folder, name), "rb") as fh:
                 self.assertEqual(self.run_main(folder=folder, module=rep.ctm), (0, fh.read(), ""))
+
+    def test_a_same_named_module_already_loaded_is_never_used_and_is_put_back(self):
+        """Review 1 H1: a plain import would take any 'cooldown_timers' already in sys.modules."""
+        fake = types.ModuleType("cooldown_timers")
+        fake.__file__, fake.block = os.path.join(HERE, "cooldown_timers.py"), lambda *a: ["- Salt Shaker: fake"]
+        names, path = ("cooldown_timers", "cooldowns_report"), list(sys.path)
+        saved = {name: sys.modules.get(name) for name in names}
+        self.addCleanup(lambda: [sys.modules.pop(n, None) if m is None else sys.modules.__setitem__(n, m)
+                                 for n, m in saved.items()])
+        sys.modules["cooldown_timers"] = fake
+        sys.modules.pop("cooldowns_report", None)
+        fresh = importlib.import_module("cooldowns_report")
+        self.assertTrue(fresh.landed(fresh.ctm))
+        self.assertIsNot(fresh.ctm, fake)
+        self.assertIs(sys.modules["cooldown_timers"], fake)
+        self.assertEqual(sys.path, path)
+        self.assertFalse(fresh.landed(fake))
+        sys.modules["cooldown_timers"] = fresh.ctm
+        self.assertIs(fresh.load_timers(), fresh.ctm)  # the landed module already loaded is reused, not reloaded
 
     def test_imports_the_landed_file_and_uses_its_block(self):
         self.assertEqual(os.path.normcase(os.path.abspath(rep.ctm.__file__)),
@@ -160,14 +179,24 @@ class Files(Case):
         self.assertEqual((code, out), (2, b""))
         self.assertEqual(err, "cooldowns_report: FAILED: cannot write the report file (PermissionError)\n")
         self.assertEqual(os.listdir(self.reports), ["cooldowns-2026-12-10.md"])
+        with unittest.mock.patch.object(rep.os, "fdopen", side_effect=OSError(28, "x", self.reports)):
+            self.assertEqual(self.run_main(folder=FIX)[0], 2)  # a failed write unlinks its temp file too
+        self.assertEqual(os.listdir(self.reports), ["cooldowns-2026-12-10.md"])
+
+    @unittest.skipUnless(shutil.which("git") and os.path.exists(os.path.join(ROOT, ".git")), "needs a git checkout")
+    def test_default_report_file_is_gitignored(self):
+        """Lead 00:21 CT Dec 11: the file holds character data and must never be committed."""
+        done = subprocess.run(["git", "check-ignore", "-q", "reports/cooldowns-2026-12-10.md"], cwd=ROOT)
+        self.assertEqual(done.returncode, 0)
 
 
 class Errors(Case):
     def test_bad_input_exits_2_with_one_fixed_line_naming_no_path(self):
         bad_now = "cooldowns_report: FAILED: --now must be UTC like 2026-12-10T15:39:00Z, 1970 to 2106\n"
-        bad_days = "cooldowns_report: FAILED: --days must be a whole number, 0 or more\n"
+        bad_days = "cooldowns_report: FAILED: --days must be a whole number, 0 to 99999\n"
         cases = [((), "2026-12-10 15:39", bad_now), ((), "9999-12-31T00:00:00Z", bad_now),
-                 (("--days", "x"), NOW, bad_days), (("--days", "-1"), NOW, bad_days), (("--days", "1.5"), NOW, bad_days)]
+                 (("--days", "x"), NOW, bad_days), (("--days", "-1"), NOW, bad_days), (("--days", "1.5"), NOW, bad_days),
+                 (("--days", "9" * 4301), NOW, bad_days), (("--days", "100000"), NOW, bad_days)]  # review 1 H2
         for extra, now, want in cases:
             with self.subTest(extra=extra, now=now):
                 self.assertEqual(self.run_main(*extra, now=now), (2, b"", want))

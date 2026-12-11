@@ -6,9 +6,9 @@
     python3 scripts/cooldowns_report.py [--snapshots-dir snapshots] [--reports-dir reports]
                                         [--now 2026-12-10T15:39:00Z] [--days 7] [--stdout]
 
-- The text comes from `block()` in the landed `scripts/cooldown_timers.py`, which is imported and left
-  unchanged (see docs/cooldown-timers.md for the source, the line forms and the data age). All times are
-  America/Chicago.
+- The text comes from `block()` in the landed `scripts/cooldown_timers.py`, which is imported from that exact
+  file (another module of the same name is never used) and left unchanged (see docs/cooldown-timers.md for the
+  source, the line forms and the data age). All times are America/Chicago.
 - The first line is `**Cooldowns** (paste into the daily report as is)`, followed by the block as is.
 - Every line naming Salt Shaker ends with `(71 h saved cooldown, not confirmed)` (Lead, 00:01 CT Dec 11):
   the 71 h duration is the saved one and the game has not confirmed it yet. Arcanite lines are not labelled.
@@ -24,5 +24,5 @@
 - `reports/daily-*.md` is never read or written. To get the section into the delivered report, the daily
   routine still has to paste this file in; that routine change is Lead's call.
 
-Bad `--now` or `--days`, an unlistable snapshots folder, an unreadable or invalid snapshot, or a failed
+Bad `--now` or `--days` (a whole number, 0 to 99999), an unlistable snapshots folder, an unreadable or invalid snapshot, or a failed
 write all exit 2 with one fixed stderr line (no path, no name).
