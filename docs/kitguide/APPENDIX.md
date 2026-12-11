@@ -1,6 +1,6 @@
 # KITGUIDE appendix
 
-Supporting detail for [docs/KITGUIDE.md](../KITGUIDE.md) (v0.8). This file does not override KITGUIDE. Decisions, hard rules, open items and rulings in KITGUIDE remain binding. Moved here only to keep the reference short.
+Supporting detail for [docs/KITGUIDE.md](../KITGUIDE.md) (v0.9). This file does not override KITGUIDE. Decisions, hard rules, open items and rulings in KITGUIDE remain binding. Moved here only to keep the reference short.
 
 ## A. Purpose detail
 
