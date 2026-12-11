@@ -23,27 +23,30 @@ IN_GAME = "in-game confirmation"
 TRUST_ORDER = (IN_GAME, "saved addon data", "Wowhead Forever",
                "warcraft-forever MCP/Polestar", "Mastercraft static DB", "ForeverDB", UNCONFIRMED)
 CONFIDENCE = ("confirmed_in_game", "two_sources_agree", "single_source")
-_ALIASES = (("in-game", IN_GAME), ("in game", IN_GAME),
-            ("savedvariables", "saved addon data"), ("saved addon", "saved addon data"),
-            ("mastercraft", "Mastercraft static DB"), ("polestar", "warcraft-forever MCP/Polestar"),
-            ("wowhead", "Wowhead Forever"), ("warcraft-forever", "warcraft-forever MCP/Polestar"),
-            ("mcp", "warcraft-forever MCP/Polestar"), ("foreverdb", "ForeverDB"))
+# Closed table of source labels (Lead 17:45 CT): key = exact normalized label (strip, collapse spaces, casefold);
+# value = (trust-order word, marks in-game). No substring or token matching. Unknown labels keep their text.
+SOURCE_TABLE = {"in-game confirmation": (IN_GAME, True), "in-game": (IN_GAME, True), "in game": (IN_GAME, True),
+                "saved addon data": ("saved addon data", False), "savedvariables": ("saved addon data", False),
+                "wowhead forever": ("Wowhead Forever", False), "polestar": ("warcraft-forever MCP/Polestar", False),
+                "warcraft-forever mcp/polestar": ("warcraft-forever MCP/Polestar", False),
+                "mastercraft static db": ("Mastercraft static DB", False), "mastercraft": ("Mastercraft static DB", False),
+                "foreverdb": ("ForeverDB", False), UNCONFIRMED: (UNCONFIRMED, False)}
 
 
-class VerifiedFactsError(Exception):
-    """One fixed message, never a path."""
+def _reject(name): raise ValueError("non-JSON constant")  # NaN, Infinity, -Infinity: the line is malformed
+
+
+class VerifiedFactsError(Exception): pass
 
 
 def trust_name(source):
-    """Map a free-text source label to a trust-order word; unknown labels are kept as written."""
-    s = str(source).strip()
-    if s in TRUST_ORDER:
-        return s
-    low = s.lower()
-    for needle, name in _ALIASES:
-        if needle in low:
-            return name
-    return s
+    hit = SOURCE_TABLE.get(" ".join(str(source).split()).casefold())
+    return hit[0] if hit else str(source).strip()
+
+
+def is_in_game(source):
+    hit = SOURCE_TABLE.get(" ".join(str(source).split()).casefold())
+    return bool(hit and hit[1])
 
 
 def rank(source):
@@ -57,6 +60,12 @@ def _same(a, b):
 
 def _sig(value):
     return json.dumps(value, sort_keys=True)
+
+
+def _finite_tree(o):  # False if any number anywhere in the line is not finite (e.g. 1e999)
+    if isinstance(o, float): return math.isfinite(o)
+    vals = o.values() if isinstance(o, dict) else o if isinstance(o, list) else ()
+    return all(_finite_tree(v) for v in vals)
 
 
 def _scalar(v):
@@ -93,11 +102,11 @@ def parse_jsonl(data):
             line = (raw.decode("utf-8") if isinstance(raw, bytes) else raw).lstrip("﻿")
             if not line.strip():
                 continue
-            o = json.loads(line)
+            o = json.loads(line, parse_constant=_reject)
         except (ValueError, RecursionError):  # UnicodeDecodeError and JSONDecodeError are ValueErrors
             skipped += 1
             continue
-        if not valid_line(o):
+        if not valid_line(o) or not _finite_tree(o):
             skipped += 1
             continue
         out[tuple(o[k] for k in KEY_FIELDS)] = o
@@ -111,7 +120,7 @@ def _read(path, what, mode="r"):
 
 def _load_json(path, what, bad):
     try:
-        return json.loads(_read(path, what))
+        return json.loads(_read(path, what), parse_constant=_reject)
     except (ValueError, RecursionError):
         raise VerifiedFactsError(bad) from None
 
@@ -144,8 +153,9 @@ def _order(rows):
 
 def _label(value, rows):
     """The confidence label for the chosen value, from the sources that state it."""
-    names = {trust_name(s["source"]) for s in rows if _same(s["value"], value)}
-    if IN_GAME in names:
+    agree = [s for s in rows if _same(s["value"], value)]
+    names = {trust_name(s["source"]) for s in agree}
+    if any(is_in_game(s["source"]) for s in agree):
         return "confirmed_in_game"
     return "two_sources_agree" if len(names) >= 2 else "single_source"
 

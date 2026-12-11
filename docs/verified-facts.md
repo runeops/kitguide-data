@@ -22,14 +22,16 @@ A key is (`kind`, `profession`, `recipe`, `field`); the newest (last) valid line
 (`recorded_at` is not used for ordering). Blank lines are ignored. Any other line that is not UTF-8, not JSON,
 not an object, has another schema, misses or mistypes a key field, has a value that is not a bool, number
 (finite) or string, has a confidence outside the three labels, or has an `overrides` entry without a source
-or scalar value is skipped and counted in `skipped_malformed`; it never stops the run. A UTF-8 BOM and CRLF
+or scalar value is skipped and counted in `skipped_malformed`; it never stops the run. A line holding `NaN`, `Infinity`,
+`-Infinity` or a non-finite number such as `1e999` is malformed too and never replaces a valid fact. A UTF-8 BOM and CRLF
 line ends are accepted. `evidence` and `reported_by` are never copied to the output or the log.
 
 ## Trust order and confidence
 Trust order, highest first: in-game confirmation > saved addon data > Wowhead Forever >
 warcraft-forever MCP/Polestar > Mastercraft static DB > ForeverDB > unconfirmed override (last).
-Mastercraft counts as the static DB. A source label outside this list is kept as written and ranks after
-all of them. Confidence labels: `confirmed_in_game`, `two_sources_agree`, `single_source`.
+Mastercraft counts as the static DB. A closed table maps source labels by exact normalized label
+(spaces collapsed, case-insensitive), with no substring or token matching; only labels it marks in-game can
+give `confirmed_in_game`. Any other label is kept as written, ranks after all known sources, never confirmed. Confidence labels: `confirmed_in_game`, `two_sources_agree`, `single_source`.
 - With an override, the override value wins and its recorded confidence is the label. Its source is
   in-game confirmation when confirmed in game, else the highest-ranked listed source with the same value,
   else `unconfirmed override`.
