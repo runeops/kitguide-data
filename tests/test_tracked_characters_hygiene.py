@@ -13,6 +13,7 @@ sys.path.insert(0, ROOT)
 
 from waypoint import roster, schema_check, source_health, tracked_items  # noqa: E402
 from _symlinks import require_symlinks  # noqa: E402
+import names_lint  # noqa: E402
 
 COMMITTED = os.path.join(ROOT, "config", "tracked_characters.json")
 FIX = os.path.join(HERE, "fixtures", "tracked_characters_hygiene")
@@ -28,6 +29,19 @@ def outside_names(doc):
     bad = [c[k] for c in doc["characters"] for k in ("name", "surname") if c[k] not in SYNTHETIC]
     texts = [doc.get("source", "")] + [c.get("note", "") for c in doc["characters"]]
     return bad + [w for t in texts for w in re.findall(r"[^\W\d_]+", t) if w[0].isupper() and w not in SYNTHETIC | WORDS]
+
+
+def all_strings(node):
+    """Every string in a JSON document, keys included (the #105 Low: not only capitalised words)."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, (dict, list)):
+        for child in [*node, *node.values()] if isinstance(node, dict) else node:
+            yield from all_strings(child)
+
+
+def lint_hits(doc, deny):
+    return [(i, d) for i, text in enumerate(all_strings(doc)) for _, d in names_lint.scan_text(text, deny)]
 
 
 def fixture_characters():
@@ -71,6 +85,23 @@ class CommittedRoster(unittest.TestCase):
     def test_only_synthetic_names(self):
         with open(COMMITTED, encoding="utf-8") as fh:
             self.assertEqual(outside_names(json.load(fh)), [])
+
+    def test_name_lint_scans_every_string_case_insensitively(self):
+        with open(COMMITTED, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        self.assertGreaterEqual(len(list(all_strings(doc))), 26)  # keys and values, note / source too
+        self.assertEqual(lint_hits(doc, names_lint.load_denylist(names_lint.DENYLIST)), [])  # digests only
+
+    def test_name_lint_catches_a_lowercase_word_the_capitalised_check_misses(self):
+        with open(COMMITTED, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        doc["source"] += " copied from xyzzy"
+        doc["characters"][0]["note"] = "bank alt of plugh_ever"
+        doc["characters"][1]["race"] = "Gnome"
+        deny = names_lint.build_denylist(["xyzzy", "plugh"], os.urandom(16).hex())
+        self.assertEqual(outside_names(doc), [])  # the old check: capitalised words only
+        self.assertEqual(len(lint_hits(doc, deny)), 2)
+        self.assertEqual(lint_hits(doc, names_lint.build_denylist(["gnome"], "00" * 16)), [])  # race word skipped
 
     def test_checker_catches_an_outside_name(self):
         with open(os.path.join(FIX, "outside_name.json"), encoding="utf-8") as fh:
