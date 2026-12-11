@@ -1,0 +1,9 @@
+{"facts":[
+ {"kind":"recipe_learn_rank","profession":"Tailoring","recipe":"Bolt of Runecloth","field":"learn_rank","value":205,"source":"ForeverDB"},
+ {"kind":"recipe_learn_rank","profession":"Tailoring","recipe":"Bolt of Runecloth","field":"learn_rank","value":205,"source":"Mastercraft"},
+ {"kind":"recipe_learn_rank","profession":"Tailoring","recipe":"Runecloth Gloves","field":"learn_rank","value":200,"source":"ForeverDB"},
+ {"kind":"recipe_learn_rank","profession":"Tailoring","recipe":"Runecloth Bag","field":"learn_rank","value":255,"source":"ForeverDB"},
+ {"kind":"recipe_learn_rank","profession":"Tailoring","recipe":"Runecloth Bag","field":"learn_rank","value":255,"source":"Mastercraft"},
+ {"kind":"recipe_learn_rank","profession":"Tailoring","recipe":"Runecloth Bag","field":"learn_rank","value":260,"source":"Wowhead Forever"},
+ {"kind":"recipe_requirement","profession":"Enchanting","recipe":"Lesser Wizard Oil","field":"formula_required_level","value":10,"source":"Wowhead Forever"}
+]}

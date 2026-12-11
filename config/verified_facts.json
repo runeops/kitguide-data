@@ -1,0 +1,5 @@
+{
+  "format": "waypoint-verified-facts",
+  "schema_version": 1,
+  "overrides_path": "history/verified-facts.jsonl"
+}

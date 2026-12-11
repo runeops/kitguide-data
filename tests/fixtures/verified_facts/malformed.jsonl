@@ -1,0 +1,24 @@
+{
+["a list"]
+null
+"a string"
+{"schema":"verified-facts/v2","kind":"k","profession":"p","recipe":"r","field":"f","value":1,"confidence":"single_source"}
+{"schema":"verified-facts/v1","kind":"k","profession":"p","recipe":"r","field":"f","value":1,"confidence":"maybe"}
+{"schema":"verified-facts/v1","kind":"k","profession":"p","recipe":"r","field":"f","value":{"a":1},"confidence":"single_source"}
+{"schema":"verified-facts/v1","kind":"k","profession":"p","recipe":"r","field":"f","value":null,"confidence":"single_source"}
+{"schema":"verified-facts/v1","kind":"k","profession":"p","recipe":"r","field":"f","value":NaN,"confidence":"single_source"}
+{"schema":"verified-facts/v1","kind":"k","profession":"p","recipe":"r","field":"f","value":-Infinity,"confidence":"single_source"}
+{"schema":"verified-facts/v1","kind":"k","profession":"p","recipe":"r","field":"f","confidence":"single_source"}
+{"schema":"verified-facts/v1","kind":"k","profession":"p","recipe":"r","field":"f","value":1,"confidence":"single_source","overrides":[{"value":2}]}
+{"schema":"verified-facts/v1","kind":"k","profession":"p","recipe":"r","field":"f","value":1,"confidence":"single_source","overrides":[{"source":"  ","value":2}]}
+{"schema":"verified-facts/v1","kind":"k","profession":"p","recipe":"r","field":"f","value":1,"confidence":"single_source","overrides":[{"source":"ForeverDB","value":[2]}]}
+{"schema":"verified-facts/v1","kind":"k","profession":"p","recipe":"r","field":"f","value":1,"confidence":"single_source","overrides":[{"source":"ForeverDB"}]}
+{"schema":"verified-facts/v1","kind":"k","profession":"p","recipe":"r","field":"f","value":1,"confidence":"single_source","overrides":"ForeverDB"}
+{"schema":"verified-facts/v1","kind":"k","profession":"p","field":"f","value":1,"confidence":"single_source"}
+{"schema":"verified-facts/v1","kind":"k","profession":"p","recipe":"","field":"f","value":1,"confidence":"single_source"}
+{"schema":"verified-facts/v1","kind":5,"profession":"p","recipe":"r","field":"f","value":1,"confidence":"single_source"}
+{"schema":"verified-facts/v1","kind":"k","profession":"p","recipe":"rÿ","field":"f","value":1,"confidence":"single_source"}
+
+   
+
+	
