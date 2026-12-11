@@ -148,9 +148,9 @@ class Outputs(unittest.TestCase):
     def test_o4_bad_denylist_is_a_fixed_string(self):
         with open(os.path.join(self.cfg, "names_denylist.json"), "w", encoding="utf-8") as fh:
             fh.write('{"entries": ["Quillanor"]}')
-        self.assertEqual(run(["--root", self.root]), (2, "", nl.BAD_DENYLIST + "\n"))
+        self.assertEqual(run(["--root", self.root]), (2, "", nl.SAFE_FALLBACK + "\n"))
         os.remove(os.path.join(self.cfg, "names_denylist.json"))
-        self.assertEqual(run(["--root", self.root])[2], nl.BAD_DENYLIST + "\n")
+        self.assertEqual(run(["--root", self.root])[2], nl.SAFE_FALLBACK + "\n")
 
     def test_o5_o6_regenerate_prints_counts_or_the_exception_type(self):
         self.assertEqual(run(["--regenerate", "--root", self.root]), (2, "", "names lint: cannot regenerate (FileNotFoundError); need the local roster and guild files\n"))
@@ -181,7 +181,7 @@ class Outputs(unittest.TestCase):
         msgs = nl.problems(hits, allowed, {}, DENY, bad)
         self.assertEqual(msgs, ["[redacted-path]:0 roster or guild word; use a placeholder"])
         self.assertEqual(nl.scan_text("\n".join(msgs), DENY), [])
-        self.assertEqual(nl.emit("[redacted-path] quil/lanor quil/lanor", "x", DENY), nl.SAFE_FALLBACK)
+        self.assertEqual(nl.emit("[redacted-path] quil/lanor quil/lanor", DENY, "x"), nl.SAFE_FALLBACK)
 
     def test_missing_guild_file_with_a_roster_fails_closed(self):
         root = local_files(tempfile.mkdtemp(), ROSTER, SLUG)
@@ -198,6 +198,34 @@ class Outputs(unittest.TestCase):
         else:
             self.fail("the currency check did not fail closed")
 
+    def test_hostile_denylist_every_emitted_line_rescans_clean(self):
+        strings = [v for k, v in vars(nl).items() if k.isupper() and isinstance(v, str)] + [
+            "unreadable", "hits, allowlist says", "[redacted]", "names lint: problems", "names_denylist.json: entries from names",
+            "names lint: cannot regenerate need the local roster and guild files", "names lint: internal error", "local guild file is missing",
+            f"names lint: cannot regenerate: 1 names under 2 letters or over {nl.MAX_RUNS} runs, 0 not caught"]
+        strings += [f"names lint: cannot regenerate ({n}); names lint: internal error ({n})" for n in ("FileNotFoundError", "ValueError", "KeyError", "RuntimeError")]
+        hostile = nl.build_denylist(sorted({w for x in strings for h in (True, False) for w in nl.tokens(x, humps=h)}), SALT)
+        root = tree({"sub/b.py": "x\nQuillanor\n", "quil/lanor.txt": "c\n", "contract/v1/c.json": "Quillanor\n"})
+        self.addCleanup(shutil.rmtree, root)
+        os.makedirs(os.path.join(root, "config"))
+        path = os.path.join(root, "config", "names_denylist.json")
+        outputs = []
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(nl.dump(hostile))
+        outputs += list(run(["--root", root])[1:])
+        with mock.patch.object(nl, "scan_tree", side_effect=RuntimeError("x")):
+            outputs += list(run(["--root", root])[1:])
+        outputs += list(run(["--regenerate", "--root", root])[1:])
+        local_files(root, ROSTER, SLUG)
+        outputs += list(run(["--regenerate", "--root", root, "--salt", SALT])[1:])
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(nl.dump(hostile))  # the successful regenerate replaced it
+        outputs += list(run(["--regenerate", "--root", root, "--salt", "zz"])[1:])
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("{")
+        outputs += list(run(["--root", root])[1:])
+        self.assertEqual([l for o in outputs for l in o.split("\n") if nl.scan_text(l, hostile)], [])
+        self.assertEqual(nl.SAFE_FALLBACK, "[*]")
 
 class Repo(unittest.TestCase):
     def test_denylist_file_format(self):

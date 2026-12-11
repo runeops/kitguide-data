@@ -40,7 +40,6 @@ GUIDANCE = "roster or guild word; use a placeholder"
 
 
 def tokens(text, humps=True):
-    """Fold, split camelCase humps (humps=True), then the runs of Unicode letters (lowercase)."""
     if text.isascii():
         return LETTERS.findall((HUMP.sub(" ", text) if humps else text).lower())
     s = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
@@ -49,7 +48,6 @@ def tokens(text, humps=True):
     return LETTERS.findall(s.casefold().replace("\u0131", "i"))
 
 
-# Skip words: each race or class name's tokens and its joined form (the scan joins 2-3 tokens in a row).
 RACE_CLASS_WORDS = frozenset(w for n in RACE_CLASS_TABLE for w in ["".join(tokens(n))] + tokens(n))
 
 
@@ -78,14 +76,12 @@ def load_denylist(path):
 
 
 def name_word(text):
-    """The denylist word of one name (its tokens joined), or None if it folds to under 2 letters or over 3 runs (I10)."""
     runs = tokens(text)
     word = "".join(runs)
     return word if len(word) >= 2 and 1 <= len(runs) <= MAX_RUNS else None
 
 
 def denylist_words(characters, guild_slug):
-    """-> (sorted words, n names that cannot be hashed). Race and class words are dropped, never denylisted."""
     names = [c.get(k) for c in characters if isinstance(c, dict) for k in ("name", "surname") if isinstance(c.get(k), str)]
     names += [guild_slug] if isinstance(guild_slug, str) else []
     words = [name_word(n) for n in names]
@@ -102,7 +98,6 @@ def dump(doc):
 
 
 def scan_text(text, deny, memo=None):
-    """[(line_no, digest[:8])] per hit; the word itself is never returned."""
     memo, entries, out = {} if memo is None else memo, set(deny["entries"]), []
     for no, line in enumerate(text.split("\n"), 1):
         found = set()
@@ -132,7 +127,6 @@ def decode(data):
 
 
 def file_texts(data):
-    """The texts of one file: itself, or each STORED member of a zip (a deflated member is out, I11)."""
     if data[:4] == b"PK\x03\x04":
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as z:
@@ -143,7 +137,6 @@ def file_texts(data):
 
 
 def list_files(root):
-    """git ls-files (tracked + untracked, not ignored) when root has .git, else every file under root."""
     if os.path.exists(os.path.join(root, ".git")):
         cmd = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
         out = subprocess.run(cmd, cwd=root, capture_output=True, check=True).stdout.decode("utf-8")
@@ -156,7 +149,6 @@ def list_files(root):
 
 
 def scan_tree(root, deny, allow):
-    """(hits [(path, line, digest8)] outside allow, {allow path: hit count}, [unreadable paths]). Path hits are line 0."""
     hits, allowed, bad, memo = [], {p: 0 for p in allow}, [], {}
     for rel in list_files(root):
         found = [(0, d) for _, d in scan_text(rel, deny, memo)]  # I7: the whole path, joins across "/" included
@@ -177,7 +169,6 @@ def scan_tree(root, deny, allow):
 
 
 def redact_path(rel, deny):
-    """Replace a whole path component if any token, join of 2-3 tokens or letter substring (2+) of it is denylisted."""
     entries, salt = set(deny["entries"]), deny["salt"]
     listed = lambda w: w not in RACE_CLASS_WORDS and digest(w, salt) in entries  # noqa: E731
 
@@ -192,28 +183,31 @@ def redact_path(rel, deny):
     return "/".join("[redacted]" if bad(p) else p for p in rel.split("/"))
 
 
-SAFE_FALLBACK = "[path withheld]: problem"
+SAFE_FALLBACK = "[*]"  # letter-free
 REDACTED_PATH = "[redacted-path]"
 
 
-def emit(line, rel, deny):
-    """Output invariant: re-scan the line (joins across "/" count). On a hit replace the whole redacted path with
-    [redacted-path]; if it still hits, emit a fixed string."""
-    if not scan_text(line, deny):
-        return line
-    line = line.replace(redact_path(rel, deny), REDACTED_PATH, 1)
-    return line if not scan_text(line, deny) else SAFE_FALLBACK
+def emit(line, deny=None, rel=None):
+    """The ONE output chokepoint: re-scan; on a hit or no readable denylist emit exactly "[*]". Never raises."""
+    try:
+        if deny is None:
+            return SAFE_FALLBACK
+        if not scan_text(line, deny):
+            return line
+        line = line.replace(redact_path(rel, deny), REDACTED_PATH, 1) if rel is not None else line
+        return line if not scan_text(line, deny) else SAFE_FALLBACK
+    except Exception:
+        return SAFE_FALLBACK
 
 
 def problems(hits, allowed, allow, deny, unreadable=()):
-    out = [emit(f"{redact_path(rel, deny)}:{no} {GUIDANCE}", rel, deny) for rel, no, _ in hits]
-    out += [emit(f"{redact_path(rel, deny)}: unreadable", rel, deny) for rel in unreadable]
-    return out + [emit(f"{redact_path(rel, deny)}: {n} hits, allowlist says {allow[rel]}", rel, deny)
+    out = [emit(f"{redact_path(rel, deny)}:{no} {GUIDANCE}", deny, rel) for rel, no, _ in hits]
+    out += [emit(f"{redact_path(rel, deny)}: unreadable", deny, rel) for rel in unreadable]
+    return out + [emit(f"{redact_path(rel, deny)}: {n} hits, allowlist says {allow[rel]}", deny, rel)
                   for rel, n in sorted(allowed.items()) if n != allow[rel]]
 
 
 def roundtrip_failures(names, deny):
-    """Names (as written) the denylist does not catch: 0 when it is sound. Race and class words are skipped by design."""
     return sum(1 for n in names if name_word(n) not in (None, *RACE_CLASS_WORDS) and not scan_text(n, deny))
 
 
@@ -221,45 +215,52 @@ def regenerate(cfg, salt_arg):
     roster = read_json(os.path.join(cfg, "tracked_characters.local.json"))["characters"]
     slug = read_json(os.path.join(cfg, "guild.local.json"))["slug"]
     old = os.path.join(cfg, "names_denylist.json")
-    salt = salt_arg or (load_denylist(old)["salt"] if os.path.isfile(old) else secrets.token_hex(16))
+    prev = load_denylist(old) if os.path.isfile(old) else None
+    salt = salt_arg or (prev["salt"] if prev else secrets.token_hex(16))
+    seen = lambda d: d if not prev else (None if prev["salt"] != d["salt"] else {**d, "entries": sorted(set(d["entries"]) | set(prev["entries"]))})
     if not (len(salt) == 32 and HEX.fullmatch(salt)):
         raise ValueError("salt")
     words, unhashable, names = denylist_words(roster, slug)
     doc = build_denylist(words, salt)
     lost = roundtrip_failures(names, doc)
     if unhashable or lost:
-        print(f"names lint: cannot regenerate: {unhashable} names under 2 letters or over {MAX_RUNS} runs, {lost} not caught", file=sys.stderr)
+        msg = f"names lint: cannot regenerate: {unhashable} names under 2 letters or over {MAX_RUNS} runs, {lost} not caught"
+        print(emit(msg, seen(doc)), file=sys.stderr)
         return 2
     with open(old, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(dump(doc))
-    print(f"names_denylist.json: {len(doc['entries'])} entries from {len(names)} names")
+    print(emit(f"names_denylist.json: {len(doc['entries'])} entries from {len(names)} names", seen(doc)))
     return 0
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="salted-hash name lint")
+    ap = argparse.ArgumentParser(description="salted-hash name lint", add_help=False)
     ap.add_argument("--regenerate", action="store_true")
     ap.add_argument("--salt")
     ap.add_argument("--root", default=ROOT)
     a = ap.parse_args(argv)
     cfg = os.path.join(a.root, "config")
+    deny = None
+    try:
+        deny = load_denylist(os.path.join(cfg, "names_denylist.json"))
+    except Exception:
+        pass
     try:
         if a.regenerate:
             try:
                 return regenerate(cfg, a.salt)
             except (OSError, ValueError, KeyError, TypeError) as e:  # the type only, never the message
-                print(f"names lint: cannot regenerate ({type(e).__name__}); need the local roster and guild files", file=sys.stderr)
+                print(emit(f"names lint: cannot regenerate ({type(e).__name__}); need the local roster and guild files", deny), file=sys.stderr)
                 return 2
-        deny = load_denylist(os.path.join(cfg, "names_denylist.json"))
         hits, allowed, unreadable = scan_tree(a.root, deny, ALLOWLIST)
         bad = problems(hits, allowed, ALLOWLIST, deny, unreadable)
-        print("\n".join(bad + [f"names lint: {len(bad)} problems"]))
+        print("\n".join(bad + [emit(f"names lint: {len(bad)} problems", deny)]))
         return 1 if bad else 0
     except ValueError as e:
-        print(str(e) if str(e) == BAD_DENYLIST else "names lint: internal error (ValueError)", file=sys.stderr)
+        print(emit(str(e) if str(e) == BAD_DENYLIST else "names lint: internal error (ValueError)", deny), file=sys.stderr)
         return 2
     except Exception as e:  # O7: no traceback, no message
-        print(f"names lint: internal error ({type(e).__name__})", file=sys.stderr)
+        print(emit(f"names lint: internal error ({type(e).__name__})", deny), file=sys.stderr)
         return 2
 
 
