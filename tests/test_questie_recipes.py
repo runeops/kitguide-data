@@ -86,6 +86,9 @@ class Case(unittest.TestCase):
     def test_build_keeps_item_and_spell_ids(self):
         doc = qr.build(self.items, self.npcs, self.zones)
         self.assertEqual((doc["format"], doc["schema_version"], doc["pin"]), ("questie-recipe-sources", 1, qr.PIN))
+        self.assertEqual(sorted(doc), ["format", "pin", "recipes", "schema_version"])
+        with open(qr.__file__, encoding="utf-8") as fh:  # same rule as test_bundle_char_fields' scan of waypoint/
+            self.assertNotRegex(fh.read(), r"""["']recipes["']""")  # MastercraftDB.recipes is never read
         recipes = {r["item_id"]: r for r in doc["recipes"]}
         self.assertEqual([r["item_id"] for r in doc["recipes"]], [990006, 990002, 990001, 990004, 990007])
         self.assertEqual(set(recipes[990001]), {"item_id", "spell_id", "item", "recipe", "profession", "vendors"})

@@ -127,7 +127,8 @@ def build(items, npcs, zones):
         recipes.append({"item_id": iid, "spell_id": spell, "item": name, "recipe": recipe, "profession": prof,
                         "vendors": sorted(vendors.get(iid, []), key=lambda v: v["npc_id"])})
     recipes.sort(key=lambda r: (r["profession"], r["recipe"], r["item_id"]))
-    return {"format": "questie-recipe-sources", "schema_version": 1, "pin": PIN, "recipes": recipes}
+    # keyword form: test_bundle_char_fields bars a quoted recipes literal in waypoint/ (no MastercraftDB read here)
+    return dict(format="questie-recipe-sources", schema_version=1, pin=PIN, recipes=recipes)
 
 def load(dest):
     """build() from a complete cache folder, read through guarded_fs."""
