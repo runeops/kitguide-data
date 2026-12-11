@@ -121,6 +121,13 @@ class Malformed(unittest.TestCase):
             lp.load(self.path)
         self.assertEqual(str(cm.exception), lp.OLD_FORMAT_TEXT)
 
+    def test_single_id_onyxia_rejected_not_silently_missed(self):  # review 1 High: [64030] alone would drop 684
+        with open(os.path.join(ROOT, 'config', 'legacy_points.json'), encoding='utf-8') as fh:
+            d = json.load(fh)
+        d['challenges'] = [{'category': 'Raids', 'ids': [64030]} if 684 in c['ids'] else c for c in d['challenges']]
+        self.assert_refused(json.dumps(d), 'single-id Onyxia')
+        self.assertRaisesRegex(lp.LegacyPointsError, f'^{lp.INVALID_TEXT}$', lp.load, self.path)
+
     def test_malformed_files_raise_fixed_text(self):
         def mut(**kw):
             d = good(); d.update(kw); return json.dumps(d)
@@ -140,6 +147,7 @@ class Malformed(unittest.TestCase):
             'same id twice': ch(0, ids=[61001, 61001]),
             'three ids': ch(0, ids=[61001, 63001, 64999]),
             'no ids': ch(0, ids=[]),
+            'one id': ch(0, ids=[61001]),  # Lead 02:01 CT: exactly 2 ids per challenge
             'id 0': ch(0, ids=[0, 63001]),
             'id bool': ch(0, ids=[True, 63001]),
             'id string': ch(0, ids=['61001', 63001]),

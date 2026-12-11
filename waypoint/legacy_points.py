@@ -48,7 +48,7 @@ def load(path=None):
     zero = d['zero_point_ids'] if ok else []
     is_id = lambda i: type(i) is int and i >= 1  # noqa: E731  (684, Onyxia, is below 61000)
     ok = ok and all(isinstance(c, dict) and set(c) == {'category', 'ids'} and isinstance(c['category'], str)
-                    and c['category'] in CATEGORIES and isinstance(c['ids'], list) and 1 <= len(c['ids']) <= 2
+                    and c['category'] in CATEGORIES and isinstance(c['ids'], list) and len(c['ids']) == 2
                     and all(map(is_id, c['ids'])) for c in chs)
     of = {i: n for n, c in enumerate(chs) for i in c['ids']} if ok else {}
     if not (ok and len(of) == sum(len(c['ids']) for c in chs) and all(map(is_id, zero))
