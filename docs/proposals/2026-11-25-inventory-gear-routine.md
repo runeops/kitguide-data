@@ -35,7 +35,7 @@ Inventory and gear (after import_snapshot):
   It uses Blizzard API gear (level 10+, at most 7 days old), else the inventory's addon gear scan. Forever data only:
   the warcraft-forever connector export, then Forever client data.
   Gains are estimates (marked "est."). Weapon DPS, armor, trinkets and relics are not scored.
-  Weapons are never suggested for Galefang/Oathforge (score_weapons false) and are labeled
+  Weapons are never suggested for Garanley/Norordale (score_weapons false) and are labeled
   "stats only" for the others.
 - Once per client build (approved, section 0): python3 -m waypoint.itemdb --build-cache.
   When warcraft-forever discover_data shows a new build, change config/gear.json client_build first.
@@ -61,7 +61,7 @@ Each character line ends with its gear line from gear_upgrades --lines:
   source)"; or
 - "no upgrades found (checked ...)", "upgrades not checked (...)" or "gear unknown".
 Show "[Slot: stats unknown]" as printed.
-Goal lines from config/tracked_items.json follow, e.g. Runestorm's "Rugged Leather banked: N / 600
+Goal lines from config/tracked_items.json follow, e.g. Rosandale's "Rugged Leather banked: N / 600
 (bags, bank, mail; bank scan <date>; inventory <date>)". Never drop the qualifiers:
 - "at least N" when mail was never scanned
 - "bank scan >7 days old"
@@ -71,7 +71,7 @@ keep that note when you show it. Keep "[gear as of <date>]" / "[AH prices from <
 "Gear notes:" line (AH not checked, no Forever item data).
 ```
 
-The routine's character list is stale: it still names Veilwind and says to ignore Oathforge.
+The routine's character list is stale: it still names Veilwind and says to ignore Norordale.
 Update it too. WAYPOINT.md's roster already overrides it.
 
 ## 2. WAYPOINT.md

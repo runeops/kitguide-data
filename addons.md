@@ -35,7 +35,7 @@ Method: for every non-core addon, read the installed TOC (Title/Notes/Version) a
 ### Verdicts — non-core addons
 
 **Protected (never cut, never replace)**
-- **Wayfarer = Emberkeep 0.1.0** (author: Nathan; "Emberkeep remembers your nights in Azeroth: the pictures, where you were, who was with you"; built on Rambleon 0.5.0). Not a compass/journal and not a voice pack. Steward contract: owner of "chronicle", `protected: existing local workflow; never automatic reconciliation or replacement`. Live data: `WayfarerDB` 789 KB on Runestorm, 67 KB Soulmender, 9 KB Veilwind. No core overlap. **Keep — protected.**
+- **Wayfarer = Emberkeep 0.1.0** (author: the owner; "Emberkeep remembers your nights in Azeroth: the pictures, where you were, who was with you"; built on Rambleon 0.5.0). Not a compass/journal and not a voice pack. Steward contract: owner of "chronicle", `protected: existing local workflow; never automatic reconciliation or replacement`. Live data: `WayfarerDB` 789 KB on Rosandale, 67 KB Selorbrook, 9 KB Veilwind. No core overlap. **Keep — protected.**
 
 **Near-core**
 - **Mastercraft 2.0.9-hotfix** (page ✓ https://www.curseforge.com/wow/addons/mastercraft, current 2.1.1). Profession guides 1-300, recipe book, AH costs/profit, item tracker, cooldowns, alts, crafter network. Steward owner of "professions". SavedVariables `MastercraftDB` (4.3 MB): `recipes[<GUID>][<profession>].list[] = {id, name, learned, diff, reagents, output…}` (110 learned / 786 not-yet rows so far, only Cooking/First Aid scanned — open each profession window once per character), `chars[<GUID>].professions{name, skill, max}`, `chars[<GUID>].cooldowns`, money/played/rep/xp, `inv[<GUID>].bags/mail/bagGear` item counts. Cooldown tab tracks Salt Shaker, Mooncloth and all transmutes (`Tabs/Cooldowns.lua`). **This replaces DataStore_Crafts and a separate cooldown tracker — do not add either.** **Keep with settings:** gathering nodes off (`nodesMinimap`, `nodesWorldMap`, `nodesMapButton` → GatherLite owns), Angler fishing bar / one-key cast off (EUI FE Fishing owns), Loot advisor overlays off (LootTriage), mail/bank auto-actions off (Posty), Trade board optional. Leave its Alts page unopened (Bags: Alts owns the alt browser; the data overlap is harmless). Prices: `Prices.lua` uses Auctionator's price when newer — keep Auctionator as the scanner. Network: `Network.lua` sends addon messages on a hidden CHANNEL and WHISPER for Crafters (Steward records Nathan authorized guild recipe queries).
@@ -119,7 +119,7 @@ It writes account-wide data to `WTF/Account/<account>/SavedVariables/Syndicator.
 - **CampingKit** — Forever camp objects and camp-buff timers. Polestar only tracks Boosted Rest / the sleeping-bag cooldown. Keep if he camps.
 - **BetterFishing** — fishing helper. He fishes in Tanaris. EllesmereUI Forever Essentials has only a fishing key. Keep for the farm.
 - **NodeSight** — sparkles on nearby herbs, ore, chests and (optionally) skinnable corpses. Useful on the turtle / scorpid farm and later for Root. It changes Interact Key CVars while sparkles are on; turning sparkles off restores them. Leave its “Collecting” map icons off, so it does not also paint node maps.
-- **FullManaForever** — mana-potion / 5-second-rule helper. Runestorm is a shaman. EllesmereUI resource bars do not do this.
+- **FullManaForever** — mana-potion / 5-second-rule helper. Rosandale is a shaman. EllesmereUI resource bars do not do this.
 - **LootTriage** — vendor / disenchant / auction on loot. Not an AH tool; does not replace Auctionator.
 - **Manners** — buff nearby players. Small grouping helper. UIForever lists it as “Works with gaps.” Optional, but not an overlap.
 - **Attune** — instance attunement / key tracking. Useful later for raids (Dec 9) and some dungeon attunes. Not a boss mod.
@@ -314,13 +314,13 @@ Polestar already speaks FLB’s public API v2 when Gear advice is on, Stat weigh
 - Spec is one at a time: a saved picker, else a most-points talent guess, else the class default (shaman default = elemental). Custom specs exist. It does not score a main spec and off-specs at once the way FLB does.
 - All nine class packs are installed, but each TOC is `LoadOnDemand: 1` (“loads when you play or simulate it”). Languages is also LoadOnDemand, and only needed for a non-English client. **Unverified** that unused class packs stay unloaded in a real session.
 
-### Runestorm, Priest and Druid
+### Rosandale, Priest and Druid
 
 All three addons support Shaman, Priest and Druid.
 
-For Runestorm at 47, Ele/Resto hybrid, **FLB is the only one that scores a main spec and off-specs together.** Pick Elemental as the main spec and add Restoration as an off-spec. Polestar’s Automatic line will then follow Elemental from FLB; Restoration gains still appear on FLB tooltips and quest marks. Polestar alone would follow whichever talent tree has more points and ignore the other. GearQuest is one spec at a time.
+For Rosandale at 47, Ele/Resto hybrid, **FLB is the only one that scores a main spec and off-specs together.** Pick Elemental as the main spec and add Restoration as an off-spec. Polestar’s Automatic line will then follow Elemental from FLB; Restoration gains still appear on FLB tooltips and quest marks. Polestar alone would follow whichever talent tree has more points and ignore the other. GearQuest is one spec at a time.
 
-Priest and Druid coverage is for later (Soulmender and Root are still below the Armory). No live character check was done in this pass.
+Priest and Druid coverage is for later (Selorbrook and Root are still below the Armory). No live character check was done in this pass.
 
 ### Data: Forever-specific, and how fresh
 
@@ -366,14 +366,14 @@ Checked 3:20–3:45 AM CT, read-only. Sources: every installed `.toc` (Interface
 2. **The 18 retail/other-expansion DBM folders** (Midnight ×4, Delves ×2, Party-BC/WotLK/Cata/MoP/WoD/Legion/BfA/SL/DF/WarWithin, Brawlers, Challenges). None of them lists 16001 and all are LoadOnDemand, so they never load. Removing them only clears clutter, with no speed gain. The DBM-Core and DBM-Dungeons pages each offer a separate **"WoW Forever"** file, and the Dungeons page says each flavor's package is different. Fix: point both at the Forever file in Addonwell. Disable anything left over account-wide.
 3. **EllesmereUIFriends.** `EllesmereUI.lua` puts it in `FOREVER_HIDDEN_ADDONS` (with MythicTimer and GroupFinder), so EUI removes it from its module list and options on Forever. It still loads (TOC lists 16001). Polestar `QoL.CoveredBy("acceptPartyFriends")` hands friend-invite auto-accept to it just because it's present (`Compat.AddOnPresent`). So a module you can't configure is holding that job, and cutting it gives the toggle back to Polestar.
 4. **EllesmereUIGroupFinder.** On the same EUI Forever-hidden list. Its code hooks retail `PVEFrame` / `LFGListFrame` premade groups and the M+ applications bar. The header says "Nothing hooks in until it's enabled", and on Forever it can't be enabled from EUI options.
-5. **FullManaForever.** `AddOns.txt` shows it **disabled on all 6 characters** (Runestorm, Soulmender, Rootweaver, Veilwind, Oathforge, Tenacra-Skyweaver). It was already optional, and in practice it isn't being used.
+5. **FullManaForever.** `AddOns.txt` shows it **disabled on all 6 characters** (Rosandale, Selorbrook, Rosanbrook, Veilwind, Norordale, Tenacra-Skyweaver). It was already optional, and in practice it isn't being used.
 
 ### Possible cuts (depends on use)
-- **Manners**: off on Runestorm, on for alts. It's 85 MB (73 MB textures). Do you use the buff-back button on alts? If not, cut.
-- **EllesmereUIQuickdraw**: off on Runestorm, Oathforge and Tenacra, with 0 KB saved settings. Do you use the hold-key action wheel? If not, cut.
-- **EllesmereUIBlizzardSkin**: off on 4 of 6 characters (Runestorm, Rootweaver, Oathforge, Tenacra). It skins the Forever character sheet and bag bar. Do you want EUI-styled Blizzard windows? If not, cut.
-- **EllesmereUIDamageMeters**: off on Runestorm. It holds EUI's Forever **threat meter** (`_ForeverThreat.lua`). Do you want a threat meter in dungeons? If not, cut.
-- **Attune**: off on all 6 characters, but it's the guild-survey source for guildmate tracking and raid attunes after Dec 9. Recommendation: **turn it back on for Runestorm** rather than cut. Ask: keep and enable, or cut and use Polestar's attune guide?
+- **Manners**: off on Rosandale, on for alts. It's 85 MB (73 MB textures). Do you use the buff-back button on alts? If not, cut.
+- **EllesmereUIQuickdraw**: off on Rosandale, Norordale and Tenacra, with 0 KB saved settings. Do you use the hold-key action wheel? If not, cut.
+- **EllesmereUIBlizzardSkin**: off on 4 of 6 characters (Rosandale, Rosanbrook, Norordale, Tenacra). It skins the Forever character sheet and bag bar. Do you want EUI-styled Blizzard windows? If not, cut.
+- **EllesmereUIDamageMeters**: off on Rosandale. It holds EUI's Forever **threat meter** (`_ForeverThreat.lua`). Do you want a threat meter in dungeons? If not, cut.
+- **Attune**: off on all 6 characters, but it's the guild-survey source for guildmate tracking and raid attunes after Dec 9. Recommendation: **turn it back on for Rosandale** rather than cut. Ask: keep and enable, or cut and use Polestar's attune guide?
 
 ### Looked at, keeping
 - **Polestar race/faction guides (Horde, Orc, Tauren, Troll, Scourge, Skyborne…), 10 locales, 9 skins, Arcade, Experimental, Nav_EK/Kalimdor**: all LoadOnDemand, loaded only for a matching race, faction, client language or chosen skin. They cost no memory. Addonwell keeps one package's modules together, so they'd come back on update.
@@ -385,15 +385,15 @@ Checked 3:20–3:45 AM CT, read-only. Sources: every installed `.toc` (Interface
 - No orphan library folders. Every folder belongs to a known addon.
 
 ### Settings-level trims
-- In Spoken settings, turn the **Horde quest pack** off if it shows a toggle (`OPT_PACK_HORDE` in `Spoken_Quests/DataModules.lua`). Runestorm, Soulmender and Rootweaver are Alliance; Veilwind, Oathforge and Tenacra-Skyweaver are unconfirmed, so check first.
+- In Spoken settings, turn the **Horde quest pack** off if it shows a toggle (`OPT_PACK_HORDE` in `Spoken_Quests/DataModules.lua`). Rosandale, Selorbrook and Rosanbrook are Alliance; Veilwind, Norordale and Tenacra-Skyweaver are unconfirmed, so check first.
 - Disable DBM leftovers account-wide (Character Select → AddOns → "All characters").
 - Leftover saved data only, no action needed: `HealBot.lua` SV (account + 4 characters) and `!Swatter` / `!ImprovedErrorFrame` entries in AddOns.txt. Those addons aren't installed.
 
 ## Nathan's decisions on second-pass cuts — 2026-11-23 3:28 AM CT
 - Final cut list (all, to be done by Nathan in Addonwell): TomTom, RareScanner, BetterFishing, GearQuestForever + packs, Syndicator, QuestieTrace, EllesmereUIMythicTimer, Mastercraft_Inbox, Narcissus_BagFilter, totalRP3, FullManaForever, EllesmereUIFriends, EllesmereUIGroupFinder, DBM-WorldEvents, 18 other-expansion DBM folders (switch DBM-Core/DBM-Dungeons to the "WoW Forever" file), Manners, Attune (use Polestar's attunement guide instead).
-- Keep: EllesmereUI Quickdraw, EllesmereUI Blizzard Skins, EllesmereUI Damage Meters (Nathan to enable it on Runestorm for the Forever threat meter).
+- Keep: EllesmereUI Quickdraw, EllesmereUI Blizzard Skins, EllesmereUI Damage Meters (the owner to enable it on Rosandale for the Forever threat meter).
 - Settings: turn off Spoken Horde quest audio if a toggle exists.
-- Arcanet-Oathforge and Tenacra-Skyweaver: ignore (not tracked).
+- Arbrook-Norordale and Tenacra-Skyweaver: ignore (not tracked).
 - Guildmate data now comes from the public Armory guild roster, not Attune.
 
 ## Shaman totem bar + spell advisor — 2026-11-23
@@ -439,7 +439,7 @@ Settings to avoid overlap: keep **EUI Totem Bar off** for Shaman (the default). 
 **Pick: Sonah Forever.** It's the only one that names EllesmereUI's bars in code, it has the most current Forever shaman changes, it covers Elemental and Resto, and its talent guide is a bonus. **Runner-up: RotationHelper [Forever].** Lighter on CPU, no network chatter, colour-coded interrupt/dispel/defensive glows. EUI bar glow is unverified until tested in game.
 Settings to avoid overlap: in Sonah turn **off "Suggest buffs & pets"** (`showReminders`) and **"Buff reminder text"** (`showBuffReminder`), because EUI AuraBuff Reminders owns imbues and shields. Leave Blizzard's Assisted Highlight off so EUI doesn't paint a second "next spell" glow. If DBM's interrupt/"kick" alerts feel doubled, turn off Sonah **Group Sync**. Optional for privacy: Settings › Parsing › Sonah Users off.
 Community (unverified): an Oct 19 Reddit tester said Sonah kept recommending Rockbiter/Flametongue and never suggested Fire Nova for Enhancement (https://www.reddit.com/r/wowaddons/comments/1x8qqhx/ , 2026-10-19; versions have moved on since). wowcalc rates TotemTimers 8/10, "verified working" Oct 29 (https://wowcalc.net/en/forever/wiki/addons/totemtimers).
-For Soulmender (priest): Sonah covers Holy/Disc/Shadow too. Spellwake (priest-only) was not checked here.
+For Selorbrook (priest): Sonah covers Holy/Disc/Shadow too. Spellwake (priest-only) was not checked here.
 
 ## Gap scan — feature categories not covered yet — 2026-11-23
 Checked against EUI v9.9.2, Polestar 0.4.2.2, Mastercraft 2.1.1, Wayscribe 0.1.1 files and DBM/ItemRack/Questie/What's Training pages. **Already covered, so not gaps:** threat meter (EUI `DamageMeters_ForeverThreat.lua`), damage/heal meter (EUI Damage Meters), raid frames + click-cast (EUI `EUI_RaidFrames_ClickCast.lua`), nameplates + interrupt cast-bar tint (EUI `EllesmereUI_Kick.lua`), consumable/food/flask reminders (EUI AuraBuff Reminders), cooldowns (EUI CDM), boss timers (DBM, planned), fire-resistance gear sets (ItemRack), professions 1-300 / AH profit / cooldowns (Mastercraft), trainer planning (What's Training, Polestar), leveling routes (Polestar, Questie), dungeon entry limit tracker (Polestar `Maps/Instances.lua`, see Forever systems below), Legacy completions log (Wayscribe `Trackers/LegacyChallenges.lua`), alt inventory (Bags: Alts).
@@ -485,7 +485,7 @@ Full note: `research/writs-waylaid-crafting.md`. Pricing: `research/writs-cost-p
   - **Auto accept + hand-in is ON by default:** run `/writs accept` to switch it off.
   - Also run `/writs share` to stop it sending travel data to groupmates.
   - Auto-fly is off by default. Install Craftman's Helper or WritPath, not both.
-- **Optional: Forever Favor 1.0.3** (pid 1816874). The only one that is skill-aware, with craft vs buy using your profession skill. Worth it once Soulmender's Tailoring is up.
+- **Optional: Forever Favor 1.0.3** (pid 1816874). The only one that is skill-aware, with craft vs buy using your profession skill. Worth it once Selorbrook's Tailoring is up.
 - **Out: CrateScope 1.4.1.** It auto-turns-in sealed crates by default, and right-click buys several crates at once.
 - **No overlap with the pack:**
   - Polestar_QuestDB has all 150 writ quests: turn-in markers after you accept, with no pricing or route.

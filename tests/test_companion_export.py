@@ -1,5 +1,6 @@
 """Offline tests for scripts/export_companion.py. No network, no secrets, no live DB."""
 import contextlib, hashlib, importlib.util, io, json, os, sqlite3, sys, tempfile, unittest
+from waypoint.roster import OWNER  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -22,7 +23,7 @@ class Tmp:
         con = sqlite3.connect(self.db)
         con.executescript(open(os.path.join(ROOT, 'db', 'schema.sql')).read())
         con.execute("INSERT INTO characters(name,surname,region,owner,class,race,faction) "
-                    "VALUES('Arcanet','Runestorm','us','Nathan','Shaman','Dwarf','Alliance')")
+                    "VALUES('Arbrook','Rosandale','us','" + OWNER + "','Shaman','Dwarf','Alliance')")
         con.execute("INSERT INTO characters(name,surname,region,owner,class) "
                     "VALUES('Testg','Guildmate','us','guildmate','Warrior')")
         con.execute("""INSERT INTO snapshots(character_id,taken_at,source,level,ilvl,gold_copper,gear_json,professions_json,extra_json)
@@ -81,7 +82,7 @@ class CompanionExport(unittest.TestCase):
                         'weekly_items', 'professions', 'guildmate_synergy'):
                 self.assertIn(key, data)
             slugs = [c['slug'] for c in data['characters']]
-            self.assertEqual(slugs, ['testg-guildmate', 'arcanet-runestorm'] if slugs[0].startswith('c') and False else slugs)
+            self.assertEqual(slugs, ['testg-guildmate', 'arbrook-rosandale'] if slugs[0].startswith('c') and False else slugs)
             # owner guildmate sorts before Nathan? 'guildmate' < 'Nathan' is False because uppercase N is before lowercase in ASCII? 
             # 'Nathan' < 'guildmate' because 'N' (78) < 'g' (103). Sort is owner, name, surname, id.
             owners = [c['owner'] for c in data['characters']]

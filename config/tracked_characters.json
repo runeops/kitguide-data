@@ -2,6 +2,7 @@
   "format": "waypoint-tracked-characters",
   "schema_version": 1,
   "source": "Synthetic example with placeholder names only. The real roster is the gitignored config/tracked_characters.local.json, read first when present.",
+  "owner": "Testowner",
   "characters": [
     {
       "name": "Testa",

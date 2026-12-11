@@ -78,7 +78,7 @@ class Helpers(unittest.TestCase):
         self.assertEqual(parse_char_key("-Testa Shaman"), ("Testa", "Shaman"))
         self.assertEqual(parse_char_key("Testa-Shaman"), ("Testa", "Shaman"))
         self.assertIsNone(parse_char_key("Testa Other Shaman"))
-        self.assertTrue(is_retired("Arcanet", "Veilwind"))
+        self.assertTrue(is_retired("Arbrook", "Veilwind"))
         self.assertFalse(is_retired("Testa", "Shaman"))
 
     def test_scrub_strips_guids_and_money_format(self):

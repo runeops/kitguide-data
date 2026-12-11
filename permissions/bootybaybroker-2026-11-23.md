@@ -1,7 +1,7 @@
 # Booty Bay Broker: written permission (pasted by Nathan in chat, 2026-11-23 5:50 PM CT)
 
 Subject: Official Written Permission: Booty Bay Brokers Data Access
-From: Owner, Booty Bay Brokers (https://bootybaybroker.com/), addressed to "Arcanet"
+From: Owner, Booty Bay Brokers (https://bootybaybroker.com/), addressed to "Arbrook"
 
 Terms:
 - Automated reads of PUBLIC ITEM PAGES only. No public API or data feed exists for third parties.

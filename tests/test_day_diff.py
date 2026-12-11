@@ -41,14 +41,14 @@ class Diff(Base):
         d = self.diff()[1]["day_diff"]
         self.assertEqual((d["status"], d["previous_date"], d["skipped_previous"]), ("ok", "2026-11-21", ["2026-11-22"]))
         self.assertEqual((d["added"], d["removed"]), ([], []))  # added/removed: test_tracked_items.DayDiff
-        rs = {c["slug"]: c for c in d["characters"]}["arcanet-runestorm"]
+        rs = {c["slug"]: c for c in d["characters"]}["arbrook-rosandale"]
         self.assertEqual(rs["level"], {"from": 46, "to": 47})
         self.assertEqual(rs["gold"], {"from": 914737, "to": 268426, "delta": -646311, "swing_over_20g": True})
         self.assertEqual(rs["professions"], [{"name": "Leatherworking", "from": 195, "to": 197}])
         self.assertIn("supply_factions.2586", rs["not_compared"])  # v5 against a v4 day (2,400 -> 2,650 then)
         self.assertEqual([(g["slot_id"], (g["from"] or {}).get("item_id"), g["to"]["item_id"]) for g in rs["gear"]],
                          [(1, None, 275010), (6, 4999, 286429)])
-        rw = {c["slug"]: c for c in d["characters"]}["arcanet-rootweaver"]
+        rw = {c["slug"]: c for c in d["characters"]}["arbrook-rosanbrook"]
         self.assertFalse(rw["changed"])
         self.assertIn("gear", rw["not_compared"])
 
@@ -117,7 +117,7 @@ class PreviousMustMatch(Base):
         self.assertEqual(code, 0, err)
         d = doc["day_diff"]
         self.assertEqual((d["status"], d["previous_date"]), ("ok", "2026-11-21"))
-        rs = {c["slug"]: c for c in d["characters"]}["arcanet-runestorm"]
+        rs = {c["slug"]: c for c in d["characters"]}["arbrook-rosandale"]
         self.assertEqual(rs["level"], {"from": 46, "to": 47})  # the rest is diffed as before
         for c in d["characters"]:
             self.assertIn("wayscribe", c["not_compared"]); self.assertIsNone(c["wayscribe"])

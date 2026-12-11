@@ -194,7 +194,7 @@
         "slug": {"type": "string", "pattern": "^[a-z]+-[a-z]+$"},
         "name": {"type": "string"},
         "surname": {"type": "string"},
-        "display_name": {"type": ["string", "null"], "minLength": 3, "description": "Full name as the addons saved it (Polestar name, else Mastercraft name + surname), e.g. \"Arcanet Runestorm\". Null with a missing note when no save has it."},
+        "display_name": {"type": ["string", "null"], "minLength": 3, "description": "Full name as the addons saved it (Polestar name, else Mastercraft name + surname), e.g. \"Arbrook Rosandale\". Null with a missing note when no save has it."},
         "class": {"type": ["string", "null"]},
         "race": {"type": ["string", "null"]},
         "faction": {"type": ["string", "null"], "enum": ["Alliance", "Horde", null]},

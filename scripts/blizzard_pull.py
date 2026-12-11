@@ -19,7 +19,7 @@ summary.json says guild "not configured". The slug is never printed.
 
 Usage:
   python3 scripts/blizzard_pull.py              # all tracked chars + guild roster
-  python3 scripts/blizzard_pull.py arcanet-runestorm shock-dog   # just these
+  python3 scripts/blizzard_pull.py arbrook-rosandale shock-dog   # just these
   --no-db  skip DB writes   --date YYYY-MM-DD  raw folder name (default today)
   --tracked-characters PATH  Nathan's roster (default config/tracked_characters.json)
 Default targets (T-005): Nathan's roster from config/tracked_characters.json (the

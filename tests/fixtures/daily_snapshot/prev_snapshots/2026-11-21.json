@@ -31,7 +31,7 @@
       {
         "disputed": false,
         "id": "no_diplomat_bonus",
-        "text": "No Diplomat reputation bonus (Runestorm has none)."
+        "text": "No Diplomat reputation bonus (Rosandale has none)."
       }
     ],
     "house": "us-111",
@@ -62,7 +62,7 @@
         "to_next": 600,
         "value": 2400
       },
-      "display_name": "Arcanet Runestorm",
+      "display_name": "Arbrook Rosandale",
       "faction": "Alliance",
       "gear": [
         {
@@ -186,7 +186,7 @@
         "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0.",
         "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on)."
       },
-      "name": "Arcanet",
+      "name": "Arbrook",
       "played_seconds": 688707,
       "professions": [
         {
@@ -217,11 +217,11 @@
       ],
       "race": "Dwarf",
       "rested_xp": 2454,
-      "slug": "arcanet-runestorm",
+      "slug": "arbrook-rosandale",
       "sources": [
         "Mastercraft"
       ],
-      "surname": "Runestorm",
+      "surname": "Rosandale",
       "tracked_items": [
         {
           "bags": null,
@@ -238,7 +238,7 @@
             "goal": 600,
             "have": null,
             "met": null,
-            "note": "Banked for Galefang's Leatherworking 225-300 before Runestorm drops Skinning (WAYPOINT.md Tracked goals). Nathan set 600 on 2026-11-23, following Wowhead's leveling route (was 800 from fan routes 778-808).",
+            "note": "Banked for Garanley's Leatherworking 225-300 before Rosandale drops Skinning (WAYPOINT.md Tracked goals). The owner set 600 on 2026-11-23, following Wowhead's leveling route (was 800 from fan routes 778-808).",
             "remaining": null,
             "text": "Rugged Leather banked: unknown / 600"
           },
@@ -260,7 +260,7 @@
     {
       "class": "Priest",
       "commerce_authority": null,
-      "display_name": "Arcanet Soulmender",
+      "display_name": "Arbrook Selorbrook",
       "faction": "Alliance",
       "gear": null,
       "gold_copper": 900,
@@ -278,7 +278,7 @@
         "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0.",
         "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on)."
       },
-      "name": "Arcanet",
+      "name": "Arbrook",
       "played_seconds": 6229,
       "professions": [
         {
@@ -299,11 +299,11 @@
       ],
       "race": "Gnome",
       "rested_xp": 0,
-      "slug": "arcanet-soulmender",
+      "slug": "arbrook-selorbrook",
       "sources": [
         "Mastercraft"
       ],
-      "surname": "Soulmender",
+      "surname": "Selorbrook",
       "tracked_items": [
         {
           "bags": null,
@@ -335,7 +335,7 @@
     {
       "class": "Druid",
       "commerce_authority": null,
-      "display_name": "Arcanet Rootweaver",
+      "display_name": "Arbrook Rosanbrook",
       "faction": "Alliance",
       "gear": null,
       "gold_copper": 0,
@@ -353,16 +353,16 @@
         "wayscribe": "No Wayscribe.lua for this character (addon not installed, or not logged in since): played time and skill-ups are unknown, not 0.",
         "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on)."
       },
-      "name": "Arcanet",
+      "name": "Arbrook",
       "played_seconds": 5,
       "professions": [],
       "race": "Night Elf",
       "rested_xp": 0,
-      "slug": "arcanet-rootweaver",
+      "slug": "arbrook-rosanbrook",
       "sources": [
         "Mastercraft"
       ],
-      "surname": "Rootweaver",
+      "surname": "Rosanbrook",
       "tracked_items": [
         {
           "bags": null,
@@ -426,14 +426,14 @@
         "xp_max": "Character not in Mastercraft or Polestar SavedVariables.",
         "zone": "Character not in Mastercraft or Polestar SavedVariables."
       },
-      "name": "Arcanet",
+      "name": "Arbrook",
       "played_seconds": null,
       "professions": null,
       "race": null,
       "rested_xp": null,
-      "slug": "arcanet-galefang",
+      "slug": "arbrook-garanley",
       "sources": [],
-      "surname": "Galefang",
+      "surname": "Garanley",
       "tracked_items": null,
       "wayscribe": null,
       "writs": null,
@@ -444,7 +444,7 @@
     {
       "class": "Paladin",
       "commerce_authority": null,
-      "display_name": "Arcanet Oathforge",
+      "display_name": "Arbrook Norordale",
       "faction": null,
       "gear": null,
       "gold_copper": 12,
@@ -470,16 +470,16 @@
         "xp_max": "Not saved by Mastercraft.",
         "zone": "Not saved by Mastercraft."
       },
-      "name": "Arcanet",
+      "name": "Arbrook",
       "played_seconds": null,
       "professions": null,
       "race": null,
       "rested_xp": null,
-      "slug": "arcanet-oathforge",
+      "slug": "arbrook-norordale",
       "sources": [
         "Mastercraft"
       ],
-      "surname": "Oathforge",
+      "surname": "Norordale",
       "tracked_items": [
         {
           "bags": null,
@@ -534,20 +534,20 @@
       "bytes": 5681,
       "file": "SavedVariables/Mastercraft.lua",
       "modified_ct": "2026-11-22 01:00 CT",
-      "sha256": "06bb123ee26f847cd54f424a1e471214cd74ed3bb2b7b339f27beccb09713019"
+      "sha256": "04ce7b42f5e27cb6038a75b65e25d72ddba9bacfe7271fba4410dbc0e35c2cd8"
     }
   ],
   "timezone": "America/Chicago",
   "tracked_characters_config": {
     "characters": [
-      "Arcanet Runestorm",
-      "Arcanet Soulmender",
-      "Arcanet Rootweaver",
-      "Arcanet Galefang",
-      "Arcanet Oathforge"
+      "Arbrook Rosandale",
+      "Arbrook Selorbrook",
+      "Arbrook Rosanbrook",
+      "Arbrook Garanley",
+      "Arbrook Norordale"
     ],
     "file": "tracked_characters.json (default)",
-    "sha256": "52481dd483481dc68293ef8bb2d3195b7db77076e4b9d3559846b0a66ef6b389"
+    "sha256": "b9a34614a98e2d12d52306bc9c3e95bff3486250f1ac333226764a3e7d8e96e1"
   },
   "tracked_items_config": {
     "file": "tracked_items.json (default)",
@@ -560,7 +560,7 @@
     {
       "code": "tracked_character_not_found",
       "section": "characters",
-      "text": "Arcanet Galefang is in the tracked-characters config but neither Mastercraft nor Polestar saved it (not logged in with the addons yet, or the name differs)."
+      "text": "Arbrook Garanley is in the tracked-characters config but neither Mastercraft nor Polestar saved it (not logged in with the addons yet, or the name differs)."
     }
   ],
   "wayscribe_note": "Wayscribe does not record Legacy point spends. Legacy completions are listed as Wayscribe saved them; no spend is inferred from completions or journals. Spends stay whatever Nathan reports."

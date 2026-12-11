@@ -31,7 +31,7 @@
       {
         "disputed": false,
         "id": "no_diplomat_bonus",
-        "text": "No Diplomat reputation bonus (Runestorm has none)."
+        "text": "No Diplomat reputation bonus (Rosandale has none)."
       }
     ],
     "house": "us-111",
@@ -175,14 +175,14 @@
       "bytes": 6367,
       "file": "SavedVariables/Mastercraft.lua",
       "modified_ct": "2026-11-23 03:09 CT",
-      "sha256": "a216aa32d93822e48f62edc1299a1c2da4239da0463bc8a711f5cef6a7a16284"
+      "sha256": "acb889faa72373bb5e2b25fe01e2dba7731bc4ce152e09743a8f343b8b3947d2"
     },
     {
       "addon": "Polestar",
       "bytes": 1691,
       "file": "SavedVariables/Polestar.lua",
       "modified_ct": "2026-11-23 03:09 CT",
-      "sha256": "d2bbb393a3cd34a015e18c471c74c916219bfc3c8e3fe21ae755485252a469b7"
+      "sha256": "685366926ca0897d0720e9e77a228cebdffc51ef403be04948827ed038520a21"
     }
   ],
   "timezone": "America/Chicago",

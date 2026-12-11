@@ -2,8 +2,8 @@
 PolestarDB = {
 	["alts"] = {
 		["chars"] = {
-			["Arcanet Runestorm"] = {
-				["name"] = "Arcanet Runestorm",
+			["Arbrook Rosandale"] = {
+				["name"] = "Arbrook Rosandale",
 				["class"] = "SHAMAN",
 				["race"] = "Dwarf",
 				["faction"] = "Alliance",

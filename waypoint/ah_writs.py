@@ -37,7 +37,7 @@ ASSUMPTIONS = [
     {"id": "min_unit_times_count", "disputed": False,
      "text": "Item cost is the lowest unit buyout x count; a writ needing many items may cost more."},
     {"id": "no_diplomat_bonus", "disputed": False,
-     "text": "No Diplomat reputation bonus (Runestorm has none)."},
+     "text": "No Diplomat reputation bonus (Rosandale has none)."},
 ]
 # Flags from the research note; all unverified in game.
 FLAGS = {

@@ -10,6 +10,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import test_no_guild_name  # noqa: E402
 import test_tracked_characters_hygiene as hyg  # noqa: E402
+from waypoint.roster import OWNER  # noqa: E402
 
 setUpModule, tearDownModule = hyg.pin_fixture_roster, hyg.unpin_fixture_roster  # the roster the tests seed from
 
@@ -31,10 +32,10 @@ def fake_get(path, ns, **params):
         return 200, {'member_count': 1}, None
     if path == '/data/wow/achievement-category/index':
         return 200, {'root_categories': []}, None
-    if path == '/profile/wow/character/arcanet-runestorm':
-        return 200, {'id': 7, 'name': 'Arcanet', 'surname': 'Runestorm', 'level': 47,
+    if path == '/profile/wow/character/arbrook-rosandale':
+        return 200, {'id': 7, 'name': 'Arbrook', 'surname': 'Rosandale', 'level': 47,
                      'equipped_item_level': 40, 'last_login_timestamp': 1763884800000}, None
-    if path.startswith('/profile/wow/character/arcanet-runestorm/'):
+    if path.startswith('/profile/wow/character/arbrook-rosandale/'):
         return 404, None, None
     return 404, None, None
 
@@ -45,7 +46,7 @@ class Tmp:
         self.db = os.path.join(self.d, 'waypoint.db')
         con = sqlite3.connect(self.db)
         con.executescript(open(os.path.join(ROOT, 'db', 'schema.sql')).read())
-        con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Arcanet','Runestorm','us','Nathan')")
+        con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Arbrook','Rosandale','us','" + OWNER + "')")
         con.commit(); con.close()
         return self
 
@@ -76,7 +77,7 @@ class BlizzardPull(unittest.TestCase):
             run(m, t, ['--no-db', '--date', '2026-01-02'])
             with open(os.path.join(t.d, 'raw', 'blizzard-api', '2026-01-02', 'summary.json')) as f:
                 summ = json.load(f)
-            self.assertEqual(list(summ['characters']), ['arcanet-runestorm'])
+            self.assertEqual(list(summ['characters']), ['arbrook-rosandale'])
 
     def test_date_with_equals(self):
         m = load()
@@ -87,7 +88,7 @@ class BlizzardPull(unittest.TestCase):
     def test_bad_date_exits(self):
         m = load()
         with Tmp() as t, self.assertRaises(SystemExit):
-            run(m, t, ['--no-db', '--date', 'arcanet-runestorm'])
+            run(m, t, ['--no-db', '--date', 'arbrook-rosandale'])
 
     def test_no_db_never_writes(self):
         m = load()
@@ -101,7 +102,7 @@ class BlizzardPull(unittest.TestCase):
         m = load()
         with Tmp() as t:
             os.remove(t.db)
-            run(m, t, ['--no-db', '--date=2026-01-05', 'arcanet-runestorm'])
+            run(m, t, ['--no-db', '--date=2026-01-05', 'arbrook-rosandale'])
             self.assertFalse(os.path.exists(t.db))
 
     def test_db_write_appends_snapshot(self):
@@ -112,8 +113,8 @@ class BlizzardPull(unittest.TestCase):
             sources = dict(con.execute("SELECT source, COUNT(*) FROM snapshots GROUP BY source"))
             con.close()
             self.assertEqual(sources.get('blizzard-api'), 1)
-            # T-005: a DB run seeds the missing roster characters (config/tracked_characters.json: Soulmender,
-            # Rootweaver, Galefang, Oathforge here), so they get journey summaries too (no pulled data: 404).
+            # T-005: a DB run seeds the missing roster characters (config/tracked_characters.json: Selorbrook,
+            # Rosanbrook, Garanley, Norordale here), so they get journey summaries too (no pulled data: 404).
             self.assertEqual(sources.get('journey-summary'), 5)
 
     def test_last_login_is_central_time_regardless_of_tz(self):
@@ -272,7 +273,7 @@ class BlizzardPull(unittest.TestCase):
             with mock.patch.object(m, '_token'), mock.patch.object(m, 'get', side_effect=g), \
                  mock.patch.object(__import__('sys'), 'argv', ['b', '--no-db', '--date=2026-01-11']), mock.patch('builtins.print'):
                 m.main()
-        self.assertIn('/profile/wow/character/arcanet-runestorm/equipment', called)
+        self.assertIn('/profile/wow/character/arbrook-rosandale/equipment', called)
 
     def test_prune_raw_deletes_only_folders_older_than_30_days(self):
         m = load()
@@ -632,7 +633,7 @@ def run_guild(m, tmp, env, local=None):
     called, out = [], io.StringIO()
     with mock.patch.dict(os.environ, env), mock.patch.object(m, '_token'), \
          mock.patch.object(m, 'get', side_effect=lambda p, ns, **kw: called.append(p) or fake_get(p, ns, **kw)), \
-         mock.patch.object(sys, 'argv', ['b', '--no-db', '--date=2026-01-12', 'arcanet-runestorm']), \
+         mock.patch.object(sys, 'argv', ['b', '--no-db', '--date=2026-01-12', 'arbrook-rosandale']), \
          contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
         if 'WAYPOINT_GUILD_SLUG' not in env:
             os.environ.pop('WAYPOINT_GUILD_SLUG', None)

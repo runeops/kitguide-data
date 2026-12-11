@@ -108,6 +108,19 @@ def load_characters(path: str | None = None) -> tuple:
     return tuple(out)
 
 
+def load_owner(path: str | None = None) -> str:
+    """The owner value stored in characters.owner, from the roster config (same precedence and warning as load_characters).
+    A local or explicit roster without an owner fails closed (error, no names); no local file -> the committed placeholder
+    plus one WAYPOINT WARNING. Never falls back to a hardcoded name."""
+    name, doc = _load_json(path, CHARACTERS_DEFAULT_PATH, CHARACTERS_BUNDLED_NAME, CHARACTERS_SCHEMA, "tracked characters")
+    if not characters_path(path) and not _warned:  # box with no local roster: the placeholder, loudly (the PC bundle warned in _load_json)
+        _warned.append(CHARACTERS_BUNDLED_NAME)
+        print(PC_PLACEHOLDER_WARNING, file=sys.stderr)
+    if not doc.get("owner"):
+        raise TrackedConfigError(f"tracked characters config {name}: no owner listed")
+    return doc["owner"]
+
+
 def load(path: str | None = None) -> dict:
     name, doc = _load_json(path, DEFAULT_PATH, BUNDLED_NAME, SCHEMA, "tracked items")
     seen = set()

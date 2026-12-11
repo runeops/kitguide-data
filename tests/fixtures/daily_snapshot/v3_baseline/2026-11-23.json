@@ -31,7 +31,7 @@
       {
         "disputed": false,
         "id": "no_diplomat_bonus",
-        "text": "No Diplomat reputation bonus (Runestorm has none)."
+        "text": "No Diplomat reputation bonus (Rosandale has none)."
       }
     ],
     "house": "us-111",
@@ -62,7 +62,7 @@
         "to_next": 350,
         "value": 2650
       },
-      "display_name": "Arcanet Runestorm",
+      "display_name": "Arbrook Rosandale",
       "faction": "Alliance",
       "gear": [
         {
@@ -190,7 +190,7 @@
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026."
       },
-      "name": "Arcanet",
+      "name": "Arbrook",
       "played_seconds": 688707,
       "professions": [
         {
@@ -221,12 +221,12 @@
       ],
       "race": "Dwarf",
       "rested_xp": 2454,
-      "slug": "arcanet-runestorm",
+      "slug": "arbrook-rosandale",
       "sources": [
         "Mastercraft",
         "Polestar"
       ],
-      "surname": "Runestorm",
+      "surname": "Rosandale",
       "tracked_items": [
         {
           "bags": 0,
@@ -243,7 +243,7 @@
             "goal": 600,
             "have": 0,
             "met": false,
-            "note": "Banked for Galefang's Leatherworking 225-300 before Runestorm drops Skinning (WAYPOINT.md Tracked goals). Nathan set 600 on 2026-11-23, following Wowhead's leveling route (was 800 from fan routes 778-808).",
+            "note": "Banked for Garanley's Leatherworking 225-300 before Rosandale drops Skinning (WAYPOINT.md Tracked goals). The owner set 600 on 2026-11-23, following Wowhead's leveling route (was 800 from fan routes 778-808).",
             "remaining": 600,
             "text": "Rugged Leather banked: 0 / 600"
           },
@@ -285,7 +285,7 @@
     {
       "class": "Priest",
       "commerce_authority": null,
-      "display_name": "Arcanet Soulmender",
+      "display_name": "Arbrook Selorbrook",
       "faction": "Alliance",
       "gear": null,
       "gold_copper": 1165,
@@ -301,7 +301,7 @@
         "ilvl": "SavedVariables keep gear links without item level; average item level comes from the Blizzard API pull (level 10+).",
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026."
       },
-      "name": "Arcanet",
+      "name": "Arbrook",
       "played_seconds": 6229,
       "professions": [
         {
@@ -322,12 +322,12 @@
       ],
       "race": "Gnome",
       "rested_xp": 0,
-      "slug": "arcanet-soulmender",
+      "slug": "arbrook-selorbrook",
       "sources": [
         "Mastercraft",
         "Polestar"
       ],
-      "surname": "Soulmender",
+      "surname": "Selorbrook",
       "tracked_items": [
         {
           "bags": 0,
@@ -362,7 +362,7 @@
     {
       "class": "Druid",
       "commerce_authority": null,
-      "display_name": "Arcanet Rootweaver",
+      "display_name": "Arbrook Rosanbrook",
       "faction": "Alliance",
       "gear": null,
       "gold_copper": 0,
@@ -379,16 +379,16 @@
         "lockouts": "No installed addon saves raid lockouts (Polestar reads GetSavedInstanceInfo live only). Forever raids open 9 Dec 2026.",
         "writs": "No Mastercraft bag scan saved for this character (log in once with Mastercraft on)."
       },
-      "name": "Arcanet",
+      "name": "Arbrook",
       "played_seconds": 5,
       "professions": [],
       "race": "Night Elf",
       "rested_xp": 0,
-      "slug": "arcanet-rootweaver",
+      "slug": "arbrook-rosanbrook",
       "sources": [
         "Mastercraft"
       ],
-      "surname": "Rootweaver",
+      "surname": "Rosanbrook",
       "tracked_items": [
         {
           "bags": null,
@@ -450,14 +450,14 @@
         "xp_max": "Character not in Mastercraft or Polestar SavedVariables.",
         "zone": "Character not in Mastercraft or Polestar SavedVariables."
       },
-      "name": "Arcanet",
+      "name": "Arbrook",
       "played_seconds": null,
       "professions": null,
       "race": null,
       "rested_xp": null,
-      "slug": "arcanet-galefang",
+      "slug": "arbrook-garanley",
       "sources": [],
-      "surname": "Galefang",
+      "surname": "Garanley",
       "tracked_items": null,
       "writs": null,
       "xp": null,
@@ -467,7 +467,7 @@
     {
       "class": "Paladin",
       "commerce_authority": null,
-      "display_name": "Arcanet Oathforge",
+      "display_name": "Arbrook Norordale",
       "faction": null,
       "gear": null,
       "gold_copper": 12,
@@ -492,16 +492,16 @@
         "xp_max": "Not saved by Mastercraft.",
         "zone": "Not saved by Mastercraft."
       },
-      "name": "Arcanet",
+      "name": "Arbrook",
       "played_seconds": null,
       "professions": null,
       "race": null,
       "rested_xp": null,
-      "slug": "arcanet-oathforge",
+      "slug": "arbrook-norordale",
       "sources": [
         "Mastercraft"
       ],
-      "surname": "Oathforge",
+      "surname": "Norordale",
       "tracked_items": [
         {
           "bags": null,
@@ -555,27 +555,27 @@
       "bytes": 6367,
       "file": "SavedVariables/Mastercraft.lua",
       "modified_ct": "2026-11-23 03:09 CT",
-      "sha256": "a216aa32d93822e48f62edc1299a1c2da4239da0463bc8a711f5cef6a7a16284"
+      "sha256": "acb889faa72373bb5e2b25fe01e2dba7731bc4ce152e09743a8f343b8b3947d2"
     },
     {
       "addon": "Polestar",
       "bytes": 1691,
       "file": "SavedVariables/Polestar.lua",
       "modified_ct": "2026-11-23 03:09 CT",
-      "sha256": "d2bbb393a3cd34a015e18c471c74c916219bfc3c8e3fe21ae755485252a469b7"
+      "sha256": "685366926ca0897d0720e9e77a228cebdffc51ef403be04948827ed038520a21"
     }
   ],
   "timezone": "America/Chicago",
   "tracked_characters_config": {
     "characters": [
-      "Arcanet Runestorm",
-      "Arcanet Soulmender",
-      "Arcanet Rootweaver",
-      "Arcanet Galefang",
-      "Arcanet Oathforge"
+      "Arbrook Rosandale",
+      "Arbrook Selorbrook",
+      "Arbrook Rosanbrook",
+      "Arbrook Garanley",
+      "Arbrook Norordale"
     ],
     "file": "tracked_characters.json (default)",
-    "sha256": "52481dd483481dc68293ef8bb2d3195b7db77076e4b9d3559846b0a66ef6b389"
+    "sha256": "b9a34614a98e2d12d52306bc9c3e95bff3486250f1ac333226764a3e7d8e96e1"
   },
   "tracked_items_config": {
     "file": "tracked_items.json (default)",
@@ -588,7 +588,7 @@
     {
       "code": "tracked_character_not_found",
       "section": "characters",
-      "text": "Arcanet Galefang is in the tracked-characters config but neither Mastercraft nor Polestar saved it (not logged in with the addons yet, or the name differs)."
+      "text": "Arbrook Garanley is in the tracked-characters config but neither Mastercraft nor Polestar saved it (not logged in with the addons yet, or the name differs)."
     }
   ]
 }

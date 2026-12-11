@@ -10,6 +10,7 @@
     "format": {"type": "string", "const": "waypoint-tracked-characters"},
     "schema_version": {"type": "integer", "const": 1},
     "source": {"type": "string", "maxLength": 300},
+    "owner": {"type": "string", "minLength": 1, "maxLength": 40},
     "characters": {
       "type": "array",
       "items": {

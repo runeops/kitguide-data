@@ -19,7 +19,7 @@ Everything below comes from live searches and fetches in this session. Wowhead g
 
 - [wowforeverclasses (updated 2026-11-19)](https://wowforeverclasses.com/articles/unlearn-profession-expert-trainer-wow-forever) says "Legacy points are safe." It labels that as the author's own reading.
 - A search summary said Wowhead's Legacy guide (updated 2026/11/23) states you do not lose challenges or points after unlearning. I could not load the page body to quote it.
-- Keep the plan's "check the Legacy screen before Runestorm unlearns" step.
+- Keep the plan's "check the Legacy screen before Rosandale unlearns" step.
 
 ## 3. Rank level gates
 
@@ -33,9 +33,9 @@ Everything below comes from live searches and fetches in this session. Wowhead g
 - For: foreverspec, "except that Artisan Tailoring has no character level requirement."
 - Against: Method's Tailoring table above (Artisan level 35), and [wow-professions (undated)](https://www.wow-professions.com/forever/tailoring-trainers): "It requires Tailoring 200 and level 35."
 
-**The plan's "Soulmender Tailoring to 300 now, 3 points at L9" is WRONG either way.** The claimed exception covers only Artisan. Under the plan's own gates she needs level 10 to pass skill 75 and level 20 to pass 150, so she earns no points at level 9.
+**The plan's "Selorbrook Tailoring to 300 now, 3 points at L9" is WRONG either way.** The claimed exception covers only Artisan. Under the plan's own gates she needs level 10 to pass skill 75 and level 20 to pass 150, so she earns no points at level 9.
 
-**Gathering gates are disputed**, which matters for Galefang's Skinning and Herbalism:
+**Gathering gates are disputed**, which matters for Garanley's Skinning and Herbalism:
 
 - foreverspec: "Herbalism and Mining, for example, have no level requirement."
 - [wowforevertierlist (beta data to 8 Oct)](https://wowforevertierlist.com/professions/leveling-guide): gathering Expert at level 10, Artisan at 25.
@@ -119,7 +119,7 @@ From [foreverwow.com (7 Nov 2026, launch client 1.60.1.70753)](https://foreverwo
 - **Bountiful Harvest quote:** "You discover 20/40/60/80/100% more Scarce materials from Mining, Herbalism, and Skinning."
 - **Dedicated Study 23h:** [timesaver (12 Nov 2026)](https://timesaver.gg/blog/wow-forever-profession-cooldowns-gold) quotes Wowhead's tooltip as "25 sec cast, 23 hr cooldown". Blizzard only says "daily cooldown".
 - **Performance Bonus max rank is disputed:** a search summary said some sites list 5 ranks or 1. The plan uses 3.
-- **Timing caveat:** the 16-point leveling builds need 16 earned account points. The roster notes show Runestorm with five challenges. Galefang and Rootweaver cannot run Well Rested 5 plus Talented 5 plus five more until the account has earned them.
+- **Timing caveat:** the 16-point leveling builds need 16 earned account points. The roster notes show Rosandale with five challenges. Garanley and Rosanbrook cannot run Well Rested 5 plus Talented 5 plus five more until the account has earned them.
 
 ## 8. Leatherworking
 
@@ -140,12 +140,12 @@ So 800 is a safe upper-middle target, and a cheaper route could halve it.
 
 **About 266–282g for 1–300: plausible, not exactly verifiable.** I can't read the us-111 snapshot. Timesaver's US Alliance figure on 23 Nov is about 243g on its 390-Rugged route, with Rugged at 19s 66c each (the plan uses 19.49s).
 
-## 9. When should Galefang swap Skinning for Leatherworking?
+## 9. When should Garanley swap Skinning for Leatherworking?
 
 Facts:
 
 - **The first Forever mail piece needs level 40.** [Stalker's Mail Boots (build 1.60.1.71037)](https://foreverchanges.pro/item/252562/stalkers-mail-boots): "Requires Level 40", Leatherworking 200, 8 Heavy Leather, 2 Cured Medium Hide, 2 Elemental Air, "Binds when picked up".
-- **It is bind-on-pickup**, so Galefang must craft it himself.
+- **It is bind-on-pickup**, so Garanley must craft it himself.
 - **No new mail below skill 200.** elitistgaming lists the first new mail at about skill 205–220 and none under 150.
 - **Artisan is gated at level 35**, Expert at 20 (item 3).
 - **Pristine Leather is a Scarce skinning drop** from level 11–21 creatures and is used in 80 Leatherworking recipes (theforeverguides, beta data).
@@ -176,14 +176,14 @@ Two caveats on the plan's wording:
 
 **Waylaid Crates: slightly WRONG.** They are not only gathered goods: "30 Waylaid Crate types take gathered or crafted bundles from Apprentice to Artisan" ([classicwowforever, 27 Oct 2026](https://classicwowforever.com/professions/)). The same page lists crate tier gates of level 10/10/20/35. Performance Bonus applying to crate turn-ins is confirmed by the perk text.
 
-**Arithmetic error in the plan.** The overview gives Runestorm "9" points, but LW 225 and 300 plus six Alchemy and Engineering points is 8 remaining. The Bottom line callout then adds "plus the LW 150 point already earned" to 9 + 6 + 3, which makes 19. The total is 18 with LW 150 included.
+**Arithmetic error in the plan.** The overview gives Rosandale "9" points, but LW 225 and 300 plus six Alchemy and Engineering points is 8 remaining. The Bottom line callout then adds "plus the LW 150 point already earned" to 9 + 6 + 3, which makes 19. The total is 18 with LW 150 included.
 
 ## Disputes with the plan
 
-1. **Soulmender cannot earn 3 Tailoring points at level 9.** Journeyman needs level 10 and Expert needs level 20 (Method, foreverspec). Two of three sources also put Artisan Tailoring at level 35.
+1. **Selorbrook cannot earn 3 Tailoring points at level 9.** Journeyman needs level 10 and Expert needs level 20 (Method, foreverspec). Two of three sources also put Artisan Tailoring at level 35.
 2. **Waylaid Crates take gathered or crafted bundles**, not only gathered ones (classicwowforever).
 3. **Not all transmutes are 47h.** Essence transmutes are 23h and the two metal transmutes are 1h (timesaver).
-4. **The Runestorm point count is off by one**, and the Bottom line double-counts LW 150 (internal arithmetic).
+4. **The Rosandale point count is off by one**, and the Bottom line double-counts LW 150 (internal arithmetic).
 5. **The 33-point "account total" is this roster's subtotal.** The game has 65 challenges (Blizzard).
 
 ## Could not verify

@@ -4,7 +4,7 @@ Also the shared fixture roster: tests that read the real-character fixture saves
 to one rebuilt from tests/fixtures/daily_snapshot/full/expected.json (no name is written in this file):
     setUpModule, tearDownModule = hyg.pin_fixture_roster, hyg.unpin_fixture_roster
 """
-import hashlib, json, os, re, shutil, subprocess, sys, tempfile, unittest
+import contextlib, hashlib, io, json, os, re, runpy, shutil, sqlite3, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -13,6 +13,7 @@ sys.path.insert(0, ROOT)
 
 from waypoint import roster, schema_check, source_health, tracked_items  # noqa: E402
 from _symlinks import require_symlinks  # noqa: E402
+import names_lint  # noqa: E402
 
 COMMITTED = os.path.join(ROOT, "config", "tracked_characters.json")
 FIX = os.path.join(HERE, "fixtures", "tracked_characters_hygiene")
@@ -28,6 +29,19 @@ def outside_names(doc):
     bad = [c[k] for c in doc["characters"] for k in ("name", "surname") if c[k] not in SYNTHETIC]
     texts = [doc.get("source", "")] + [c.get("note", "") for c in doc["characters"]]
     return bad + [w for t in texts for w in re.findall(r"[^\W\d_]+", t) if w[0].isupper() and w not in SYNTHETIC | WORDS]
+
+
+def all_strings(node):
+    """Every string in a JSON document, keys included (the #105 Low: not only capitalised words)."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, (dict, list)):
+        for child in [*node, *node.values()] if isinstance(node, dict) else node:
+            yield from all_strings(child)
+
+
+def lint_hits(doc, deny):
+    return [(i, d) for i, text in enumerate(all_strings(doc)) for _, d in names_lint.scan_text(text, deny)]
 
 
 def fixture_characters():
@@ -72,6 +86,23 @@ class CommittedRoster(unittest.TestCase):
         with open(COMMITTED, encoding="utf-8") as fh:
             self.assertEqual(outside_names(json.load(fh)), [])
 
+    def test_name_lint_scans_every_string_case_insensitively(self):
+        with open(COMMITTED, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        self.assertGreaterEqual(len(list(all_strings(doc))), 26)  # keys and values, note / source too
+        self.assertEqual(lint_hits(doc, names_lint.load_denylist(names_lint.DENYLIST)), [])  # digests only
+
+    def test_name_lint_catches_a_lowercase_word_the_capitalised_check_misses(self):
+        with open(COMMITTED, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        doc["source"] += " copied from xyzzy"
+        doc["characters"][0]["note"] = "bank alt of plugh_ever"
+        doc["characters"][1]["race"] = "Gnome"
+        deny = names_lint.build_denylist(["xyzzy", "plugh"], os.urandom(16).hex())
+        self.assertEqual(outside_names(doc), [])  # the old check: capitalised words only
+        self.assertEqual(len(lint_hits(doc, deny)), 2)
+        self.assertEqual(lint_hits(doc, names_lint.build_denylist(["gnome"], "00" * 16)), [])  # race word skipped
+
     def test_checker_catches_an_outside_name(self):
         with open(os.path.join(FIX, "outside_name.json"), encoding="utf-8") as fh:
             self.assertEqual(sorted(outside_names(json.load(fh))), ["Copied", "Plugh", "Xyzzy", "Élodie"])
@@ -100,6 +131,46 @@ class Loader(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         self.committed = tracked_items.load_characters(COMMITTED)
+
+    def test_owner_comes_from_config(self):
+        """The owner value stored by scripts/write_snapshots.py is the roster config's, never a name in the code."""
+        with open(COMMITTED, encoding="utf-8") as fh:
+            placeholder = json.load(fh)["owner"]
+        self.assertEqual(tracked_items.load_owner(), placeholder)  # local file absent -> committed placeholder
+        with open(LOCAL_FIX, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        doc["owner"] = "Zowner"
+        with open(self.local, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+        self.assertEqual(tracked_items.load_owner(), "Zowner")  # local file wins
+        script = os.path.join(ROOT, "scripts", "write_snapshots.py")
+        with open(script, encoding="utf-8") as fh:
+            others = re.findall(r'^ins\(\s+"(\w+)"', fh.read(), re.M)
+        db = os.path.join(self.tmp, "waypoint.db")
+        con = sqlite3.connect(db)
+        with open(os.path.join(ROOT, "db", "schema.sql"), encoding="utf-8") as fh:
+            con.executescript(fh.read())
+        for sur in set(others) - {"Veilwind"}:
+            con.execute("INSERT INTO characters(name,surname,region,owner,first_seen) VALUES('Arbrook',?,'us','x','2026-11-01 00:00:00')", (sur,))
+        con.commit(); con.close()
+        with mock.patch.dict(os.environ, {"WAYPOINT_DB": db}), contextlib.redirect_stdout(io.StringIO()):
+            runpy.run_path(script, run_name="__main__")
+        con = sqlite3.connect(db)
+        try:
+            self.assertEqual(con.execute("SELECT owner FROM characters WHERE surname='Veilwind'").fetchone(), ("Zowner",))
+        finally:
+            con.close()
+        del doc["owner"]
+        with open(self.local, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+        with self.assertRaises(tracked_items.TrackedConfigError) as ctx:  # local roster without an owner: fail closed, no default
+            tracked_items.load_owner()
+        self.assertIn("no owner listed", str(ctx.exception))
+        self.assertNotIn(placeholder, str(ctx.exception))
+        os.remove(self.local)  # no local file: the placeholder, with one WAYPOINT WARNING
+        with mock.patch.object(tracked_items, "_warned", []), contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual((tracked_items.load_owner(), tracked_items.load_owner()), (placeholder, placeholder))
+        self.assertEqual(err.getvalue().count("WAYPOINT WARNING"), 1)
 
     def test_committed_when_local_absent(self):
         self.assertIsNone(tracked_items.characters_path())
