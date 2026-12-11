@@ -21,7 +21,8 @@ if ROOT not in sys.path:
 from waypoint import guarded_fs as gfs  # noqa: E402
 from waypoint.cooldowns_exchange import CooldownsError  # noqa: E402
 
-TIMERS = os.path.normcase(os.path.join(ROOT, "scripts", "cooldown_timers.py"))
+SCRIPTS = os.path.join(ROOT, "scripts")  # spelled as ROOT, never normcased: it goes on sys.path (Windows CI)
+TIMERS = os.path.normcase(os.path.join(SCRIPTS, "cooldown_timers.py"))
 MAX_DAYS_DIGITS = 5  # checked before int(): a longer all-digit --days is refused, never a traceback
 
 
@@ -37,11 +38,11 @@ def load_timers():
     if held is not None and landed(held):
         sys.modules["cooldown_timers"] = held
         return held
-    sys.path.insert(0, os.path.dirname(TIMERS))
+    sys.path.insert(0, SCRIPTS)  # a normcased (lowercased) entry made the module add a second, lowercased ROOT
     try:
         import cooldown_timers as module
     finally:
-        sys.path.remove(os.path.dirname(TIMERS))
+        sys.path.remove(SCRIPTS)
         if held is not None:
             sys.modules["cooldown_timers"] = held
     if not landed(module):
@@ -68,7 +69,12 @@ def write(folder, day, payload) -> None:
     gfs.makedirs(folder, exist_ok=True, what="--reports-dir")
     fd, temp = gfs.mkstemp(folder, prefix=".cooldowns-", suffix=".tmp", what="--reports-dir")
     try:
-        with os.fdopen(fd, "wb") as out:
+        try:
+            out = os.fdopen(fd, "wb")
+        except BaseException:
+            os.close(fd)  # fdopen failed and left fd open: Windows cannot unlink an open file
+            raise
+        with out:
             out.write(payload)
         gfs.replace(temp, os.path.join(folder, f"cooldowns-{day}.md"), what="--reports-dir")
     except BaseException:

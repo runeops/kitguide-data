@@ -78,23 +78,28 @@ class Golden(Case):
                 self.assertEqual(self.run_main(folder=folder, module=rep.ctm), (0, fh.read(), ""))
 
     def test_a_same_named_module_already_loaded_is_never_used_and_is_put_back(self):
-        """Review 1 H1: a plain import would take any 'cooldown_timers' already in sys.modules."""
+        """Review 1 H1: a plain import would take any 'cooldown_timers' already in sys.modules. CI fix 2: sys.path
+        is put back even where normcase changes the path's spelling (Windows lowercases it; '//' stands in here)."""
         fake = types.ModuleType("cooldown_timers")
         fake.__file__, fake.block = os.path.join(HERE, "cooldown_timers.py"), lambda *a: ["- Salt Shaker: fake"]
-        names, path = ("cooldown_timers", "cooldowns_report"), list(sys.path)
+        names = ("cooldown_timers", "cooldowns_report")
         saved = {name: sys.modules.get(name) for name in names}
         self.addCleanup(lambda: [sys.modules.pop(n, None) if m is None else sys.modules.__setitem__(n, m)
                                  for n, m in saved.items()])
-        sys.modules["cooldown_timers"] = fake
-        sys.modules.pop("cooldowns_report", None)
-        fresh = importlib.import_module("cooldowns_report")
-        self.assertTrue(fresh.landed(fresh.ctm))
-        self.assertIsNot(fresh.ctm, fake)
-        self.assertIs(sys.modules["cooldown_timers"], fake)
-        self.assertEqual(sys.path, path)
-        self.assertFalse(fresh.landed(fake))
-        sys.modules["cooldown_timers"] = fresh.ctm
-        self.assertIs(fresh.load_timers(), fresh.ctm)  # the landed module already loaded is reused, not reloaded
+        respelled = lambda p: "/" + p if p.startswith("/") and not p.startswith("//") else p  # noqa: E731
+        for normcase in (os.path.normcase, respelled):
+            with self.subTest(normcase=normcase), unittest.mock.patch.object(os.path, "normcase", normcase):
+                path = list(sys.path)
+                sys.modules["cooldown_timers"] = fake
+                sys.modules.pop("cooldowns_report", None)
+                fresh = importlib.import_module("cooldowns_report")
+                self.assertTrue(fresh.landed(fresh.ctm))
+                self.assertIsNot(fresh.ctm, fake)
+                self.assertIs(sys.modules["cooldown_timers"], fake)
+                self.assertEqual(sys.path, path)
+                self.assertFalse(fresh.landed(fake))
+                sys.modules["cooldown_timers"] = fresh.ctm
+                self.assertIs(fresh.load_timers(), fresh.ctm)  # the landed module loaded is reused, not reloaded
 
     def test_imports_the_landed_file_and_uses_its_block(self):
         self.assertEqual(os.path.normcase(os.path.abspath(rep.ctm.__file__)),
@@ -179,8 +184,14 @@ class Files(Case):
         self.assertEqual((code, out), (2, b""))
         self.assertEqual(err, "cooldowns_report: FAILED: cannot write the report file (PermissionError)\n")
         self.assertEqual(os.listdir(self.reports), ["cooldowns-2026-12-10.md"])
-        with unittest.mock.patch.object(rep.os, "fdopen", side_effect=OSError(28, "x", self.reports)):
-            self.assertEqual(self.run_main(folder=FIX)[0], 2)  # a failed write unlinks its temp file too
+        made, mkstemp = [], rep.gfs.mkstemp
+        spy = lambda *a, **k: made.append(mkstemp(*a, **k)) or made[-1]  # noqa: E731
+        with unittest.mock.patch.object(rep.gfs, "mkstemp", spy), \
+                unittest.mock.patch.object(rep.os, "fdopen", side_effect=OSError(28, "x", self.reports)):
+            code, out, err = self.run_main(folder=FIX)  # a failed write unlinks its temp file too
+        self.assertEqual((code, out), (2, b""))
+        self.assertEqual(err, "cooldowns_report: FAILED: cannot write the report file (OSError)\n")
+        self.assertRaises(OSError, os.fstat, made[0][0])  # CI fix 2: fd closed, else Windows cannot unlink the temp
         self.assertEqual(os.listdir(self.reports), ["cooldowns-2026-12-10.md"])
 
     @unittest.skipUnless(shutil.which("git") and os.path.exists(os.path.join(ROOT, ".git")), "needs a git checkout")
