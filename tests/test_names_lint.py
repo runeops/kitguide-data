@@ -174,6 +174,30 @@ class Outputs(unittest.TestCase):
         self.assertNotIn("sha256", text)
         self.assertEqual(text.count("\n"), 8)  # 4 hits, 3 allowlist mismatches, the count line
 
+    def test_name_split_across_path_components_is_found_and_the_output_rescans_clean(self):
+        root = tree({"quil/lanor.txt": "clean\n", "notes/ok.md": "clean\n"})
+        self.addCleanup(shutil.rmtree, root)
+        hits, allowed, bad = nl.scan_tree(root, DENY, {})
+        msgs = nl.problems(hits, allowed, {}, DENY, bad)
+        self.assertEqual(msgs, ["[redacted-path]:0 roster or guild word; use a placeholder"])
+        self.assertEqual(nl.scan_text("\n".join(msgs), DENY), [])
+        self.assertEqual(nl.emit("[redacted-path] quil/lanor quil/lanor", "x", DENY), nl.SAFE_FALLBACK)
+
+    def test_missing_guild_file_with_a_roster_fails_closed(self):
+        root = local_files(tempfile.mkdtemp(), ROSTER, SLUG)
+        self.addCleanup(shutil.rmtree, root)
+        os.remove(os.path.join(root, "config", "guild.local.json"))
+        try:
+          with mock.patch.object(nl, "ROSTER_LOCAL", os.path.join(root, "config", "tracked_characters.local.json")), \
+                mock.patch.object(nl, "GUILD_LOCAL", os.path.join(root, "config", "guild.local.json")), \
+                mock.patch.object(nl, "DENYLIST", nl.DENYLIST):
+            c = Repo("test_denylist_is_current_with_the_local_roster")
+            getattr(c, c._testMethodName).__wrapped__(c)  # body only: skipUnless would skip it without a local roster
+        except AssertionError as e:  # guild file absent
+            self.assertIn("local guild file is missing", str(e))
+        else:
+            self.fail("the currency check did not fail closed")
+
 
 class Repo(unittest.TestCase):
     def test_denylist_file_format(self):
@@ -192,7 +216,8 @@ class Repo(unittest.TestCase):
         for rel in nl.list_files(os.path.dirname(HERE)):
             if rel.endswith(".zip"):
                 with zipfile.ZipFile(os.path.join(os.path.dirname(HERE), rel)) as z:
-                    self.assertEqual({i.compress_type for i in z.infolist()}, {zipfile.ZIP_STORED}, rel)
+                    if {i.compress_type for i in z.infolist()} != {zipfile.ZIP_STORED}:  # O8: never the path in an assertion message
+                        self.fail("a tracked zip has a member that is not stored (path withheld)")
 
     @unittest.skipUnless(os.path.isfile(nl.ROSTER_LOCAL), "no local roster: the committed hashes still enforce")
     def test_denylist_is_current_with_the_local_roster(self):

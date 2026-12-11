@@ -159,14 +159,16 @@ def scan_tree(root, deny, allow):
     """(hits [(path, line, digest8)] outside allow, {allow path: hit count}, [unreadable paths]). Path hits are line 0."""
     hits, allowed, bad, memo = [], {p: 0 for p in allow}, [], {}
     for rel in list_files(root):
-        found = [(0, d) for part in rel.split("/") for _, d in scan_text(part, deny, memo)]  # I7: every path component
+        found = [(0, d) for _, d in scan_text(rel, deny, memo)]  # I7: the whole path, joins across "/" included
         path = os.path.join(root, *rel.split("/"))
-        if not os.path.islink(path) and os.path.isfile(path):  # a symlink's name is scanned, its target is not followed
+        if not os.path.islink(path):  # a symlink's name is scanned, its target is not followed
             try:
                 with open(path, "rb") as fh:
                     found += [h for text in file_texts(fh.read()) for h in scan_text(text, deny, memo)]
+            except FileNotFoundError:
+                bad += [rel] if os.path.lexists(path) or not os.access(os.path.dirname(path), os.X_OK | os.R_OK) else []
             except OSError:
-                bad.append(rel)
+                bad.append(rel)  # O3: unreadable, including an inaccessible parent directory
         if rel in allowed:
             allowed[rel] += len(found)
         else:
@@ -190,10 +192,23 @@ def redact_path(rel, deny):
     return "/".join("[redacted]" if bad(p) else p for p in rel.split("/"))
 
 
+SAFE_FALLBACK = "[path withheld]: problem"
+REDACTED_PATH = "[redacted-path]"
+
+
+def emit(line, rel, deny):
+    """Output invariant: re-scan the line (joins across "/" count). On a hit replace the whole redacted path with
+    [redacted-path]; if it still hits, emit a fixed string."""
+    if not scan_text(line, deny):
+        return line
+    line = line.replace(redact_path(rel, deny), REDACTED_PATH, 1)
+    return line if not scan_text(line, deny) else SAFE_FALLBACK
+
+
 def problems(hits, allowed, allow, deny, unreadable=()):
-    out = [f"{redact_path(rel, deny)}:{no} {GUIDANCE}" for rel, no, _ in hits]
-    out += [f"{redact_path(rel, deny)}: unreadable" for rel in unreadable]
-    return out + [f"{redact_path(rel, deny)}: {n} hits, allowlist says {allow[rel]}"
+    out = [emit(f"{redact_path(rel, deny)}:{no} {GUIDANCE}", rel, deny) for rel, no, _ in hits]
+    out += [emit(f"{redact_path(rel, deny)}: unreadable", rel, deny) for rel in unreadable]
+    return out + [emit(f"{redact_path(rel, deny)}: {n} hits, allowlist says {allow[rel]}", rel, deny)
                   for rel, n in sorted(allowed.items()) if n != allow[rel]]
 
 
