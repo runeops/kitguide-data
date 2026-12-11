@@ -11,7 +11,10 @@
   source, the line forms and the data age). All times are America/Chicago.
 - The first line is `**Cooldowns** (paste into the daily report as is)`, followed by the block as is.
 - Every line naming Salt Shaker ends with `(71 h saved cooldown, not confirmed)` (Lead, 00:01 CT Dec 11):
-  the 71 h duration is the saved one and the game has not confirmed it yet. Arcanite lines are not labelled.
+  the 71 h duration is the saved one and the game has not confirmed it yet.
+- This is a text rule (Lead, 01:20 CT Dec 11): on a line containing "Salt Shaker" every copy of the suffix is
+  removed, repeated until none is left, then it is appended once, so it appears exactly once, at the end. An
+  Arcanite line is labelled only if its text names Salt Shaker; every other line is block()'s line byte for byte.
 - The header keeps the save time, the snapshot date and `older than today; stale if used since`. Missing
   data stays `unknown (<reason>)` and is never shown as ready.
 

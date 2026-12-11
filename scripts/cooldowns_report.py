@@ -45,7 +45,12 @@ SALT, LABEL = "Salt Shaker", " (71 h saved cooldown, not confirmed)"  # Lead 00:
 
 
 def label(line: str) -> str:
-    return line + LABEL if SALT in line and not line.endswith(LABEL) else line
+    """Text rule (Lead 01:20 CT Dec 11): a line naming Salt Shaker ends with LABEL exactly once; others are as is."""
+    if SALT not in line:
+        return line
+    while LABEL in line:  # one pass is not enough: removing a nested copy can join a new one
+        line = line.replace(LABEL, "")
+    return line + LABEL
 
 
 def section(folder, now, days) -> bytes:

@@ -53,12 +53,12 @@ class Case(unittest.TestCase):
         lines = self.section("--days", str(days), folder=folder, now=now).decode("utf-8").split("\n")
         self.assertEqual((lines[0], lines[-1], len(lines)), (HEAD, "", len(block) + 2))
         for got, base in zip(lines[1:-1], block):
-            self.assertEqual(got, base + LABEL if "Salt Shaker" in base else base)
-            if "Salt Shaker" in got:
-                self.assertTrue(got.endswith(LABEL))
-                self.assertEqual(got.count(LABEL), 1)
-            if "Arcanite" in got:
-                self.assertNotIn("saved cooldown", got)
+            if "Salt Shaker" not in base:
+                self.assertEqual(got, base)  # byte-identical to block(), whatever text the line holds
+            else:  # text rule (Lead 01:20 CT Dec 11): the suffix exactly once, at the end
+                self.assertEqual((got.endswith(LABEL), got.count(LABEL)), (True, 1))
+                if LABEL not in base:
+                    self.assertEqual(got, base + LABEL)
         return lines
 
 
@@ -148,10 +148,13 @@ class Cases(Case):
         with open(os.path.join(self.reports, "cooldowns-2026-12-10.md"), "rb") as fh:
             self.assertIn("Tëstchar".encode("utf-8"), fh.read())
 
-    def test_a_line_already_labelled_is_not_labelled_twice(self):
-        fake = ["h", "- Salt Shaker: x" + LABEL]
-        with unittest.mock.patch.object(rep.ctm, "block", return_value=fake):
-            self.assertEqual(self.section().decode().split("\n")[2], fake[1])
+    def test_suffix_in_a_null_cooldowns_reason_ends_once_on_salt_shaker_and_arcanite_is_block(self):
+        for why in ("Kept" + LABEL, "Kept" + LABEL[:6] + LABEL + LABEL[6:]):  # once, then a copy inside a copy
+            with self.subTest(why=why):
+                self.put("2026-12-10", tct.person("Goldfix", None, why))
+                block, lines = rep.ctm.block(self.snaps, NOW_EPOCH, 7), self.check_label()
+                self.assertEqual(lines[2:4], [block[1], f"- Goldfix: Salt Shaker: unknown (Kept){LABEL}"])
+                self.assertEqual(block[1], f"- Goldfix: Transmute: Arcanite: unknown ({why})")
 
 
 class Files(Case):
