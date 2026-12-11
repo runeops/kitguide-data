@@ -13,7 +13,7 @@ The repo is public, so it carries no real character or guild names. The tests en
   hyphenated, spaced and joined forms, including a guild name of several words. WoW race and class
   words are never reported: one table (`RACE_CLASS_TABLE`) holds every playable WoW Forever race and class
   plus a marked retail superset, and the skip words are each name's words and their joined form.
-- A failure prints the path, the line and an 8-hex digest prefix, never the word.
+- A failure prints the repo-relative path, with every denylisted word replaced by `[redacted]`, and the line number, never the word and no hash.
 - Without a local roster, CI still enforces the committed digests. With
   `config/tracked_characters.local.json` present, a test also checks that the denylist covers every
   roster word. If `config/guild.local.json` is present too, the test checks that the denylist matches

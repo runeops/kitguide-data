@@ -121,9 +121,26 @@ def scan_tree(root, deny, allow):
     return hits, allowed
 
 
-def problems(hits, allowed, allow):
-    out = [f"{rel}:{no} sha256:{d} roster or guild word; use a placeholder" for rel, no, d in hits]
-    return out + [f"{rel}: {n} hits, allowlist says {allow[rel]}" for rel, n in sorted(allowed.items()) if n != allow[rel]]
+def redact_path(rel, deny):
+    """Repo-relative path, every denylisted word (any case, inside a letter run, or 2-3 words joined) -> [redacted]."""
+    entries, spans, words = set(deny["entries"]), [], list(WORD.finditer(rel))
+    listed = lambda c: c not in RACE_CLASS_WORDS and digest(c, deny["salt"]) in entries  # noqa: E731
+    for m in words:  # substrings of one letter run
+        run = m.group(0).lower()
+        spans += [(m.start() + i, m.start() + j) for i in range(len(run)) for j in range(i + 3, len(run) + 1)
+                  if listed(run[i:j])]
+    spans += [(words[i].start(), words[i + n - 1].end()) for n in (2, 3) for i in range(len(words) - n + 1)
+              if listed("".join(w.group(0).lower() for w in words[i:i + n]))]
+    out, pos = [], 0
+    for a, b in sorted(spans):
+        out, pos = (out + [rel[pos:a], "[redacted]"], b) if a >= pos else (out, max(pos, b))
+    return "".join(out) + rel[pos:]
+
+
+def problems(hits, allowed, allow, deny):
+    out = [f"{redact_path(rel, deny)}:{no} roster or guild word; use a placeholder" for rel, no, d in hits]
+    return out + [f"{redact_path(rel, deny)}: {n} hits, allowlist says {allow[rel]}"
+                  for rel, n in sorted(allowed.items()) if n != allow[rel]]
 
 
 def main(argv=None):
@@ -134,7 +151,8 @@ def main(argv=None):
     a = ap.parse_args(argv)
     cfg = os.path.join(a.root, "config")
     if not a.regenerate:
-        bad = problems(*scan_tree(a.root, load_denylist(os.path.join(cfg, "names_denylist.json")), ALLOWLIST), ALLOWLIST)
+        deny = load_denylist(os.path.join(cfg, "names_denylist.json"))
+        bad = problems(*scan_tree(a.root, deny, ALLOWLIST), ALLOWLIST, deny)
         print("\n".join(bad + [f"names lint: {len(bad)} problems"]))
         return 1 if bad else 0
     try:

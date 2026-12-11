@@ -110,20 +110,20 @@ class ScanTree(unittest.TestCase):
         self.assertEqual([p for p, _, _ in hits], ["a.md", "dist/p.zip", "sub/b.py"])  # deflated q.zip is blind
         self.assertEqual([line for p, line, _ in hits if not p.endswith(".zip")], [2, 1])
         self.assertEqual(allowed, {"contract/v1/c.json": 1})
-        self.assertEqual(nl.problems(hits, allowed, {"contract/v1/c.json": 1})[0][:10], "a.md:2 sha")
+        self.assertTrue(nl.problems(hits, allowed, {"contract/v1/c.json": 1}, DENY)[0].startswith("a.md:2 "))
 
     def test_allowlist_is_exact(self):
         hits, allowed = nl.scan_tree(self.root, DENY, {"contract/v1/c.json": 2, "gone.json": 1})
-        msgs = nl.problems([], allowed, {"contract/v1/c.json": 2, "gone.json": 1})
+        msgs = nl.problems([], allowed, {"contract/v1/c.json": 2, "gone.json": 1}, DENY)
         self.assertEqual(len(msgs), 2)
-        self.assertEqual(nl.problems([], {"contract/v1/c.json": 1}, {"contract/v1/c.json": 1}), [])
+        self.assertEqual(nl.problems([], {"contract/v1/c.json": 1}, {"contract/v1/c.json": 1}, DENY), [])
 
     def test_messages_never_hold_the_word(self):
         hits, allowed = nl.scan_tree(self.root, DENY, {})
-        msgs = nl.problems(hits, allowed, {})
+        msgs = nl.problems(hits, allowed, {}, DENY)
         self.assertEqual(len(msgs), 4)
         for msg in msgs:
-            self.assertRegex(msg, r"^[\w./-]+:\d+ sha256:[0-9a-f]{8} ")
+            self.assertRegex(msg, r"^[\w./\[\]-]+:\d+ roster")
             self.assertFalse(any(w in msg.lower() for w in WORDS))
 
     def test_regenerate_prints_counts_only_and_keeps_the_salt(self):
@@ -163,7 +163,20 @@ class Repo(unittest.TestCase):
                                         "contract/v1/seed/feature-catalog.json": 1})
         self.assertEqual(nl.ALLOWLIST_UNTIL, "KGD-contract-v1-names-paired")  # temporary, not permanent
         hits, allowed = nl.scan_tree(nl.ROOT, nl.load_denylist(nl.DENYLIST), nl.ALLOWLIST)
-        self.assertEqual(nl.problems(hits, allowed, nl.ALLOWLIST), [])
+        self.assertEqual(nl.problems(hits, allowed, nl.ALLOWLIST, nl.load_denylist(nl.DENYLIST)), [])
+
+    def test_failure_paths_redact_denylisted_words_in_file_names(self):
+        root = tree({"notes/Quillanor-plan.md": "Quillanor\n", "sub/my_fenwhistle_2.txt": "fenwhistle\n", "ok/plain.md": "Quillanor\n"})
+        self.addCleanup(shutil.rmtree, root)
+        hits, allowed = nl.scan_tree(root, DENY, {})
+        msgs = nl.problems(hits, allowed, {}, DENY)
+        text = "\n".join(msgs).lower()
+        for w in ("quillanor", "fenwhistle"):
+            self.assertNotIn(w, text)
+        self.assertIn("notes/[redacted]-plan.md", "\n".join(msgs))
+        self.assertIn("sub/my_[redacted]_2.txt", "\n".join(msgs))
+        self.assertIn("ok/plain.md:1", "\n".join(msgs))
+        self.assertNotIn("sha256:", text)
 
     def test_scan_covers_the_zip_fixtures_and_new_files(self):
         files = set(nl.list_files(nl.ROOT))
@@ -182,12 +195,12 @@ class Repo(unittest.TestCase):
     @unittest.skipUnless(os.path.isfile(nl.ROSTER_LOCAL), "no local roster: the committed hashes still enforce")
     def test_denylist_is_current_with_the_local_roster(self):
         deny = nl.load_denylist(nl.DENYLIST)
-        slug = nl.read_json(nl.GUILD_LOCAL)["slug"] if os.path.isfile(nl.GUILD_LOCAL) else None
+        if not os.path.isfile(nl.GUILD_LOCAL):  # fail closed: without the guild file the guild words cannot be checked
+            self.fail("local roster is present but the local guild file is missing; cannot prove the denylist is current")
+        slug = nl.read_json(nl.GUILD_LOCAL)["slug"]
         want = set(nl.build_denylist(nl.denylist_words(nl.read_json(nl.ROSTER_LOCAL)["characters"], slug),
                                      deny["salt"])["entries"])
-        self.assertLessEqual(want, set(deny["entries"]))  # digests only on failure
-        if slug is not None:
-            self.assertEqual(want, set(deny["entries"]))
+        self.assertEqual(want, set(deny["entries"]))  # digests only on failure
 
 
 if __name__ == "__main__":
