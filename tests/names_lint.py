@@ -18,10 +18,20 @@ GUILD_LOCAL = os.path.join(ROOT, "config", "guild.local.json")
 ALLOWLIST_UNTIL = "KGD-contract-v1-names-paired"
 ALLOWLIST ={"contract/v1/addon-checks.schema.json": 1, "contract/v1/examples/waypoint-suggestions.json": 1,
              "contract/v1/seed/feature-catalog.json": 1}
-RACE_CLASS_WORDS = frozenset(
-    "human dwarf night elf nightelf gnome draenei worgen pandaren dracthyr orc undead tauren troll blood bloodelf"
-    " goblin void voidelf warrior paladin hunter rogue priest shaman mage warlock monk druid death knight"
-    " deathknight demon demonhunter evoker".split())
+# Playable WoW Forever races and classes (warcraft-forever API catalog v1, build 1.60.1.71346, ChrRaces / ChrClasses).
+FOREVER_RACES = ("Human", "Orc", "Dwarf", "Night Elf", "Undead", "Tauren", "Gnome", "Troll", "High Order Skyborne",
+                 "Windshaper Skyborne")
+FOREVER_CLASSES = ("Warrior", "Paladin", "Hunter", "Rogue", "Priest", "Shaman", "Mage", "Warlock", "Druid")
+# Retail superset, NOT in Forever (we do not assume Forever matches retail): harmless, an extra skip word only
+# drops a false hit (a roster word equal to a race or class word is never denylisted anyway).
+RETAIL_RACES = ("Draenei", "Worgen", "Pandaren", "Dracthyr", "Blood Elf", "Goblin", "Void Elf", "Nightborne",
+                "Highmountain Tauren", "Lightforged Draenei", "Dark Iron Dwarf", "Kul Tiran", "Zandalari Troll",
+                "Mag'har Orc", "Mechagnome", "Vulpera", "Earthen", "Haranir")
+RETAIL_CLASSES = ("Monk", "Death Knight", "Demon Hunter", "Evoker")
+RACE_CLASS_TABLE = FOREVER_RACES + FOREVER_CLASSES + RETAIL_RACES + RETAIL_CLASSES
+# Skip words: each name's single words and its joined form (the scan joins 2-3 words in a row).
+RACE_CLASS_WORDS = frozenset(w for n in RACE_CLASS_TABLE for p in [re.findall("[a-z]+", n.lower())]
+                             for w in p + ["".join(p)])
 WORD = re.compile(r"[A-Za-z]+")
 HEX = re.compile(r"[0-9a-f]+")
 

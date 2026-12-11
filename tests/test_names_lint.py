@@ -72,6 +72,26 @@ class ScanText(unittest.TestCase):
         deny = nl.build_denylist(WORDS + ["gnome", "nightelf", "deathknight", "druid"], SALT)
         self.assertEqual(nl.scan_text("Ix Gnome, a Night Elf death knight; DRUID; gnome_druid", deny), [])
 
+    def test_every_race_and_class_in_the_table_is_skipped(self):
+        old = ("human dwarf night elf nightelf gnome draenei worgen pandaren dracthyr orc undead tauren troll blood"
+               " bloodelf goblin void voidelf warrior paladin hunter rogue priest shaman mage warlock monk druid"
+               " death knight deathknight demon demonhunter evoker nightborne").split()
+        self.assertLessEqual(set(old), nl.RACE_CLASS_WORDS)  # the old set plus the review's example
+        self.assertEqual((len(nl.FOREVER_RACES), len(nl.FOREVER_CLASSES)), (10, 9))
+        self.assertIn("High Order Skyborne", nl.FOREVER_RACES)
+        self.assertIn("Windshaper Skyborne", nl.FOREVER_RACES)
+        for name in nl.RACE_CLASS_TABLE:
+            parts = re.findall("[a-z]+", name.lower())
+            joined = "".join(parts)
+            deny = nl.build_denylist(["quillanor", joined, *parts], SALT)
+            self.assertEqual(nl.denylist_words([{"name": joined.title(), "surname": parts[-1]}], None), [])
+            spaced = (name, name.upper(), name.lower(), name.title())
+            forms = spaced + tuple(f.replace(" ", sep) for f in spaced for sep in ("", "_", "-"))
+            for form in forms:
+                with self.subTest(name=name, form=form):
+                    self.assertEqual(nl.scan_text(f"a {form} b", deny), [])
+                    self.assertEqual(len(nl.scan_text(f"Quillanor the {form}", deny)), 1)  # not vacuous
+
     def test_near_misses_and_empty(self):
         for text in ("", "\n\n", "Quillanors xbrambleton fenwhistles", "velvet quokka", "Quokka Lodge", "Élodie"):
             with self.subTest(text=text):

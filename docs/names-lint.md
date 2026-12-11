@@ -11,7 +11,8 @@ The repo is public, so it carries no real character or guild names. The tests en
   one line at a time. It lowercases each `[A-Za-z]+` word and tests each word, plus the joins of 2 and 3
   words in a row, against the digests. That makes it case-insensitive and lets it find snake_case,
   hyphenated, spaced and joined forms, including a guild name of several words. WoW race and class
-  words are never reported.
+  words are never reported: one table (`RACE_CLASS_TABLE`) holds every playable WoW Forever race and class
+  plus a marked retail superset, and the skip words are each name's words and their joined form.
 - A failure prints the path, the line and an 8-hex digest prefix, never the word.
 - Without a local roster, CI still enforces the committed digests. With
   `config/tracked_characters.local.json` present, a test also checks that the denylist covers every
