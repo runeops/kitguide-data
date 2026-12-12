@@ -168,7 +168,8 @@ class Outputs(unittest.TestCase):
         self.assertEqual((stop.exception.code, err.getvalue()), (2, nl.SAFE_FALLBACK + "\n"))
 
     def test_o8_every_emitted_line_passes_the_lint_and_holds_no_word(self):
-        rc, out, err = run(["--root", self.root])
+        with mock.patch.object(nl, "ALLOWLIST", {"contract/v1/x.json": 1, "contract/v1/y.json": 1, "contract/v1/z.json": 1}):
+            rc, out, err = run(["--root", self.root])
         self.assertEqual(rc, 1)
         text = out + err
         self.assertEqual(nl.scan_text(text, DENY), [])
@@ -234,9 +235,9 @@ class Repo(unittest.TestCase):
         doc = nl.load_denylist(nl.DENYLIST)
         self.assertEqual((doc["format"], doc["version"], doc["algo"], len(doc["salt"])), ("names-denylist", 1, "sha256", 32))
         self.assertEqual(doc["entries"], sorted(set(doc["entries"])))
-        self.assertEqual(nl.ALLOWLIST_UNTIL, "KGD-contract-v1-names-paired")
 
-    def test_repo_is_clean_outside_the_exact_allowlist(self):
+    def test_repo_is_clean_and_nothing_is_allowlisted(self):
+        self.assertEqual(nl.ALLOWLIST, {})
         deny = nl.load_denylist(nl.DENYLIST)
         hits, allowed, bad = nl.scan_tree(os.path.dirname(HERE), deny, nl.ALLOWLIST)
         self.assertEqual(nl.problems(hits, allowed, nl.ALLOWLIST, deny, bad), [])

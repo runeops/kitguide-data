@@ -11,7 +11,7 @@ public-repo cleanup (KITGUIDE: no real names in public repos).
 - A scan tests each token and the joins of 2 and 3 consecutive tokens of a line. It reads file contents (UTF-8, UTF-16 with
   a BOM, else latin-1; stored zip members) and every path component (a path hit is reported at line 0).
 - Race and class words are never hits.
-- The allowlist is exactly 3 files in `contract/v1/`, 1 hit each, until `KGD-contract-v1-names-paired` lands.
+- The allowlist is empty: no file is exempt, `contract/v1/` included.
 
 ## Output
 A failure prints the repo-relative path (a path component holding a denylisted word becomes `[redacted]`), the line number and

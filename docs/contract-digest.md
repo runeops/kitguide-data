@@ -26,6 +26,8 @@ The vendored set today: the six `contract/v1/*.schema.json` files for `waypoint-
 
 `raid-readiness` (raid-readiness/v1, KGD-raid-readiness-exchange-v1) joined the set on 2026-12-07; the pin moved from `sha256:a388db1e...47e7` to `sha256:58743191...f397`. Its source files are named `-exchange` because `contract/v1/raid-readiness.schema.json` is the box-internal T-008 report (format `waypoint-raid-readiness`, still `not_vendored`); the App vendors them as `raid-readiness.schema.json` and `examples/raid-readiness.json`. Per character it holds `display_name` and the v6 daily snapshot fields `durability_min`, `bags`, `attune_guide_steps_raw` and `instance_runs`, copied unchanged (its block `$defs` equal contract/v6's); no cooldowns, GUID or guild. The v6 daily snapshot itself stays `not_vendored`. Reader and builder: `waypoint/raid_readiness_exchange.py`; export (box only): `scripts/raid_readiness_export.py`.
 
+KGD-contract-v1-names-paired (2026-12-11) replaced one real name with a placeholder in `addon-checks.schema.json`, `examples/waypoint-suggestions.json` and `seed/feature-catalog.json` (the seed is a carried extra, not in the set); the pin moved from `sha256:58743191...f397` to `sha256:ffb1b91a...bc8f`. The App re-vendors in a paired slice.
+
 ## Algorithm
 
 ```

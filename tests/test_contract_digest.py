@@ -30,7 +30,7 @@ from _tempfail import refuse_creating  # noqa: E402
 MANIFEST = "contract/vendor-set.json"
 ZERO = "sha256:" + "0" * 64
 # The one canonical pin of contract/vendor-set.json's digest (moved by raid-readiness-exchange-v1).
-VENDOR_SET_DIGEST = "sha256:58743191cb501912c5d60640831e3d21696c4cc7ced8562ec0d164130705f397"
+VENDOR_SET_DIGEST = "sha256:ffb1b91a20ecb078012c1df5cb997c9433faa4005c98431abfd184ba5c64bc8f"
 # source -> (vendor, role, bytes): one file of each kind (contract schema, example,
 # companion schema).
 FILES = {

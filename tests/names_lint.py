@@ -15,11 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DENYLIST = os.path.join(ROOT, "config", "names_denylist.json")
 ROSTER_LOCAL = os.path.join(ROOT, "config", "tracked_characters.local.json")
 GUILD_LOCAL = os.path.join(ROOT, "config", "guild.local.json")
-# Digest-pinned contract files vendored into the App: a paired App change is needed to clean them.
-# Temporary: allowed only until KGD-contract-v1-names-paired lands, then this allowlist goes empty.
-ALLOWLIST_UNTIL = "KGD-contract-v1-names-paired"
-ALLOWLIST = {"contract/v1/addon-checks.schema.json": 1, "contract/v1/examples/waypoint-suggestions.json": 1,
-             "contract/v1/seed/feature-catalog.json": 1}
+ALLOWLIST = {}  # no file is exempt: any hit anywhere in the repo is a problem
 # Playable WoW Forever races and classes (warcraft-forever API catalog v1, build 1.60.1.71346, ChrRaces / ChrClasses).
 FOREVER_RACES = ("Human", "Orc", "Dwarf", "Night Elf", "Undead", "Tauren", "Gnome", "Troll", "High Order Skyborne",
                  "Windshaper Skyborne")

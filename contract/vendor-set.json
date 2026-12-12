@@ -2,7 +2,7 @@
   "format": "kitguide-vendor-set",
   "version": 1,
   "description": "Official vendored contract set (coach MODULE §2.1) and its pinned digest. See docs/contract-digest.md. Change only in a paired contract slice; re-pin with scripts/contract_digest.py update.",
-  "digest": "sha256:58743191cb501912c5d60640831e3d21696c4cc7ced8562ec0d164130705f397",
+  "digest": "sha256:ffb1b91a20ecb078012c1df5cb997c9433faa4005c98431abfd184ba5c64bc8f",
   "files": [
     {"source": "contract/v1/waypoint-suggestions.schema.json", "vendor": "waypoint-suggestions.schema.json", "role": "schema"},
     {"source": "contract/v1/feature-owner-map.schema.json", "vendor": "feature-owner-map.schema.json", "role": "schema"},
