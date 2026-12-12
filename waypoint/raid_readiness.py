@@ -223,8 +223,9 @@ def history_observations(history_dir, report_date, warnings):
     return obs, read
 
 
-def db_observations(db_path, report_date, warnings, explicit, owner):
+def db_observations(db_path, report_date, warnings, explicit, tracked_characters_path=None):
     """Dated levels from waypoint.db (read-only; the file is never created)."""
+    owner = load_owner(tracked_characters_path)  # first, from the roster file the call uses
     check_input_path(db_path, "--db")
     if not os.path.isfile(db_path):
         if explicit:
@@ -543,7 +544,7 @@ def build(report_date, *, characters=None, tracked_characters_path=None, history
     obs, history_read = history_observations(history_dir, report_date, warnings)
     db_info = None
     if db_path:
-        db_obs, db_info = db_observations(db_path, report_date, warnings, db_explicit, owner)
+        db_obs, db_info = db_observations(db_path, report_date, warnings, db_explicit, tracked_characters_path)
         obs = dedupe_imports(obs + db_obs)
     inv_doc, inv_file = load_inventory(inventory_path, inventory_dir, report_date, warnings)
     inv_rows = {r["slug"]: r for r in (inv_doc or {}).get("characters", [])}

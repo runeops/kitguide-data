@@ -45,13 +45,12 @@ def find(con, name: str, surname: str):
                        "AND region=? ORDER BY id LIMIT 1", (name, surname, REGION)).fetchone()
 
 
-def seed(con, roster, details: dict | None = None, defaults: dict | None = None, owner: str | None = None,
-         roster_path: str | None = None) -> list[str]:
+def seed(con, roster, details: dict | None = None, defaults: dict | None = None, roster_path: str | None = None) -> list[str]:
     """Insert each roster character that is missing. details / defaults: {(name.lower(), surname.lower()):
     {class, race, faction}}; a non-NULL details value wins over defaults. -> full names inserted.
-    Caller owns the transaction. owner: the roster config's owner value, never a name in code; when omitted it is read
-    from roster_path (the roster file the caller loaded the characters from; default roster if None) and a missing owner is an error."""
-    owner = owner or tracked_items.load_owner(roster_path)
+    Caller owns the transaction. The owner is never a parameter: it is read first from roster_path (the roster file the
+    caller loaded the characters from; default roster if None) and a missing owner is an error."""
+    owner = tracked_items.load_owner(roster_path)
     added = []
     for name, surname in roster:
         if find(con, name, surname):

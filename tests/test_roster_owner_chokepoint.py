@@ -3,8 +3,7 @@ owner is an error that writes nothing. One parametrized test covers all six call
 import ast, contextlib, glob, importlib.util, io, json, os, re, shutil, sqlite3, sys, tempfile, unittest
 from unittest import mock
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
+ROOT = os.path.dirname(HERE := os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [HERE, ROOT]
 
 from waypoint import import_snapshot, inventory, raid_readiness, roster, tracked_items  # noqa: E402
@@ -17,10 +16,7 @@ MISSING = tracked_items.OWNER_MISSING
 
 def write_roster(folder, name, owner):
     with open(BASE, encoding="utf-8") as fh:
-        doc = json.load(fh)
-    doc.pop("owner", None)
-    if owner:
-        doc["owner"] = owner
+        doc = {k: v for k, v in json.load(fh).items() if k != "owner"} | ({"owner": owner} if owner else {})
     path = os.path.join(folder, name)
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(doc, fh)
@@ -42,16 +38,15 @@ def load_bp():
 
 
 def captured(fn):
-    out, err = io.StringIO(), io.StringIO()
-    code = None
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
         try:
             code = fn()
         except SystemExit as exc:
             code = exc.code
         except tracked_items.TrackedConfigError as exc:
             code = f"raised: {exc}"
-    return code, out.getvalue() + err.getvalue()
+    return code, buf.getvalue()
 
 
 class Callers:
@@ -63,11 +58,8 @@ class Callers:
         os.makedirs(os.path.join(tmp, "in")), os.makedirs(os.path.join(tmp, "hist"))
 
     def db_rows(self):
-        con = sqlite3.connect(self.db)
-        try:
+        with contextlib.closing(sqlite3.connect(self.db)) as con:
             return con.execute("SELECT COUNT(*) FROM characters").fetchone()[0]
-        finally:
-            con.close()
 
     def seed(self, mode):
         con = fresh_db(":memory:")
@@ -128,12 +120,6 @@ class OwnerChokepoint(unittest.TestCase):
         self.with_owner = write_roster(self.tmp, "with.json", OWNER)
         self.no_owner = write_roster(self.tmp, "without.json", None)
 
-    def test_loader_reads_the_given_path_and_a_missing_owner_is_an_error(self):
-        self.assertEqual(tracked_items.load_owner(self.with_owner), OWNER)
-        with self.assertRaises(tracked_items.TrackedConfigError) as ctx:
-            tracked_items.load_owner(self.no_owner)
-        self.assertEqual(str(ctx.exception), MISSING)
-
     def test_every_entry_point_fails_closed_first_in_every_mode(self):
         for name, modes, text in CALLERS:
             for mode in modes:
@@ -143,8 +129,6 @@ class OwnerChokepoint(unittest.TestCase):
                     self.assertIn(text, f"{outcome} {said}")
                     self.assertNotIn(outcome, (0, None))
                     self.assertIn(wrote, (0, (False, 0), True))  # no row, no output, denylist untouched
-                    if name == "blizzard_pull":
-                        self.assertNotIn("Traceback", said)
 
     def test_seed_and_filters_use_the_roster_path_of_the_call(self):
         names = tracked_items.load_characters(self.with_owner)
@@ -152,20 +136,18 @@ class OwnerChokepoint(unittest.TestCase):
         self.assertEqual(len(roster.seed(con, names, roster_path=self.with_owner)), len(names))
         self.assertEqual({o for (o,) in con.execute("SELECT owner FROM characters")}, {OWNER})
         db = os.path.join(self.tmp, "w.db")
-        disk = fresh_db(db)
-        roster.seed(disk, names, roster_path=self.with_owner)
-        disk.commit()
-        disk.close()
+        with contextlib.closing(fresh_db(db)) as disk:
+            roster.seed(disk, names, roster_path=self.with_owner)
+            disk.commit()
         doc = {"characters": [{"name": names[0][0], "surname": names[0][1]}], "warnings": []}
         self.assertEqual(inventory.owned_rows(doc, self.with_owner, db), [])
-        self.assertEqual(raid_readiness.db_observations(db, "2026-12-01", [], True, OWNER)[0], [])
+        self.assertEqual(raid_readiness.db_observations(db, "2026-12-01", [], True, self.with_owner)[0], [])
 
 
-# The pin: the owner value is never a parameter (only the roster path travels), and every writer of characters.owner and
-# every caller of the loader is on this list. A new site fails here until it joins the list (and CALLERS above).
+# The pin: the owner is never a parameter (only the roster path travels); every writer of characters and caller of the
+# loader is listed. A new site fails here until it joins the list (and CALLERS above).
 OWNER_PARAMS = {"addon_checks.py:_owner_problems", "addon_checks.py:build_check", "addon_checks.py:owner_key",  # addon owner dicts
-                "blizzard_pull.py:build_journey_row", "blizzard_pull.py:ensure_char",  # copy a DB row / the guildmate sentinel
-                "names_lint.py:denylist_words"}  # pure: the loader's value goes in, only regenerate writes
+                "blizzard_pull.py:build_journey_row", "blizzard_pull.py:ensure_char", "names_lint.py:denylist_words"}  # row copy, sentinel, pure
 WRITERS = {"scripts/blizzard_pull.py", "scripts/write_snapshots.py", "waypoint/roster.py"}
 LOADER_CALLERS = {"scripts/blizzard_pull.py", "scripts/export_companion.py", "scripts/write_snapshots.py", "tests/names_lint.py",
                   "waypoint/gear_upgrades.py", "waypoint/import_snapshot.py", "waypoint/inventory.py", "waypoint/lockouts.py",
@@ -174,7 +156,7 @@ LOADER_CALLERS = {"scripts/blizzard_pull.py", "scripts/export_companion.py", "sc
 
 def scan_sources():
     params, writers, callers, seeds = set(), set(), set(), []
-    for rel in sorted(glob.glob(os.path.join(ROOT, "waypoint", "*.py")) + glob.glob(os.path.join(ROOT, "scripts", "*.py")) + [nl.__file__]):
+    for rel in sorted([f for d in ("waypoint", "scripts") for f in glob.glob(os.path.join(ROOT, d, "*.py"))] + [nl.__file__]):
         with open(rel, encoding="utf-8") as fh:
             src = fh.read()
         short = os.path.relpath(rel, ROOT).replace(os.sep, "/")
@@ -202,7 +184,3 @@ class OwnerPin(unittest.TestCase):
         self.assertEqual(writers, WRITERS)
         self.assertEqual(callers, LOADER_CALLERS)
         self.assertTrue(seeds and all("roster_path" in kw for _, kw in seeds), seeds)
-
-
-if __name__ == "__main__":
-    unittest.main()

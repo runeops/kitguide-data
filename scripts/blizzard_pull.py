@@ -29,7 +29,7 @@ only, not pulled; a roster name with no characters row is printed as a warning.
 Without --no-db the run first seeds missing roster characters in `characters`
 (waypoint.roster, INSERT only). A 404 (under level 10 or hidden) is recorded in
 summary.json and is not a failure; no snapshot row is written for it.
-Explicit slugs never use the roster: a slug with a characters row keeps that
+Explicit slugs skip the roster's names (the roster file must still load and carry an owner): a slug with a characters row keeps that
 row's owner (an off-roster the owner row such as Veilwind is pulled as the owner's),
 an unknown slug is pulled as a guildmate (as before).
 --no-db (T-005 change, scope 4): still never writes, but the default target set
@@ -781,7 +781,7 @@ def main():
         i += 1
     if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', date):
         sys.exit(f'--date must be YYYY-MM-DD, got {date!r}')
-    # Before login, so a bad roster leaves nothing behind. Not needed for --no-db with explicit slugs.
+    # Before login, so a bad roster leaves nothing behind. The owner must load even for --no-db with explicit slugs (its names are not used there).
     owner_roster, roster_defaults = load_roster(roster_path, need_roster=not (no_db and args))
     try:
         _legacy_table()
