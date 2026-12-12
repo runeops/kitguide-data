@@ -622,5 +622,21 @@ class CompanionLockouts(unittest.TestCase):
             jsonschema.validate(data, schema)
 
 
+class OwnerFirst(unittest.TestCase):
+    """An ownerless roster stops probe_raw() before any input check, and lockouts.main() exits 2 with the fixed text."""
+
+    def setUp(self):
+        self.ti = hyg.ownerless_roster(self)
+        self.absent = os.path.join(tempfile.mkdtemp(), "no-such-raw")
+        self.addCleanup(shutil.rmtree, os.path.dirname(self.absent))
+
+    def test_probe_raw_loads_the_owner_first(self):  # not LockoutInputError("--raw folder not found")
+        self.assertRaises(self.ti.TrackedConfigError, lockouts.probe_raw, self.absent)
+
+    def test_main_exits_2_with_the_fixed_text_and_no_traceback(self):
+        code, out, err = run(["--raw", self.absent])
+        self.assertEqual((code, out, err), (2, "", "lockouts: " + self.ti.OWNER_MISSING + "\n"))
+
+
 if __name__ == "__main__":
     unittest.main()

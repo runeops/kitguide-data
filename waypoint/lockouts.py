@@ -58,7 +58,7 @@ import sys
 from zoneinfo import ZoneInfo
 
 from waypoint.daily_snapshot import InputRefused, check_input_path
-from waypoint.tracked_items import load_owner
+from waypoint.tracked_items import TrackedConfigError, load_owner
 
 CT = ZoneInfo("America/Chicago")
 ITEM = "raid_lockouts"
@@ -245,6 +245,7 @@ def _http_status(entry):
 def probe_raw(raw_dir, reset_start=None) -> dict:
     """Classify every the owner character in one pull folder. Raises LockoutInputError,
     including when the pull is not inside the reset week that starts at reset_start."""
+    owner = load_owner()  # first: before any input check
     try:
         check_input_path(raw_dir, "--raw")
     except InputRefused as exc:
@@ -265,7 +266,6 @@ def probe_raw(raw_dir, reset_start=None) -> dict:
     chars = summary.get("characters")
     if not isinstance(chars, dict):
         raise LockoutInputError("summary.json characters is not an object")
-    owner = load_owner()
     out = []
     for slug in sorted(chars):
         entry = chars[slug]
@@ -384,7 +384,7 @@ def main(argv=None) -> int:
     try:
         reset = parse_reset_start(args.reset_start) if args.reset_start is not None else None
         probe = probe_raw(args.raw, reset)
-    except LockoutInputError as exc:
+    except (LockoutInputError, TrackedConfigError) as exc:
         print(f"lockouts: {exc}", file=sys.stderr)
         return 2
     if args.json:

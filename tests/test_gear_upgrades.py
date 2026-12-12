@@ -777,5 +777,12 @@ class Config(unittest.TestCase):
                 self.assertIn(int(k), itemdb.STAT_NAMES)
 
 
+
+class OwnerFirst(unittest.TestCase):
+    def test_main_loads_the_owner_first(self):  # before argument parsing (a bad flag would exit 2), AH refresh or output
+        ti = hyg.ownerless_roster(self)
+        self.assertRaises(ti.TrackedConfigError, gu.main, ["--no-such-flag"])
+
+
 if __name__ == "__main__":
     unittest.main()

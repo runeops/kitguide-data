@@ -700,6 +700,7 @@ def _write_json(path, doc):
 
 
 def main(argv=None):
+    load_owner()  # first: before any argument, AH refresh, read or output
     from . import ah_prices
     from .daily_snapshot import _emit, _iso_date, _today_ct, check_input_path
     ap = argparse.ArgumentParser(prog="python3 -m waypoint.gear_upgrades", description=__doc__.split("\n\n")[0])

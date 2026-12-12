@@ -184,3 +184,22 @@ class OwnerPin(unittest.TestCase):
         self.assertEqual(writers, WRITERS)
         self.assertEqual(callers, LOADER_CALLERS)
         self.assertTrue(seeds and all("roster_path" in kw for _, kw in seeds), seeds)
+
+# Default-roster readers: the loader call is the first statement (a docstring may precede it), so no input check,
+# argument parse, warning or output can come before a missing-owner error.
+FIRST = (("waypoint/lockouts.py", "probe_raw"), ("waypoint/gear_upgrades.py", "main"),
+         ("scripts/export_companion.py", "build"), ("scripts/export_companion.py", "main"))
+
+
+class FirstStatementPin(unittest.TestCase):
+    def test_each_listed_function_starts_with_load_owner(self):
+        for rel, name in FIRST:
+            with self.subTest(function=rel + ":" + name):
+                with open(os.path.join(ROOT, rel), encoding="utf-8") as fh:
+                    fn = next(n for n in ast.parse(fh.read()).body if isinstance(n, ast.FunctionDef) and n.name == name)
+                body = [s for i, s in enumerate(fn.body) if not (i == 0 and isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
+                call = getattr(body[0], "value", None)
+                target = call.func if isinstance(call, ast.Call) else None
+                self.assertEqual(getattr(target, "attr", getattr(target, "id", None)), "load_owner")
+                self.assertEqual(call.args + call.keywords, [])
+
