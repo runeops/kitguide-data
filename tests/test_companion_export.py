@@ -218,3 +218,23 @@ class CompanionExport(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class OwnerFirst(unittest.TestCase):
+    """An ownerless local roster stops build() and main() before any read, warning or output (LED-58)."""
+
+    def setUp(self):
+        from unittest import mock
+        from waypoint import tracked_items as ti
+        self.err, path = ti.TrackedConfigError, os.path.join(tempfile.mkdtemp(), "roster.json")
+        with open(ti.CHARACTERS_DEFAULT_PATH, encoding="utf-8") as src, open(path, "w", encoding="utf-8") as dst:
+            json.dump({k: v for k, v in json.load(src).items() if k != "owner"}, dst)
+        patch = mock.patch.object(ti, "CHARACTERS_LOCAL_PATH", path); patch.start(); self.addCleanup(patch.stop)
+
+    def test_build_loads_the_owner_first(self):
+        m = load(); m._chars = lambda con: self.fail("read before the owner")
+        self.assertRaises(self.err, m.build, None)
+
+    def test_main_loads_the_owner_first(self):  # not SystemExit('database not found')
+        self.assertRaises(self.err, load().main, ["--db", os.path.join(tempfile.mkdtemp(), "none.db")])
+
