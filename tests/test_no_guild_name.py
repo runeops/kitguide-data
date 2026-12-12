@@ -11,7 +11,6 @@ The scan must cover contract/v1/, every vendor-set.json source and the daily_sna
 contract/v1/, every vendor-set.json source (files and not_vendored) and this file also must not
 name the player (KGD-scrub-contract-v1-names, KGD-scrub-vendor-set-names): no hashed personal unigram (first or last name, email stem, mail domain) and no desktop- hostname
 token. Prose says "the player" / "the player's". Character names are not banned here.
-One named exemption: the pinned wayscribe_note const in the v4/v5/v6 daily-snapshot schemas (below).
 """
 import hashlib, json, os, re, subprocess, unittest
 
@@ -34,16 +33,6 @@ PERSONAL_SHA256 = {
 HOSTNAME = re.compile(r"(?i)^desktop-[a-z0-9]+$")
 TOKEN = re.compile(r"[a-z0-9-]+")
 SELF = os.path.relpath(os.path.abspath(__file__), ROOT).replace(os.sep, "/")
-# Named exemption (Lead 2026-12-06 6:05 AM CT, ruling a): in these paths only, the personal
-# scan drops the exact properties.wayscribe_note.const value (a match value shared with fixtures
-# and the emitter), identified by sha256 of the decoded string. No pin match, no exemption; any
-# other personal hit in these files still fails. Never spell the const here. v6 carries the same
-# const unchanged (KGD-bundle-char-fields-v1: a vendor-set not_vendored source since Lead 2:16 PM CT).
-WAYSCRIBE_NOTE_PATHS = {"contract/v4/daily-snapshot.schema.json", "contract/v5/daily-snapshot.schema.json",
-                        "contract/v6/daily-snapshot.schema.json"}
-WAYSCRIBE_NOTE_SHA256 = "f6961fd0fdbe9e875d78c1b98da9883112dcca1745559bacfd5113907ff25be6"
-
-
 def sha(phrase):
     return hashlib.sha256(phrase.encode("utf-8")).hexdigest()
 
@@ -67,18 +56,6 @@ def personal_hits(text, banned=PERSONAL_SHA256):
     text = text.lower()
     found = {w for w in WORD.findall(text) if sha(w) in banned}
     return found | {t for t in TOKEN.findall(text) if HOSTNAME.match(t)}
-
-
-def without_wayscribe_note(rel, text):
-    """text minus the pinned wayscribe_note const literal, only in WAYSCRIBE_NOTE_PATHS."""
-    try:
-        const = json.loads(text)["properties"]["wayscribe_note"]["const"] if rel in WAYSCRIBE_NOTE_PATHS else None
-    except (ValueError, KeyError, TypeError):
-        return text
-    literal = json.dumps(const, ensure_ascii=False)
-    if not isinstance(const, str) or sha(const) != WAYSCRIBE_NOTE_SHA256 or text.count(literal) != 1:
-        return text
-    return text.replace(literal, '""')
 
 
 def tracked_files(root=ROOT, env=None):
@@ -113,34 +90,8 @@ class NoGuildName(unittest.TestCase):
         scoped = [(rel, text) for rel, text in tracked_text()
                   if rel.startswith("contract/v1/") or rel in sources or rel == SELF]
         self.assertTrue(sources | {SELF} <= {rel for rel, _ in scoped}, "personal scan misses a source (paths only)")
-        self.assertTrue(WAYSCRIBE_NOTE_PATHS <= sources, "wayscribe_note exemption names a non-source path")
-        bad = [rel for rel, text in scoped if personal_hits(without_wayscribe_note(rel, text))]
+        bad = [rel for rel, text in scoped if personal_hits(text)]
         self.assertEqual(bad, [], "contract/v1 or vendor-set names the player; say 'the player' (file list only)")
-
-    def test_wayscribe_note_exemption_is_exact(self):
-        banned = PERSONAL_SHA256 | {sha("testfirst")}  # synthetic token; never a real name
-        for rel in sorted(WAYSCRIBE_NOTE_PATHS):
-            with open(os.path.join(ROOT, rel), encoding="utf-8") as fh:
-                text = fh.read()
-            self.assertTrue(bool(personal_hits(text, banned)), rel + ": nothing left to exempt")
-            self.assertFalse(bool(personal_hits(without_wayscribe_note(rel, text), banned)), rel)
-            self.assertTrue(without_wayscribe_note("contract/v3/other.schema.json", text) == text, rel)
-            schema = json.loads(text)  # mutate a copy: synthetic hit next to, not inside, the const
-            schema["properties"]["wayscribe_note"]["description"] += " Testfirst edits this."
-            mutated = json.dumps(schema, indent=2, ensure_ascii=False)
-            self.assertTrue(personal_hits(without_wayscribe_note(rel, mutated), banned) == {"testfirst"}, rel)
-            schema["properties"]["wayscribe_note"]["const"] += " Edited."  # const off the pin: no exemption
-            mutated = json.dumps(schema, indent=2, ensure_ascii=False)
-            self.assertTrue(without_wayscribe_note(rel, mutated) == mutated, rel)  # paths only on failure
-
-    def test_wayscribe_note_exemption_names_every_source_with_the_pin(self):
-        pinned = set()  # every vendor-set source whose wayscribe_note const is the pinned one
-        for rel in sorted(vendor_set_sources()):
-            with open(os.path.join(ROOT, rel), encoding="utf-8") as fh:
-                text = fh.read()
-            if without_wayscribe_note(next(iter(WAYSCRIBE_NOTE_PATHS)), text) != text:
-                pinned.add(rel)
-        self.assertEqual(pinned, WAYSCRIBE_NOTE_PATHS)  # paths only on failure
 
     def test_scan_covers_the_v1_contract_set_and_fixtures(self):
         tracked = set(tracked_files())

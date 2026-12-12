@@ -857,7 +857,7 @@
       }
     ],
     "previous_date": "2026-11-21",
-    "previous_sha256": "f61eae906d34e199e43a80baec199e23b1a9a8a38261916434486c5a52d7ea39",
+    "previous_sha256": "097211f75e28697950ae3fb6ba822f018262328594aef95a8ea86ad3088f9b25",
     "removed": [],
     "skipped_previous": [
       "2026-11-22"
@@ -915,5 +915,5 @@
       "text": "Arbrook Garanley is in the tracked-characters config but neither Mastercraft nor Polestar saved it (not logged in with the addons yet, or the name differs)."
     }
   ],
-  "wayscribe_note": "Wayscribe does not record Legacy point spends. Legacy completions are listed as Wayscribe saved them; no spend is inferred from completions or journals. Spends stay whatever Nathan reports."
+  "wayscribe_note": "Wayscribe does not record Legacy point spends. Legacy completions are listed as Wayscribe saved them; no spend is inferred from completions or journals. Spends stay whatever the owner reports."
 }

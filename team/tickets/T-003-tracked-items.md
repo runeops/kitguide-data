@@ -24,9 +24,9 @@ Update 2026-11-23 12:14 CT (Waypoint follow-up): T-002 was squash-merged as 58d9
 - Full suite passes in /workspace/venvs/waypoint-test and on system python3; PC subset on Python 3.12.
 - Worklog line with the result.
 
-## Merge checklist (safe deploy order, Sentinel 2026-11-23; Waypoint runs it after Nathan merges)
+## Merge checklist (safe deploy order, Sentinel 2026-11-23; Waypoint runs it after the owner merges)
 1. Re-review only the fix pass (75b4d95..7964302) and the new zip hash `584c21b8cbb38bacfbd9be7ee5f8610496956fc583ca9b005c34041fbe2b9720` (138202 bytes; HEAD 7964302).
-2. Nathan merges `ledger/t-003-on-main`.
+2. The owner merges `ledger/t-003-on-main`.
 3. On the box, the same day as the merge, before any run dated after 11-23, either:
    - regenerate 11-23 as v3: `python3 -m waypoint.daily_snapshot --date 2026-11-23 --prices /workspace/waypoint/cache/ah/us-111-latest.json` (box input is empty: same no_data content as today, now v3, day_diff first_run), or
    - move `snapshots/2026-11-23.json` into `snapshots/v2-archive/` (subfolders don't match `<date>.json`).
@@ -39,4 +39,4 @@ Update 2026-11-23 12:14 CT (Waypoint follow-up): T-002 was squash-merged as 58d9
 Changing the routine prompt (Waypoint does that), the "don't drop Skinning" reminder wording, any companion UI. (Tracking Garanley/Norordale as characters was added by scope 6.)
 
 ## Hard rules
-Read-only on Nathan's PC (this ticket does not touch it at all); never open credential/config files (auth.json, Config.wtf, config-cache.wtf, .codex, cap_sid, .sandbox-secrets); no secrets or waypoint.db to any CLI or model; no gameplay automation; Forever rulesets, not realms (Normal, Alliance); no merge or history rewrite; push of ledger/t-003-on-main approved by Nathan (12:54 CT), Ledger leaves pushing to Waypoint; don't commit to ledger/t-002-item1 or touch the shared checkout beyond this ticket and the worklog.
+Read-only on the owner's PC (this ticket does not touch it at all); never open credential/config files (auth.json, Config.wtf, config-cache.wtf, .codex, cap_sid, .sandbox-secrets); no secrets or waypoint.db to any CLI or model; no gameplay automation; Forever rulesets, not realms (Normal, Alliance); no merge or history rewrite; push of ledger/t-003-on-main approved by the owner (12:54 CT), Ledger leaves pushing to Waypoint; don't commit to ledger/t-002-item1 or touch the shared checkout beyond this ticket and the worklog.

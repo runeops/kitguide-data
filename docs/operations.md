@@ -84,11 +84,11 @@ How it loads a character, per the homepage:
 
 Hardcore Helper is therefore evidence that Blizzard character data is reachable *with a player login*, not evidence of a no-login name search. Use the official Armory (or, if a developer app is later approved, the Profile API) for public lookups.
 
-### Practical takeaway for Nathan's characters
+### Practical takeaway for the owner's characters
 
 - To check a character without any login: open the official Forever Armory, pick the region, and search the full two-part name.
 - `Arbrook Rosanbrook` was not in the public catalog on US, EU, KR, or TW at this check. If the character is below 10 or has not logged out, that is the usual explanation given by Blizzard and community armories.
-- Programmatic reads of level, item level, gear, and professions appear possible through `profile-forever-{region}` with a **developer client-credentials token** (not Nathan's Battle.net password). That route is still unofficial. Do not create a developer account or request keys unless Nathan explicitly asks.
+- Programmatic reads of level, item level, gear, and professions appear possible through `profile-forever-{region}` with a **developer client-credentials token** (not the owner's Battle.net password). That route is still unofficial. Do not create a developer account or request keys unless the owner explicitly asks.
 - Listing every character on his Battle.net account still needs **his** OAuth login (`/profile/user/wow`). SavedVariables on his PC remain the fallback for characters that are not yet public.
 
 ## Forever AH connector sanity check
@@ -116,4 +116,4 @@ Hardcore Helper is therefore evidence that Blizzard character data is reachable 
 
 Source timestamps were UTC (`2026-11-23T07:25:08Z` and `2026-11-23T06:24:54Z`–`06:25:15Z`) and are converted above to America/Chicago (UTC-6). Other regions (`eu`, `kr`, `tw`) were not requested in this single call.
 
-**Ruleset mapping (verified 23 Nov 2026, 9:25 AM CT):** the 15 house ids are not labeled by ruleset in the Blizzard API or in `list_houses`. Nathan's US Normal Alliance house is `us-111`, Normal Blackwater is `us-117`, Normal Horde is `us-114`. See [WAYPOINT.md](../WAYPOINT.md) for the listing-count evidence (wowfah, AzerothAuctions, live `dynamic-forever-us` counts) and for the other rulesets. Do not default prices to `us-110` (that house is US PvP Alliance).
+**Ruleset mapping (verified 23 Nov 2026, 9:25 AM CT):** the 15 house ids are not labeled by ruleset in the Blizzard API or in `list_houses`. The owner's US Normal Alliance house is `us-111`, Normal Blackwater is `us-117`, Normal Horde is `us-114`. See [WAYPOINT.md](../WAYPOINT.md) for the listing-count evidence (wowfah, AzerothAuctions, live `dynamic-forever-us` counts) and for the other rulesets. Do not default prices to `us-110` (that house is US PvP Alliance).

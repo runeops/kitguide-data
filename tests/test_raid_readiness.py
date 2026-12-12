@@ -29,6 +29,11 @@ COLLECTION = os.path.join(FIX, "addonwell-collection-2026-11-27-0900.json")
 CHARS = (("Testa", "Shaman"), ("Testo", "Druid"))
 
 
+import test_tracked_characters_hygiene as hyg  # noqa: E402
+
+setUpModule, tearDownModule = hyg.pin_fixture_roster, hyg.unpin_fixture_roster  # the fixture roster's owner
+
+
 def snapshot(day, chars, status="ok", version=3):
     return {"format": "waypoint-daily-snapshot", "schema_version": version, "date": day,
             "timezone": "America/Chicago", "pc_status": status, "pc_reason": None,
@@ -87,8 +92,8 @@ def make_db(path, rows):
     with open(os.path.join(ROOT, "db", "schema.sql"), encoding="utf-8") as fh:
         con.executescript(fh.read())
     ids = {}
-    for name, surname, owner, region in (("Testa", "Shaman", "Nathan", "us"), ("Testo", "Druid", "Nathan", "us"),
-                                         ("Testg", "Guildmate", "guildmate", "us"), ("Testa", "Shaman", "Nathan", "eu")):
+    for name, surname, owner, region in (("Testa", "Shaman", "Testowner", "us"), ("Testo", "Druid", "Testowner", "us"),
+                                         ("Testg", "Guildmate", "guildmate", "us"), ("Testa", "Shaman", "Testowner", "eu")):
         cur = con.execute("INSERT INTO characters(name,surname,owner,region) VALUES(?,?,?,?)",
                           (name, surname, owner, region))
         ids[f"{name}-{surname}".lower() + ("" if region == "us" else f"@{region}")] = cur.lastrowid
@@ -366,7 +371,7 @@ class PaceFromDb(Base):
             ("testa-shaman", "2026-11-22 20:45:46", "armory", 47, 0),
             ("testa-shaman", "2026-11-25 09:46:17", "blizzard-api", 49, 0),
             ("testa-shaman", "2026-11-26 09:00:00", "journey-summary", 55, 1),   # summary rows are ignored
-            ("testa-shaman", "2026-11-26 10:00:00", "nathan_chat", 58, 0),       # chat-reported levels are ignored
+            ("testa-shaman", "2026-11-26 10:00:00", "owner_chat", 58, 0),       # chat-reported levels are ignored
             ("testa-shaman", "2026-11-28 09:00:00", "blizzard-api", 52, 0),      # after the report date
             ("testg-guildmate", "2026-11-26 09:00:00", "blizzard-api", 60, 0),
         ])

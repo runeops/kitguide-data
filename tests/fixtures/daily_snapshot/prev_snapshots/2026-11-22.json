@@ -93,5 +93,5 @@
     "sha256": "49838f3e410393b1edc22848d39a0e7c68317a396e7e81e7185689b90899e0b2"
   },
   "warnings": [],
-  "wayscribe_note": "Wayscribe does not record Legacy point spends. Legacy completions are listed as Wayscribe saved them; no spend is inferred from completions or journals. Spends stay whatever Nathan reports."
+  "wayscribe_note": "Wayscribe does not record Legacy point spends. Legacy completions are listed as Wayscribe saved them; no spend is inferred from completions or journals. Spends stay whatever the owner reports."
 }

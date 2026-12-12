@@ -18,8 +18,8 @@ FIX = os.path.join(HERE, "fixtures", "char_fields")
 CHARS, DATE, MTIME = (("Testa", "Shaman"), ("Testo", "Druid")), "2026-11-23", 1795424940
 MC, PS = ("SavedVariables", "Mastercraft.lua"), ("91", "Testa-Shaman", "SavedVariables", "Polestar.lua")
 NEW = ("durability_min", "bags", "attune_guide_steps_raw", "instance_runs")
-FROZEN = {"contract/v5/daily-snapshot.schema.json": "d92bfcbdc16dc3c36b4ce1a3f460ea756ce429ab5904faa70f4817d056ce7110",
-          "contract/v5/README.md": "ce58fbf0f44ed5c5da656484b838a9a911fa3c86511f092deb3e3f678c8196ea",
+FROZEN = {"contract/v5/daily-snapshot.schema.json": "d0e9d19c6d4275ca8412160c84ba5b36c24687d3aa64485dff8aadccb5f64b60",
+          "contract/v5/README.md": "ae43a91ed24918106d52c7a0c0e51de35ba7e5afc42cb2708271ac67382fd73b",
           "tests/raw_fs_baseline.txt": "cc5aca9e2dc6d112314c840bdf7f07c5581ae6cb70531afa46fabbe1978157e7"}
 DESCRIPTION = "Polestar's saved to-do list from its last guide build, not progress."
 

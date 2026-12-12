@@ -36,7 +36,7 @@ KNOWN_VERSION = "0.1.1"  # the version the format was documented from (others wi
 WINDOW_DAYS = 7  # days[] lists CT days report_date-6 .. report_date
 FILE = "Wayscribe.lua"
 NOTE = ("Wayscribe does not record Legacy point spends. Legacy completions are listed as Wayscribe saved them; "
-        "no spend is inferred from completions or journals. Spends stay whatever Nathan reports.")
+        "no spend is inferred from completions or journals. Spends stay whatever the owner reports.")
 MISSING_REASON = ("No Wayscribe.lua for this character (addon not installed, or not logged in since): "
                   "played time and skill-ups are unknown, not 0.")
 _SKIP_DIRS = {"savedvariables"}

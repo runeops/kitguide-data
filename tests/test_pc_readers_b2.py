@@ -33,6 +33,11 @@ NAME, WORD = "a path component equals a denied name", "a path component contains
 PREFIX, PC_PREFIX = "inventory: FAILED, nothing written: ", "waypoint-pc --inventory: FAILED: "
 
 
+import test_tracked_characters_hygiene as hyg  # noqa: E402
+
+setUpModule, tearDownModule = hyg.pin_fixture_roster, hyg.unpin_fixture_roster  # the fixture roster's owner
+
+
 def entry(kind, rule):
     return {"reason": "CREDENTIAL_PATH_DENIED", "rule": rule, "kind": kind, "scan": "inventory"}
 
@@ -162,9 +167,9 @@ class ScanSkipped(Fixture):
     def test_db_warning_is_its_own_line_and_the_skipped_line_comes_last(self):
         self.deny((EUI, (".codex", "E.lua")))
         mode, line = ("--db", self.db, "--out", self.out), {"skipped": [entry("file", NAME)]}
-        with contextlib.closing(sqlite3.connect(self.db)) as con:  # a temp DB: Testa Shaman is Nathan's
+        with contextlib.closing(sqlite3.connect(self.db)) as con:  # a temp DB: Testa Shaman is the owner's
             con.executescript(read(os.path.join(ROOT, "db", "schema.sql")) + "INSERT INTO characters(name, "
-                              "surname, owner) VALUES ('Testa', 'Shaman', 'Nathan');")
+                              "surname, owner) VALUES ('Testa', 'Shaman', 'Testowner');")
         code, out, err, _ = self.inv_main(mode=mode)
         self.assertEqual((code, self.line(err)), (0, line), out)  # rows imported, no DB warning: one line
         with contextlib.closing(sqlite3.connect(self.db)) as con:

@@ -171,7 +171,7 @@ class ExpectedOutputs(Base):
 
 
 class RealGearShape(Base):
-    """Mastercraft gear as Waypoint saw it on Nathan's PC (23 Nov 2026): GUID keys,
+    """Mastercraft gear as Waypoint saw it on the owner's PC (23 Nov 2026): GUID keys,
     positional nil slots then [10]/[15] keys, |cnIQn: links. A bad scan nulls gear only."""
 
     def test_matches_expected(self):

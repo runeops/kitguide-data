@@ -11,7 +11,7 @@
    "name": "Testa",
    "surname": "Alpha",
    "level": 49,
-   "owner": "Nathan",
+   "owner": "Testowner",
    "status": {
     "is_valid": true
    },
@@ -24,7 +24,7 @@
   },
   "testb-beta": {
    "status": 404,
-   "owner": "Nathan",
+   "owner": "Testowner",
    "why": "not found: under level 10, renamed/deleted, or hidden by privacy"
   },
   "testc-gamma": {
@@ -32,7 +32,7 @@
    "name": "Testc",
    "surname": "Gamma",
    "level": 10,
-   "owner": "Nathan",
+   "owner": "Testowner",
    "status": {
     "is_valid": true
    },

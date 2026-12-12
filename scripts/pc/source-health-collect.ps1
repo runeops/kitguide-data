@@ -1,4 +1,4 @@
-# Waypoint T-011 source-health collector for Nathan's PC (Windows PowerShell 5.1 or 7).
+# Waypoint T-011 source-health collector for the owner's PC (Windows PowerShell 5.1 or 7).
 # Read-only: opens only $env:LOCALAPPDATA\io.addonwell.desktop\changes\<job>.json (never *.brief.json)
 # and <ACCOUNT>\<realm>\<Name-Surname>\SavedVariables\Wayscribe.lua for TRACKED characters only
 # (the $Characters list; other character folders are never listed or opened). Prints ONE line of

@@ -1,14 +1,14 @@
-# Proposed changes: inventory + gear upgrades in the daily report (needs Nathan's OK)
+# Proposed changes: inventory + gear upgrades in the daily report (needs the owner's OK)
 
 Branch `ledger/inventory-gear-upgrades`. Section 0 (wago.tools) is approved and
 applied in config/gear.json. Nothing else below is applied yet: the routine prompt
-and WAYPOINT.md change only with Nathan's OK (WAYPOINT.md Hard rules). The new PC zip also needs his OK before it is copied to the PC.
+and WAYPOINT.md change only with the owner's OK (WAYPOINT.md Hard rules). The new PC zip also needs his OK before it is copied to the PC.
 
-## 0. New network source: APPROVED (Nathan, card, 2026-11-25 12:26 CT)
+## 0. New network source: APPROVED (the owner, card, 2026-11-25 12:26 CT)
 
 `python3 -m waypoint.itemdb --build-cache` downloads 5 Forever client tables from
 **wago.tools** (`https://wago.tools/db2/<Table>/csv?build=<build>&useHotfixes=1`), once per
-client build. Nathan approved it on a card on 2026-11-25 at 12:26 CT ("Yes, approve
+client build. The owner approved it on a card on 2026-11-25 at 12:26 CT ("Yes, approve
 wago.tools"). `config/gear.json` now has `client_tables_download.approved: true`, and
 `approved_by` records who approved it and when. Set it back to `false` to stop the download;
 only a literal `true` enables it. The warcraft-forever connector names the same URLs as its
@@ -46,7 +46,7 @@ Inventory and gear (after import_snapshot):
   refuses an answer from a different build than config/gear.json.
   (Scope of the 25 Nov check: computed stats matched the connector on all 161 exported items,
   comparing the stat ids both sources carry; effect stats are dropped by both.)
-- Never store guildmate gear. Never buy anything: these are suggestions for Nathan.
+- Never store guildmate gear. Never buy anything: these are suggestions for the owner.
 ```
 
 In the PC hash check line, replace the accepted hashes with the new zip's sha256 (see
@@ -96,7 +96,7 @@ Add under Data sources, item 7 (References):
 ```
    Gear upgrades use Forever item data only: the warcraft-forever connector (exported to
    data/gear/items-forever.json), then the Forever client tables it is built from
-   (waypoint/itemdb.py, downloaded from wago.tools once per build after Nathan's OK).
+   (waypoint/itemdb.py, downloaded from wago.tools once per build after the owner's OK).
    Armor/weapon proficiency also comes from Forever client data (SkillRaceClassInfo) and
    Blizzard's Forever class deep dives. What is still assumed: the skill is trained at the level
    it opens, and Shaman dual wield stays off (config/gear.json proficiency_note).

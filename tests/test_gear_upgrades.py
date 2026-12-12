@@ -12,6 +12,11 @@ INV_FIX = os.path.join(HERE, "fixtures", "inventory")
 REAL_CFG = itemdb.load_config()
 
 
+import test_tracked_characters_hygiene as hyg  # noqa: E402
+
+setUpModule, tearDownModule = hyg.pin_fixture_roster, hyg.unpin_fixture_roster  # the fixture roster's owner
+
+
 def item(iid, name, inv_type, stats, req=40, cls=4, sub=1, q=2, bop=False, allow=-1, src="computed"):
     return {"id": iid, "name": name, "quality": q, "ilvl": req + 5, "req": req, "inv": inv_type, "cls": cls,
             "sub": sub, "allow": allow, "bop": bop, "stats": stats, "source": src}
@@ -99,11 +104,11 @@ class ItemDbGuards(unittest.TestCase):
                 raise AssertionError("network used without approval")
             with self.assertRaises(itemdb.ItemDataError) as cm:
                 itemdb.download("b9", tmp, opener=opener, approved=False)
-            self.assertIn("needs Nathan's OK", str(cm.exception))
-            # Nathan approved wago.tools on 2026-11-25 12:26 CT (card): the shipped config must say so,
+            self.assertIn("needs the owner's OK", str(cm.exception))
+            # The owner approved wago.tools on 2026-11-25 12:26 CT (card): the shipped config must say so,
             # and only a literal true counts (see test_only_a_literal_true_approves_the_download).
             self.assertIs(REAL_CFG["client_tables_download"]["approved"], True)
-            self.assertIn("Nathan", REAL_CFG["client_tables_download"]["approved_by"])
+            self.assertIn("the owner", REAL_CFG["client_tables_download"]["approved_by"])
         finally:
             shutil.rmtree(tmp)
 
@@ -233,8 +238,8 @@ class Suggest(unittest.TestCase):
         con = sqlite3.connect(cls.db_path)
         with open(os.path.join(ROOT, "db", "schema.sql"), encoding="utf-8") as fh:
             con.executescript(fh.read())
-        con.execute("INSERT INTO characters(id, name, surname, owner, class) VALUES (1,'Testa','Shaman','Nathan','Shaman'),"
-                    "(2,'Testo','Druid','Nathan','Druid'),(3,'Testg','Guildmate','guildmate','Shaman')")
+        con.execute("INSERT INTO characters(id, name, surname, owner, class) VALUES (1,'Testa','Shaman','Testowner','Shaman'),"
+                    "(2,'Testo','Druid','Testowner','Druid'),(3,'Testg','Guildmate','guildmate','Shaman')")
         gear = [{"slot": "Head", "id": 275010, "name": "Strongly Scented Hood"},
                 {"slot": "Neck", "id": 10769, "name": "Glowing Eye of Mordresh"}]
         con.execute("INSERT INTO snapshots(character_id, taken_at, source, level, gear_json) VALUES "

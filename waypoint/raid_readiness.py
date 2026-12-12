@@ -22,7 +22,7 @@ Per tracked character:
                      insufficient_history / at_cap / past_deadline / no_level.
 Level history: daily snapshots in --history (schema_version 3, 4, 5 or 6; dated by each
 character's last_seen_ct) and waypoint.db level rows (opened read-only with
-mode=ro, never created; Nathan's characters, non-summary rows from
+mode=ro, never created; the owner's characters, non-summary rows from
 savedvariables / pc-snapshot / blizzard-api / armory, dated by taken_at).
 
 dbm: Deadly Boss Mods, DBM Dungeons and DBM Forever & Vanilla, each present /
@@ -54,7 +54,7 @@ from urllib.parse import urlsplit
 
 from .daily_snapshot import InputRefused, check_input_path
 from .schema_check import DAILY_FORMAT, SchemaError, validate_or_raise
-from .tracked_items import TrackedConfigError, load_characters
+from .tracked_items import TrackedConfigError, load_characters, load_owner
 
 FORMAT, VERSION, SCHEMA = "waypoint-raid-readiness", 1, "v1/raid-readiness.schema.json"
 LIVE_ROOT = "/workspace/waypoint"
@@ -84,7 +84,7 @@ STALE_DAYS = 1  # newest reading older than the day before the report date -> in
 MIN_SPAN_MINUTES = 24 * 60  # the >= 1 day rule is elapsed time, not calendar dates
 IMPORT_DEDUPE_MINUTES = 48 * 60  # a pc-snapshot DB row this close to a snapshot reading at that level is its import
 # One of these must be in an AddOns listing before any DBM package can be "absent"
-# (Nathan's core addons, WAYPOINT.md / addons.md), so a captured error is never a listing.
+# (The owner's core addons, WAYPOINT.md / addons.md), so a captured error is never a listing.
 ANCHOR_FOLDERS = ("Polestar", "EllesmereUI", "Questie")
 
 
@@ -238,8 +238,8 @@ def db_observations(db_path, report_date, warnings, explicit):
             rows = con.execute(
                 "SELECT c.name, c.surname, s.taken_at, s.source, s.level FROM snapshots s "
                 "JOIN characters c ON c.id = s.character_id "
-                f"WHERE c.owner = 'Nathan' AND COALESCE(c.region, 'us') = 'us' AND s.level IS NOT NULL AND COALESCE(s.is_summary, 0) = 0 "
-                f"AND s.source IN ({marks}) ORDER BY s.taken_at, s.id", DB_LEVEL_SOURCES).fetchall()
+                "WHERE c.owner = ? AND COALESCE(c.region, 'us') = 'us' AND s.level IS NOT NULL AND COALESCE(s.is_summary, 0) = 0 "
+                f"AND s.source IN ({marks}) ORDER BY s.taken_at, s.id", (load_owner(), *DB_LEVEL_SOURCES)).fetchall()
         finally:
             con.close()
     except sqlite3.Error as exc:

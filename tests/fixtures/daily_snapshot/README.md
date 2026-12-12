@@ -33,7 +33,7 @@ inputs above and the 23 Nov import (Rosandale 47 / 26g 84s 26c, Selorbrook 9 /
 to 1795424940 (2026-11-23 03:09 CT) so `modified_ct` is stable.
 
 `gear_real_shape/` (added after the first live PC run failed): Mastercraft gear
-exactly as Waypoint read it on Nathan's PC, 23 Nov 2026 — keyed by GUID,
+exactly as Waypoint read it on the owner's PC, 23 Nov 2026 — keyed by GUID,
 `slots` a mixed Lua array (positional `nil` for empty slots, then `[10] =`,
 `[15] =`), links in the `|cnIQ1:` quality form. The shirt link is the real
 line; the [10]/[15] items (2400 "Test Gloves", 2401 "Test Cloak") are test
@@ -71,7 +71,7 @@ empty; Selorbrook bags 11:41 PM, mail 10:04 PM empty, bank never scanned) and
 Rosandale's Iron Bar 12 / Heavy Leather 1+161 / Thick Leather 7+66 / Heavy
 Hide 28. Test values: one Fine Leather Pants writ (264039) in Rosandale's
 bags, two Heavy Leather Ball writs (264038) in the bank, Selorbrook's 2
-Refreshing Spring Water (159), and the bag item 4500. Nathan held no writs in
+Refreshing Spring Water (159), and the bag item 4500. The owner held no writs in
 the real import. Rosanbrook has no `inv` entry on purpose.
 `regen.sh` regenerates every expected output.
 

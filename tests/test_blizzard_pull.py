@@ -10,7 +10,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import test_no_guild_name  # noqa: E402
 import test_tracked_characters_hygiene as hyg  # noqa: E402
-from waypoint.roster import OWNER  # noqa: E402
+OWNER = "Testowner"  # the owner of the pinned fixture roster (hyg.pin_fixture_roster)
 
 setUpModule, tearDownModule = hyg.pin_fixture_roster, hyg.unpin_fixture_roster  # the roster the tests seed from
 
@@ -262,7 +262,7 @@ class BlizzardPull(unittest.TestCase):
             self.assertEqual(extra['attunement']['total'], 16)
             self.assertIn('last_login_ct', extra)
 
-    def test_nathan_still_requests_equipment(self):
+    def test_owner_still_requests_equipment(self):
         m = load()
         called = []
         def g(path, ns, **params):
@@ -356,7 +356,7 @@ class BlizzardPull(unittest.TestCase):
             self.assertEqual(removed, ['2020-01-01'])
             self.assertEqual(sorted(__import__('os').listdir(raw)), ['professions.json', 'profile.json'])
             self.assertFalse(__import__('os').path.exists(__import__('os').path.join(t.d, 'raw', 'blizzard-api', '2020-01-01')))
-            # Nathan snapshot detail remains
+            # The owner snapshot detail remains
             n = con.execute("SELECT gear_json, ilvl, gold_copper FROM snapshots WHERE character_id=1 AND source='blizzard-api'").fetchone()
             self.assertEqual(n[0], '[]'); self.assertEqual(n[1], 39); self.assertEqual(n[2], 100)
             # guildmate snapshot stripped of gear/gold but keeps ilvl and attunement/login extras
@@ -563,7 +563,7 @@ class LockedDatabase(unittest.TestCase):
     def hold_lock(self, db):
         other = sqlite3.connect(db, timeout=0, isolation_level=None)
         other.execute('BEGIN IMMEDIATE')
-        other.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Held','Bythefirst','us','Nathan')")
+        other.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Held','Bythefirst','us','Testowner')")
         return other
 
     def test_timeout_constant_is_used(self):

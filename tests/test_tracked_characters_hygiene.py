@@ -55,7 +55,7 @@ def fixture_roster_path(folder):
     chars = [{"name": n, "surname": s, "class": c, "race": r, "faction": "Alliance"}
              for (n, s), (c, r) in zip(fixture_characters(), DETAILS, strict=True)]
     with open(path, "w", encoding="utf-8") as fh:
-        json.dump({"format": "waypoint-tracked-characters", "schema_version": 1, "characters": chars}, fh)
+        json.dump({"format": "waypoint-tracked-characters", "schema_version": 1, "owner": "Testowner", "characters": chars}, fh)
     return path
 
 

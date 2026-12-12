@@ -15,9 +15,9 @@ regular file directly inside ``SavedVariables/`` (no symlink or other alias):
 once (byte cap enforced) and the same bytes are hashed and parsed. Nothing else in
 the folder is read, so Config.wtf and other account files are never touched.
 
-Only the tracked characters (config/tracked_characters.json, Nathan's roster) are
+Only the tracked characters (config/tracked_characters.json, the owner's roster) are
 parsed and output; guildmates never appear in SavedVariables, and the box side
-drops any row whose waypoint.db owner is not Nathan before anything is written.
+drops any row whose waypoint.db owner is not the owner before anything is written.
 The two addons are joined by the saved full name ("First Last"). When one addon
 saved two entries with that name (a deleted and recreated character), the newest
 is kept and a ``duplicate_name`` warning is written; the two are never merged.
@@ -34,7 +34,7 @@ Formats (addon sources on the box):
       (research/euibags-alts/src, EllesmereUIBags_Alts 0.12.0 Core/DB.lua + Core/Keys.lua)
 
 Merge: bags/bank/mail come from Mastercraft when it scanned that place, else
-from EllesmereUIBags_Alts; auctions come from EllesmereUIBags_Alts only (Nathan's
+from EllesmereUIBags_Alts; auctions come from EllesmereUIBags_Alts only (the owner's
 choice: Mastercraft first). When both scanned a place, every item whose counts
 differ is listed in ``disagreements`` with both scan times and which scan is
 ``newer`` (a difference usually means one addon scanned later). Tracked items
@@ -567,7 +567,8 @@ def _content_key(gear_json, extra_json):
 def import_db(doc, db_path, file_sha):
     """-> (written, already_there, changed_names). Insert-only: a row whose (character, taken_at,
     source) exists is never updated; when its content differs it is reported in changed_names."""
-    from . import roster
+    from . import roster, tracked_items
+    owner = tracked_items.load_owner()
     if not gfs.isfile(db_path, **_guard("--db")):
         raise InventoryError("database not found (it is never created here)")
     con = gfs.sqlite_connect(db_path, timeout=10, **_guard("--db"))
@@ -582,7 +583,7 @@ def import_db(doc, db_path, file_sha):
             if taken is None:
                 continue
             hit = roster.find(con, row["name"], row["surname"])
-            if hit is None or hit[1] != "Nathan":
+            if hit is None or hit[1] != owner:
                 continue  # not in the roster, or a guildmate: never stored
             gear = json.dumps(row["equipped"]["items"]) if row.get("equipped") else None
             extra = _row_extra(row, doc, file_sha)
@@ -607,7 +608,7 @@ def import_db(doc, db_path, file_sha):
 
 def owned_rows(doc, tracked_characters_path=None, db_path=None):
     """Drop any row that is not a tracked character or (when the DB exists) whose owner is not
-    Nathan, before anything is written. -> list of dropped full names (guildmates never stored)."""
+    The owner, before anything is written. -> list of dropped full names (guildmates never stored)."""
     from . import roster, tracked_items
     keep = {f"{n} {s}" for n, s in tracked_items.load_characters(tracked_characters_path)}
     owners = {}
@@ -619,11 +620,12 @@ def owned_rows(doc, tracked_characters_path=None, db_path=None):
                 owners[(r["name"], r["surname"])] = hit[1] if hit else None
         finally:
             con.close()
+    owner = tracked_items.load_owner() if owners else None
     dropped, rows = [], []
     for r in doc["characters"]:
         full = f"{r['name']} {r['surname']}"
-        # Not in the DB yet (a new character) is fine; a known non-Nathan owner never is.
-        if full in keep and owners.get((r["name"], r["surname"])) in (None, "Nathan"):
+        # Not in the DB yet (a new character) is fine; a known guildmate row never is.
+        if full in keep and owners.get((r["name"], r["surname"])) in (None, owner):
             rows.append(r)
         else:
             dropped.append(full)
@@ -713,7 +715,7 @@ def main(argv=None):
         return 2
     if dropped:
         doc["warnings"].append({"code": "rows_dropped",
-                                "text": f"Dropped {len(dropped)} row(s) that are not Nathan's tracked characters "
+                                "text": f"Dropped {len(dropped)} row(s) that are not the owner's tracked characters "
                                         "(never stored)."})
     if args.stdout:
         _emit(doc)

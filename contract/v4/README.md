@@ -17,7 +17,7 @@ Superseded by `../v5/` (schema_version 5, supply faction standing and Merchant's
     skill line with kind profession/weapon, skill_ups_total, deaths,
     legacy_completions).
   - top-level `wayscribe_note` (const, every snapshot):
-    "Wayscribe does not record Legacy point spends. Legacy completions are listed as Wayscribe saved them; no spend is inferred from completions or journals. Spends stay whatever Nathan reports."
+    "Wayscribe does not record Legacy point spends. Legacy completions are listed as Wayscribe saved them; no spend is inferred from completions or journals. Spends stay whatever the owner reports."
   - `day_diff.characters[].wayscribe`: played_seconds / sessions / skill_ups
     totals from -> to with delta (null when unchanged); `not_compared` may
     list `wayscribe` (null on either day).
@@ -63,7 +63,7 @@ saved session had an end time; an open session (no `e`) is still handled
 (`/played` stays Mastercraft's `played_seconds`): session time covers only
 time since Wayscribe was installed (Nov 23).
 
-## Deploy (after Nathan merges; T-003 pattern)
+## Deploy (after the owner merges; T-003 pattern)
 
 0. Before merging: back up `waypoint.db`, then import every v3 day not yet in
    it (`python3 -m waypoint.import_snapshot`, T-005). (Since KG-WP-reportfix

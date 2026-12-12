@@ -4,7 +4,7 @@
 
 In one BEGIN IMMEDIATE transaction (all or nothing):
 1. Seed: every roster character (config/tracked_characters.json) with no
-   `characters` row is inserted (waypoint.roster; owner Nathan, class / race /
+   `characters` row is inserted (waypoint.roster; owner the owner, class / race /
    faction from the snapshot when it has them, else from the config's optional
    fields, else NULL; existing rows are never changed). This runs before the import,
    so a character seeded now gets its row on the same run.

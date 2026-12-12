@@ -46,9 +46,9 @@ def run(argv):
     return rc, out.getvalue(), err.getvalue()
 
 
-def local_files(root, roster, slug):
+def local_files(root, roster, slug, owner=None):
     os.makedirs(os.path.join(root, "config"), exist_ok=True)
-    for name, doc in (("tracked_characters.local.json", {"characters": roster}), ("guild.local.json", {"slug": slug})):
+    for name, doc in (("tracked_characters.local.json", {"characters": roster, **({"owner": owner} if owner else {})}), ("guild.local.json", {"slug": slug})):
         with open(os.path.join(root, "config", name), "w", encoding="utf-8") as fh:
             json.dump(doc, fh)
     return root
@@ -97,6 +97,13 @@ class Inputs(unittest.TestCase):
         deny = nl.build_denylist(["gnome", "nightelf", "deathknight", "druid", "highorderskyborne", "quillanor"], SALT)
         self.assertEqual([n for n, _ in nl.scan_text("Gnome\nNight Elf\ndeath_knight\nDRUID\nHigh Order Skyborne\nQuillanor", deny)], [6])
         self.assertEqual(nl.denylist_words([{"name": "Gnome", "surname": "Quillanor"}], None)[0], ["quillanor"])
+
+    def test_the_owner_value_joins_the_denylist_and_regenerate_catches_it(self):
+        self.assertEqual(nl.denylist_words(ROSTER, SLUG, "Zowner")[0], sorted({*WORDS, "zowner"}))
+        root = local_files(tempfile.mkdtemp(), ROSTER, SLUG, "Zowner")
+        self.addCleanup(shutil.rmtree, root)
+        self.assertEqual(run(["--regenerate", "--root", root, "--salt", SALT])[0], 0)
+        self.assertEqual(nl.scan_text("the Zowner alt", nl.read_json(os.path.join(root, "config", "names_denylist.json"))), [(1, nl.digest("zowner", SALT)[:8])])
 
     def test_i10_unhashable_names_fail_closed(self):
         for bad in ("X", "1", "'", "a-b-c-d", ""):
@@ -236,8 +243,8 @@ class Repo(unittest.TestCase):
         self.assertEqual((doc["format"], doc["version"], doc["algo"], len(doc["salt"])), ("names-denylist", 1, "sha256", 32))
         self.assertEqual(doc["entries"], sorted(set(doc["entries"])))
 
-    def test_repo_is_clean_and_nothing_is_allowlisted(self):
-        self.assertEqual(nl.ALLOWLIST, {})
+    def test_repo_is_clean_outside_the_notice_line(self):
+        self.assertEqual(nl.ALLOWLIST, {"NOTICE": 1})
         deny = nl.load_denylist(nl.DENYLIST)
         hits, allowed, bad = nl.scan_tree(os.path.dirname(HERE), deny, nl.ALLOWLIST)
         self.assertEqual(nl.problems(hits, allowed, nl.ALLOWLIST, deny, bad), [])
@@ -256,7 +263,8 @@ class Repo(unittest.TestCase):
         if not os.path.isfile(nl.GUILD_LOCAL):  # fail closed: the guild words cannot be checked without the guild file
             self.fail("local roster is present but the local guild file is missing; cannot prove the denylist is current")
         deny = nl.load_denylist(nl.DENYLIST)
-        words, unhashable, names = nl.denylist_words(nl.read_json(nl.ROSTER_LOCAL)["characters"], nl.read_json(nl.GUILD_LOCAL)["slug"])
+        local = nl.read_json(nl.ROSTER_LOCAL)
+        words, unhashable, names = nl.denylist_words(local["characters"], nl.read_json(nl.GUILD_LOCAL)["slug"], local.get("owner"))
         self.assertEqual((unhashable, nl.roundtrip_failures(names, deny)), (0, 0))  # counts only
         self.assertEqual(nl.build_denylist(words, deny["salt"]), deny)
 

@@ -147,7 +147,7 @@
       "id": 1,
       "name": "Testa",
       "nickname": null,
-      "owner": "Nathan",
+      "owner": "Testowner",
       "race": "Dwarf",
       "region": "us",
       "slug": "testa-ember",
@@ -160,7 +160,7 @@
       "id": 2,
       "name": "Testb",
       "nickname": "Tank",
-      "owner": "Nathan",
+      "owner": "Testowner",
       "race": "Human",
       "region": "us",
       "slug": "testb-stone",
@@ -173,7 +173,7 @@
       "id": 3,
       "name": "Testc",
       "nickname": null,
-      "owner": "Nathan",
+      "owner": "Testowner",
       "race": "Night Elf",
       "region": "us",
       "slug": "testc-willow",
@@ -230,18 +230,18 @@
           "skill": 300
         }
       ],
-      "same_class_as_nathan": true,
+      "same_class_as_owner": true,
       "shared_professions": [
         {
           "guildmate_skill": 280,
-          "nathan_slugs": [
+          "owner_slugs": [
             "testa-ember"
           ],
           "profession": "Leatherworking"
         },
         {
           "guildmate_skill": 300,
-          "nathan_slugs": [
+          "owner_slugs": [
             "testa-ember"
           ],
           "profession": "Skinning"
@@ -259,7 +259,7 @@
       "level": 41,
       "name": "Testh",
       "professions": [],
-      "same_class_as_nathan": false,
+      "same_class_as_owner": false,
       "shared_professions": [],
       "slug": "testh-guildmate",
       "surname": "Guildmate"
@@ -290,7 +290,7 @@
       ],
       "level": 57,
       "name": "Testa",
-      "owner": "Nathan",
+      "owner": "Testowner",
       "professions": [
         {
           "kind": "primaries",
@@ -341,7 +341,7 @@
       ],
       "level": 60,
       "name": "Testb",
-      "owner": "Nathan",
+      "owner": "Testowner",
       "professions": [
         {
           "kind": "primaries",
@@ -374,7 +374,7 @@
       "legacy_ids": null,
       "level": 23,
       "name": "Testc",
-      "owner": "Nathan",
+      "owner": "Testowner",
       "professions": null,
       "slug": "testc-willow",
       "source": "armory",
@@ -442,7 +442,7 @@
       "kind": "primaries",
       "max": 225,
       "name": "Leatherworking",
-      "owner": "Nathan",
+      "owner": "Testowner",
       "recipes": 40,
       "skill": 225,
       "slug": "testa-ember"
@@ -452,7 +452,7 @@
       "kind": "primaries",
       "max": 300,
       "name": "Skinning",
-      "owner": "Nathan",
+      "owner": "Testowner",
       "recipes": 0,
       "skill": 294,
       "slug": "testa-ember"
@@ -462,7 +462,7 @@
       "kind": "secondaries",
       "max": 225,
       "name": "Cooking",
-      "owner": "Nathan",
+      "owner": "Testowner",
       "recipes": 12,
       "skill": 150,
       "slug": "testa-ember"
@@ -472,7 +472,7 @@
       "kind": "primaries",
       "max": 300,
       "name": "Blacksmithing",
-      "owner": "Nathan",
+      "owner": "Testowner",
       "recipes": 88,
       "skill": 300,
       "slug": "testb-stone"
@@ -482,7 +482,7 @@
       "kind": "primaries",
       "max": 300,
       "name": "Mining",
-      "owner": "Nathan",
+      "owner": "Testowner",
       "recipes": 3,
       "skill": 300,
       "slug": "testb-stone"
@@ -512,7 +512,7 @@
   "trends": [
     {
       "character_id": 1,
-      "owner": "Nathan",
+      "owner": "Testowner",
       "points": [
         {
           "gold_copper": 800000,
@@ -543,7 +543,7 @@
     },
     {
       "character_id": 2,
-      "owner": "Nathan",
+      "owner": "Testowner",
       "points": [
         {
           "gold_copper": 90000000,
@@ -566,7 +566,7 @@
     },
     {
       "character_id": 3,
-      "owner": "Nathan",
+      "owner": "Testowner",
       "points": [
         {
           "gold_copper": null,
@@ -721,7 +721,7 @@
 
   // taken_at -> epoch ms, or null. A naive "YYYY-MM-DD HH:MM[:SS]" (space or T,
   // no zone) is local time on this PC: scripts/blizzard_pull.py writes CT
-  // wall-clock time without a zone, and Nathan's PC runs on CT. A timestamp
+  // wall-clock time without a zone, and the owner's PC runs on CT. A timestamp
   // with Z or an explicit +/-HH:MM offset keeps its exact zone.
   // Known limit: a naive time has no offset, so on the daylight saving change
   // nights it can be off by up to 1h. A nonexistent spring-forward time
@@ -1162,7 +1162,7 @@
     return objs(data.guildmate_synergy).map(function (g) {
       var profs = Array.isArray(g.professions) ? objs(g.professions).map(professionView) : null;
       var shared = objs(g.shared_professions).map(function (s) {
-        var slugs = Array.isArray(s.nathan_slugs) ? s.nathan_slugs.map(str).join(', ') : DASH;
+        var slugs = Array.isArray(s.owner_slugs) ? s.owner_slugs.map(str).join(', ') : DASH;
         return str(s.profession) + ' (theirs ' + numLabel(s.guildmate_skill) + ') ↔ ' + (slugs || DASH);
       });
       return {
@@ -1175,7 +1175,7 @@
         last_login_label: str(g.last_login_ct) || DASH,
         attunement_label: attunementLabel(g.attunement),
         attunement_title: attunementTitle(g.attunement),
-        same_class_as_nathan: g.same_class_as_nathan === true,
+        same_class_as_owner: g.same_class_as_owner === true,
         professions: profs || [],
         professions_label: profs === null ? DASH : (profs.length ? profs.map(function (x) { return x.label; }).join(', ') : 'None'),
         shared: shared,
@@ -1363,7 +1363,7 @@
       ]),
       el(doc, 'div', { 'class': 'small muted' }, [
         opts && opts.fileName ? 'File: ' + opts.fileName + ' · ' : '',
-        'schema v' + model.schema_version + ' · ' + model.counts.characters + ' of Nathan’s characters · ' +
+        'schema v' + model.schema_version + ' · ' + model.counts.characters + ' of the owner’s characters · ' +
           model.counts.guildmates + ' guildmates · data age = now minus newest taken_at (the export carries no clock time)',
       ]),
     ]);
@@ -1433,8 +1433,8 @@
     var body = rows.length
       ? table(doc, ['Character', 'Class', 'Lvl', 'ilvl', 'Gold', 'Weeklies / lockouts', 'Professions', 'Pace to 60', 'Onyxia', 'Legacy'],
           rows, { 'data-testid': 'char-row' })
-      : el(doc, 'p', { 'class': 'calm' }, 'No characters for Nathan in this file.');
-    return el(doc, 'section', { 'class': 'card', 'data-testid': 'characters' }, [el(doc, 'h2', null, 'Nathan’s characters'), body]);
+      : el(doc, 'p', { 'class': 'calm' }, 'No characters for the owner in this file.');
+    return el(doc, 'section', { 'class': 'card', 'data-testid': 'characters' }, [el(doc, 'h2', null, 'the owner’s characters'), body]);
   }
 
   function renderLockouts(doc, model) {
@@ -1497,10 +1497,10 @@
       el(doc, 'summary', null, 'Guildmate synergy (' + s.length + ')'),
       el(doc, 'p', { 'class': 'small muted' }, 'Only the fields the v2/v3 export carries for guildmates: class, level, item level, last login, Onyxia attunement, and professions. No gear, gold, achievements, Legacy, or quests.'),
       s.length
-        ? table(doc, ['Guildmate', 'Class', 'Lvl', 'ilvl', 'Last login', 'Onyxia', 'Professions', 'Shared with Nathan'], s.map(function (g) {
+        ? table(doc, ['Guildmate', 'Class', 'Lvl', 'ilvl', 'Last login', 'Onyxia', 'Professions', 'Shared with the owner'], s.map(function (g) {
             return [
               el(doc, 'td', null, [el(doc, 'div', { 'class': 'name' }, g.name),
-                g.same_class_as_nathan ? el(doc, 'span', { 'class': 'badge badge-gold' }, 'same class as Nathan') : null]),
+                g.same_class_as_owner ? el(doc, 'span', { 'class': 'badge badge-gold' }, 'same class as the owner') : null]),
               el(doc, 'td', null, g.class_label),
               el(doc, 'td', { 'class': 'num' }, g.level_label),
               el(doc, 'td', { 'class': 'num' }, g.ilvl_label),

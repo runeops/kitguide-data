@@ -244,7 +244,7 @@
             "goal": 600,
             "have": 137,
             "met": false,
-            "note": "Banked for Fourth's Leatherworking 225-300 before Banker drops Skinning (WAYPOINT.md Tracked goals). Nathan set 600 on 2026-11-23, following Wowhead's leveling route (was 800 from fan routes 778-808).",
+            "note": "Banked for Fourth's Leatherworking 225-300 before Banker drops Skinning (WAYPOINT.md Tracked goals). The owner set 600 on 2026-11-23, following Wowhead's leveling route (was 800 from fan routes 778-808).",
             "remaining": 463,
             "text": "Rugged Leather banked: 137 / 600"
           },
@@ -792,5 +792,5 @@
       "text": "Testa Fourth is in the tracked-characters config but neither Mastercraft nor Polestar saved it (not logged in with the addons yet, or the name differs)."
     }
   ],
-  "wayscribe_note": "Wayscribe does not record Legacy point spends. Legacy completions are listed as Wayscribe saved them; no spend is inferred from completions or journals. Spends stay whatever Nathan reports."
+  "wayscribe_note": "Wayscribe does not record Legacy point spends. Legacy completions are listed as Wayscribe saved them; no spend is inferred from completions or journals. Spends stay whatever the owner reports."
 }

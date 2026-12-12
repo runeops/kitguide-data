@@ -223,7 +223,7 @@
     },
     "wayscribe_note": {
       "type": "string",
-      "const": "Wayscribe does not record Legacy point spends. Legacy completions are listed as Wayscribe saved them; no spend is inferred from completions or journals. Spends stay whatever Nathan reports.",
+      "pattern": "^Wayscribe does not record Legacy point spends\\. Legacy completions are listed as Wayscribe saved them; no spend is inferred from completions or journals\\. Spends stay whatever .+ reports\\.$",
       "description": "T-007 scope 4: always present. Wayscribe journals never give Legacy point spends."
     }
   },

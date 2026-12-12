@@ -24,7 +24,7 @@ DEFAULT_DB = os.path.join(BASE, 'waypoint.db')
 DEFAULT_OUT = os.path.join(BASE, 'companion', 'latest.json')
 if BASE not in sys.path:
     sys.path.insert(0, BASE)
-from waypoint import legacy_points  # noqa: E402  (box only; legacy_count = Legacy points earned)
+from waypoint import legacy_points, tracked_items  # noqa: E402  (box only; legacy_count = Legacy points earned)
 LEGACY_TABLE = None  # config/legacy_points.json, loaded on first use; tests inject a synthetic one
 
 # Fields a guildmate record may carry in the export. No gear, achievements,
@@ -303,7 +303,7 @@ def _lockout_detail(status, detail):
 
 
 def _lockouts(rows, char_index):
-    """Summarize raid_lockouts rows for Nathan's characters.
+    """Summarize raid_lockouts rows for the owner's characters.
 
     Each character's newest row counts (recorded_at, then id). A character whose
     newest row is older than the newest observation (a partial pull left it out)
@@ -311,8 +311,9 @@ def _lockouts(rows, char_index):
     not a well-formed waypoint.lockouts record is unavailable (bad_status /
     bad_detail). status: no_writer (no raid_lockouts rows), else locked >
     unavailable > no_lockout. writer/source come only from well-formed rows."""
+    owner = tracked_items.load_owner()
     mine = [r for r in rows if r['item'] == LOCKOUT_ITEM
-            and char_index.get(r['character_id'], {}).get('owner') == 'Nathan']
+            and char_index.get(r['character_id'], {}).get('owner') == owner]
     if not mine:
         return {'status': 'no_writer', 'writer': None, 'source': None,
                 'observed_at_ct': None, 'reset_week': None, 'characters': []}
@@ -355,12 +356,13 @@ def _lockouts(rows, char_index):
 
 
 def _synergy(chars, professions):
-    nathan_profs = {}
+    owner = tracked_items.load_owner()
+    owner_profs = {}
     for p in professions:
-        if p.get('owner') != 'Nathan' or not p.get('name'):
+        if p.get('owner') != owner or not p.get('name'):
             continue
-        nathan_profs.setdefault(p['name'], []).append(p['slug'])
-    nathan_classes = sorted({c.get('class') for c in chars if c.get('owner') == 'Nathan' and c.get('class')})
+        owner_profs.setdefault(p['name'], []).append(p['slug'])
+    owner_classes = sorted({c.get('class') for c in chars if c.get('owner') == owner and c.get('class')})
     out = []
     for c in chars:
         if c.get('owner') != 'guildmate':
@@ -368,11 +370,11 @@ def _synergy(chars, professions):
         theirs = [p for p in professions if p['character_id'] == c['id']]
         shared = []
         for p in theirs:
-            if p.get('name') in nathan_profs:
+            if p.get('name') in owner_profs:
                 shared.append({
                     'profession': p['name'],
                     'guildmate_skill': p.get('skill'),
-                    'nathan_slugs': sorted(set(nathan_profs[p['name']])),
+                    'owner_slugs': sorted(set(owner_profs[p['name']])),
                 })
         shared.sort(key=lambda x: x['profession'] or '')
         out.append({
@@ -385,7 +387,7 @@ def _synergy(chars, professions):
             'ilvl': None,
             'last_login_ct': None,
             'attunement': None,
-            'same_class_as_nathan': bool(c.get('class') and c.get('class') in nathan_classes),
+            'same_class_as_owner': bool(c.get('class') and c.get('class') in owner_classes),
             'professions': [{'name': p.get('name'), 'kind': p.get('kind'),
                              'skill': p.get('skill'), 'max': p.get('max')} for p in theirs],
             'shared_professions': shared,
@@ -395,7 +397,7 @@ def _synergy(chars, professions):
 
 def build(con):
     chars = _chars(con)
-    # include first_seen only for Nathan already handled
+    # include first_seen only for the owner already handled
     char_index = {}
     # Re-read full identity for joins even when the exported character record is slimmer.
     raw = con.execute(

@@ -1,6 +1,6 @@
 # Proposal: source-health block in the daily report (T-011)
 
-For Waypoint to wire after Nathan merges T-011. Nothing here runs by itself.
+For Waypoint to wire after the owner merges T-011. Nothing here runs by itself.
 
 1. On the box, run `python3 -m waypoint.source_health --print-collector`. It prints
    `scripts/pc/source-health-collect.ps1` with `$Characters` filled from the tracked roster (the

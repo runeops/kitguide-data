@@ -11,12 +11,12 @@ Reads (all optional except the catalog):
     a feature-owner-map export, if --plan is given
 
 Writes waypoint-suggestions and feature-plan-proposals batches under
-exchange/outbox/<date>/ (or --out). Does not write to Nathan's PC.
-Installs stay Nathan's click in Addonwell.
+exchange/outbox/<date>/ (or --out). Does not write to the owner's PC.
+Installs stay the owner's click in Addonwell.
 
 When no plan export is available, based_on_plan_revision and every
 expect_before are null (new features). Real conflict checks start once
-Nathan exports his plan. Wayfarer/Emberkeep (chronicle) is seeded once
+The owner exports his plan. Wayfarer/Emberkeep (chronicle) is seeded once
 as a protected add_feature and is never proposed for a later change.
 
 Every path is read, listed and written only through waypoint.guarded_fs: a

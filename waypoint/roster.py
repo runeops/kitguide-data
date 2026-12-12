@@ -1,9 +1,9 @@
-"""T-005: Nathan's roster in waypoint.db `characters` (INSERT if missing, never UPDATE).
+"""T-005: the owner's roster in waypoint.db `characters` (INSERT if missing, never UPDATE).
 
 The roster is config/tracked_characters.json (the same list the PC snapshot
 uses; override with a path), so there is no second hard-coded list here. A
 roster character with no `characters` row (matched case-insensitively on name
-+ surname, region us) is inserted with owner Nathan. Its class / race / faction come, field by field,
++ surname, region us) is inserted with owner the owner. Its class / race / faction come, field by field,
 from `details` when the caller has a value (the import passes the snapshot's),
 else from `defaults` (the optional class / race / faction in the config, read
 by load_details), else NULL. Config only fills a new row's NULLs: an existing
@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from . import tracked_items
 
-OWNER, REGION = "Nathan", "us"
+REGION = "us"
 
 
 def load(path: str | None = None) -> tuple:
@@ -45,10 +45,11 @@ def find(con, name: str, surname: str):
                        "AND region=? ORDER BY id LIMIT 1", (name, surname, REGION)).fetchone()
 
 
-def seed(con, roster, details: dict | None = None, defaults: dict | None = None) -> list[str]:
+def seed(con, roster, details: dict | None = None, defaults: dict | None = None, owner: str | None = None) -> list[str]:
     """Insert each roster character that is missing. details / defaults: {(name.lower(), surname.lower()):
     {class, race, faction}}; a non-NULL details value wins over defaults. -> full names inserted.
-    Caller owns the transaction."""
+    Caller owns the transaction. owner: the roster config's owner value (tracked_items.load_owner), never a name in code."""
+    owner = owner or tracked_items.load_owner()
     added = []
     for name, surname in roster:
         if find(con, name, surname):
@@ -57,6 +58,6 @@ def seed(con, roster, details: dict | None = None, defaults: dict | None = None)
         got, fill = (details or {}).get(key) or {}, (defaults or {}).get(key) or {}
         vals = [got.get(k) if got.get(k) is not None else fill.get(k) for k in FIELDS]
         con.execute("INSERT INTO characters(name,surname,region,owner,class,race,faction) VALUES(?,?,?,?,?,?,?)",
-                    (name, surname, REGION, OWNER, *vals))
+                    (name, surname, REGION, owner, *vals))
         added.append(f"{name} {surname}")
     return added

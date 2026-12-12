@@ -11,7 +11,7 @@ public-repo cleanup (KITGUIDE: no real names in public repos).
 - A scan tests each token and the joins of 2 and 3 consecutive tokens of a line. It reads file contents (UTF-8, UTF-16 with
   a BOM, else latin-1; stored zip members) and every path component (a path hit is reported at line 0).
 - Race and class words are never hits.
-- The allowlist is empty: no file is exempt, `contract/v1/` included.
+- The allowlist is exactly 1 file, `NOTICE`, 1 hit (the copyright line); every other file must be clean.
 
 ## Output
 A failure prints the repo-relative path (a path component holding a denylisted word becomes `[redacted]`), the line number and
@@ -21,10 +21,10 @@ the line is `[*]`.
 
 ## Regenerate
 `python3 tests/names_lint.py --regenerate [--salt HEX]` rebuilds the denylist from `config/tracked_characters.local.json` and
-`config/guild.local.json` (key `slug`) and prints counts only. It exits 2 if a name folds to under 2 letters, has more than 3
+`config/guild.local.json` (key `slug`), plus the roster's `owner` value, and prints counts only. It exits 2 if a name folds to under 2 letters, has more than 3
 runs, or is not caught by its own entry. The test `test_denylist_is_current_with_the_local_roster` runs when the local roster exists.
 
 ## Limits
 The salted-hash denylist only stops casual reading: short names can be recovered by dictionary guessing, and anyone who already has a candidate name can confirm it. Not caught: a name inside a longer lowercase run, split across lines,
 escaped or entity-encoded, inside a deflated zip member, written with look-alike letters from another script, or the names of
-non-roster people. Old commits still hold the names; purging them is the owner's call. The owner's given name is a separate slice.
+non-roster people. Old commits still hold the names; purging them is the owner's call. The roster file's `owner` value (the owner's given name) joins the denylist the same way.

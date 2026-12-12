@@ -50,6 +50,7 @@ import sys
 
 from . import inventory as inv_mod
 from .itemdb import STAT_NAMES, ItemDB, load_config
+from .tracked_items import load_owner
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIVE_ROOT = "/workspace/waypoint"
@@ -145,7 +146,7 @@ def _db_uri(db_path):
 
 
 def db_characters(db_path, report_date=None):
-    """Nathan's US characters: {slug: {name, surname, class, level, api_gear, api_taken_at}} (read-only).
+    """The owner's US characters: {slug: {name, surname, class, level, api_gear, api_taken_at}} (read-only).
     Only rows taken on or before report_date (CT) are used, so a back-dated report never sees later data."""
     from .daily_snapshot import _companion
     slug_of = _companion().slug_of
@@ -154,7 +155,7 @@ def db_characters(db_path, report_date=None):
     try:
         out = {}
         for cid, name, surname, cls in con.execute(
-                "SELECT id, name, surname, class FROM characters WHERE owner='Nathan' AND region='us'"):
+                "SELECT id, name, surname, class FROM characters WHERE owner=? AND region='us'", (load_owner(),)):
             lvl = con.execute("SELECT level FROM snapshots WHERE character_id=? AND level IS NOT NULL "
                               "AND taken_at <= ? ORDER BY taken_at DESC, id DESC LIMIT 1", (cid, cutoff)).fetchone()
             api = con.execute("SELECT gear_json, taken_at FROM snapshots WHERE character_id=? AND source='blizzard-api' "

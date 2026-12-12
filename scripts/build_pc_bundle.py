@@ -14,7 +14,7 @@ three to a new temp file in dist-pc/ that it then renames over the old name (os.
 a hard link at one of those names is replaced, never written through. Every build
 checks that the bundled modules only
 import bundled modules at load time (BOX_ONLY ones lazily, never on the PC
-path). Stdlib only; targets Python 3.12 on Nathan's PC. No real Windows user,
+path). Stdlib only; targets Python 3.12 on the owner's PC. No real Windows user,
 account or drive names in this file or the README: PowerShell env vars and
 <placeholders> only.
 The bundle prints JSON to stdout and writes nothing (see waypoint.daily_snapshot.pc_main).

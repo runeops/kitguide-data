@@ -14,7 +14,7 @@ Every verdict below was re-checked by Waypoint against the cited source (fetched
 | 5 | Salt Shaker "once he reaches 300" | Codex: WRONG | **WRONG.** Use requires LW 250 (timesaver); MCP recipe 19567 yellow 270. | timesaver (above); warcraft-forever MCP search_records "Salt Shaker" |
 | 6 | "Every 60: Dedicated Study 23h" | Codex: WRONG | **WRONG.** 23h is right, but Rosanbrook's 60 build (000053__030002003) doesn't buy it. | Live decode with warcraftforever legacy SDK |
 | 7 | Waylaid Crates take gathered bundles | Both: incomplete | **WRONG (incomplete).** Crates take gathered or crafted bundles (bars, bolts, cured hides, Engineering parts). | https://classicwowforever.com/professions/ (27 Oct) |
-| 8 | Node rule "first to finish takes the node" | Both: too simple | **Corrected.** Herbs: one gather. Ore veins: multiple taps, other players can take one. Player posts only. Irrelevant between Nathan's own characters. | https://us.forums.blizzard.com/en/wow/t/possible-mining-bug/2364425 (27 Sep, beta) |
+| 8 | Node rule "first to finish takes the node" | Both: too simple | **Corrected.** Herbs: one gather. Ore veins: multiple taps, other players can take one. Player posts only. Irrelevant between the owner's own characters. | https://us.forums.blizzard.com/en/wow/t/possible-mining-bug/2364425 (27 Sep, beta) |
 | 9 | Melee weaving | Claude: UNVERIFIED (beta bug); Codex: playstyle documented, reset UNVERIFIED | **UNVERIFIED (unchanged).** Beta bug #14: melee resets Auto Shot timer, still open, last confirmed 16 Oct. No patch note found. | https://github.com/ClassicWoWCommunity/forever-bugs/issues/14 |
 | 10 | Rugged only from level 45+ beasts | Both: UNVERIFIED | **UNVERIFIED.** All guides reuse Classic data (45-60 / 50-60). | Reviewer sources; no Forever loot table found |
 | 11 | ~800 Rugged for 225-300 | Both: route estimate | **CONFIRMED as estimate, but route-dependent:** elitistgaming 808, wowsod 778, Wowhead 593 (25+120+24+160+264), wow-professions 698-974, timesaver ~390 (Chimera/Frostsaber). | https://www.wowhead.com/forever/profession-leveling-guides/leatherworking ; https://www.wow-professions.com/forever/leatherworking-leveling-guide ; https://timesaver.gg/tools/wow-forever/professions/leatherworking |
@@ -31,7 +31,7 @@ Every verdict below was re-checked by Waypoint against the cited source (fetched
 - Legacy strings: all 10 decoded live (rev 3, 16 points each, prerequisites met).
 - Perk effects: Working Overtime +20%, Bountiful Harvest Scarce-only 100%, Performance Bonus needs BH 5 (client data in legacy.json + reviewers).
 
-## Fact update from Nathan (12:21 CT)
+## Fact update from the owner (12:21 CT)
 Rosanbrook now: Well Rested 5 (`_05_`, valid). Leveling target changed from `000051_055_` (had Bountiful Harvest) to `05_055001_` = Well Rested 5, Talented 5, Working Overtime 5, Thrill 1 (valid, complete, 16). The Working Overtime/Thrill fill is Waypoint's suggestion, not the owner's decision. BH 5 + Performance Bonus 3 stay at 60 (`000053__030002003`, still valid).
 
 ## Page changes

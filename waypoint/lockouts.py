@@ -3,7 +3,7 @@
     python3 -m waypoint.lockouts --raw raw/blizzard-api/<date> [--db PATH]
         [--reset-start "YYYY-MM-DD HH:MM"] [--json]
 
-Reads one daily Blizzard pull folder (summary.json plus each of Nathan's
+Reads one daily Blizzard pull folder (summary.json plus each of the owner's
 characters' encounters_raids.json, which scripts/blizzard_pull.py already
 saves). It makes no network calls and handles no tokens or secrets.
 Guildmates are never read.
@@ -35,7 +35,7 @@ recorded_at = the pull's pulled_at_ct, detail = sorted JSON). The write is
 one BEGIN IMMEDIATE with INSERT ... WHERE NOT EXISTS (character_id, item,
 recorded_at, reset_week): a plain re-run appends nothing, and re-running the
 same pull with a corrected --reset-start appends the corrected row (the export
-takes the newest row). Characters are matched only to owner='Nathan', region
+takes the newest row). Characters are matched only to owner='the owner', region
 'us' rows; a slug with no such row, or more than one, is warned about and
 not written (never seeded). The database is never created, and --db goes
 through the same credential-path refusal as --raw before sqlite opens it.
@@ -58,6 +58,7 @@ import sys
 from zoneinfo import ZoneInfo
 
 from waypoint.daily_snapshot import InputRefused, check_input_path
+from waypoint.tracked_items import load_owner
 
 CT = ZoneInfo("America/Chicago")
 ITEM = "raid_lockouts"
@@ -242,7 +243,7 @@ def _http_status(entry):
 
 
 def probe_raw(raw_dir, reset_start=None) -> dict:
-    """Classify every Nathan character in one pull folder. Raises LockoutInputError,
+    """Classify every the owner character in one pull folder. Raises LockoutInputError,
     including when the pull is not inside the reset week that starts at reset_start."""
     try:
         check_input_path(raw_dir, "--raw")
@@ -264,12 +265,13 @@ def probe_raw(raw_dir, reset_start=None) -> dict:
     chars = summary.get("characters")
     if not isinstance(chars, dict):
         raise LockoutInputError("summary.json characters is not an object")
+    owner = load_owner()
     out = []
     for slug in sorted(chars):
         entry = chars[slug]
         if not isinstance(entry, dict):
             raise LockoutInputError("summary.json has a character entry that is not an object")
-        if entry.get("owner") != "Nathan":
+        if entry.get("owner") != owner:
             continue
         if not isinstance(slug, str) or not SLUG_RE.fullmatch(slug):
             raise LockoutInputError("summary.json has a character slug that is not a-z0-9 with single hyphens")
@@ -328,7 +330,7 @@ def detail_json(probe, c) -> str:
 
 
 def append_db(probe, db_path) -> tuple[int, int, list]:
-    """-> (appended, already there, slugs with no unique Nathan/us characters row).
+    """-> (appended, already there, slugs with no unique the owner/us characters row).
     Raises DbError, nothing appended."""
     con = _open_db(db_path)
     added = skipped = 0
@@ -339,7 +341,7 @@ def append_db(probe, db_path) -> tuple[int, int, list]:
             ids = {}
             for cid, name, surname in con.execute(
                     "SELECT id, name, surname FROM characters "
-                    "WHERE owner='Nathan' AND COALESCE(region,'us')='us' ORDER BY id"):
+                    "WHERE owner=? AND COALESCE(region,'us')='us' ORDER BY id", (load_owner(),)):
                 if name and surname:
                     ids.setdefault(f"{name}-{surname}".lower().replace(" ", "-"), []).append(cid)
             for c in probe["characters"]:
@@ -401,7 +403,7 @@ def main(argv=None) -> int:
         print(f"lockouts: {exc}", file=sys.stderr)
         return 3
     for slug in missing:
-        print(f"lockouts: {slug} has no single owner='Nathan' us characters row; not written "
+        print(f"lockouts: {slug} has no single owner us characters row; not written "
               "(a DB pull seeds a missing one)", file=sys.stderr)
     if not args.json:
         print(f"appended {added}, already there {skipped}")

@@ -17,6 +17,11 @@ ROSTER = os.path.join(FIX, "tracked_characters.json")
 DATE = "2026-11-25"
 
 
+import test_tracked_characters_hygiene as hyg  # noqa: E402
+
+setUpModule, tearDownModule = hyg.pin_fixture_roster, hyg.unpin_fixture_roster  # the fixture roster's owner
+
+
 def build(inp=FIX):
     return inv.build(DATE, inp, ROSTER)
 
@@ -336,7 +341,7 @@ class Cli(unittest.TestCase):
         con = sqlite3.connect(self.db)
         with open(os.path.join(ROOT, "db", "schema.sql"), encoding="utf-8") as fh:
             con.executescript(fh.read())
-        con.execute("INSERT INTO characters(name, surname, owner) VALUES ('Testa','Shaman','Nathan'),"
+        con.execute("INSERT INTO characters(name, surname, owner) VALUES ('Testa','Shaman','Testowner'),"
                     "('Testi','Hunter','guildmate')")
         con.commit(); con.close()
 

@@ -108,7 +108,7 @@ def hold_unreadable(test, path):
 
 NOW = "2026-12-01T20:30:00-06:00"        # 30 min after the fixture's write start
 WRITE_START = "write start 2026-12-01 20:00:00 CST HEAD=8c05afa\n"
-OVERRIDE = {"approved_by": "Nathan", "approved_at": "2026-12-01T20:10:00-06:00",
+OVERRIDE = {"approved_by": "the owner", "approved_at": "2026-12-01T20:10:00-06:00",
             "extra_reviews": 2, "extra_minutes": 30}
 # A complete packet (KG-02c); {head} holds the Base SHA line(s).
 PACKET = """# Packet T-1
@@ -746,7 +746,7 @@ class Override(GuardTestCase):
         self.f.save_record()
         st = self.assertOk(phase="fixup", now="2026-12-01T21:59:00-06:00")  # 119 min
         self.assertEqual((st["request_changes_limit"], st["minutes_limit"]), (5, 90))
-        self.assertIn("approved by Nathan", st["override"])
+        self.assertIn("approved by the owner", st["override"])
         self.assertIn("no cap to raise", st["override"])
         self.assertIn("CHURN_TIME", warn_codes(st))
         self.assertIn("CHURN_REVIEWS", warn_codes(st))

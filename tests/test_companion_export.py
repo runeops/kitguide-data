@@ -1,11 +1,16 @@
 """Offline tests for scripts/export_companion.py. No network, no secrets, no live DB."""
 import contextlib, hashlib, importlib.util, io, json, os, sqlite3, sys, tempfile, unittest
-from waypoint.roster import OWNER  # noqa: E402
+OWNER = "Testowner"  # the owner of the pinned fixture roster (hyg.pin_fixture_roster)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 # Synthetic Legacy allowlist (13 one-point ids, 2 zero-point ids): no test here depends on the production ids.
 SYNTH = {'points': {61001 + i: 1 for i in range(13)}, 'zero_point_ids': frozenset({62354, 62356})}
+
+
+import test_tracked_characters_hygiene as hyg  # noqa: E402
+
+setUpModule, tearDownModule = hyg.pin_fixture_roster, hyg.unpin_fixture_roster  # the fixture roster's owner
 
 
 def load():
@@ -83,16 +88,16 @@ class CompanionExport(unittest.TestCase):
                 self.assertIn(key, data)
             slugs = [c['slug'] for c in data['characters']]
             self.assertEqual(slugs, ['testg-guildmate', 'arbrook-rosandale'] if slugs[0].startswith('c') and False else slugs)
-            # owner guildmate sorts before Nathan? 'guildmate' < 'Nathan' is False because uppercase N is before lowercase in ASCII? 
-            # 'Nathan' < 'guildmate' because 'N' (78) < 'g' (103). Sort is owner, name, surname, id.
+            # owner guildmate sorts before the owner? 'guildmate' < 'Testowner' is False because uppercase N is before lowercase in ASCII? 
+            # 'Testowner' < 'guildmate' because 'N' (78) < 'g' (103). Sort is owner, name, surname, id.
             owners = [c['owner'] for c in data['characters']]
             self.assertEqual(owners, sorted(owners, key=lambda o: (o,)))
             # actually we sort by owner, name, surname, id lexicographically
             keys = [(c['owner'], c['name'], c['surname'], c['id']) for c in data['characters']]
             self.assertEqual(keys, sorted(keys))
-            nathan = next(c for c in data['characters'] if c['owner'] == 'Nathan')
+            owner_row = next(c for c in data['characters'] if c['owner'] == 'Testowner')
             mate = next(c for c in data['characters'] if c['owner'] == 'guildmate')
-            self.assertIn('first_seen', nathan)
+            self.assertIn('first_seen', owner_row)
             self.assertNotIn('first_seen', mate)
             self.assertNotIn('race', mate)
             self.assertEqual(mate['class'], 'Warrior')
@@ -102,7 +107,7 @@ class CompanionExport(unittest.TestCase):
             self.assertNotIn('legacy_ids', latest_mate)
             self.assertEqual(latest_mate['level'], 47)
             self.assertEqual(latest_mate['professions'][0]['name'], 'Leatherworking')
-            latest_n = next(s for s in data['latest_snapshots'] if s['owner'] == 'Nathan')
+            latest_n = next(s for s in data['latest_snapshots'] if s['owner'] == 'Testowner')
             self.assertEqual(latest_n['level'], 47)
             self.assertEqual(latest_n['ilvl'], 39)
             self.assertEqual(latest_n['gold_copper'], 640)
@@ -116,7 +121,7 @@ class CompanionExport(unittest.TestCase):
             blob = json.dumps(data)
             self.assertNotIn('quests_completed', blob)
             self.assertNotIn('"Head"', blob)
-            trend_n = next(tr for tr in data['trends'] if tr['owner'] == 'Nathan')
+            trend_n = next(tr for tr in data['trends'] if tr['owner'] == 'Testowner')
             self.assertEqual([p['level'] for p in trend_n['points']], [46, 47])
             trend_g = next(tr for tr in data['trends'] if tr['owner'] == 'guildmate')
             self.assertTrue(all('gold_copper' not in p for p in trend_g['points']))
@@ -125,7 +130,7 @@ class CompanionExport(unittest.TestCase):
             self.assertEqual(data['weekly_items']['watched'][0]['item_id'], 123)
             self.assertEqual(data['weekly_items']['lockouts']['status'], 'no_writer')
             names = {(p['owner'], p['name']) for p in data['professions']}
-            self.assertEqual(names, {('Nathan', 'Leatherworking'), ('guildmate', 'Leatherworking')})
+            self.assertEqual(names, {('Testowner', 'Leatherworking'), ('guildmate', 'Leatherworking')})
             syn = data['guildmate_synergy']
             self.assertEqual(len(syn), 1)
             self.assertEqual(syn[0]['shared_professions'][0]['profession'], 'Leatherworking')

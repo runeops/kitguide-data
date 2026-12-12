@@ -3,7 +3,7 @@
 
 CREATE TABLE ah_prices(id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL, house TEXT NOT NULL, scanned_at TEXT NOT NULL, min_buyout INTEGER, market_value INTEGER, avg_7d INTEGER, quantity INTEGER, source TEXT NOT NULL, fetched_at TEXT DEFAULT (datetime('now','localtime')));
 
-CREATE TABLE characters(id INTEGER PRIMARY KEY, name TEXT NOT NULL, surname TEXT, region TEXT DEFAULT 'us', owner TEXT DEFAULT 'Nathan', class TEXT, race TEXT, faction TEXT, nickname TEXT, first_seen TEXT DEFAULT (datetime('now','localtime')), UNIQUE(name,surname,region));
+CREATE TABLE characters(id INTEGER PRIMARY KEY, name TEXT NOT NULL, surname TEXT, region TEXT DEFAULT 'us', owner TEXT, class TEXT, race TEXT, faction TEXT, nickname TEXT, first_seen TEXT DEFAULT (datetime('now','localtime')), UNIQUE(name,surname,region));
 
 CREATE TABLE gold_ideas(id INTEGER PRIMARY KEY, submitted_at TEXT DEFAULT (datetime('now','localtime')), idea TEXT NOT NULL, verdict TEXT, est_profit_copper INTEGER, evidence_json TEXT, outcome TEXT, outcome_at TEXT);
 

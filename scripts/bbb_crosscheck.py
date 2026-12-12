@@ -4,7 +4,7 @@
     python3 scripts/bbb_crosscheck.py --ids 4245,4305,4234,8170 --prices PATH
     python3 scripts/bbb_crosscheck.py --ids 4245,4305,4234,8170 --fetch-prices
 
-Written permission (pasted by Nathan, 23 Nov 2026, 5:50 PM CT) is in
+Written permission (pasted by the owner, 23 Nov 2026, 5:50 PM CT) is in
 permissions/bootybaybroker-2026-11-23.md. Terms: public item pages only
 (there is no public API or data feed; /api/ stays off-limits), at most 120
 requests a minute (this script waits about 2 seconds between BBB requests),

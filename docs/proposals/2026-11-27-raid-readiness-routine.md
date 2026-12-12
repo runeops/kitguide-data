@@ -1,7 +1,7 @@
-# Proposed change: raid readiness in the daily report (T-008; needs Nathan's OK)
+# Proposed change: raid readiness in the daily report (T-008; needs the owner's OK)
 
 Branch `ledger/t-008-raid-readiness-pace`. Nothing here is applied: the routine
-prompt changes only after Nathan merges. No PC zip change.
+prompt changes only after the owner merges. No PC zip change.
 
 ## Routine `wow-forever-daily-report`: add after the inventory step
 
@@ -26,13 +26,13 @@ Raid readiness (after daily_snapshot, import_snapshot and inventory):
 
 - Level history: `snapshots/<date>.json` (v3 or v4) dated by each character's
   `last_seen_ct`, plus `waypoint.db` level rows opened with `mode=ro`
-  (Nathan's characters; savedvariables, pc-snapshot, blizzard-api, armory; no
+  (The owner's characters; savedvariables, pc-snapshot, blizzard-api, armory; no
   summary or chat rows). `--no-db` skips the DB.
 - Drakefire Amulet: newest `snapshots/inventory/<date>.json` with pc_status ok.
 - DBM: the saved folder list and/or the Addonwell collection. The collection can
   only show presence (it lists only Addonwell-managed addons).
 
-## Dec 8–9 check (Nathan)
+## Dec 8–9 check (the owner)
 
 Open DBM and read whether the Forever raids are listed. Until then raid-module
 coverage stays `unknown`.

@@ -12,7 +12,7 @@ sys.path.insert(0, ROOT)
 
 from waypoint import import_snapshot as imp, roster  # noqa: E402
 import test_tracked_characters_hygiene as hyg  # noqa: E402
-from waypoint.roster import OWNER  # noqa: E402
+OWNER = "Testowner"  # the owner of the pinned fixture roster (hyg.pin_fixture_roster)
 
 setUpModule, tearDownModule = hyg.pin_fixture_roster, hyg.unpin_fixture_roster  # the roster the tests seed from
 
@@ -26,8 +26,8 @@ TC_FIX = os.path.join(FIX, "tracked_characters.json")
 COLS = "id,character_id,taken_at,source,level,ilvl,gold_copper,gear_json,talents_json,professions_json,is_summary,extra_json"
 
 
-def make_db(path, chars=(("Testa", "Banker", "Nathan"), ("Testa", "Second", "Nathan"), ("Testa", "Third", "Nathan"),
-                         ("Testa", "Fifth", "Nathan"))):
+def make_db(path, chars=(("Testa", "Banker", "Testowner"), ("Testa", "Second", "Testowner"), ("Testa", "Third", "Testowner"),
+                         ("Testa", "Fifth", "Testowner"))):
     con = sqlite3.connect(path)
     with open(SCHEMA_SQL, encoding="utf-8") as fh:
         con.executescript(fh.read())
@@ -291,7 +291,7 @@ class ReviewFixes(Base):
         latest = con.execute("SELECT taken_at, source, level FROM snapshots WHERE character_id=? AND source!='journey-summary' "
                              "ORDER BY taken_at DESC, id DESC LIMIT 1", (cid,)).fetchone()
         self.assertEqual(latest, ("2026-11-24 10:15:00", "pc-snapshot", 48))
-        r = bp.build_journey_row(con, cid, "Testa", "Banker", "Nathan", None, "2026-11-01 00:00:00")
+        r = bp.build_journey_row(con, cid, "Testa", "Banker", "Testowner", None, "2026-11-01 00:00:00")
         self.assertEqual((r["level"], r["last_level_up_at"]), (48, "2026-11-24 10:15:00"))
         con.close()
 

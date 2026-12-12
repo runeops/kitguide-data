@@ -10,7 +10,7 @@ Branch: `ledger/t-008-raid-readiness-pace` from `origin/main` (e9fe2e7), worktre
 1. **Onyxia attunement = unknown.** The companion export no longer shows the false zero "0 / 16". While any quest id in the chain is unverified for Forever (all of them today: Classic ids plus one community id, `scripts/onyxia_attunement.py`), attunement is `status: unknown` with the reason, and the raw match count moves to `unverified_match`. Wowhead's Forever page that links Classic quest 4182 is not proof. Stored `waypoint.db` rows are not rewritten; the export normalizes old and new rows.
 2. **Drakefire Amulet check** (item 16309, the Onyxia key): `present` (bags, bank, mail or equipped), `absent` only when bags and bank were both scanned and equipped gear is known, else `unknown` with the reason. Read from the newest `waypoint-inventory` file (`python3 -m waypoint.inventory`).
 3. **Pace to 60** per tracked character: dated level (time and source), days left to 2026-12-09 (CT), required levels/day, observed N-day average (default 7) from dated level history (daily snapshots + `waypoint.db` level rows, read-only), or `insufficient_history`. Planning rate 0.81/day as of 2026-11-23 is printed beside it. Level 60 = `at_cap`; on or after Dec 9 = `past_deadline`.
-4. **Thin DBM presence**: Deadly Boss Mods (`DBM-Core`), DBM Dungeons (`DBM-Party-Vanilla` / `DBM-Party-Forever`) and DBM Forever & Vanilla (`DBM-Raids-Vanilla`), each `present`, `absent` or `unknown`, with an observation date and a named source (PC AddOns folder list, or the Addonwell collection export). Raid-module coverage stays `unknown`: presence is not coverage. On Dec 8–9 Nathan opens DBM and reads whether the raids are listed.
+4. **Thin DBM presence**: Deadly Boss Mods (`DBM-Core`), DBM Dungeons (`DBM-Party-Vanilla` / `DBM-Party-Forever`) and DBM Forever & Vanilla (`DBM-Raids-Vanilla`), each `present`, `absent` or `unknown`, with an observation date and a named source (PC AddOns folder list, or the Addonwell collection export). Raid-module coverage stays `unknown`: presence is not coverage. On Dec 8–9 the owner opens DBM and reads whether the raids are listed.
 
 ## Verified ids and names (2026-11-27)
 - Drakefire Amulet = item 16309 (neck, unique, bind on pickup, req. level 50): Warcraft Forever data, build 1.60.1.71139, https://warcraftforever.com/items/16309/drakefire-amulet. Not 16888 (Dull Drakefire Amulet).
@@ -18,7 +18,7 @@ Branch: `ledger/t-008-raid-readiness-pace` from `origin/main` (e9fe2e7), worktre
 - Raid unlock 2026-12-09: Blizzard raid overview, https://worldofwarcraft.blizzard.com/en-us/news/24303009.
 
 ## Out of scope
-Verifying Forever attunement quest ids (needs a cited Forever source). Lockout source (T-009). Any PC bundle change (the folder list is a read-only listing saved on the box). Embedding these sections in the daily snapshot schema (a follow-up after T-007's v4 lands, if wanted). Routine prompt wording (Waypoint after merge). Installing DBM (Nathan, in Addonwell).
+Verifying Forever attunement quest ids (needs a cited Forever source). Lockout source (T-009). Any PC bundle change (the folder list is a read-only listing saved on the box). Embedding these sections in the daily snapshot schema (a follow-up after T-007's v4 lands, if wanted). Routine prompt wording (Waypoint after merge). Installing DBM (the owner, in Addonwell).
 
 ## Acceptance criteria
 - Test first; deterministic; synthetic fixtures only (fake names, no account ids, GUIDs or machine identifiers); temp DBs only.
@@ -29,10 +29,10 @@ Verifying Forever attunement quest ids (needs a cited Forever source). Lockout s
 - Full suite passes in `/workspace/venvs/waypoint-test`, system python3, and the PC subset on Python 3.12; `build_pc_bundle.py --check` unchanged.
 
 ## Data and safety rules
-Read-only on Nathan's PC, and only inside the WoW `_forever_` folder, Forever-Addon-Steward and Addonwell's app-data folder (`libraries\*.features.json`, `changes\*.json`). Never write, move, delete or copy files out of the WoW folder. Never open credential/config files (`auth.json`, `Config.wtf`, `config-cache.wtf`, `.codex`, `cap_sid`, `.sandbox-secrets`). Never print, log or write `BLIZZARD_CLIENT_ID` / `BLIZZARD_CLIENT_SECRET`. `waypoint.db` is opened read-only (`mode=ro`) and never created. No secrets or `waypoint.db` to any CLI or model. Guildmates: public data only. No gameplay automation. Only Nathan installs addons.
+Read-only on the owner's PC, and only inside the WoW `_forever_` folder, Forever-Addon-Steward and Addonwell's app-data folder (`libraries\*.features.json`, `changes\*.json`). Never write, move, delete or copy files out of the WoW folder. Never open credential/config files (`auth.json`, `Config.wtf`, `config-cache.wtf`, `.codex`, `cap_sid`, `.sandbox-secrets`). Never print, log or write `BLIZZARD_CLIENT_ID` / `BLIZZARD_CLIENT_SECRET`. `waypoint.db` is opened read-only (`mode=ro`) and never created. No secrets or `waypoint.db` to any CLI or model. Guildmates: public data only. No gameplay automation. Only the owner installs addons.
 
 ## Review
-Sentinel cross-model review (Fable + Astra) of the PR. Waypoint then sends Nathan a card: merge / changes / drop. Only Nathan merges. No force-push or history rewrite. Ledger leaves pushing the branch to Waypoint.
+Sentinel cross-model review (Fable + Astra) of the PR. Waypoint then sends the owner a card: merge / changes / drop. Only the owner merges. No force-push or history rewrite. Ledger leaves pushing the branch to Waypoint.
 
 ## Build status (2026-11-27, Ledger)
 Built on `ledger/t-008-raid-readiness-pace`, not pushed. New `waypoint/raid_readiness.py` + `contract/v1/raid-readiness.schema.json` (box only); `scripts/onyxia_attunement.display()` used by `scripts/export_companion.py`; routine proposal in `docs/proposals/2026-11-27-raid-readiness-routine.md`. PC zip unchanged. Live read-only check 2026-11-27 ~1:30 PM CT: no `DBM*` folder in `<WOW>\_forever_\Interface\AddOns`, so all three packages are absent today.

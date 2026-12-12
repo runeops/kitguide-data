@@ -1,6 +1,6 @@
 # T-011 Source-health & client-build tripwire (owner: Ledger) — opened 2026-11-27 13:46 CT
 
-Goal: one deterministic, box-only source-health block for the daily report, so a parser that may be reading a changed addon, a client build the repo has not caught up with, or a day with no readable SavedVariables is a top line, not something buried or silently empty. Approved by Nathan via Waypoint (2026-11-27). Design: Fable's #2 and #3 in `runs/design/2026-11-27-integrations/fable.md`.
+Goal: one deterministic, box-only source-health block for the daily report, so a parser that may be reading a changed addon, a client build the repo has not caught up with, or a day with no readable SavedVariables is a top line, not something buried or silently empty. Approved by the owner via Waypoint (2026-11-27). Design: Fable's #2 and #3 in `runs/design/2026-11-27-integrations/fable.md`.
 
 Branch: `ledger/t-011-source-health-tripwire` off `origin/main` (`e9fe2e7`), worktree `/workspace/waypoint-wt/ledger-t011`. New files only (plus this ticket), so it rebases onto main after T-007/T-008/T-009 merge without conflicts. The PC bundle zip is unchanged.
 
@@ -19,7 +19,7 @@ Branch: `ledger/t-011-source-health-tripwire` off `origin/main` (`e9fe2e7`), wor
 Output: `waypoint-source-health` v1 (`contract/v1/source-health.schema.json`), `status` `ok`/`warn`/`error` (worst headline level; info never raises it), `headline[]` sorted error → warn → info, plus `parsers`, `builds`, `savedvariables`, `inputs` (file names + sha256 only). `--print-lines` for the report, JSON otherwise; `--out DIR` writes `source-health-<date>.json` (unchanged content is not rewritten; refused when it would overwrite an input or is the `--history` folder). No wall clock.
 
 ## Out of scope
-Degrading the v4 daily snapshot's exit 2 on an unknown Wayscribe schema (Fable #2 "related fix"; separate ticket after T-007 merges). Bundling the collector into the PC zip (would conflict with T-007's bundle change; possible follow-up). Editing `config/gear.json` or rebuilding the item cache (Nathan/Waypoint decision; this ticket only flags it). Any Addonwell change.
+Degrading the v4 daily snapshot's exit 2 on an unknown Wayscribe schema (Fable #2 "related fix"; separate ticket after T-007 merges). Bundling the collector into the PC zip (would conflict with T-007's bundle change; possible follow-up). Editing `config/gear.json` or rebuilding the item cache (the owner/Waypoint decision; this ticket only flags it). Any Addonwell change.
 
 ## Acceptance criteria
 - Test first; synthetic fixtures only; temp dirs; no network in tests.
@@ -28,7 +28,7 @@ Degrading the v4 daily snapshot's exit 2 on an unknown Wayscribe schema (Fable #
 - Full suite passes in `/workspace/venvs/waypoint-test`, system python3 and the Python 3.12 PC subset; `build_pc_bundle.py --check` OK with the zip unchanged.
 
 ## Data and safety rules
-Read-only on Nathan's PC, and only `changes\*.json` (never `*.brief.json`) in Addonwell's app-data folder and `Wayscribe.lua` in tracked character folders. Never open credential/config files. No secrets, GUIDs, account folder names or PC paths in code, fixtures, docs or output. Public manifest only; no Blizzard credentials. `waypoint.db` untouched. No gameplay automation.
+Read-only on the owner's PC, and only `changes\*.json` (never `*.brief.json`) in Addonwell's app-data folder and `Wayscribe.lua` in tracked character folders. Never open credential/config files. No secrets, GUIDs, account folder names or PC paths in code, fixtures, docs or output. Public manifest only; no Blizzard credentials. `waypoint.db` untouched. No gameplay automation.
 
 ## Review fixes (Sentinel, `research/reviews/2026-11-27-T-011.md`)
 - Collector reads tracked characters only (`--print-collector` fills `$Characters` from the roster); an untracked save in the digest is exit 2. `Set-StrictMode`, single flat `meta` block, symlinked/oversized changes files surface as unreadable, changes dir as a symlink fails.
@@ -37,4 +37,4 @@ Read-only on Nathan's PC, and only `changes\*.json` (never `*.brief.json`) in Ad
 - Wayscribe version = the newest-build tracked save's `addonVersion` (stale saves on older versions no longer warn). Other addon-report warnings show as info.
 
 ## Review
-Sentinel cross-model review (Fable + Astra). Waypoint then sends Nathan a card: merge / changes / drop. Only Nathan merges. No force-push or history rewrite. Ledger leaves pushing to Waypoint.
+Sentinel cross-model review (Fable + Astra). Waypoint then sends the owner a card: merge / changes / drop. Only the owner merges. No force-push or history rewrite. Ledger leaves pushing to Waypoint.

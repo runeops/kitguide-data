@@ -21,8 +21,8 @@ Usage:
   python3 scripts/blizzard_pull.py              # all tracked chars + guild roster
   python3 scripts/blizzard_pull.py arbrook-rosandale shock-dog   # just these
   --no-db  skip DB writes   --date YYYY-MM-DD  raw folder name (default today)
-  --tracked-characters PATH  Nathan's roster (default config/tracked_characters.json)
-Default targets (T-005): Nathan's roster from config/tracked_characters.json (the
+  --tracked-characters PATH  the owner's roster (default config/tracked_characters.json)
+Default targets (T-005): the owner's roster from config/tracked_characters.json (the
 same list the PC snapshot uses; names matched case-insensitively) plus every
 owner='guildmate' row. A characters row in neither (deleted Veilwind) is history
 only, not pulled; a roster name with no characters row is printed as a warning.
@@ -30,7 +30,7 @@ Without --no-db the run first seeds missing roster characters in `characters`
 (waypoint.roster, INSERT only). A 404 (under level 10 or hidden) is recorded in
 summary.json and is not a failure; no snapshot row is written for it.
 Explicit slugs never use the roster: a slug with a characters row keeps that
-row's owner (an off-roster Nathan row such as Veilwind is pulled as Nathan's),
+row's owner (an off-roster the owner row such as Veilwind is pulled as the owner's),
 an unknown slug is pulled as a guildmate (as before).
 --no-db (T-005 change, scope 4): still never writes, but the default target set
 is the roster-filtered one above and nothing is seeded, so a roster character
@@ -141,7 +141,7 @@ def get(path, ns, **params):
     return 0, {'error': 'request failed'}, None
 
 def load_roster(path):
-    """-> (Nathan's roster ((name, surname), ...), config class/race/faction for the seed) from
+    """-> (The owner's roster ((name, surname), ...), config class/race/faction for the seed) from
     config/tracked_characters.json or PATH; exits on a bad file."""
     try:
         if path is not None:
@@ -151,7 +151,7 @@ def load_roster(path):
         sys.exit(f'roster: {e}')
 
 def default_targets(con, roster=None):
-    """US rows that are in Nathan's roster or owned by a guildmate. roster=None: every US row (old behavior)."""
+    """US rows that are in the owner's roster or owned by a guildmate. roster=None: every US row (old behavior)."""
     rows = con.execute("SELECT id,name,surname,owner FROM characters WHERE region='us'").fetchall()
     keep = None if roster is None else {(n.lower(), s.lower()) for n, s in roster}
     if keep is not None:
@@ -779,7 +779,7 @@ def main():
     if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', date):
         sys.exit(f'--date must be YYYY-MM-DD, got {date!r}')
     # Before login, so a bad roster leaves nothing behind. Not needed for --no-db with explicit slugs.
-    nathan_roster, roster_defaults = (None, None) if (no_db and args) else load_roster(roster_path)
+    owner_roster, roster_defaults = (None, None) if (no_db and args) else load_roster(roster_path)
     try:
         _legacy_table()
     except legacy_points.LegacyPointsError as e:
@@ -796,7 +796,7 @@ def main():
             con.execute(f'PRAGMA busy_timeout={int(DB_LOCK_TIMEOUT_S * 1000)}')
             con.execute('PRAGMA foreign_keys=ON')
             ensure_schema(con)
-            seeded = roster_seed.seed(con, nathan_roster, None, roster_defaults)
+            seeded = roster_seed.seed(con, owner_roster, None, roster_defaults)
         except sqlite3.OperationalError as e:
             if 'locked' not in str(e).lower():
                 raise
@@ -834,7 +834,7 @@ def main():
         known = {t[1]: t for t in (default_targets(con, None) if con else [])}
         targets = [known.get(a, (None, a, 'guildmate')) for a in args]
     else:
-        targets = default_targets(con, nathan_roster) if con else []
+        targets = default_targets(con, owner_roster) if con else []
     for cid, slug, owner in targets:
         subdocs = GUILDMATE_SUBDOCS if owner == 'guildmate' else SUBDOCS
         st, docs = pull_char(slug, outdir, subdocs=subdocs, slim_attunement_quests=(owner == 'guildmate'))

@@ -21,6 +21,11 @@ RAW = os.path.join(FIX, "forever_2026-11-27")
 from waypoint import lockouts  # noqa: E402
 
 
+import test_tracked_characters_hygiene as hyg  # noqa: E402
+
+setUpModule, tearDownModule = hyg.pin_fixture_roster, hyg.unpin_fixture_roster  # the fixture roster's owner
+
+
 def fixture(name):
     with open(os.path.join(FIX, name)) as f:
         return json.load(f)
@@ -245,14 +250,14 @@ class ProbeRaw(unittest.TestCase):
     def test_failed_pull_status(self):
         raw = self.tmp_raw()
         self.edit_summary(raw, lambda s: s["characters"].__setitem__(
-            "testc-gamma", {"status": 503, "owner": "Nathan", "why": "error"}))
+            "testc-gamma", {"status": 503, "owner": "Testowner", "why": "error"}))
         by = {c["slug"]: c for c in lockouts.probe_raw(raw)["characters"]}
         self.assertEqual(by["testc-gamma"]["reason"], "http_503")
 
     def test_bad_inputs_raise(self):
         for slug in ("../evil", "a/b", "..", "Testa-Alpha", "", "a--b", "testa-alpha\n"):
             raw = self.tmp_raw()
-            self.edit_summary(raw, lambda s: s["characters"].__setitem__(slug, {"owner": "Nathan", "statuses": {}}))
+            self.edit_summary(raw, lambda s: s["characters"].__setitem__(slug, {"owner": "Testowner", "statuses": {}}))
             with self.assertRaises(lockouts.LockoutInputError, msg=slug):
                 lockouts.probe_raw(raw)
         bad_summaries = [
@@ -287,8 +292,8 @@ class TempDb:
             with open(os.path.join(ROOT, "db", "schema.sql")) as f:
                 con.executescript(f.read())
             if characters:
-                con.execute("INSERT INTO characters(name,surname,owner) VALUES('Testa','Alpha','Nathan')")
-                con.execute("INSERT INTO characters(name,surname,owner) VALUES('Testc','Gamma','Nathan')")
+                con.execute("INSERT INTO characters(name,surname,owner) VALUES('Testa','Alpha','Testowner')")
+                con.execute("INSERT INTO characters(name,surname,owner) VALUES('Testc','Gamma','Testowner')")
         else:
             con.execute("CREATE TABLE characters(id INTEGER PRIMARY KEY, name TEXT, surname TEXT, region TEXT, owner TEXT)")
         con.commit()
@@ -330,15 +335,15 @@ class AppendDb(unittest.TestCase):
         self.assertEqual(lockouts.append_db(p2, db.path)[:2], (0, 2))
         self.assertEqual([r[1] for r in db.rows()], ["unknown", "unknown", "2026-11-24", "2026-11-24"])
 
-    def test_lookup_is_nathan_us_only_and_refuses_ambiguous(self):
+    def test_lookup_is_owner_us_only_and_refuses_ambiguous(self):
         db = TempDb(self, characters=False)
         con = sqlite3.connect(db.path)
         con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testa','Alpha','eu','guildmate')")
-        con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testa','ALPHA','eu','Nathan')")
+        con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testa','ALPHA','eu','Testowner')")
         con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('TESTA','Alpha','us','guildmate')")
-        con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testa','Alpha','us','Nathan')")  # id 4
-        con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testc','Gamma','us','Nathan')")  # id 5
-        con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testc','GAMMA','us','Nathan')")  # id 6
+        con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testa','Alpha','us','Testowner')")  # id 4
+        con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testc','Gamma','us','Testowner')")  # id 5
+        con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Testc','GAMMA','us','Testowner')")  # id 6
         con.commit()
         con.close()
         added, skipped, missing = lockouts.append_db(lockouts.probe_raw(RAW), db.path)

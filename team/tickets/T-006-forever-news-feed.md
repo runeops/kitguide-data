@@ -6,7 +6,7 @@ Goal: a deterministic script polls Blizzard's Forever-filtered news API, appends
 
 Endpoint (verified live 2026-11-23 2:08 PM CT): `https://news.blizzard.com/en-us/api/news/blizzard?feedCxpProductIds[]=world-of-warcraft-forever`. The feed returns `feed.contentItems[]` with `properties.title`, `properties.newsUrl` (canonical article, e.g. `https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-november-20-2026`), `properties.newsId`, `properties.summary`, `properties.lastUpdated` (UTC), and `properties.category`. Pagination: `feed.pagination.hasNextPage` was true (`limit` 24). The product filter is real, but "This Week in WoW" roundups still mix Midnight / retail with Forever, so the Forever-only rule is a content filter, not only the query string.
 
-`news_seen` (`url`, `title`, `kind`, `published_at`, `content_hash`, `reported_at`; UNIQUE `(url, content_hash)`) is empty as of 2026-11-23 2:08 PM CT. The digest routine already says to append to this table and to summarize only what matters for Nathan's play; this ticket makes that path a script.
+`news_seen` (`url`, `title`, `kind`, `published_at`, `content_hash`, `reported_at`; UNIQUE `(url, content_hash)`) is empty as of 2026-11-23 2:08 PM CT. The digest routine already says to append to this table and to summarize only what matters for the owner's play; this ticket makes that path a script.
 
 Branch: `ledger/t-006-forever-news-feed` from current main. Worktree under `/workspace/waypoint-wt/` (not the shared main checkout).
 
@@ -27,7 +27,7 @@ Podcast / livestream transcripts (the current prompt still covers those; this ti
 - Worklog line with the result.
 
 ## Data and safety rules
-Read-only on Nathan's PC (this ticket does not touch it). Never open credential/config files (`auth.json`, `Config.wtf`, `config-cache.wtf`, `.codex`, `cap_sid`, `.sandbox-secrets`). Never print, log, or write `BLIZZARD_CLIENT_ID` or `BLIZZARD_CLIENT_SECRET` (this public news API does not use them; do not add them). `waypoint.db` is append-only except the documented `reported_at` null-to-timestamp update. No us-110 / us-all price rows (this ticket does not write prices; if it ever did, us-111 only). No secrets or `waypoint.db` to any CLI or model. No gameplay automation. Public official news only; do not sign in to Blizzard.
+Read-only on the owner's PC (this ticket does not touch it). Never open credential/config files (`auth.json`, `Config.wtf`, `config-cache.wtf`, `.codex`, `cap_sid`, `.sandbox-secrets`). Never print, log, or write `BLIZZARD_CLIENT_ID` or `BLIZZARD_CLIENT_SECRET` (this public news API does not use them; do not add them). `waypoint.db` is append-only except the documented `reported_at` null-to-timestamp update. No us-110 / us-all price rows (this ticket does not write prices; if it ever did, us-111 only). No secrets or `waypoint.db` to any CLI or model. No gameplay automation. Public official news only; do not sign in to Blizzard.
 
 ## Review
-Sentinel cross-model review (Fable + Astra) of the PR. Waypoint then sends Nathan a card: merge / changes / drop. Only Nathan merges. No force-push or history rewrite. Ledger leaves pushing the branch to Waypoint unless Nathan has approved a push.
+Sentinel cross-model review (Fable + Astra) of the PR. Waypoint then sends the owner a card: merge / changes / drop. Only the owner merges. No force-push or history rewrite. Ledger leaves pushing the branch to Waypoint unless the owner has approved a push.

@@ -1,4 +1,4 @@
-# Booty Bay Broker: written permission (pasted by Nathan in chat, 2026-11-23 5:50 PM CT)
+# Booty Bay Broker: written permission (pasted by the owner in chat, 2026-11-23 5:50 PM CT)
 
 Subject: Official Written Permission: Booty Bay Brokers Data Access
 From: Owner, Booty Bay Brokers (https://bootybaybroker.com/), addressed to "Arbrook"

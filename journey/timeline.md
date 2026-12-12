@@ -1,10 +1,10 @@
 # Screenshot journey timeline
 
-Times are America/Chicago (CT). Built 2026-11-23 4:13 AM CT from a read-only pass over Nathan's WoW Forever Screenshots folder (`Z:\Games\World of Warcraft\_forever_\Screenshots` on <pc-hostname>).
+Times are America/Chicago (CT). Built 2026-11-23 4:13 AM CT from a read-only pass over the owner's WoW Forever Screenshots folder (`Z:\Games\World of Warcraft\_forever_\Screenshots` on <pc-hostname>).
 
 **Coverage:** 467 JPEGs, 250.7 MB, 2026-11-05 1:35:28 AM CT through 2026-11-22 11:36:28 PM CT. No files on **Nov 20**. Almost all shots are **Arbrook Rosandale** (Dwarf Shaman, the guild). **Arbrook Veilwind** appears on Nov 8. **Arbrook Selorbrook** appears on Nov 22. **Arbrook Rosanbrook** does not appear in any screenshot.
 
-**Method:** CopyToBox and the Read tool cannot open the Z: Gaming drive (outside the allowed local-exec root). Every image was OCR'd in place with Windows OCR over a read-only file handle. The pixels themselves were not viewed. OCR misreads names and numbers, and Polestar/Questie guide text often names zones Nathan was not standing in. Level-ups below are only ones with a "Congratulations, you have reached [Level X]" (or a clear talent-ding plus a later tooltip). Private whispers were visible in 2 shots and are not transcribed.
+**Method:** CopyToBox and the Read tool cannot open the Z: Gaming drive (outside the allowed local-exec root). Every image was OCR'd in place with Windows OCR over a read-only file handle. The pixels themselves were not viewed. OCR misreads names and numbers, and Polestar/Questie guide text often names zones the owner was not standing in. Level-ups below are only ones with a "Congratulations, you have reached [Level X]" (or a clear talent-ding plus a later tooltip). Private whispers were visible in 2 shots and are not transcribed.
 
 ---
 

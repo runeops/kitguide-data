@@ -85,7 +85,7 @@ He clicks each AH purchase himself. Skip the Archmage Xylem Potion of Demonslayi
   - Leather he skins himself makes crafting nearly free, and the savings are a few silver per writ. **Practical answer: buy the cheapest writ + item pairs whatever the profession, and craft LW only where it saves 10s or more.**
 - **Selorbrook** (Herbalism, Enchanting/Tailoring planned): Tailoring has 31 writs (Journeyman ones at skill 70+). Until then, the buy route is the same as Rosandale's. Rep is per character, so each character needs its own Shipping Label.
 - **Rosanbrook** (Mining/Skinning planned): gatherers only, so buy route. Bars feed green Ingots crates (Favor), not writs.
-- **Blackwater / Horde:** Nathan's Normal Blackwater house is `us-117` (Horde `us-114`). Spreads between houses are still large; do not use PvP (`us-110`) or RP houses for his prices.
+- **Blackwater / Horde:** the owner's Normal Blackwater house is `us-117` (Horde `us-114`). Spreads between houses are still large; do not use PvP (`us-110`) or RP houses for his prices.
 
 
 ### Receipts vs writs (from Friendly onward)
@@ -115,7 +115,7 @@ The cheapest Favor is Journeyman Parts at 2s 64c each. One receipt (15 Favor −
 | CrateScope 1.4.1 | crates only | – | – | **Auto turn-in of sealed crates ON by default** (AutoTurnIn.lua), and right-click buys several crates. **Out** |
 | WaylaidMaster 1.0.10, Forever Writs & Crates 1.2.0, MFO 1.1.0, WCH | page-level only (Codex); not file-checked. Forever Writs & Crates has optional auto accept/hand-in | | | |
 
-Overlap with Nathan's pack:
+Overlap with the owner's pack:
 - Polestar_QuestDB knows the 150 writ quests: objective tracking and turn-in markers once a quest is accepted, but no pricing or route.
 - Mastercraft has no writ logic.
 - Waylaid Auction Helper (planned) ranks writs by cost per rep but has no route.

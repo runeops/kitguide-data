@@ -14,6 +14,6 @@ Version rule: see `../v1/README.md` ("Waypoint-internal formats").
 
 ## Deploy (after merge)
 
-1. The box's `--pc-json` reads v5 only: the daily routine's PC path exits 2 until Nathan runs the new zip (check its sha256 in `dist-pc/README.md` first; it is on no allowlist).
+1. The box's `--pc-json` reads v5 only: the daily routine's PC path exits 2 until the owner runs the new zip (check its sha256 in `dist-pc/README.md` first; it is on no allowlist).
 2. The routine adds `--blizzard-dir /workspace/waypoint/raw/blizzard-api/<date>` for the API fallback (routine text is outside this repo).
 3. v4 days in `snapshots/` need no move: the first v5 day diffs against the last v4 day with the new fields in `not_compared`.

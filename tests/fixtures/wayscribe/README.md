@@ -6,7 +6,7 @@ Synthetic only. Fake characters `Testa Shaman` (journal) and `Testo Druid`
 `91`, no account folder name, no machine identifiers. Every value is made up.
 
 The Lua shape copies the per-character `WayscribeCharDB` that Wayscribe
-0.1.1 (schema 1) saved on Nathan's PC, inspected read-only in place on
+0.1.1 (schema 1) saved on the owner's PC, inspected read-only in place on
 2026-11-27 (see `contract/v4/README.md` for the documented format):
 
 - `meta.addonVersion` "0.1.1", top-level `schema` = 1.

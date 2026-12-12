@@ -15,7 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DENYLIST = os.path.join(ROOT, "config", "names_denylist.json")
 ROSTER_LOCAL = os.path.join(ROOT, "config", "tracked_characters.local.json")
 GUILD_LOCAL = os.path.join(ROOT, "config", "guild.local.json")
-ALLOWLIST = {}  # no file is exempt: any hit anywhere in the repo is a problem
+ALLOWLIST = {"NOTICE": 1}  # the copyright line (the owner's name); every other file must be clean
 # Playable WoW Forever races and classes (warcraft-forever API catalog v1, build 1.60.1.71346, ChrRaces / ChrClasses).
 FOREVER_RACES = ("Human", "Orc", "Dwarf", "Night Elf", "Undead", "Tauren", "Gnome", "Troll", "High Order Skyborne",
                  "Windshaper Skyborne")
@@ -77,9 +77,10 @@ def name_word(text):
     return word if len(word) >= 2 and 1 <= len(runs) <= MAX_RUNS else None
 
 
-def denylist_words(characters, guild_slug):
+def denylist_words(characters, guild_slug, owner=None):
     names = [c.get(k) for c in characters if isinstance(c, dict) for k in ("name", "surname") if isinstance(c.get(k), str)]
     names += [guild_slug] if isinstance(guild_slug, str) else []
+    names += [owner] if isinstance(owner, str) else []
     words = [name_word(n) for n in names]
     return sorted({w for w in words if w and w not in RACE_CLASS_WORDS}), words.count(None), names
 
@@ -208,7 +209,8 @@ def roundtrip_failures(names, deny):
 
 
 def regenerate(cfg, salt_arg):
-    roster = read_json(os.path.join(cfg, "tracked_characters.local.json"))["characters"]
+    local = read_json(os.path.join(cfg, "tracked_characters.local.json"))
+    roster, owner = local["characters"], local.get("owner")
     slug = read_json(os.path.join(cfg, "guild.local.json"))["slug"]
     old = os.path.join(cfg, "names_denylist.json")
     prev = load_denylist(old) if os.path.isfile(old) else None
@@ -216,7 +218,7 @@ def regenerate(cfg, salt_arg):
     seen = lambda d: d if not prev else (None if prev["salt"] != d["salt"] else {**d, "entries": sorted(set(d["entries"]) | set(prev["entries"]))})
     if not (len(salt) == 32 and HEX.fullmatch(salt)):
         raise ValueError("salt")
-    words, unhashable, names = denylist_words(roster, slug)
+    words, unhashable, names = denylist_words(roster, slug, owner)
     doc = build_denylist(words, salt)
     lost = roundtrip_failures(names, doc)
     if unhashable or lost:

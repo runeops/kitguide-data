@@ -55,7 +55,7 @@ SLOTS = {1: "Head", 2: "Neck", 3: "Shoulder", 4: "Shirt", 5: "Chest", 6: "Waist"
          14: "Trinket 2", 15: "Back", 16: "Main Hand", 17: "Off Hand", 18: "Ranged", 19: "Tabard"}
 
 # Accepts both colour prefixes: legacy `|cffRRGGBB` and the newer quality form
-# `|cnIQ1:` (Waypoint saw cnIQ0/1/2 on Nathan's PC, 23 Nov 2026).
+# `|cnIQ1:` (Waypoint saw cnIQ0/1/2 on the owner's PC, 23 Nov 2026).
 ITEM_LINK = re.compile(r"(?:\|c(?:ff[0-9a-fA-F]{6}|nIQ\d+:))?\|Hitem:(\d+)[^|]*\|h\[([^\]]*)\]\|h")
 
 ALWAYS_MISSING = {

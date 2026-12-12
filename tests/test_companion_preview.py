@@ -83,7 +83,7 @@ def validate_v2(data):
 
 def run_harness(ops, tz='UTC'):
     """Run ops in Node with a pinned TZ. Naive taken_at values are local time,
-    so the zone is fixed per call: UTC by default, America/Chicago (Nathan's PC)
+    so the zone is fixed per call: UTC by default, America/Chicago (the owner's PC)
     where a test is about local time."""
     env = dict(os.environ, TZ=tz)
     proc = subprocess.run([NODE, HARNESS, PREVIEW], input=json.dumps(ops), capture_output=True,
@@ -109,8 +109,8 @@ class Fixtures(unittest.TestCase):
 
     def test_rich_fixture_covers_the_preview(self):
         data = fixture('latest_rich.json')
-        nathan = [c for c in data['characters'] if c['owner'] == 'Nathan']
-        self.assertGreaterEqual(len(nathan), 3)
+        owner_row = [c for c in data['characters'] if c['owner'] == 'Testowner']
+        self.assertGreaterEqual(len(owner_row), 3)
         self.assertGreaterEqual(max(len(t['points']) for t in data['trends']), 3)
         self.assertTrue(data['weekly_items']['entries'] and data['weekly_items']['watched'])
         self.assertTrue(data['guildmate_synergy'])
@@ -329,7 +329,7 @@ class Logic(unittest.TestCase):
 
     def test_newest_taken_at_uses_trends_too(self):
         data = fixture('latest_sparse.json')
-        data['trends'] = [{'character_id': 1, 'slug': 'testa-ember', 'owner': 'Nathan',
+        data['trends'] = [{'character_id': 1, 'slug': 'testa-ember', 'owner': 'Testowner',
                            'points': [{'taken_at': '2026-11-26 21:30:00', 'level': 10}]}]
         s = one({'op': 'model', 'data': data, 'now': NOW})['staleness']
         self.assertEqual((s['newest_raw'], s['age_label']), ('2026-11-26 21:30:00', '1h 0m'))
@@ -401,7 +401,7 @@ class Logic(unittest.TestCase):
 
     def test_character_rows(self):
         rows = {r['slug']: r for r in one({'op': 'model', 'data': fixture('latest_rich.json'), 'now': NOW})['characters']}
-        self.assertEqual(list(rows), ['testa-ember', 'testb-stone', 'testc-willow'])  # Nathan only, export order
+        self.assertEqual(list(rows), ['testa-ember', 'testb-stone', 'testc-willow'])  # the owner only, export order
         a, b, c = rows['testa-ember'], rows['testb-stone'], rows['testc-willow']
         self.assertEqual((a['name'], a['class_label'], a['level_label'], a['ilvl_label']),
                          ('Testa Ember', 'Shaman', '57', '52'))
@@ -440,7 +440,7 @@ class Logic(unittest.TestCase):
 
     def test_character_without_snapshot_and_explicit_empty_professions(self):
         data = fixture('latest_nulls.json')
-        data['characters'].append({'id': 8, 'name': 'Testp', 'surname': 'Plain', 'owner': 'Nathan',
+        data['characters'].append({'id': 8, 'name': 'Testp', 'surname': 'Plain', 'owner': 'Testowner',
                                    'class': 'Priest', 'slug': 'testp-plain'})
         data['latest_snapshots'][0]['professions'] = []
         rows = {r['slug']: r for r in one({'op': 'model', 'data': data, 'now': NOW})['characters']}
@@ -451,7 +451,7 @@ class Logic(unittest.TestCase):
     def test_pace_needs_distinct_timestamps_and_handles_no_gain(self):
         data = fixture('latest_nulls.json')
         data['latest_snapshots'][0]['level'] = 40
-        data['trends'] = [{'character_id': 7, 'slug': 'testn', 'owner': 'Nathan', 'points': [
+        data['trends'] = [{'character_id': 7, 'slug': 'testn', 'owner': 'Testowner', 'points': [
             {'taken_at': '2026-11-26 10:00:00', 'level': 38}, {'taken_at': '2026-11-26 10:00:00', 'level': 40}]}]
         same = one({'op': 'model', 'data': data, 'now': NOW})['characters'][0]
         self.assertEqual(same['pace_label'], 'insufficient history')
@@ -507,7 +507,7 @@ class Logic(unittest.TestCase):
         self.assertEqual([g['name'] for g in syn], ['Testg Guildmate', 'Testh Guildmate'])
         g = syn[0]
         self.assertEqual(g['shared_label'], 'Leatherworking (theirs 280) ↔ testa-ember · Skinning (theirs 300) ↔ testa-ember')
-        self.assertTrue(g['same_class_as_nathan'])
+        self.assertTrue(g['same_class_as_owner'])
         self.assertEqual(g['attunement_label'], '16/16 attuned')
         self.assertEqual(syn[1]['ilvl_label'], DASH)
         self.assertEqual(syn[1]['last_login_label'], DASH)
@@ -578,7 +578,7 @@ class Logic(unittest.TestCase):
             data['professions'].append({'character_id': name, 'name': 'Mining', 'skill': 1, 'max': 75})
             data['trends'].append({'character_id': name, 'points': []})
             data['latest_snapshots'].append({'character_id': name, 'name': name, 'taken_at': '2026-11-26 10:00:00'})
-            data['characters'].append({'id': name, 'name': name, 'owner': 'Nathan'})
+            data['characters'].append({'id': name, 'name': name, 'owner': 'Testowner'})
         v3 = fixture('latest_v3_locked.json')
         for name in proto:
             v3['weekly_items']['lockouts']['characters'].append(

@@ -19,6 +19,6 @@ Spec of required fixes: /workspace/waypoint/research/addonwell-pr1-review.md
 - Windows CI green.
 
 ## Out of scope
-Any WoW folder writes, addon install changes, merging (Nathan only).
+Any WoW folder writes, addon install changes, merging (the owner only).
 ## Done =
 CI green + criteria checked in PR body → hand to Sentinel → log in worklog.

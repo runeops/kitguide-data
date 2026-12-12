@@ -20,7 +20,7 @@ FIXED_MTIME = 1795503600  # 2026-11-24 01:00 CT
 # DST nights: 2026-10-31 23:00 CDT -> 2026-11-01 03:00 CST; 2027-03-13 23:30 CST -> 2027-03-14 03:30 CDT.
 S_FALL, E_FALL, S_SPRING, E_SPRING = 1793505600, 1793523600, 1805002200, 1805013000
 NOTE = ("Wayscribe does not record Legacy point spends. Legacy completions are listed as Wayscribe saved them; "
-        "no spend is inferred from completions or journals. Spends stay whatever Nathan reports.")
+        "no spend is inferred from completions or journals. Spends stay whatever the owner reports.")
 
 
 def copy_input(name, tmp):

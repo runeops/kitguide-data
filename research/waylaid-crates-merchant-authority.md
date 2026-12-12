@@ -1,6 +1,6 @@
 # Waylaid Crates · Merchant's Favor · Azeroth Commerce Authority (WoW Forever) — 2026-11-23
 
-"Merchant Authority" in Nathan's question = the **Azeroth Commerce Authority (ACA)**, Alliance. Horde twin: **Durotar Supply and Logistics (DSL)**. Read-only research; every line cites a live Forever source. `[unverified]` = community/guide claim or addon-author claim not confirmed by Blizzard/Wowhead data.
+"Merchant Authority" in the owner's question = the **Azeroth Commerce Authority (ACA)**, Alliance. Horde twin: **Durotar Supply and Logistics (DSL)**. Read-only research; every line cites a live Forever source. `[unverified]` = community/guide claim or addon-author claim not confirmed by Blizzard/Wowhead data.
 
 Sources (fetched 2026-11-23):
 - [WH] Wowhead Forever guide, updated 2026-11-19 — https://www.wowhead.com/forever/guide/azeroth-commerce-authority-reputation-professions
@@ -25,7 +25,7 @@ Sources (fetched 2026-11-23):
 11. **Legacy perks**: Performance Bonus — 5/10/15% chance a crate pays double Favor; Diplomat — up to +10% rep [EGT, citing Blizzard's Legacy post].
 12. **Caps / timers:** writs are daily [EGT]. No weekly cap or crate limit found in any source → "NOT FOUND", not "none".
 
-## Who benefits (Nathan's roster)
+## Who benefits (the owner's roster)
 - Rosandale (47): can fill Apprentice–Expert crates; Artisan from 35. Profession recipes matter only for alts with the listed crafts. Herbalism/Mining/Skinning output fills white crates directly.
 - Gold angle: green crates often cheaper per Favor via crafted mats (Cured Heavy Hide = 15 Favor/item) [EGT]; price-check first. Selling crates on the AH vs filling is an addon-computed decision (below).
 

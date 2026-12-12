@@ -10,7 +10,7 @@ ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, ROOT]
 
 from waypoint import cooldowns_exchange as cx, raid_readiness_exchange as rx, schema_check, \
-    skills_exchange as sx  # noqa: E402
+    skills_exchange as sx, wayscribe  # noqa: E402
 import test_no_guild_name as names, test_no_third_party_ids as third  # noqa: E402
 
 GOLDEN = os.path.join(HERE, "fixtures", "golden")
@@ -50,9 +50,8 @@ export, raid_export = _export("cooldowns_export"), _export("raid_readiness_expor
 
 
 def note():
-    """The v6 wayscribe_note const, read from the vendored schema. Never printed, never committed in a fixture."""
-    return json.loads(load(os.path.join(ROOT, "contract", schema_check.DAILY_SCHEMA)))["properties"][
-        "wayscribe_note"]["const"]
+    """The wayscribe_note text the v6 emitter writes (the schema only pins its shape). Never committed in a fixture."""
+    return wayscribe.NOTE
 
 
 def mastercraft(snapshot):

@@ -15,7 +15,7 @@ Two Forever sources, in this order (WAYPOINT.md: Forever game data first; Classi
    ItemSparse, Item, RandPropPoints, ItemSet and ItemSetSpell for the build pinned
    in config/gear.json. Downloaded once per build into cache/gear/ (gitignored),
    and ONLY when config/gear.json ``client_tables_download.approved`` is true:
-   wago.tools is a network source that needed Nathan's OK (WAYPOINT.md); he approved
+   wago.tools is a network source that needed the owner's OK (WAYPOINT.md); he approved
    it on 2026-11-25 12:26 CT (card), recorded in config/gear.json approved_by. Stat values are computed as
    floor(StatPercentEditor / 10000 x RandPropPoints[ilvl][quality][slot group] + 0.5).
    Scope of the check (25 Nov 2026): all 161 records in the connector export
@@ -91,7 +91,7 @@ def download(build, cache_dir=CACHE_DIR, opener=urllib.request.urlopen, approved
             continue
         if approved is not True:  # a literal true only, from config or the caller
             raise ItemDataError(f"{table}.csv for build {build} is not cached and the wago.tools download is not "
-                                "approved (config/gear.json client_tables_download.approved; needs Nathan's OK)")
+                                "approved (config/gear.json client_tables_download.approved; needs the owner's OK)")
         req = urllib.request.Request(WAGO.format(table=table, build=build), headers={"User-Agent": USER_AGENT})
         with opener(req, timeout=120) as resp:
             data = resp.read()

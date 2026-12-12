@@ -1,6 +1,6 @@
 # Proposal: addon integration lines in the daily report (do not apply yet)
 
-Nathan approved building these six read-only integrations on 2026-11-25
+The owner approved building these six read-only integrations on 2026-11-25
 (12:49 CT). This file is the routine / WAYPOINT.md text only. Do not edit
 `routines/wow-forever-daily-report.md` or `WAYPOINT.md` until he OKs it.
 Do not copy the zip to his PC until he OKs that too.
@@ -47,7 +47,7 @@ otherwise skip them (do not invent counts).
 - Auctionator: PvE Alliance 21-day history as a labeled fallback / cross-check
   to forever-ah (us-111), with the last scan day in CT. Do not write these
   prices into waypoint.db.
-- Questie: completed-quest and journey counts for Nathan's roster only.
+- Questie: completed-quest and journey counts for the owner's roster only.
   Veilwind is retired (deleted, replaced by Garanley) and is skipped.
 - Wayscribe: Legacy challenges done and mount counts. Do not ingest its gear
   store, gold, or Wayfarer/Emberkeep.
@@ -68,7 +68,7 @@ Add a short bullet under the daily pipeline / addons section:
 > Wayfarer), Craftman's Helper (writs and Merchant's Favor), and Polestar
 > (guide progress). Each source is optional.
 
-## Still needs Nathan's OK
+## Still needs the owner's OK
 
 - Merge of this PR (and/or PR #1).
 - Applying the routine and WAYPOINT.md text above.

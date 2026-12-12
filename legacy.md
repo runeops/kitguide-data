@@ -1,12 +1,12 @@
 # WoW Forever Legacy System — research notes
 
-Researched 23 Nov 2026 (America/Chicago) for Waypoint planning around Nathan Merritt's Alliance US roster:
+Researched 23 Nov 2026 (America/Chicago) for Waypoint planning around the owner's Alliance US roster:
 
 - **Arbrook Rosanbrook** — Night Elf Druid, level 1
 - **Arbrook Selorbrook** — Gnome Priest, level 9; Enchanting + Tailoring planned (main profession pair)
 - **Arbrook Rosandale** — class and level unknown; holds cloth and gold to fund Selorbrook
 
-Nathan said Legacy is an important part of the setup. This file is the working brief. Claims are tagged **Official**, **Client** (community sites or connectors reading the live/beta client), **Community**, or **Unverified**.
+The owner said Legacy is an important part of the setup. This file is the working brief. Claims are tagged **Official**, **Client** (community sites or connectors reading the live/beta client), **Community**, or **Unverified**.
 
 ## How to read the sources
 
@@ -63,7 +63,7 @@ There is **no official heirloom gear** tied to Legacy. The closest "heirloom-lik
 - Reach **150 skill** in a **non-gathering primary** tradeskill
 - **Explore the entire world map** on one character
 
-Nathan's characters are levels 1 and 9, so the account almost certainly does not have Legacy yet unless an unseen character already did one of the above. (**Guess**, pending an in-game check.)
+The owner's characters are levels 1 and 9, so the account almost certainly does not have Legacy yet unless an unseen character already did one of the above. (**Guess**, pending an in-game check.)
 
 > **Superseded (2026-11-23):** the sentence above was written before Rosandale was counted. Rosandale (Shaman main) is level 47, and the Nov 21 screenshots show Legacy at 4/65 with 0 points available. Legacy is unlocked on the account. Advice below that assumes it is locked, or plans to rush Selorbrook to unlock it, no longer applies. Individual point spends are still unverified.
 
@@ -241,7 +241,7 @@ These cosmetics have no combat power. (**Community** / Hardcore Helper; consiste
 - A challenge earned **in Hardcore** grants that challenge in **all other** rulesets (one-way)
 - PvP Legacy Challenges cannot be completed in Hardcore, so Hardcore launch will add **12** Hardcore-specific challenges
 
-Do not plan Nathan's current roster around Hardcore until it exists.
+Do not plan the owner's current roster around Hardcore until it exists.
 
 ---
 
@@ -275,7 +275,7 @@ Implications for Rosandale:
 
 ---
 
-## 10. Recommendations for Nathan's three characters
+## 10. Recommendations for the owner's three characters
 
 Labeled **Guess** where this is a plan, not a rule.
 
@@ -309,5 +309,5 @@ Labeled **Guess** where this is a plan, not a rule.
 - Do not assume Great Vault, Mythic+, heirlooms, or an account-wide gold/cloth pool.
 - Credit price data, when used later, to Forever AH and Blizzard's Battle.net API; this file does not include prices.
 
-## Respec cost (from Nathan, 2026-11-23)
+## Respec cost (from the owner, 2026-11-23)
 First Legacy respec costs 10 gold per character. Later respec costs: unknown.

@@ -1,27 +1,27 @@
 # Addon collection audit
 
-## Status after Nathan's Addonwell cleanup — 2026-11-23 9:08 AM CT
+## Status after the owner's Addonwell cleanup — 2026-11-23 9:08 AM CT
 
-Source: the collection Nathan exported from Addonwell (`pc/addonwell-collection-2026-11-23-0906.json`, 19 addons). It lists only addons Addonwell manages, not the real AddOns folder. The PC was offline, so check the folder next time it's online.
+Source: the collection the owner exported from Addonwell (`pc/addonwell-collection-2026-11-23-0906.json`, 19 addons). It lists only addons Addonwell manages, not the real AddOns folder. The PC was offline, so check the folder next time it's online.
 - **Done:** cut GearQuest + packs, TomTom, Syndicator, Attune, BetterFishing and FullManaForever. Updated Mastercraft to 2.1.1 and ForeverLevelingBiS to 1.4.7.
-- **DBM is gone entirely** (Core and dungeons too). Nathan's answer: he'll add the DBM "WoW Forever" files (Core + Dungeons) and DBM-Raids-Vanilla before Dec 9.
-- **Wayscribe:** not added yet. Nathan is still adding it.
-- **Wayfarer/Emberkeep:** installed outside Addonwell, per Nathan. Still protected.
+- **DBM is gone entirely** (Core and dungeons too). The owner's answer: he'll add the DBM "WoW Forever" files (Core + Dungeons) and DBM-Raids-Vanilla before Dec 9.
+- **Wayscribe:** not added yet. The owner is still adding it.
+- **Wayfarer/Emberkeep:** installed outside Addonwell, per the owner. Still protected.
 - **EllesmereUI Bags: Alts is missing.** It's a separate addon (by Kiroma, https://www.curseforge.com/wow/addons/ellesmereui-bags-alts, 0.12.0, Forever file), not bundled with EUI, so it still needs installing to replace Syndicator. Wayscribe: https://www.curseforge.com/wow/addons/wayscribe (0.1.1-forever).
 - **Optional:** NodeSight 3.2.1, with 4.0.3.4 out.
 
-- **9:19 AM CT update:** Nathan added Wayscribe and EllesmereUI Bags: Alts in Addonwell (`pc/addonwell-collection-2026-11-23-0919.json`, 21 addons). Still pending: DBM Forever files + DBM-Raids-Vanilla before Dec 9.
+- **9:19 AM CT update:** the owner added Wayscribe and EllesmereUI Bags: Alts in Addonwell (`pc/addonwell-collection-2026-11-23-0919.json`, 21 addons). Still pending: DBM Forever files + DBM-Raids-Vanilla before Dec 9.
 
 
 Based on the installed AddOns list saved at `pc/addons-installed-2026-11-23.txt` (read-only, Monday Nov 23, 2026, America/Chicago). Nothing was installed, uninstalled, or changed on the PC.
 
-Nathan’s rule: EllesmereUI and Polestar Guides are the most important. Everything else only fills a gap, with as little overlap as possible. He also named as core: Questie (icons only), OpenMap, Spoken, DialogueUI, Dungeon Journal (installed folder: **ForeverDungeonJournal**, ExehnTV’s DungeonJournal), Auctionator, and DBM with dungeon modules.
+The owner’s rule: EllesmereUI and Polestar Guides are the most important. Everything else only fills a gap, with as little overlap as possible. He also named as core: Questie (icons only), OpenMap, Spoken, DialogueUI, Dungeon Journal (installed folder: **ForeverDungeonJournal**, ExehnTV’s DungeonJournal), Auctionator, and DBM with dungeon modules.
 
 ---
 
 ## Verified addon audit — 2026-11-23 3:15 AM CT (supersedes the earlier Keep / Cut lists below)
 
-Method: for every non-core addon, read the installed TOC (Title/Notes/Version) and grepped its Lua for integrations; read the core addon's own code for the feature it might duplicate; read the CurseForge page where noted ("page ✓"). Steward's `config/feature-owners.json` / `docs/OVERLAP.md` / `config/addon-plan.json` were used as a primary input; where Nathan's newer instruction (EllesmereUI + Polestar are core, everything else fills gaps) disagrees with that contract, the conflict is flagged. Read-only: nothing on the PC was changed.
+Method: for every non-core addon, read the installed TOC (Title/Notes/Version) and grepped its Lua for integrations; read the core addon's own code for the feature it might duplicate; read the CurseForge page where noted ("page ✓"). Steward's `config/feature-owners.json` / `docs/OVERLAP.md` / `config/addon-plan.json` were used as a primary input; where the owner's newer instruction (EllesmereUI + Polestar are core, everything else fills gaps) disagrees with that contract, the conflict is flagged. Read-only: nothing on the PC was changed.
 
 ### Core facts verified in code (Polestar 0.4.2.2, EllesmereUI 9.9.2)
 - **Polestar rare alerts: real.** `Polestar/Rares/Detect.lua` (vignettes, nameplates, target, mouseover), `Rares/Toast.lua` (alert card with Target / Show rare / Set waypoint), `Rares/Pins.lua` (map pins), `Rares.History()`. Its Codex even lists RareScanner as a data source.
@@ -38,14 +38,14 @@ Method: for every non-core addon, read the installed TOC (Title/Notes/Version) a
 - **Wayfarer = Emberkeep 0.1.0** (author: the owner; "Emberkeep remembers your nights in Azeroth: the pictures, where you were, who was with you"; built on Rambleon 0.5.0). Not a compass/journal and not a voice pack. Steward contract: owner of "chronicle", `protected: existing local workflow; never automatic reconciliation or replacement`. Live data: `WayfarerDB` 789 KB on Rosandale, 67 KB Selorbrook, 9 KB Veilwind. No core overlap. **Keep — protected.**
 
 **Near-core**
-- **Mastercraft 2.0.9-hotfix** (page ✓ https://www.curseforge.com/wow/addons/mastercraft, current 2.1.1). Profession guides 1-300, recipe book, AH costs/profit, item tracker, cooldowns, alts, crafter network. Steward owner of "professions". SavedVariables `MastercraftDB` (4.3 MB): `recipes[<GUID>][<profession>].list[] = {id, name, learned, diff, reagents, output…}` (110 learned / 786 not-yet rows so far, only Cooking/First Aid scanned — open each profession window once per character), `chars[<GUID>].professions{name, skill, max}`, `chars[<GUID>].cooldowns`, money/played/rep/xp, `inv[<GUID>].bags/mail/bagGear` item counts. Cooldown tab tracks Salt Shaker, Mooncloth and all transmutes (`Tabs/Cooldowns.lua`). **This replaces DataStore_Crafts and a separate cooldown tracker — do not add either.** **Keep with settings:** gathering nodes off (`nodesMinimap`, `nodesWorldMap`, `nodesMapButton` → GatherLite owns), Angler fishing bar / one-key cast off (EUI FE Fishing owns), Loot advisor overlays off (LootTriage), mail/bank auto-actions off (Posty), Trade board optional. Leave its Alts page unopened (Bags: Alts owns the alt browser; the data overlap is harmless). Prices: `Prices.lua` uses Auctionator's price when newer — keep Auctionator as the scanner. Network: `Network.lua` sends addon messages on a hidden CHANNEL and WHISPER for Crafters (Steward records Nathan authorized guild recipe queries).
+- **Mastercraft 2.0.9-hotfix** (page ✓ https://www.curseforge.com/wow/addons/mastercraft, current 2.1.1). Profession guides 1-300, recipe book, AH costs/profit, item tracker, cooldowns, alts, crafter network. Steward owner of "professions". SavedVariables `MastercraftDB` (4.3 MB): `recipes[<GUID>][<profession>].list[] = {id, name, learned, diff, reagents, output…}` (110 learned / 786 not-yet rows so far, only Cooking/First Aid scanned — open each profession window once per character), `chars[<GUID>].professions{name, skill, max}`, `chars[<GUID>].cooldowns`, money/played/rep/xp, `inv[<GUID>].bags/mail/bagGear` item counts. Cooldown tab tracks Salt Shaker, Mooncloth and all transmutes (`Tabs/Cooldowns.lua`). **This replaces DataStore_Crafts and a separate cooldown tracker — do not add either.** **Keep with settings:** gathering nodes off (`nodesMinimap`, `nodesWorldMap`, `nodesMapButton` → GatherLite owns), Angler fishing bar / one-key cast off (EUI FE Fishing owns), Loot advisor overlays off (LootTriage), mail/bank auto-actions off (Posty), Trade board optional. Leave its Alts page unopened (Bags: Alts owns the alt browser; the data overlap is harmless). Prices: `Prices.lua` uses Auctionator's price when newer — keep Auctionator as the scanner. Network: `Network.lua` sends addon messages on a hidden CHANNEL and WHISPER for Crafters (Steward records the owner authorized guild recipe queries).
 
 **Cut — the core addon does the same job (verified)**
 - **TomTom v4.4.1** — dup of Polestar's arrow + TomTom stand-in + `/way`. Set Polestar `nav.answerTomTom` ON after removal so Books on Map, ForeverLevelingBiS, GatherLite and What's Training right-click waypoints land on Polestar's arrow. Loss: Books on Map's "send whole route" needs real TomTom or Shortest Path (its own route tracker still works). ⚠ Conflicts with Steward contract (TomTom = sole arrow).
 - **RareScanner 1.60.1.11** (page ✓) — its core job (nearby rare/treasure alert + map icons) is duplicated by Polestar Rares. Unique extras: loot explorer/filters, rare routes, custom NPCs, scan macro — collection-oriented, low value on Forever. 479 KB of sighting history stays in WTF. ⚠ Conflicts with Steward contract (RareScanner = sole scanner, Polestar rares off).
 - **BetterFishing v66** (page ✓: single-key cast & hook, double-click cast, enhanced sound) — full dup of EUI Forever Essentials Fishing. Turn EUI FE Fishing Key / Double-Click / Fishing Sounds on. ⚠ Steward contract names Better Fishing as owner.
 - **GearQuestForever 1.3.3 + 12 class/ItemStats/Languages packs** — decided: Polestar + ForeverLevelingBiS own upgrades. ⚠ Steward owner was GearQuest.
-- **Syndicator 293** — Nathan chose EllesmereUI Bags: Alts. ⚠ Conflicts with Steward contract ("inventory search: Syndicator"; Mastercraft rule text also names Syndicator).
+- **Syndicator 293** — the owner chose EllesmereUI Bags: Alts. ⚠ Conflicts with Steward contract ("inventory search: Syndicator"; Mastercraft rule text also names Syndicator).
 - **QuestieTrace 1.13.2** — "Data collection addon for Questie" (Questie lists it only as an optional dep). No icons. 48 KB SV of collected traces.
 - **EllesmereUIMythicTimer** — "Mythic+ Tools"; Forever has no M+.
 - **Mastercraft_Inbox 2.0.6** — "Craft requests from your crafter page on getmastercraft.com"; load-on-demand; SV is 26 bytes (never used). Cut unless he starts using the website crafter page.
@@ -68,7 +68,7 @@ Method: for every non-core addon, read the installed TOC (Title/Notes/Version) a
 - **Books_on_map_Forever 2.3.3** (page ✓) — 38 library books on map/minimap, list, route, group sharing; pins sit above OpenMap's art.
 - **ItemRack Universal 4.58** — equipment sets; Polestar only offers single upgrades. Keep auto event swaps off.
 - **BugSack v12.1.9 + !BugGrabber v12.1.1** — error capture/viewer.
-- **SpokenContributions 3.12.0** — Steward records Nathan asked (15 Nov) to keep every Spoken module incl. contributions. (Earlier "trim" reversed.)
+- **SpokenContributions 3.12.0** — Steward records the owner asked (15 Nov) to keep every Spoken module incl. contributions. (Earlier "trim" reversed.)
 - **Narcissus 1.8.7c** (+Achievements, Barbershop, Database_Item, Database_NPC, GamePad all load-on-demand) — photo mode/paperdoll; Steward owner of "photos". GamePad off unless he uses a controller.
 - **totalRP3 3.5.5 + Data** — Steward owner of "roleplay"; a 17 KB profile exists. Usage unverified — ask before removing.
 
@@ -106,7 +106,7 @@ DataStore / DataStore_Crafts / AddonFactory / DataStore_Characters and Professio
 
 It writes account-wide data to `WTF/Account/<account>/SavedVariables/Syndicator.lua`. Bank and mail update after those windows are opened, then logout or reload — same caveat as other trackers. **It does not save learned recipes or profession cooldowns.**
 
-~~That settles the earlier alt-inventory question: **do not add EllesmereUI Bags: Alts, DataStore_Containers, DataStore_Mails, or the Altoholic UI.** Syndicator already covers that gap. Waypoint can read the Syndicator SavedVariables once each character has been logged into and has opened bank and mail.~~ **Superseded:** Nathan chose EllesmereUI Bags: Alts and cut Syndicator (2026-11-23).
+~~That settles the earlier alt-inventory question: **do not add EllesmereUI Bags: Alts, DataStore_Containers, DataStore_Mails, or the Altoholic UI.** Syndicator already covers that gap. Waypoint can read the Syndicator SavedVariables once each character has been logged into and has opened bank and mail.~~ **Superseded:** the owner chose EllesmereUI Bags: Alts and cut Syndicator (2026-11-23).
 
 ---
 
@@ -389,15 +389,15 @@ Checked 3:20–3:45 AM CT, read-only. Sources: every installed `.toc` (Interface
 - Disable DBM leftovers account-wide (Character Select → AddOns → "All characters").
 - Leftover saved data only, no action needed: `HealBot.lua` SV (account + 4 characters) and `!Swatter` / `!ImprovedErrorFrame` entries in AddOns.txt. Those addons aren't installed.
 
-## Nathan's decisions on second-pass cuts — 2026-11-23 3:28 AM CT
-- Final cut list (all, to be done by Nathan in Addonwell): TomTom, RareScanner, BetterFishing, GearQuestForever + packs, Syndicator, QuestieTrace, EllesmereUIMythicTimer, Mastercraft_Inbox, Narcissus_BagFilter, totalRP3, FullManaForever, EllesmereUIFriends, EllesmereUIGroupFinder, DBM-WorldEvents, 18 other-expansion DBM folders (switch DBM-Core/DBM-Dungeons to the "WoW Forever" file), Manners, Attune (use Polestar's attunement guide instead).
+## The owner's decisions on second-pass cuts — 2026-11-23 3:28 AM CT
+- Final cut list (all, to be done by the owner in Addonwell): TomTom, RareScanner, BetterFishing, GearQuestForever + packs, Syndicator, QuestieTrace, EllesmereUIMythicTimer, Mastercraft_Inbox, Narcissus_BagFilter, totalRP3, FullManaForever, EllesmereUIFriends, EllesmereUIGroupFinder, DBM-WorldEvents, 18 other-expansion DBM folders (switch DBM-Core/DBM-Dungeons to the "WoW Forever" file), Manners, Attune (use Polestar's attunement guide instead).
 - Keep: EllesmereUI Quickdraw, EllesmereUI Blizzard Skins, EllesmereUI Damage Meters (the owner to enable it on Rosandale for the Forever threat meter).
 - Settings: turn off Spoken Horde quest audio if a toggle exists.
 - Arbrook-Norordale and Tenacra-Skyweaver: ignore (not tracked).
 - Guildmate data now comes from the public Armory guild roster, not Attune.
 
 ## Shaman totem bar + spell advisor — 2026-11-23
-Method: CurseForge pages read 2026-11-23; each candidate's current Forever zip downloaded to `/workspace/research/shaman-addons/` on the box and its .toc + Lua read; EllesmereUI v9.9.2 and Polestar 0.4.2.2 zips read the same way. Nothing on Nathan's PC touched. All TOCs below say `## Interface: 16001`.
+Method: CurseForge pages read 2026-11-23; each candidate's current Forever zip downloaded to the box folder `research/shaman-addons/` and its .toc + Lua read; EllesmereUI v9.9.2 and Polestar 0.4.2.2 zips read the same way. Nothing on the owner's PC touched. All TOCs below say `## Interface: 16001`.
 
 ### What EUI / Polestar already do (code-verified)
 - **EUI Resource Bars → Totem Bar** (`EUI_ResourceBars_Totem.lua`): restyles/reparents Blizzard's `TotemFrame` (active totems + countdown). Display only: no casting, flyouts or sets. **Off by default** (`totemBar.enabledClasses = nil`, `EUI_ResourceBars_Defaults.lua`).

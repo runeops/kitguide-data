@@ -12,7 +12,7 @@ Goal: the wow-forever-daily-report routine should run one command that produces 
 - One entrypoint, e.g. `python -m waypoint.daily_snapshot --date YYYY-MM-DD`, idempotent, writes /workspace/waypoint/snapshots/<date>.json, schema-validated.
 - Fails loudly on malformed or missing input; marks the PC as offline instead of guessing.
 - Fixtures from real snapshots, secrets stripped; tests pass alongside the existing 50.
-- Never reads credential/config files, never writes on Nathan's PC, never copies files out of the WoW folder (reading on PC in place only, as the hard rules say).
+- Never reads credential/config files, never writes on the owner's PC, never copies files out of the WoW folder (reading on PC in place only, as the hard rules say).
 - Worklog line with the estimated model calls/tokens removed per day.
 
 ## Out of scope

@@ -24,7 +24,7 @@ Changing the routine prompt wording (Waypoint does that after merge, once the da
 - Worklog line with the result.
 
 ## Data and safety rules
-Read-only on Nathan's PC (this ticket does not touch it). Never open credential/config files (`auth.json`, `Config.wtf`, `config-cache.wtf`, `.codex`, `cap_sid`, `.sandbox-secrets`). Never print, log, or write `BLIZZARD_CLIENT_ID` or `BLIZZARD_CLIENT_SECRET` (this fetch does not use them). `waypoint.db` is append-only: no UPDATE/DELETE of `ah_prices` history. New price rows are us-111 only (US Normal Alliance); us-110 is PvP Alliance and is never used. No secrets or `waypoint.db` to any CLI or model. No gameplay automation. Forever rulesets, not realms. Synthetic fixtures only (no real player names, GUIDs, or machine identifiers).
+Read-only on the owner's PC (this ticket does not touch it). Never open credential/config files (`auth.json`, `Config.wtf`, `config-cache.wtf`, `.codex`, `cap_sid`, `.sandbox-secrets`). Never print, log, or write `BLIZZARD_CLIENT_ID` or `BLIZZARD_CLIENT_SECRET` (this fetch does not use them). `waypoint.db` is append-only: no UPDATE/DELETE of `ah_prices` history. New price rows are us-111 only (US Normal Alliance); us-110 is PvP Alliance and is never used. No secrets or `waypoint.db` to any CLI or model. No gameplay automation. Forever rulesets, not realms. Synthetic fixtures only (no real player names, GUIDs, or machine identifiers).
 
 ## Review
-Sentinel cross-model review (Fable + Astra) of the PR. Waypoint then sends Nathan a card: merge / changes / drop. Only Nathan merges. No force-push or history rewrite. Ledger leaves pushing the branch to Waypoint unless Nathan has approved a push.
+Sentinel cross-model review (Fable + Astra) of the PR. Waypoint then sends the owner a card: merge / changes / drop. Only the owner merges. No force-push or history rewrite. Ledger leaves pushing the branch to Waypoint unless the owner has approved a push.
