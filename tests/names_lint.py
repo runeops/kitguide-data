@@ -93,7 +93,10 @@ def load_extras(path):
     """The ONE extras loader: box-only names from a gitignored file. Missing file: (). Bad file: ValueError, fixed text."""
     if not os.path.isfile(path):
         return ()
-    doc = read_json(path)
+    try:
+        doc = read_json(path)
+    except ValueError:  # not JSON (bad encoding included): the fixed text, never the parser's message
+        raise ValueError("names lint: bad extras file") from None
     ok = isinstance(doc, dict) and doc.get("format") == "names-extra" and doc.get("version") == 1
     ok = ok and set(doc) <= {"format", "version", *EXTRAS_KEYS}
     lists = [doc.get(k, []) for k in EXTRAS_KEYS] if ok else []

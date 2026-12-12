@@ -254,7 +254,7 @@ class Extras(unittest.TestCase):
     def test_missing_file_adds_nothing_and_a_bad_file_fails_closed(self):
         self.assertEqual(nl.load_extras(os.path.join(self.root, "absent.json")), ())
         deny = os.path.join(self.root, "config", "names_denylist.json")
-        for bad in ("[]", '{"format": "x", "version": 1}', '{"format": "names-extra", "version": 1, "stray": []}',
+        for bad in ("not json", "", '{"format": "names-extra",', "[]", '{"format": "x", "version": 1}', '{"format": "names-extra", "version": 1, "stray": []}',
                     '{"format": "names-extra", "version": 1, "guildmates": [1]}', '{"format": "names-extra", "version": 1, "other": [" "]}'):
             self.extras(bad)
             with open(deny, "w", encoding="utf-8") as fh:
@@ -262,6 +262,9 @@ class Extras(unittest.TestCase):
             rc, out, err = run(["--regenerate", "--root", self.root, "--salt", SALT])
             self.assertEqual((rc, out, err.split(";")[0]), (2, "", "names lint: cannot regenerate (ValueError)"))
             self.assertEqual(nl.load_denylist(deny), DENY)  # untouched
+            with self.assertRaises(ValueError) as got:
+                nl.load_extras(os.path.join(self.root, "config", "names_extra.local.json"))
+            self.assertEqual((type(got.exception).__name__, str(got.exception)), ("ValueError", "names lint: bad extras file"))
 
     def test_regenerate_hashes_extras_and_the_scan_finds_them_in_a_stored_zip_member(self):
         self.extras({"format": "names-extra", "version": 1, "guildmates": [EXTRA[0]], "characters": [EXTRA[1]], "other": []})
@@ -271,6 +274,11 @@ class Extras(unittest.TestCase):
         scan = tree({"dist/x.zip": zipped("a = 'zarqueth vellimore'\n"), "b.md": "Orlenna\n", "c.md": "clean\n"})
         self.addCleanup(shutil.rmtree, scan)
         self.assertEqual(sorted({rel for rel, _, _ in nl.scan_tree(scan, deny, {})[0]}), ["b.md", "dist/x.zip"])
+        paths = tree({"notes/Orlenna.md": "clean\n", "notes/zarqueth_vellimore.txt": "clean\n", "notes/ok.md": "clean\n"})
+        self.addCleanup(shutil.rmtree, paths)
+        self.assertEqual(sorted(nl.scan_tree(paths, deny, {})[0]),
+                         [("notes/Orlenna.md", 0, nl.digest("orlenna", SALT)[:8]),
+                          ("notes/zarqueth_vellimore.txt", 0, nl.digest("zarquethvellimore", SALT)[:8])])
 
     def test_pin_one_extras_loader_called_by_regenerate(self):
         mod = ast.parse(open(nl.__file__, encoding="utf-8").read())
