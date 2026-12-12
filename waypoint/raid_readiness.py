@@ -223,7 +223,7 @@ def history_observations(history_dir, report_date, warnings):
     return obs, read
 
 
-def db_observations(db_path, report_date, warnings, explicit, tracked_characters_path=None):
+def db_observations(db_path, report_date, warnings, explicit, owner):
     """Dated levels from waypoint.db (read-only; the file is never created)."""
     check_input_path(db_path, "--db")
     if not os.path.isfile(db_path):
@@ -239,7 +239,7 @@ def db_observations(db_path, report_date, warnings, explicit, tracked_characters
                 "SELECT c.name, c.surname, s.taken_at, s.source, s.level FROM snapshots s "
                 "JOIN characters c ON c.id = s.character_id "
                 "WHERE c.owner = ? AND COALESCE(c.region, 'us') = 'us' AND s.level IS NOT NULL AND COALESCE(s.is_summary, 0) = 0 "
-                f"AND s.source IN ({marks}) ORDER BY s.taken_at, s.id", (load_owner(tracked_characters_path), *DB_LEVEL_SOURCES)).fetchall()
+                f"AND s.source IN ({marks}) ORDER BY s.taken_at, s.id", (owner, *DB_LEVEL_SOURCES)).fetchall()
         finally:
             con.close()
     except sqlite3.Error as exc:
@@ -531,6 +531,7 @@ def dbm_packages(report_date, folder_list, collection):
 def build(report_date, *, characters=None, tracked_characters_path=None, history_dir=DEFAULT_HISTORY,
           db_path=None, db_explicit=True, inventory_path=None, inventory_dir=None, addons_list=None,
           addons_list_date=None, collection=None, collection_date=None, window_days=DEFAULT_WINDOW_DAYS):
+    owner = load_owner(tracked_characters_path)  # first: before any --no-db, DB or inventory branch
     report_date = _day(report_date, "--date").isoformat()
     if not _is_int(window_days) or not 1 <= window_days <= 60:
         raise RaidReadinessError(f"--window-days {window_days!r} is not 1..60")
@@ -542,7 +543,7 @@ def build(report_date, *, characters=None, tracked_characters_path=None, history
     obs, history_read = history_observations(history_dir, report_date, warnings)
     db_info = None
     if db_path:
-        db_obs, db_info = db_observations(db_path, report_date, warnings, db_explicit, tracked_characters_path)
+        db_obs, db_info = db_observations(db_path, report_date, warnings, db_explicit, owner)
         obs = dedupe_imports(obs + db_obs)
     inv_doc, inv_file = load_inventory(inventory_path, inventory_dir, report_date, warnings)
     inv_rows = {r["slug"]: r for r in (inv_doc or {}).get("characters", [])}

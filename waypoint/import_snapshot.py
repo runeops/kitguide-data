@@ -195,9 +195,9 @@ def main(argv=None) -> int:
                 raise ValueError
         except ValueError:
             raise SnapshotImportError(f"--date must be a real YYYY-MM-DD, got {args.date!r}") from None
+        tracked_items.load_owner(args.tracked_characters)  # first: a roster without an owner stops the import before anything else
         names = roster.load(args.tracked_characters)
         defaults = roster.load_details(args.tracked_characters)
-        tracked_items.load_owner(args.tracked_characters)  # a roster without an owner fails before anything is written
         doc, sha = load_snapshot(args.snapshots, args.date)
         con = open_db(db)
     except (SnapshotImportError, InputRefused, tracked_items.TrackedConfigError) as exc:

@@ -140,13 +140,15 @@ def get(path, ns, **params):
         return r.status_code, body, r.headers.get('last-modified')
     return 0, {'error': 'request failed'}, None
 
-def load_roster(path):
+def load_roster(path, need_roster=True):
     """-> (The owner's roster ((name, surname), ...), config class/race/faction for the seed) from
     config/tracked_characters.json or PATH; exits on a bad file."""
     try:
         if path is not None:
             check_input_path(path, '--tracked-characters')
-        tracked_items.load_owner(path)  # one loader for the owner; a roster without one fails here, before login
+        tracked_items.load_owner(path)  # first, one loader for the owner: a roster without one fails here, before login and before any --no-db branch
+        if not need_roster:
+            return None, None
         return roster_seed.load(path), roster_seed.load_details(path)
     except (tracked_items.TrackedConfigError, InputRefused) as e:
         sys.exit(f'roster: {e}')
@@ -780,7 +782,7 @@ def main():
     if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', date):
         sys.exit(f'--date must be YYYY-MM-DD, got {date!r}')
     # Before login, so a bad roster leaves nothing behind. Not needed for --no-db with explicit slugs.
-    owner_roster, roster_defaults = (None, None) if (no_db and args) else load_roster(roster_path)
+    owner_roster, roster_defaults = load_roster(roster_path, need_roster=not (no_db and args))
     try:
         _legacy_table()
     except legacy_points.LegacyPointsError as e:

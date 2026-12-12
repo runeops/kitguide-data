@@ -19,8 +19,8 @@ The output names input files only (`SavedVariables/Mastercraft.lua`), never
 the folder path. It writes no files: run from the zip it compiles in memory,
 and `-B` stops `.pyc` files in any case.
 
-- File: `waypoint-pc.zip` (370394 bytes, stored, not compressed)
-- sha256: `b74b6557723ad9740f3ce20bf6f8ad4879855821c0f8739568f069b106f45326`
+- File: `waypoint-pc.zip` (370563 bytes, stored, not compressed)
+- sha256: `d7ddea11738a0f687cec9ebd9b0b71703c93bfcead114e4d0866f3baa71dd236`
 - Install location: `$env:USERPROFILE\Waypoint\engine\waypoint-pc.zip` (copy the zip only; do not unzip)
 - Built by `python3 scripts/build_pc_bundle.py` (reproducible; `--check` verifies).
 

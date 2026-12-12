@@ -616,10 +616,9 @@ class BlizzardReviewFixes(BlizzardRoster):
         self.assertEqual({s for _, s, _ in got}, {"arbrook-rosandale", "testg-guildmate"})
         self.assertIn("Testa Nobody", out.getvalue()); self.assertIn("not in characters", out.getvalue())
 
-    def test_no_db_explicit_slugs_ignore_roster(self):  # #7
+    def test_no_db_explicit_slugs_ignore_roster_list(self):  # #7, owner rule: the roster file must still carry an owner (checked first)
         m = load_bp(); bp_db(self.db).close()
-        self.run_main(m, ["--no-db", "--date", "2026-11-23", "--tracked-characters",
-                          os.path.join(self.tmp, "missing.json"), "arbrook-rosandale"])
+        self.run_main(m, ["--no-db", "--date", "2026-11-23", "--tracked-characters", TC_FIX, "arbrook-rosandale"])
         self.assertEqual(set(self.summary()["characters"]), {"arbrook-rosandale"})
 
     def test_off_roster_own_slug_keeps_owner(self):  # #8

@@ -610,6 +610,7 @@ def owned_rows(doc, tracked_characters_path=None, db_path=None):
     """Drop any row that is not a tracked character or (when the DB exists) whose owner is not
     The owner, before anything is written. -> list of dropped full names (guildmates never stored)."""
     from . import roster, tracked_items
+    owner = tracked_items.load_owner(tracked_characters_path)  # first, before any --no-db or DB branch
     keep = {f"{n} {s}" for n, s in tracked_items.load_characters(tracked_characters_path)}
     owners = {}
     if db_path and gfs.isfile(db_path, **_guard("--db")):
@@ -620,7 +621,6 @@ def owned_rows(doc, tracked_characters_path=None, db_path=None):
                 owners[(r["name"], r["surname"])] = hit[1] if hit else None
         finally:
             con.close()
-    owner = tracked_items.load_owner(tracked_characters_path) if owners else None
     dropped, rows = [], []
     for r in doc["characters"]:
         full = f"{r['name']} {r['surname']}"
@@ -703,6 +703,8 @@ def main(argv=None):
             if v:
                 path_deny.check_path(v, **_guard(flag))  # first: the refusal never names the component
                 check_input_path(v, flag)
+        from . import tracked_items
+        tracked_items.load_owner(args.tracked_characters)  # first: a roster without an owner stops every path
         doc = (load_doc(args.pc_json, args.date, pc_json=True) if args.pc_json
                else build(args.date, args.input, args.tracked_characters, skipped))
     except _errors() as exc:
