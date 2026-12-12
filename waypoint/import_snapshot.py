@@ -131,14 +131,14 @@ def _stored_snapshot(extra_json):
     return meta.get("date"), meta.get("file_sha256")
 
 
-def run(doc: dict, sha: str, con, names, defaults=None) -> dict:
+def run(doc: dict, sha: str, con, names, defaults=None, roster_path=None) -> dict:
     """Seed, then write rows, inside the caller's transaction. -> what happened."""
     day, at = doc["date"], taken_at(doc)
     res = {"taken_at": at, "written": [], "already": [], "earlier": [], "changed": [], "no_data": [], "unknown": [],
            "guildmate": [], "seeded": []}
     details = {(c["name"].lower(), c["surname"].lower()): {k: c[k] for k in ("class", "race", "faction")}
                for c in doc["characters"]}
-    res["seeded"] = roster.seed(con, names, details, defaults)
+    res["seeded"] = roster.seed(con, names, details, defaults, roster_path=roster_path)
     if doc["pc_status"] != "ok":
         return res
     for c in doc["characters"]:
@@ -197,6 +197,7 @@ def main(argv=None) -> int:
             raise SnapshotImportError(f"--date must be a real YYYY-MM-DD, got {args.date!r}") from None
         names = roster.load(args.tracked_characters)
         defaults = roster.load_details(args.tracked_characters)
+        tracked_items.load_owner(args.tracked_characters)  # a roster without an owner fails before anything is written
         doc, sha = load_snapshot(args.snapshots, args.date)
         con = open_db(db)
     except (SnapshotImportError, InputRefused, tracked_items.TrackedConfigError) as exc:
@@ -205,7 +206,7 @@ def main(argv=None) -> int:
     try:
         con.execute("BEGIN IMMEDIATE")  # write lock before the duplicate checks
         try:
-            res = run(doc, sha, con, names, defaults)
+            res = run(doc, sha, con, names, defaults, args.tracked_characters)
             con.execute("COMMIT")
         except BaseException:
             if con.in_transaction:

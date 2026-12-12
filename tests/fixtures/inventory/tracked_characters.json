@@ -1,6 +1,7 @@
 {
   "format": "waypoint-tracked-characters",
   "schema_version": 1,
+  "owner": "Testowner",
   "source": "Synthetic roster for inventory tests.",
   "characters": [
     {"name": "Testa", "surname": "Shaman"},

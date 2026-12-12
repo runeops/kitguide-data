@@ -146,6 +146,7 @@ def load_roster(path):
     try:
         if path is not None:
             check_input_path(path, '--tracked-characters')
+        tracked_items.load_owner(path)  # one loader for the owner; a roster without one fails here, before login
         return roster_seed.load(path), roster_seed.load_details(path)
     except (tracked_items.TrackedConfigError, InputRefused) as e:
         sys.exit(f'roster: {e}')
@@ -796,7 +797,7 @@ def main():
             con.execute(f'PRAGMA busy_timeout={int(DB_LOCK_TIMEOUT_S * 1000)}')
             con.execute('PRAGMA foreign_keys=ON')
             ensure_schema(con)
-            seeded = roster_seed.seed(con, owner_roster, None, roster_defaults)
+            seeded = roster_seed.seed(con, owner_roster, None, roster_defaults, roster_path=roster_path)
         except sqlite3.OperationalError as e:
             if 'locked' not in str(e).lower():
                 raise

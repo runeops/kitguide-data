@@ -13,9 +13,10 @@ SALT = os.urandom(16).hex()
 ROSTER = [{"name": "Quillanor", "surname": "Brambleton"}, {"name": "Quillanor", "surname": "\u00c9lodie"},
           {"name": "Ix", "surname": "D'rovan-Vex"}, {"name": "Idril", "surname": "Gnome"}]
 SLUG = "velvet-quokka-lodge"
-WORDS, UNHASHABLE, NAMES = nl.denylist_words(ROSTER, SLUG)
+OWNER = "Zowner"
+WORDS, UNHASHABLE, NAMES = nl.denylist_words(ROSTER, SLUG, OWNER)
 DENY = nl.build_denylist(WORDS, SALT)
-SECRETS = ("quillanor", "brambleton", "elodie", "drovanvex", "idril", "velvetquokkalodge", "ix")
+SECRETS = ("quillanor", "brambleton", "elodie", "drovanvex", "idril", "velvetquokkalodge", "ix", "zowner")
 
 
 def tree(files):
@@ -46,9 +47,9 @@ def run(argv):
     return rc, out.getvalue(), err.getvalue()
 
 
-def local_files(root, roster, slug, owner=None):
+def local_files(root, roster, slug, owner=OWNER):
     os.makedirs(os.path.join(root, "config"), exist_ok=True)
-    for name, doc in (("tracked_characters.local.json", {"characters": roster, **({"owner": owner} if owner else {})}), ("guild.local.json", {"slug": slug})):
+    for name, doc in (("tracked_characters.local.json", {"format": "waypoint-tracked-characters", "schema_version": 1, "characters": roster, **({"owner": owner} if owner else {})}), ("guild.local.json", {"slug": slug})):
         with open(os.path.join(root, "config", name), "w", encoding="utf-8") as fh:
             json.dump(doc, fh)
     return root
@@ -99,8 +100,8 @@ class Inputs(unittest.TestCase):
         self.assertEqual(nl.denylist_words([{"name": "Gnome", "surname": "Quillanor"}], None)[0], ["quillanor"])
 
     def test_the_owner_value_joins_the_denylist_and_regenerate_catches_it(self):
-        self.assertEqual(nl.denylist_words(ROSTER, SLUG, "Zowner")[0], sorted({*WORDS, "zowner"}))
-        root = local_files(tempfile.mkdtemp(), ROSTER, SLUG, "Zowner")
+        self.assertEqual(nl.denylist_words(ROSTER, SLUG, OWNER)[0], sorted({*nl.denylist_words(ROSTER, SLUG)[0], "zowner"}))
+        root = local_files(tempfile.mkdtemp(), ROSTER, SLUG)
         self.addCleanup(shutil.rmtree, root)
         self.assertEqual(run(["--regenerate", "--root", root, "--salt", SALT])[0], 0)
         self.assertEqual(nl.scan_text("the Zowner alt", nl.read_json(os.path.join(root, "config", "names_denylist.json"))), [(1, nl.digest("zowner", SALT)[:8])])
@@ -110,7 +111,7 @@ class Inputs(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.assertIsNone(nl.name_word(bad))
         self.assertEqual(nl.denylist_words([{"name": "X", "surname": "a-b-c-d"}, {"name": "Okay", "surname": "Name"}], "y")[1], 3)
-        root = local_files(tempfile.mkdtemp(), [{"name": "Okname", "surname": "X"}], SLUG)
+        root = local_files(tempfile.mkdtemp(), [{"name": "Okname", "surname": "X1"}], SLUG)
         self.addCleanup(shutil.rmtree, root)
         rc, out, err = run(["--regenerate", "--root", root])
         self.assertEqual((rc, out, err), (2, "", "names lint: cannot regenerate: 1 names under 2 letters or over 3 runs, 0 not caught\n"))

@@ -1,6 +1,7 @@
 {
   "format": "waypoint-tracked-characters",
   "schema_version": 1,
+  "owner": "Testowner",
   "source": "Synthetic T-005 test roster (matches days/2026-11-23.json). Banker's optional fields deliberately disagree with the snapshot (snapshot wins); Fourth has no saved data (config fills); the rest have none.",
   "characters": [
     {

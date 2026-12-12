@@ -518,7 +518,7 @@ class BlizzardRoster(unittest.TestCase):
         con = bp_db(self.db)
         path = os.path.join(self.tmp, "tc.json")
         with open(path, "w", encoding="utf-8") as fh:
-            json.dump({"format": "waypoint-tracked-characters", "schema_version": 1,
+            json.dump({"format": "waypoint-tracked-characters", "schema_version": 1, "owner": "Testowner",
                        "characters": [{"name": "Arbrook", "surname": "Veilwind"}]}, fh)
         slugs = {s for _, s, _ in m.default_targets(con, m.load_roster(path)[0])}
         self.assertEqual(slugs, {"arbrook-veilwind", "testg-guildmate"})
@@ -566,7 +566,7 @@ class BlizzardRoster(unittest.TestCase):
         bp_db(self.db).close()
         path = os.path.join(self.tmp, "tc.json")
         with open(path, "w", encoding="utf-8") as fh:
-            json.dump({"format": "waypoint-tracked-characters", "schema_version": 1,
+            json.dump({"format": "waypoint-tracked-characters", "schema_version": 1, "owner": "Testowner",
                        "characters": [{"name": "Arbrook", "surname": "Rosandale"}]}, fh)
         self.run_main(m, ["--no-db", "--date", "2026-11-23", "--tracked-characters", path])
         with open(os.path.join(self.tmp, "raw", "blizzard-api", "2026-11-23", "summary.json"), encoding="utf-8") as fh:
@@ -588,7 +588,7 @@ class BlizzardReviewFixes(BlizzardRoster):
     def tc(self, chars):
         path = os.path.join(self.tmp, "tc.json")
         with open(path, "w", encoding="utf-8") as fh:
-            json.dump({"format": "waypoint-tracked-characters", "schema_version": 1,
+            json.dump({"format": "waypoint-tracked-characters", "schema_version": 1, "owner": "Testowner",
                        "characters": [{"name": n, "surname": s} for n, s in chars]}, fh)
         return path
 

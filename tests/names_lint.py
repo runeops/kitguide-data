@@ -209,8 +209,16 @@ def roundtrip_failures(names, deny):
 
 
 def regenerate(cfg, salt_arg):
-    local = read_json(os.path.join(cfg, "tracked_characters.local.json"))
-    roster, owner = local["characters"], local.get("owner")
+    roster_file = os.path.join(cfg, "tracked_characters.local.json")
+    local = read_json(roster_file)
+    roster = local["characters"]
+    sys.path.insert(0, ROOT)
+    from waypoint import tracked_items  # the one roster-owner loader; stdlib only
+    try:
+        owner = tracked_items.load_owner(roster_file)
+    except tracked_items.TrackedConfigError:
+        print("names lint: cannot regenerate: the local roster has no usable owner; denylist left untouched", file=sys.stderr)
+        return 2
     slug = read_json(os.path.join(cfg, "guild.local.json"))["slug"]
     old = os.path.join(cfg, "names_denylist.json")
     prev = load_denylist(old) if os.path.isfile(old) else None

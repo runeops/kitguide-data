@@ -552,7 +552,7 @@ class Cli(Base):
     def roster(self):
         path = os.path.join(self.tmp.name, "tracked_characters.json")
         with open(path, "w", encoding="utf-8") as fh:
-            json.dump({"format": "waypoint-tracked-characters", "schema_version": 1,
+            json.dump({"format": "waypoint-tracked-characters", "schema_version": 1, "owner": "Testowner",
                        "characters": [{"name": n, "surname": s} for n, s in CHARS]}, fh)
         return path
 

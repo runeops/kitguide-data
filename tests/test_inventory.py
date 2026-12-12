@@ -198,7 +198,7 @@ class Inputs(unittest.TestCase):
     def roster(self, *people):
         p = os.path.join(self.tmp, "roster.json")
         with open(p, "w", encoding="utf-8") as fh:
-            json.dump({"format": "waypoint-tracked-characters", "schema_version": 1,
+            json.dump({"format": "waypoint-tracked-characters", "schema_version": 1, "owner": "Testowner",
                        "characters": [{"name": n, "surname": s} for n, s in people]}, fh)
         return p
 

@@ -564,11 +564,11 @@ def _content_key(gear_json, extra_json):
     return json.dumps([json.loads(gear_json) if gear_json else None, d], sort_keys=True)
 
 
-def import_db(doc, db_path, file_sha):
+def import_db(doc, db_path, file_sha, tracked_characters_path=None):
     """-> (written, already_there, changed_names). Insert-only: a row whose (character, taken_at,
     source) exists is never updated; when its content differs it is reported in changed_names."""
     from . import roster, tracked_items
-    owner = tracked_items.load_owner()
+    owner = tracked_items.load_owner(tracked_characters_path)
     if not gfs.isfile(db_path, **_guard("--db")):
         raise InventoryError("database not found (it is never created here)")
     con = gfs.sqlite_connect(db_path, timeout=10, **_guard("--db"))
@@ -620,7 +620,7 @@ def owned_rows(doc, tracked_characters_path=None, db_path=None):
                 owners[(r["name"], r["surname"])] = hit[1] if hit else None
         finally:
             con.close()
-    owner = tracked_items.load_owner() if owners else None
+    owner = tracked_items.load_owner(tracked_characters_path) if owners else None
     dropped, rows = [], []
     for r in doc["characters"]:
         full = f"{r['name']} {r['surname']}"
@@ -726,12 +726,12 @@ def main(argv=None):
     if not args.no_db and doc["pc_status"] == "ok":
         sha = hashlib.sha256(dumps(doc).encode("utf-8")).hexdigest()
         try:
-            w, s_, changed_names = import_db(doc, args.db, sha)
+            w, s_, changed_names = import_db(doc, args.db, sha, args.tracked_characters)
             msg += f"; db rows written {w}, already there {s_}"
             if changed_names:
                 print(f"inventory: WARNING: different content at an existing scan time, not updated (insert-only): "
                       f"{', '.join(changed_names)}", file=sys.stderr)
-        except (InventoryError, sqlite3.Error) as exc:
+        except (InventoryError, sqlite3.Error) + _errors() as exc:
             print(msg)
             print(f"inventory: DB import failed, file kept: {exc}", file=sys.stderr)
             return 3
