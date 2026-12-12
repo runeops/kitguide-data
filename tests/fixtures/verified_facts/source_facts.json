@@ -5,5 +5,5 @@
  {"kind":"recipe_learn_rank","profession":"Tailoring","recipe":"Runecloth Bag","field":"learn_rank","value":255,"source":"ForeverDB"},
  {"kind":"recipe_learn_rank","profession":"Tailoring","recipe":"Runecloth Bag","field":"learn_rank","value":255,"source":"Mastercraft"},
  {"kind":"recipe_learn_rank","profession":"Tailoring","recipe":"Runecloth Bag","field":"learn_rank","value":260,"source":"Wowhead Forever"},
- {"kind":"recipe_requirement","profession":"Enchanting","recipe":"Lesser Wizard Oil","field":"formula_required_level","value":10,"source":"Wowhead Forever"}
+ {"kind":"recipe_requirement","profession":"Enchanting","recipe":"Lesser Wizard Oil","field":"formula_required_level","value":10,"source":"Wowhead Forever","recorded_at":"2026-12-11T09:30:00-06:00"}
 ]}

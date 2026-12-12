@@ -19,19 +19,21 @@ overrides file is never committed.
 Append-only JSONL, schema `verified-facts/v1`. Fields: `schema`, `recorded_at`, `kind`, `profession`,
 `recipe`, `field`, `value`, `confidence`, `evidence`, `overrides` (list of `{source, value}`), `reported_by`.
 A key is (`kind`, `profession`, `recipe`, `field`); the newest (last) valid line in the file wins
-(`recorded_at` is not used for ordering). Blank lines are ignored. Any other line that is not UTF-8, not JSON,
-not an object, has another schema, misses or mistypes a key field, has a value that is not a bool, number
-(finite) or string, has a confidence outside the three labels, or has an `overrides` entry without a source
-or scalar value is skipped and counted in `skipped_malformed`; it never stops the run. A line holding `NaN`, `Infinity`,
-`-Infinity` or a non-finite number such as `1e999` is malformed too and never replaces a valid fact. A UTF-8 BOM and CRLF
-line ends are accepted. `evidence` and `reported_by` are never copied to the output or the log.
+(`recorded_at` is not used for ordering). Blank lines are ignored. Every line goes through one parse
+chokepoint, and ANY exception there (including RecursionError), a bad schema, key field, value, confidence,
+`recorded_at` or `overrides` entry, `NaN`, `Infinity`, a non-finite number such as `1e999`, a repeated member
+name, or JSON nested deeper than 8 container levels (the line object is level 1) makes the line malformed: it
+is skipped and counted in `skipped_malformed`, never replaces a valid fact, and file content never crashes the
+loader. A UTF-8 BOM and CRLF are accepted. `evidence` and `reported_by` are never in the output or the log.
 
 ## Trust order and confidence
 Trust order, highest first: in-game confirmation > saved addon data > Wowhead Forever >
 warcraft-forever MCP/Polestar > Mastercraft static DB > ForeverDB > unconfirmed override (last).
-Mastercraft counts as the static DB. A closed table maps source labels by exact normalized label
-(spaces collapsed, case-insensitive), with no substring or token matching; only labels it marks in-game can
-give `confirmed_in_game`. Any other label is kept as written, ranks after all known sources, never confirmed. Confidence labels: `confirmed_in_game`, `two_sources_agree`, `single_source`.
+Mastercraft counts as the static DB. A closed table maps a label only after strip and casefold, and only
+if every character is then ASCII (no ligature or lookalike matches); there is no substring or token
+matching, and only labels it marks in-game can give `confirmed_in_game`. Any other label is kept as written,
+ranks after all known sources, never confirms and never votes for `two_sources_agree`.
+Confidence labels: `confirmed_in_game`, `two_sources_agree`, `single_source`.
 - With an override, the override value wins and its recorded confidence is the label. Its source is
   in-game confirmation when confirmed in game, else the highest-ranked listed source with the same value,
   else `unconfirmed override`.
@@ -44,5 +46,6 @@ give `confirmed_in_game`. Any other label is kept as written, ranks after all kn
 ## Output
 `{"format": "verified-facts", "schema_version": 1, "skipped_malformed": N, "facts": [...]}` on stdout, or to
 `--out PATH`, same bytes (ASCII, LF). Each fact: `kind`, `profession`, `recipe`, `field`, `value`, `source`,
-`confidence`, `disagreement`, `values` (`{value, source, override}`), sorted by key. Not a contract/v1 file.
-One summary line goes to stderr. Tests: `tests/test_verified_facts.py`, fixtures in `tests/fixtures/verified_facts/`.
+`confidence`, `disagreement`, `recorded_at` (the age basis: the override line's time, or null, never 0) and
+`values` (`{value, source, override, recorded_at}`), sorted by key. Not a contract/v1 file. One summary line
+goes to stderr; an unexpected error prints its type only and exits 2; a refused `--facts` path prints a fixed line. Tests: `tests/test_verified_facts.py`, fixtures in `tests/fixtures/verified_facts/`.

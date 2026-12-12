@@ -22,3 +22,5 @@ null
    
 
 	
+{"schema":"verified-facts/v1","kind":"k","kind":"k2","profession":"p","recipe":"r","field":"f","value":1,"confidence":"single_source","recorded_at":"2026-12-11T12:00:00-06:00","overrides":[]}
+{"schema":"verified-facts/v1","kind":"k","profession":"p","recipe":"r","field":"f","value":1,"confidence":"single_source","recorded_at":"2026-12-11T12:00:00-06:00","overrides":[{"source":"s","value":1,"value":2}]}

@@ -1,5 +1,6 @@
 """KGD-verified-facts-loader: overrides loader, precedence and confidence labels (synthetic fixtures only)."""
 import glob, io, json, os, sys, tempfile, unittest
+from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from scripts import verified_facts as vf  # noqa: E402
@@ -36,7 +37,7 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(overrides[("recipe_learn_rank", "Tailoring", "Runecloth Belt", "learn_rank")]["value"], 215)
         self.assertIs(overrides[("profession_tool_rule", "Enchanting", "Runed rods (all)", "higher_rod_substitutes_lower")]["value"], True)
     def test_malformed_lines_never_raise(self):
-        self.assertEqual(vf.parse_jsonl(read(fx("malformed.jsonl"), "rb")), ({}, 20))
+        self.assertEqual(vf.parse_jsonl(read(fx("malformed.jsonl"), "rb")), ({}, 22))
         self.assertEqual(vf.parse_jsonl("[" * 200000), ({}, 1))  # too deep for the decoder: counted, not raised
         for blank in ("", "\n\n", b"", b" \r\n"):
             self.assertEqual(vf.parse_jsonl(blank), ({}, 0))
@@ -133,8 +134,16 @@ class LabelTests(unittest.TestCase):
         self.assertEqual(self.pairs("Runed rods (all)", "higher_rod_substitutes_lower"),
                          [(True, "in-game confirmation", True), (False, "Classic behavior / Forever beta", False)])
     def test_evidence_and_reporter_never_copied(self):
-        for word in ("Testowner", "placeholder evidence", "evidence", "reported_by", "recorded_at"):
+        for word in ("Testowner", "placeholder evidence", "evidence", "reported_by"):
             self.assertNotIn(word, self.out + self.err)
+    def test_age_is_carried_as_recorded_at_and_unknown_is_null_never_zero(self):
+        f = self.facts[("Runecloth Belt", "learn_rank")]  # the newest valid line's recorded_at, on the fact and its override entry
+        self.assertEqual((f["recorded_at"], f["values"][0]["recorded_at"]), ("2026-12-11T12:14:00-06:00",) * 2)
+        self.assertEqual([v["recorded_at"] for v in f["values"][1:]], [None, None])
+        f = self.facts[("Lesser Wizard Oil", "formula_required_level")]
+        self.assertEqual([v["recorded_at"] for v in f["values"]], ["2026-12-11T14:00:00-06:00", "2026-12-11T09:30:00-06:00"])
+        for f in self.doc["facts"]:
+            self.assertTrue(all(v["recorded_at"] is None or isinstance(v["recorded_at"], str) for v in f["values"]))
     def test_trust_order_and_aliases(self):
         self.assertEqual(vf.TRUST_ORDER, ("in-game confirmation", "saved addon data", "Wowhead Forever",
                                           "warcraft-forever MCP/Polestar", "Mastercraft static DB", "ForeverDB",
@@ -157,9 +166,26 @@ class LeadRulingTests(unittest.TestCase):
                   "foreverdb": ("ForeverDB", False), "unconfirmed override": (vf.UNCONFIRMED, False)}
         self.assertEqual(set(vf.SOURCE_TABLE), set(expect))
         for key, (word, in_game) in expect.items():
-            for label in (key, key.upper(), "  " + key.title().replace(" ", "   ") + " "):
+            for label in (key, key.upper(), key.title(), " \t" + key + "\r\n", key + "\u00a0"):
                 self.assertEqual((vf.trust_name(label), vf.is_in_game(label)), (word, in_game), label)
                 self.assertEqual(vf.rank(label), vf.TRUST_ORDER.index(word), label)
+    def test_near_miss_and_non_ascii_labels_are_unknown_never_confirmed_and_rank_last(self):
+        near = ["in-game\nconfirmation", "in-game\tconfirmation", "in-game  confirmation", "in-game\u00a0confirmation",
+                "in\u2011game confirmation", "in-game\u200bconfirmation", "\uff49n-game confirmation", "in-game confirmation.",
+                "in-game conf\ufb01rmation", "ForeverDB\u00e9", "Wowhead\u2003Forever", "foreverdb\0", "mastercraft  static db"]
+        for label in near:
+            self.assertEqual((vf.trust_name(label), vf.is_in_game(label)), (label.strip(), False), repr(label))
+            self.assertGreater(vf.rank(label), vf.rank(vf.UNCONFIRMED), repr(label))
+            f = vf.resolve(("k", "p", "r", "f"), [{"source": label, "value": 1}, {"source": "ForeverDB", "value": 2}], None)
+            self.assertEqual((f["value"], f["source"], f["confidence"]), (2, "ForeverDB", "single_source"), repr(label))
+        self.assertEqual(vf.trust_name("\t In-Game \n"), vf.IN_GAME)
+        src = read(os.path.join(ROOT, "scripts", "verified_facts.py"))
+        self.assertEqual((src.count(".casefold()"), src.count(".split()"), src.count(".lower()"), "unicodedata" in src), (1, 0, 0, False))
+    def test_only_known_sources_vote_for_two_sources_agree(self):
+        two = lambda *names: vf.resolve(("k", "p", "r", "f"), [{"source": n, "value": 1} for n in names], None)["confidence"]
+        self.assertEqual((two("x", "X"), two("x", "y"), two("ForeverDB", "x"), two("ForeverDB", "Mastercraft")),
+                         ("single_source", "single_source", "single_source", "two_sources_agree"))
+        self.assertEqual(two("ForeverDB", "foreverdb"), "single_source")
     def test_high1_hostile_not_in_game_label_is_unknown_and_never_confirmed(self):
         hostile = "not in-game; unverified"
         self.assertEqual(vf.trust_name(hostile), hostile)
@@ -172,15 +198,32 @@ class LeadRulingTests(unittest.TestCase):
         for near in ("in-game confirmation needed", "Wowhead Forever beta", "Mastercraft SavedVariables"):
             self.assertEqual(vf.trust_name(near), near)
             self.assertFalse(vf.is_in_game(near))
+    GOOD = ('{"schema":"verified-facts/v1","kind":"recipe_learn_rank","profession":"Tailoring","recipe":"Runecloth Belt",'
+            '"field":"learn_rank","value":215,"confidence":"confirmed_in_game","recorded_at":"2026-12-11T12:00:00-06:00",'
+            '"overrides":[]%s}')
+    KEY = ("recipe_learn_rank", "Tailoring", "Runecloth Belt", "learn_rank")
+    def kept(self, bad):  # a later bad line (value 1) never replaces or hides the earlier valid one (215)
+        overrides, skipped = vf.parse_jsonl(self.GOOD % "" + "\n" + bad.replace('"value":215', '"value":1', 1))
+        return skipped, overrides[self.KEY]["value"]
     def test_high2_nan_and_infinity_lines_are_malformed_and_never_hide_a_valid_fact(self):
-        good = ('{"schema":"verified-facts/v1","kind":"recipe_learn_rank","profession":"Tailoring","recipe":"Runecloth Belt",'
-                '"field":"learn_rank","value":215,"confidence":"confirmed_in_game","overrides":[]%s}')
-        bad = [good % ',"evidence":NaN', good % ',"evidence":Infinity', good % ',"evidence":-Infinity',
-               good % ',"evidence":1e999', good.replace('"value":215', '"value":NaN')]
-        for b in bad:
-            overrides, skipped = vf.parse_jsonl(good % "" + "\n" + b.replace('"value":215', '"value":1', 1))
-            self.assertEqual(skipped, 1, b)
-            self.assertEqual(overrides[("recipe_learn_rank", "Tailoring", "Runecloth Belt", "learn_rank")]["value"], 215)
+        for b in [self.GOOD % ',"evidence":' + c for c in ("NaN", "Infinity", "-Infinity", "1e999")] + [self.GOOD.replace('"value":215', '"value":NaN')]:
+            self.assertEqual(self.kept(b), (1, 215), b)
+    def test_depth_limit_counts_the_line_object_as_1_and_never_crashes(self):
+        ok = lambda n, o, c: self.GOOD % (',"evidence":' + o * n + "1" * (o == "{\"a\":") + c * n)
+        for o, c in (("[", "]"), ('{"a":', "}")):
+            self.assertEqual(vf.MAX_DEPTH, 8)
+            self.assertEqual(self.kept(ok(7, o, c)), (0, 1), o)  # line + 7 levels = 8: kept (and the newer line wins)
+            for n in (8, 500, 5000):
+                self.assertEqual(self.kept(ok(n, o, c)), (1, 215), (o, n))
+    def test_any_exception_at_any_stage_makes_the_line_malformed_never_a_crash(self):
+        for exc in (RecursionError, MemoryError, KeyError, ZeroDivisionError):
+            for target in (vf.json, vf):
+                for name in (("loads",) if target is vf.json else ("_bounded", "valid_line", "_scalar")):
+                    with mock.patch.object(target, name, side_effect=exc("Testowner")):
+                        self.assertEqual(vf.parse_jsonl(self.GOOD % ""), ({}, 1), (exc, name))
+    def test_projection_keeps_only_value_confidence_age_and_source_rows(self):
+        overrides, _ = vf.parse_jsonl(self.GOOD % ',"evidence":"x","reported_by":"y"')
+        self.assertEqual(set(overrides[self.KEY]), {"value", "confidence", "recorded_at", "overrides"})
 
 class CliTests(unittest.TestCase):
     def test_deterministic_bytes_and_summary(self):
@@ -188,6 +231,14 @@ class CliTests(unittest.TestCase):
         self.assertEqual(a, b)
         self.assertTrue(a[1].endswith("}\n") and a[1].isascii() and "\r" not in a[1])
         self.assertEqual(a[2].splitlines(), ["verified facts: 6 facts, 4 overrides, 4 malformed lines skipped"])
+    def test_unexpected_error_prints_the_type_only_and_a_refused_facts_path_has_its_own_line(self):
+        with mock.patch.object(vf, "build", side_effect=KeyError("Testowner")):
+            rc, out, err = full_run()
+        self.assertEqual((rc, out, err), (2, "", "verified_facts: FAILED: unexpected error (KeyError)\n"))
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, err = run("--config", fx("config.json"), "--facts", os.path.join(d, "auth.json"))
+        self.assertEqual((rc, out, len(err.splitlines()), "valid JSON" in err, d in err), (2, "", 1, False, False))
+        self.assertTrue(err.startswith("verified_facts: FAILED: refusing --facts"))
     def test_out_file_matches_stdout(self):
         rc, out, _ = full_run()
         with tempfile.TemporaryDirectory() as d:
