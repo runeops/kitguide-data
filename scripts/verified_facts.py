@@ -125,8 +125,6 @@ def _read(path, what, mode="r"):
 def _load_json(path, what, bad):
     try:
         return json.loads(_read(path, what), parse_constant=_reject)
-    except gfs.CredentialPathDenied:  # a ValueError: keep it, so main prints the refusal line, not "not valid JSON"
-        raise
     except (ValueError, RecursionError):
         raise VerifiedFactsError(bad) from None
 

@@ -231,14 +231,10 @@ class CliTests(unittest.TestCase):
         self.assertEqual(a, b)
         self.assertTrue(a[1].endswith("}\n") and a[1].isascii() and "\r" not in a[1])
         self.assertEqual(a[2].splitlines(), ["verified facts: 6 facts, 4 overrides, 4 malformed lines skipped"])
-    def test_unexpected_error_prints_the_type_only_and_a_refused_facts_path_has_its_own_line(self):
+    def test_unexpected_error_prints_the_type_only(self):
         with mock.patch.object(vf, "build", side_effect=KeyError("Testowner")):
             rc, out, err = full_run()
         self.assertEqual((rc, out, err), (2, "", "verified_facts: FAILED: unexpected error (KeyError)\n"))
-        with tempfile.TemporaryDirectory() as d:
-            rc, out, err = run("--config", fx("config.json"), "--facts", os.path.join(d, "auth.json"))
-        self.assertEqual((rc, out, len(err.splitlines()), "valid JSON" in err, d in err), (2, "", 1, False, False))
-        self.assertTrue(err.startswith("verified_facts: FAILED: refusing --facts"))
     def test_out_file_matches_stdout(self):
         rc, out, _ = full_run()
         with tempfile.TemporaryDirectory() as d:

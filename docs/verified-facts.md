@@ -48,4 +48,4 @@ Confidence labels: `confirmed_in_game`, `two_sources_agree`, `single_source`.
 `--out PATH`, same bytes (ASCII, LF). Each fact: `kind`, `profession`, `recipe`, `field`, `value`, `source`,
 `confidence`, `disagreement`, `recorded_at` (the age basis: the override line's time, or null, never 0) and
 `values` (`{value, source, override, recorded_at}`), sorted by key. Not a contract/v1 file. One summary line
-goes to stderr; an unexpected error prints its type only and exits 2; a refused `--facts` path prints a fixed line. Tests: `tests/test_verified_facts.py`, fixtures in `tests/fixtures/verified_facts/`.
+goes to stderr; an unexpected error prints its type only and exits 2. Tests: `tests/test_verified_facts.py`, fixtures in `tests/fixtures/verified_facts/`.
