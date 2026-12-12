@@ -9,7 +9,7 @@ else from `defaults` (the optional class / race / faction in the config, read
 by load_details), else NULL. Config only fills a new row's NULLs: an existing
 row is left exactly as it is (there is no UPDATE here; a NULL on an existing
 row stays NULL, and an API-written value is never overwritten). Characters not in the
-roster (deleted Veilwind, ignored Tenacra Skyweaver) are never inserted.
+roster (deleted Quillmere, ignored Tavrin Hollowfen) are never inserted.
 """
 from __future__ import annotations
 

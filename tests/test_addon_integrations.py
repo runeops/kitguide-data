@@ -8,6 +8,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -18,6 +19,7 @@ from waypoint.addon_integrations import (
     DEFAULT_PLANNED, FORMAT, VERSION, build, dumps, is_retired, lines, load_doc,
     money, parse_char_key, pc_main, scrub, write,
 )
+import waypoint.addon_integrations as ai  # noqa: E402
 from waypoint.cbor_lite import CborError, decode, encode
 from waypoint.daily_snapshot import InputRefused
 from waypoint.schema_check import SchemaError
@@ -78,8 +80,19 @@ class Helpers(unittest.TestCase):
         self.assertEqual(parse_char_key("-Testa Shaman"), ("Testa", "Shaman"))
         self.assertEqual(parse_char_key("Testa-Shaman"), ("Testa", "Shaman"))
         self.assertIsNone(parse_char_key("Testa Other Shaman"))
-        self.assertTrue(is_retired("Arbrook", "Veilwind"))
+        self.assertTrue(is_retired("Arbrook", "Quillmere"))
         self.assertFalse(is_retired("Testa", "Shaman"))
+
+    def test_box_local_addon_config_wins_over_the_committed_one(self):  # the real retired list stays box-only
+        with tempfile.TemporaryDirectory() as d:
+            local = os.path.join(d, "addon_integrations.local.json")
+            with open(local, "w", encoding="utf-8") as fh:
+                json.dump({"retired": [["Testv", "Localgone"]]}, fh)
+            for path, want in ((os.path.join(d, "addon_integrations.json"), True), (os.path.join(d, "absent.json"), False)):
+                with mock.patch.object(ai, "ADDON_CONFIG", path):
+                    ai.load_addon_config()
+                    self.assertEqual(is_retired("Testv", "Localgone"), want)
+        ai.load_addon_config()
 
     def test_scrub_strips_guids_and_money_format(self):
         self.assertEqual(scrub("see Player-0000-00BAD001 here"), "see [id] here")
@@ -411,7 +424,7 @@ class Cli(unittest.TestCase):
     def test_pc_main_stdout(self):
         roster = os.path.join(FIX, "tracked_characters.json")
         # pc_main uses load_characters from the file; planned comes from default config
-        # so also point at our fixture roster which does not include Veilwind.
+        # so also point at our fixture roster which does not include Quillmere.
         buf = io.StringIO()
         err = io.StringIO()
         old_out, old_err = sys.stdout, sys.stderr

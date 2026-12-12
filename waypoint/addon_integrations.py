@@ -72,7 +72,8 @@ CHAR_FILES = (
 )
 
 # Planned FLB settings (not a final spec lock). Rosandale: Elemental main + Resto off-spec.
-# Overridden by config/addon_integrations.json, or by build(planned=..., retired=...).
+# Overridden by config/addon_integrations.local.json (box-only, gitignored: the real retired list), else
+# config/addon_integrations.json (placeholders), or by build(planned=..., retired=...).
 DEFAULT_PLANNED = {
     "arbrook-rosandale": {
         "main": "elemental",
@@ -80,7 +81,7 @@ DEFAULT_PLANNED = {
         "label": "Elemental main + Restoration off-spec",
     },
 }
-DEFAULT_RETIRED = frozenset({("arbrook", "veilwind")})
+DEFAULT_RETIRED = frozenset({("arbrook", "quillmere")})
 PLANNED_FLB = dict(DEFAULT_PLANNED)
 RETIRED = set(DEFAULT_RETIRED)
 ADDON_CONFIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -103,7 +104,7 @@ def load_addon_config(path=None, planned=None, retired=None):
             RETIRED = set(DEFAULT_RETIRED)
         return
     doc, guard = None, _guard("addon config")
-    for candidate in (path, ADDON_CONFIG):
+    for candidate in (path, ADDON_CONFIG[:-len(".json")] + ".local.json", ADDON_CONFIG):  # box-local first
         if candidate and gfs.isfile(candidate, **guard):
             try:
                 with gfs.open(candidate, encoding="utf-8", **guard) as fh:

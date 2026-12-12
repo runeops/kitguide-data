@@ -74,7 +74,7 @@ class ExpectedOutputs(Base):
     def test_full_hand_checked_values(self):
         doc = json.loads(self.snap("full"))
         by = {c["slug"]: c for c in doc["characters"]}
-        # config/tracked_characters.json (WAYPOINT.md roster): Veilwind (deleted) and Tenacra are not tracked
+        # config/tracked_characters.json (WAYPOINT.md roster): Quillmere (deleted) and Tavrin are not tracked
         self.assertEqual(list(by), ["arbrook-rosandale", "arbrook-selorbrook", "arbrook-rosanbrook",
                                     "arbrook-garanley", "arbrook-norordale"])
         rs = by["arbrook-rosandale"]
@@ -100,7 +100,7 @@ class ExpectedOutputs(Base):
                                                     "yet, or the name differs)."}])
         self.assertEqual(doc["tracked_characters_config"]["characters"],
                          ["Arbrook Rosandale", "Arbrook Selorbrook", "Arbrook Rosanbrook", "Arbrook Garanley", "Arbrook Norordale"])
-        self.assertNotIn("Veilwind", json.dumps(doc)); self.assertNotIn("Tenacra", json.dumps(doc))
+        self.assertNotIn("Quillmere", json.dumps(doc)); self.assertNotIn("Tavrin", json.dumps(doc))
         self.assertNotIn("Player-0000", json.dumps(doc))  # GUIDs never leave the parser
 
     def test_display_name_from_saves(self):
@@ -120,15 +120,15 @@ class ExpectedOutputs(Base):
             ["G-2"] = { ["name"] = "Arbrook", ["surname"] = "Rosandale", ["updated"] = 5 },
         } }''')
         ps = lua_sv.parse_text('''PolestarDB = { ["alts"] = { ["chars"] = {
-            ["Arbrook Veilwind"] = { ["name"] = "Arbrook Veilwind", ["seen"] = 5 },
+            ["Arbrook Quillmere"] = { ["name"] = "Arbrook Quillmere", ["seen"] = 5 },
             ["Arbrook Rosandale"] = { ["name"] = "Arbrook", ["seen"] = 4 },
         } } }''')
         rows = sv_characters.build_characters({"Mastercraft": mc, "Polestar": ps}, ds._BundledCompanion.slug_of, writs=[],
                                               characters=(("Arbrook", "Rosandale"), ("Arbrook", "Selorbrook"),
-                                                          ("Arbrook", "Rosanbrook"), ("Arbrook", "Veilwind")))
+                                                          ("Arbrook", "Rosanbrook"), ("Arbrook", "Quillmere")))
         self.assertEqual({r["slug"]: r["display_name"] for r in rows},
                          {"arbrook-rosandale": "Arbrook Rosandale", "arbrook-selorbrook": None,
-                          "arbrook-rosanbrook": "Arbrook Rosanbrook", "arbrook-veilwind": "Arbrook Veilwind"})
+                          "arbrook-rosanbrook": "Arbrook Rosanbrook", "arbrook-quillmere": "Arbrook Quillmere"})
 
     def test_writs_held_from_mastercraft_inventory(self):
         """Review #5: writ items held come from MastercraftDB.inv (bags/bank/mail counts)."""

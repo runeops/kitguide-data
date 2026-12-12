@@ -58,9 +58,9 @@ PolestarDB = {
 				},
 				["seen"] = 1795412520,
 			},
-			["Arbrook Veilwind"] = {
-				["key"] = "Arbrook Veilwind",
-				["name"] = "Arbrook Veilwind",
+			["Arbrook Quillmere"] = {
+				["key"] = "Arbrook Quillmere",
+				["name"] = "Arbrook Quillmere",
 				["class"] = "ROGUE",
 				["race"] = "Skyborne",
 				["faction"] = "Alliance",

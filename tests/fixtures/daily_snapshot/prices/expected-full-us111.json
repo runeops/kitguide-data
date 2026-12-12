@@ -3610,17 +3610,17 @@
   "sources": [
     {
       "addon": "Mastercraft",
-      "bytes": 6367,
+      "bytes": 6366,
       "file": "SavedVariables/Mastercraft.lua",
       "modified_ct": "2026-11-23 03:09 CT",
-      "sha256": "acb889faa72373bb5e2b25fe01e2dba7731bc4ce152e09743a8f343b8b3947d2"
+      "sha256": "ca58d66d3a6f6655e344b32773fcbb63da7d0d1caa9ed3d9af8e7ad036faed58"
     },
     {
       "addon": "Polestar",
-      "bytes": 1691,
+      "bytes": 1694,
       "file": "SavedVariables/Polestar.lua",
       "modified_ct": "2026-11-23 03:09 CT",
-      "sha256": "685366926ca0897d0720e9e77a228cebdffc51ef403be04948827ed038520a21"
+      "sha256": "da2f720a7f4ede55cdc2f783fe87c823e97e116691246206666daac66d11ed54"
     }
   ],
   "timezone": "America/Chicago",

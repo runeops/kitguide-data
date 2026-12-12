@@ -2,7 +2,7 @@
 
 Synthetic roster, guild and salt only; a failure shows redacted paths, lines and counts, never a word.
 """
-import contextlib, io, json, os, shutil, stat, sys, tempfile, unittest, zipfile
+import ast, contextlib, io, json, os, shutil, stat, sys, tempfile, unittest, zipfile
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -16,6 +16,8 @@ SLUG = "velvet-quokka-lodge"
 OWNER = "Zowner"
 WORDS, UNHASHABLE, NAMES = nl.denylist_words(ROSTER, SLUG, OWNER)
 DENY = nl.build_denylist(WORDS, SALT)
+EXTRA = ("Zarqueth Vellimore", "Orlenna")  # synthetic guildmate and off-roster character
+DENYLIST_FLOOR = 30  # entries after the guildmate sweep; raise it when the denylist grows, never lower it
 SECRETS = ("quillanor", "brambleton", "elodie", "drovanvex", "idril", "velvetquokkalodge", "ix", "zowner")
 
 
@@ -198,13 +200,14 @@ class Outputs(unittest.TestCase):
     def test_currency_check_passes_fails_closed_or_skips_by_the_local_files_present(self):
         root = local_files(tempfile.mkdtemp(), ROSTER, SLUG)
         self.addCleanup(shutil.rmtree, root)
-        roster, guild, deny = (os.path.join(root, "config", n) for n in ("tracked_characters.local.json", "guild.local.json", "names_denylist.json"))
-        with open(deny, "w", encoding="utf-8") as fh:
-            fh.write(nl.dump(DENY))
+        roster, guild, deny, extras = (os.path.join(root, "config", n) for n in ("tracked_characters.local.json", "guild.local.json", "names_denylist.json", "names_extra.local.json"))
+        for path, text in ((deny, nl.dump(DENY)), (extras, '{"format": "names-extra", "version": 1}')):
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text)
         check = Repo("test_denylist_is_current_with_the_local_roster")
-        with mock.patch.object(nl, "ROSTER_LOCAL", roster), mock.patch.object(nl, "GUILD_LOCAL", guild), mock.patch.object(nl, "DENYLIST", deny):
-            check.test_denylist_is_current_with_the_local_roster()  # roster + guild + current denylist
-            for gone, outcome, text in ((guild, AssertionError, "local guild file is missing"), (roster, unittest.SkipTest, "no local roster")):
+        with mock.patch.object(nl, "ROSTER_LOCAL", roster), mock.patch.object(nl, "GUILD_LOCAL", guild), mock.patch.object(nl, "DENYLIST", deny), mock.patch.object(nl, "EXTRAS_LOCAL", extras):
+            check.test_denylist_is_current_with_the_local_roster()  # roster + guild + extras + current denylist
+            for gone, outcome, text in ((extras, AssertionError, "local extras file is missing"), (guild, AssertionError, "local guild file is missing"), (roster, unittest.SkipTest, "no local roster")):
                 os.remove(gone)
                 with self.assertRaisesRegex(outcome, text):
                     check.test_denylist_is_current_with_the_local_roster()
@@ -238,14 +241,56 @@ class Outputs(unittest.TestCase):
         self.assertEqual([l for o in outputs for l in o.split("\n") if nl.scan_text(l, hostile)], [])
         self.assertEqual(nl.SAFE_FALLBACK, "[*]")
 
+class Extras(unittest.TestCase):
+    """Box-only extras (config/names_extra.local.json) join the denylist through ONE loader."""
+    def setUp(self):
+        self.root = local_files(tempfile.mkdtemp(), ROSTER, SLUG)
+        self.addCleanup(shutil.rmtree, self.root)
+
+    def extras(self, doc):
+        with open(os.path.join(self.root, "config", "names_extra.local.json"), "w", encoding="utf-8") as fh:
+            fh.write(doc if isinstance(doc, str) else json.dumps(doc))
+
+    def test_missing_file_adds_nothing_and_a_bad_file_fails_closed(self):
+        self.assertEqual(nl.load_extras(os.path.join(self.root, "absent.json")), ())
+        deny = os.path.join(self.root, "config", "names_denylist.json")
+        for bad in ("[]", '{"format": "x", "version": 1}', '{"format": "names-extra", "version": 1, "stray": []}',
+                    '{"format": "names-extra", "version": 1, "guildmates": [1]}', '{"format": "names-extra", "version": 1, "other": [" "]}'):
+            self.extras(bad)
+            with open(deny, "w", encoding="utf-8") as fh:
+                fh.write(nl.dump(DENY))
+            rc, out, err = run(["--regenerate", "--root", self.root, "--salt", SALT])
+            self.assertEqual((rc, out, err.split(";")[0]), (2, "", "names lint: cannot regenerate (ValueError)"))
+            self.assertEqual(nl.load_denylist(deny), DENY)  # untouched
+
+    def test_regenerate_hashes_extras_and_the_scan_finds_them_in_a_stored_zip_member(self):
+        self.extras({"format": "names-extra", "version": 1, "guildmates": [EXTRA[0]], "characters": [EXTRA[1]], "other": []})
+        self.assertEqual(run(["--regenerate", "--root", self.root, "--salt", SALT])[0], 0)
+        deny = nl.load_denylist(os.path.join(self.root, "config", "names_denylist.json"))
+        self.assertEqual(deny, nl.build_denylist(nl.denylist_words(ROSTER, SLUG, OWNER, EXTRA)[0], SALT))
+        scan = tree({"dist/x.zip": zipped("a = 'zarqueth vellimore'\n"), "b.md": "Orlenna\n", "c.md": "clean\n"})
+        self.addCleanup(shutil.rmtree, scan)
+        self.assertEqual(sorted({rel for rel, _, _ in nl.scan_tree(scan, deny, {})[0]}), ["b.md", "dist/x.zip"])
+
+    def test_pin_one_extras_loader_called_by_regenerate(self):
+        mod = ast.parse(open(nl.__file__, encoding="utf-8").read())
+        self.assertEqual([n.name for n in ast.walk(mod) if isinstance(n, ast.FunctionDef)].count("load_extras"), 1)
+        regen = next(n for n in mod.body if isinstance(n, ast.FunctionDef) and n.name == "regenerate")
+        self.assertIn("load_extras", {c.func.id for c in ast.walk(regen) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)})
+        repo = os.path.dirname(HERE)
+        readers = [rel for rel in nl.list_files(repo) if rel.endswith(".py") and "names_extra" in open(os.path.join(repo, rel), encoding="utf-8", errors="replace").read()]
+        self.assertEqual(readers, ["tests/names_lint.py", "tests/test_names_lint.py"])
+
+
 class Repo(unittest.TestCase):
     def test_denylist_file_format(self):
         doc = nl.load_denylist(nl.DENYLIST)
         self.assertEqual((doc["format"], doc["version"], doc["algo"], len(doc["salt"])), ("names-denylist", 1, "sha256", 32))
         self.assertEqual(doc["entries"], sorted(set(doc["entries"])))
+        self.assertGreaterEqual(len(doc["entries"]), DENYLIST_FLOOR)  # an emptied extras file cannot shrink it unnoticed
 
     def test_repo_is_clean_outside_the_notice_line(self):
-        self.assertEqual(nl.ALLOWLIST, {"NOTICE": 1})
+        self.assertEqual(nl.ALLOWLIST, {"NOTICE": 2})
         deny = nl.load_denylist(nl.DENYLIST)
         hits, allowed, bad = nl.scan_tree(os.path.dirname(HERE), deny, nl.ALLOWLIST)
         self.assertEqual(nl.problems(hits, allowed, nl.ALLOWLIST, deny, bad), [])
@@ -263,9 +308,12 @@ class Repo(unittest.TestCase):
             self.skipTest("no local roster: the committed hashes still enforce")
         if not os.path.isfile(nl.GUILD_LOCAL):  # fail closed: the guild words cannot be checked without the guild file
             self.fail("local roster is present but the local guild file is missing; cannot prove the denylist is current")
+        if not os.path.isfile(nl.EXTRAS_LOCAL):  # fail closed: the extras hashes cannot be checked without it
+            self.fail("local roster is present but the local extras file is missing; cannot prove the denylist is current")
         deny = nl.load_denylist(nl.DENYLIST)
         local = nl.read_json(nl.ROSTER_LOCAL)
-        words, unhashable, names = nl.denylist_words(local["characters"], nl.read_json(nl.GUILD_LOCAL)["slug"], local.get("owner"))
+        words, unhashable, names = nl.denylist_words(local["characters"], nl.read_json(nl.GUILD_LOCAL)["slug"], local.get("owner"),
+                                                     nl.load_extras(nl.EXTRAS_LOCAL))
         self.assertEqual((unhashable, nl.roundtrip_failures(names, deny)), (0, 0))  # counts only
         self.assertEqual(nl.build_denylist(words, deny["salt"]), deny)
 

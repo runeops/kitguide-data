@@ -13,7 +13,7 @@ Update 2026-11-23 12:14 CT (Waypoint follow-up): T-002 was squash-merged as 58d9
 4. Targets match characters only by saved full name or GUID from the data; a target whose character is not found gives a warning, not a silent skip.
 5. Schema v3 (contract/v3 + README note); a v2 (or v1) baseline exits 2 naming both versions. day_diff diffs tracked-item counts. PC zip rebuilt with the config inside; `--check` passes.
 
-6. The tracked-character list moves from the hardcoded `sv_characters.TRACKED` to config/tracked_characters.json (WAYPOINT.md roster: Arbrook Rosandale, Selorbrook, Rosanbrook, Garanley, Norordale; not Veilwind (deleted) or Tenacra Skyweaver), bundled in the zip, `--tracked-characters PATH` overrides; `characters=` stays for tests. A roster character neither addon saved gives a `tracked_character_not_found` warning.
+6. The tracked-character list moves from the hardcoded `sv_characters.TRACKED` to config/tracked_characters.json (WAYPOINT.md roster: Arbrook Rosandale, Selorbrook, Rosanbrook, Garanley, Norordale; not Quillmere (deleted) or Tavrin Hollowfen), bundled in the zip, `--tracked-characters PATH` overrides; `characters=` stays for tests. A roster character neither addon saved gives a `tracked_character_not_found` warning.
 7. Field names match the writs block (scope 2).
 
 8. Sentinel review 2026-11-23 (research/reviews/2026-11-23-T-003.md) fixed on ledger/t-003-on-main as forward commits 577954a (#1, #3-#12), f5cba27 + 590b19d (#13). tracked_items is required in v3 itself (no v4).

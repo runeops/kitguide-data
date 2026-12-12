@@ -35,7 +35,7 @@ Method: for every non-core addon, read the installed TOC (Title/Notes/Version) a
 ### Verdicts — non-core addons
 
 **Protected (never cut, never replace)**
-- **Wayfarer = Emberkeep 0.1.0** (author: the owner; "Emberkeep remembers your nights in Azeroth: the pictures, where you were, who was with you"; built on Rambleon 0.5.0). Not a compass/journal and not a voice pack. Steward contract: owner of "chronicle", `protected: existing local workflow; never automatic reconciliation or replacement`. Live data: `WayfarerDB` 789 KB on Rosandale, 67 KB Selorbrook, 9 KB Veilwind. No core overlap. **Keep — protected.**
+- **Wayfarer = Emberkeep 0.1.0** (author: the owner; "Emberkeep remembers your nights in Azeroth: the pictures, where you were, who was with you"; built on Rambleon 0.5.0). Not a compass/journal and not a voice pack. Steward contract: owner of "chronicle", `protected: existing local workflow; never automatic reconciliation or replacement`. Live data: `WayfarerDB` 789 KB on Rosandale, 67 KB Selorbrook, 9 KB Quillmere. No core overlap. **Keep — protected.**
 
 **Near-core**
 - **Mastercraft 2.0.9-hotfix** (page ✓ https://www.curseforge.com/wow/addons/mastercraft, current 2.1.1). Profession guides 1-300, recipe book, AH costs/profit, item tracker, cooldowns, alts, crafter network. Steward owner of "professions". SavedVariables `MastercraftDB` (4.3 MB): `recipes[<GUID>][<profession>].list[] = {id, name, learned, diff, reagents, output…}` (110 learned / 786 not-yet rows so far, only Cooking/First Aid scanned — open each profession window once per character), `chars[<GUID>].professions{name, skill, max}`, `chars[<GUID>].cooldowns`, money/played/rep/xp, `inv[<GUID>].bags/mail/bagGear` item counts. Cooldown tab tracks Salt Shaker, Mooncloth and all transmutes (`Tabs/Cooldowns.lua`). **This replaces DataStore_Crafts and a separate cooldown tracker — do not add either.** **Keep with settings:** gathering nodes off (`nodesMinimap`, `nodesWorldMap`, `nodesMapButton` → GatherLite owns), Angler fishing bar / one-key cast off (EUI FE Fishing owns), Loot advisor overlays off (LootTriage), mail/bank auto-actions off (Posty), Trade board optional. Leave its Alts page unopened (Bags: Alts owns the alt browser; the data overlap is harmless). Prices: `Prices.lua` uses Auctionator's price when newer — keep Auctionator as the scanner. Network: `Network.lua` sends addon messages on a hidden CHANNEL and WHISPER for Crafters (Steward records the owner authorized guild recipe queries).
@@ -366,12 +366,12 @@ Checked 3:20–3:45 AM CT, read-only. Sources: every installed `.toc` (Interface
 2. **The 18 retail/other-expansion DBM folders** (Midnight ×4, Delves ×2, Party-BC/WotLK/Cata/MoP/WoD/Legion/BfA/SL/DF/WarWithin, Brawlers, Challenges). None of them lists 16001 and all are LoadOnDemand, so they never load. Removing them only clears clutter, with no speed gain. The DBM-Core and DBM-Dungeons pages each offer a separate **"WoW Forever"** file, and the Dungeons page says each flavor's package is different. Fix: point both at the Forever file in Addonwell. Disable anything left over account-wide.
 3. **EllesmereUIFriends.** `EllesmereUI.lua` puts it in `FOREVER_HIDDEN_ADDONS` (with MythicTimer and GroupFinder), so EUI removes it from its module list and options on Forever. It still loads (TOC lists 16001). Polestar `QoL.CoveredBy("acceptPartyFriends")` hands friend-invite auto-accept to it just because it's present (`Compat.AddOnPresent`). So a module you can't configure is holding that job, and cutting it gives the toggle back to Polestar.
 4. **EllesmereUIGroupFinder.** On the same EUI Forever-hidden list. Its code hooks retail `PVEFrame` / `LFGListFrame` premade groups and the M+ applications bar. The header says "Nothing hooks in until it's enabled", and on Forever it can't be enabled from EUI options.
-5. **FullManaForever.** `AddOns.txt` shows it **disabled on all 6 characters** (Rosandale, Selorbrook, Rosanbrook, Veilwind, Norordale, Tenacra-Skyweaver). It was already optional, and in practice it isn't being used.
+5. **FullManaForever.** `AddOns.txt` shows it **disabled on all 6 characters** (Rosandale, Selorbrook, Rosanbrook, Quillmere, Norordale, Tavrin-Hollowfen). It was already optional, and in practice it isn't being used.
 
 ### Possible cuts (depends on use)
 - **Manners**: off on Rosandale, on for alts. It's 85 MB (73 MB textures). Do you use the buff-back button on alts? If not, cut.
-- **EllesmereUIQuickdraw**: off on Rosandale, Norordale and Tenacra, with 0 KB saved settings. Do you use the hold-key action wheel? If not, cut.
-- **EllesmereUIBlizzardSkin**: off on 4 of 6 characters (Rosandale, Rosanbrook, Norordale, Tenacra). It skins the Forever character sheet and bag bar. Do you want EUI-styled Blizzard windows? If not, cut.
+- **EllesmereUIQuickdraw**: off on Rosandale, Norordale and Tavrin, with 0 KB saved settings. Do you use the hold-key action wheel? If not, cut.
+- **EllesmereUIBlizzardSkin**: off on 4 of 6 characters (Rosandale, Rosanbrook, Norordale, Tavrin). It skins the Forever character sheet and bag bar. Do you want EUI-styled Blizzard windows? If not, cut.
 - **EllesmereUIDamageMeters**: off on Rosandale. It holds EUI's Forever **threat meter** (`_ForeverThreat.lua`). Do you want a threat meter in dungeons? If not, cut.
 - **Attune**: off on all 6 characters, but it's the guild-survey source for guildmate tracking and raid attunes after Dec 9. Recommendation: **turn it back on for Rosandale** rather than cut. Ask: keep and enable, or cut and use Polestar's attune guide?
 
@@ -385,7 +385,7 @@ Checked 3:20–3:45 AM CT, read-only. Sources: every installed `.toc` (Interface
 - No orphan library folders. Every folder belongs to a known addon.
 
 ### Settings-level trims
-- In Spoken settings, turn the **Horde quest pack** off if it shows a toggle (`OPT_PACK_HORDE` in `Spoken_Quests/DataModules.lua`). Rosandale, Selorbrook and Rosanbrook are Alliance; Veilwind, Norordale and Tenacra-Skyweaver are unconfirmed, so check first.
+- In Spoken settings, turn the **Horde quest pack** off if it shows a toggle (`OPT_PACK_HORDE` in `Spoken_Quests/DataModules.lua`). Rosandale, Selorbrook and Rosanbrook are Alliance; Quillmere, Norordale and Tavrin-Hollowfen are unconfirmed, so check first.
 - Disable DBM leftovers account-wide (Character Select → AddOns → "All characters").
 - Leftover saved data only, no action needed: `HealBot.lua` SV (account + 4 characters) and `!Swatter` / `!ImprovedErrorFrame` entries in AddOns.txt. Those addons aren't installed.
 
@@ -393,7 +393,7 @@ Checked 3:20–3:45 AM CT, read-only. Sources: every installed `.toc` (Interface
 - Final cut list (all, to be done by the owner in Addonwell): TomTom, RareScanner, BetterFishing, GearQuestForever + packs, Syndicator, QuestieTrace, EllesmereUIMythicTimer, Mastercraft_Inbox, Narcissus_BagFilter, totalRP3, FullManaForever, EllesmereUIFriends, EllesmereUIGroupFinder, DBM-WorldEvents, 18 other-expansion DBM folders (switch DBM-Core/DBM-Dungeons to the "WoW Forever" file), Manners, Attune (use Polestar's attunement guide instead).
 - Keep: EllesmereUI Quickdraw, EllesmereUI Blizzard Skins, EllesmereUI Damage Meters (the owner to enable it on Rosandale for the Forever threat meter).
 - Settings: turn off Spoken Horde quest audio if a toggle exists.
-- Arbrook-Norordale and Tenacra-Skyweaver: ignore (not tracked).
+- Arbrook-Norordale and Tavrin-Hollowfen: ignore (not tracked).
 - Guildmate data now comes from the public Armory guild roster, not Attune.
 
 ## Shaman totem bar + spell advisor — 2026-11-23

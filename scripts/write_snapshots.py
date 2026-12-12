@@ -20,16 +20,16 @@ cur = con.cursor()
 if cur.execute("SELECT COUNT(*) FROM snapshots WHERE taken_at=? AND source=?", (taken_at, source)).fetchone()[0]:
     sys.exit(f"already imported ({source} @ {taken_at}); refusing to write duplicate rows")
 
-cur.execute("SELECT id FROM characters WHERE name=? AND surname=? AND region=?", ("Arbrook", "Veilwind", "us"))
+cur.execute("SELECT id FROM characters WHERE name=? AND surname=? AND region=?", ("Arbrook", "Quillmere", "us"))
 row = cur.fetchone()
 if row:
-    print("Veilwind already exists", row[0])
+    print("Quillmere already exists", row[0])
 else:
     cur.execute(
         "INSERT INTO characters(name,surname,region,owner,class,race,faction,nickname,first_seen) VALUES (?,?,?,?,?,?,?,?,?)",
-        ("Arbrook", "Veilwind", "us", OWNER, "Rogue", "Skyborne", "Alliance", "Veil", taken_at),
+        ("Arbrook", "Quillmere", "us", OWNER, "Rogue", "Skyborne", "Alliance", "Veil", taken_at),
     )
-    print("inserted Veilwind id", cur.lastrowid)
+    print("inserted Quillmere id", cur.lastrowid)
 
 ids = {r[1]: r[0] for r in cur.execute("SELECT id, surname FROM characters WHERE name='Arbrook'")}
 print("character ids", ids)
@@ -322,7 +322,7 @@ ins(
 
 veil_profs = {"primaries": [], "secondaries": [], "source": "Mastercraft", "note": "No professions recorded."}
 ins(
-    "Veilwind",
+    "Quillmere",
     3,
     40,
     veil_profs,

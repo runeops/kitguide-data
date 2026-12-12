@@ -19,8 +19,8 @@ The output names input files only (`SavedVariables/Mastercraft.lua`), never
 the folder path. It writes no files: run from the zip it compiles in memory,
 and `-B` stops `.pyc` files in any case.
 
-- File: `waypoint-pc.zip` (370563 bytes, stored, not compressed)
-- sha256: `d7ddea11738a0f687cec9ebd9b0b71703c93bfcead114e4d0866f3baa71dd236`
+- File: `waypoint-pc.zip` (370737 bytes, stored, not compressed)
+- sha256: `9e43c0b34bad1b72de5cdf32039431dcf3de56e64f63ecad495f6fc1a7fb2192`
 - Install location: `$env:USERPROFILE\Waypoint\engine\waypoint-pc.zip` (copy the zip only; do not unzip)
 - Built by `python3 scripts/build_pc_bundle.py` (reproducible; `--check` verifies).
 
@@ -145,7 +145,7 @@ and mounts, Craftman's Helper writs, and Polestar guide progress. Account-level
 files are opened by exact name under `SavedVariables\`; Wayscribe and Polestar
 character saves only under tracked `<Name>-<Surname>\SavedVariables\` folders.
 A missing or unreadable addon is a note, never a failure. No GUIDs, not even in
-error text. Veilwind is skipped (retired).
+error text. Quillmere is skipped (retired).
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe" -B "$env:USERPROFILE\Waypoint\engine\waypoint-pc.zip" --addons --input "<WOW>\_forever_\WTF\Account\<ACCOUNT>"

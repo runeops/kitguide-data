@@ -306,7 +306,7 @@ and mounts, Craftman's Helper writs, and Polestar guide progress. Account-level
 files are opened by exact name under `SavedVariables\\`; Wayscribe and Polestar
 character saves only under tracked `<Name>-<Surname>\\SavedVariables\\` folders.
 A missing or unreadable addon is a note, never a failure. No GUIDs, not even in
-error text. Veilwind is skipped (retired).
+error text. Quillmere is skipped (retired).
 
 ```powershell
 & "{PY}" -B "{zip_path}" --addons --input "{WOW_ACCOUNT}"

@@ -48,7 +48,7 @@ otherwise skip them (do not invent counts).
   to forever-ah (us-111), with the last scan day in CT. Do not write these
   prices into waypoint.db.
 - Questie: completed-quest and journey counts for the owner's roster only.
-  Veilwind is retired (deleted, replaced by Garanley) and is skipped.
+  Quillmere is retired (deleted, replaced by Garanley) and is skipped.
 - Wayscribe: Legacy challenges done and mount counts. Do not ingest its gear
   store, gold, or Wayfarer/Emberkeep.
 - Craftman's Helper: held writs and Merchant's Favor standing.
@@ -64,7 +64,7 @@ Add a short bullet under the daily pipeline / addons section:
 > Daily report also reads, read-only, ForeverLevelingBiS (spec, off-specs,
 > wish-list ids only; never its weight tables), Auctionator (PvE Alliance
 > price history as a fallback / cross-check to forever-ah), Questie (completed
-> quests; Veilwind skipped), Wayscribe (Legacy done and mounts; not gear or
+> quests; Quillmere skipped), Wayscribe (Legacy done and mounts; not gear or
 > Wayfarer), Craftman's Helper (writs and Merchant's Favor), and Polestar
 > (guide progress). Each source is optional.
 

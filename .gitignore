@@ -34,4 +34,6 @@ cache/
 
 # The guild slug for scripts/blizzard_pull.py (kept out of this public repo; see the .example)
 config/guild.local.json
+config/names_extra.local.json
+config/addon_integrations.local.json
 config/tracked_characters.local.json

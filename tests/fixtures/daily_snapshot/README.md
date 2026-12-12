@@ -19,17 +19,17 @@ Test-only changes, marked so nobody mistakes them for game data:
   Polestar's (level 9, 23:42 CT) to prove the newest save wins.
 - Polestar Rosandale xp/money differ slightly and are older, to prove
   Mastercraft wins on a newer save.
-- Norordale and Tenacra Skyweaver entries were added to prove they are
+- Norordale and Tavrin Hollowfen entries were added to prove they are
   ignored. Since T-003 the characters come from `config/tracked_characters.json`
-  (WAYPOINT.md roster): Norordale is now tracked, while Veilwind (Polestar
-  only, deleted in game) and Tenacra stay untracked and must not appear;
+  (WAYPOINT.md roster): Norordale is now tracked, while Quillmere (Polestar
+  only, deleted in game) and Tavrin stay untracked and must not appear;
   Garanley is in the roster but in no fixture save (tracked_character_not_found).
 - `malformed/` is the first 1,500 bytes of `full/` Mastercraft.lua (a
   truncated save) and must fail with exit 2.
 
 `expected.json` was produced once, then checked value by value against the
 inputs above and the 23 Nov import (Rosandale 47 / 26g 84s 26c, Selorbrook 9 /
-11s 65c, Rosanbrook 1 / 0, Veilwind 3 / 40c; Veilwind left the outputs in T-003). Tests set the input files' mtime
+11s 65c, Rosanbrook 1 / 0, Quillmere 3 / 40c; Quillmere left the outputs in T-003). Tests set the input files' mtime
 to 1795424940 (2026-11-23 03:09 CT) so `modified_ct` is stable.
 
 `gear_real_shape/` (added after the first live PC run failed): Mastercraft gear

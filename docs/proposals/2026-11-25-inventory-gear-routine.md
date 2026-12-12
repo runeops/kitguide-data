@@ -71,7 +71,7 @@ keep that note when you show it. Keep "[gear as of <date>]" / "[AH prices from <
 "Gear notes:" line (AH not checked, no Forever item data).
 ```
 
-The routine's character list is stale: it still names Veilwind and says to ignore Norordale.
+The routine's character list is stale: it still names Quillmere and says to ignore Norordale.
 Update it too. WAYPOINT.md's roster already overrides it.
 
 ## 2. WAYPOINT.md

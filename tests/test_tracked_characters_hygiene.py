@@ -150,14 +150,14 @@ class Loader(unittest.TestCase):
         con = sqlite3.connect(db)
         with open(os.path.join(ROOT, "db", "schema.sql"), encoding="utf-8") as fh:
             con.executescript(fh.read())
-        for sur in set(others) - {"Veilwind"}:
+        for sur in set(others) - {"Quillmere"}:
             con.execute("INSERT INTO characters(name,surname,region,owner,first_seen) VALUES('Arbrook',?,'us','x','2026-11-01 00:00:00')", (sur,))
         con.commit(); con.close()
         with mock.patch.dict(os.environ, {"WAYPOINT_DB": db}), contextlib.redirect_stdout(io.StringIO()):
             runpy.run_path(script, run_name="__main__")
         con = sqlite3.connect(db)
         try:
-            self.assertEqual(con.execute("SELECT owner FROM characters WHERE surname='Veilwind'").fetchone(), ("Zowner",))
+            self.assertEqual(con.execute("SELECT owner FROM characters WHERE surname='Quillmere'").fetchone(), ("Zowner",))
         finally:
             con.close()
         del doc["owner"]

@@ -10,4 +10,4 @@ Forever-Addon-Steward docs under C:\Users\<windows-user>\Desktop were copied to
 
 Snapshots were written to /workspace/waypoint/waypoint.db
 source=savedvariables taken_at=2026-11-23 03:09:00
-characters: Rosandale #8, Selorbrook #9, Rosanbrook #10, Veilwind #11 (new row).
+characters: Rosandale #8, Selorbrook #9, Rosanbrook #10, Quillmere #11 (new row).

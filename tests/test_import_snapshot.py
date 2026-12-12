@@ -189,7 +189,7 @@ class Seed(Base):
     def test_seed_once(self):
         con = sqlite3.connect(self.db)
         con.execute("INSERT INTO characters(name,surname,region,owner,class,race,faction) "
-                    "VALUES('Arbrook','Veilwind','us','" + OWNER + "','Rogue','Skyborne','Alliance')")
+                    "VALUES('Arbrook','Quillmere','us','" + OWNER + "','Rogue','Skyborne','Alliance')")
         con.commit()
         con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Arbrook','rosandale','us','" + OWNER + "')")
         added = roster.seed(con, roster.load()); con.commit()  # roster = config/tracked_characters.json
@@ -202,8 +202,8 @@ class Seed(Base):
         before = con.execute("SELECT * FROM characters ORDER BY id").fetchall()
         self.assertEqual(roster.seed(con, roster.load()), []); con.commit()
         self.assertEqual(con.execute("SELECT * FROM characters ORDER BY id").fetchall(), before)
-        self.assertEqual(con.execute("SELECT COUNT(*) FROM characters WHERE surname IN ('Skyweaver')").fetchone()[0], 0)
-        self.assertEqual(con.execute("SELECT COUNT(*) FROM characters WHERE surname='Veilwind'").fetchone()[0], 1)
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM characters WHERE surname IN ('Hollowfen')").fetchone()[0], 0)
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM characters WHERE surname='Quillmere'").fetchone()[0], 1)
         con.close()
 
     def test_seed_keeps_existing_row_as_is(self):
@@ -472,8 +472,8 @@ def bp_db(path):
     con = sqlite3.connect(path)
     with open(SCHEMA_SQL, encoding="utf-8") as fh:
         con.executescript(fh.read())
-    for n, s, o in (("Arbrook", "Rosandale", OWNER), ("Arbrook", "Veilwind", OWNER),
-                    ("Testg", "Guildmate", "guildmate"), ("Tenacra", "Skyweaver", None)):
+    for n, s, o in (("Arbrook", "Rosandale", OWNER), ("Arbrook", "Quillmere", OWNER),
+                    ("Testg", "Guildmate", "guildmate"), ("Tavrin", "Hollowfen", None)):
         con.execute("INSERT INTO characters(name,surname,region,owner) VALUES(?,?,'us',?)", (n, s, o))
     con.commit()
     return con
@@ -519,9 +519,9 @@ class BlizzardRoster(unittest.TestCase):
         path = os.path.join(self.tmp, "tc.json")
         with open(path, "w", encoding="utf-8") as fh:
             json.dump({"format": "waypoint-tracked-characters", "schema_version": 1, "owner": "Testowner",
-                       "characters": [{"name": "Arbrook", "surname": "Veilwind"}]}, fh)
+                       "characters": [{"name": "Arbrook", "surname": "Quillmere"}]}, fh)
         slugs = {s for _, s, _ in m.default_targets(con, m.load_roster(path)[0])}
-        self.assertEqual(slugs, {"arbrook-veilwind", "testg-guildmate"})
+        self.assertEqual(slugs, {"arbrook-quillmere", "testg-guildmate"})
         con.close()
 
     def run_main(self, m, argv):
@@ -542,8 +542,8 @@ class BlizzardRoster(unittest.TestCase):
             self.assertEqual(summ["characters"][slug]["status"], 404)
             self.assertIn("under level 10", summ["characters"][slug]["why"])
             self.assertIn(f"{slug}: HTTP 404", out)
-        self.assertNotIn("arbrook-veilwind", summ["characters"])
-        self.assertNotIn("tenacra-skyweaver", summ["characters"])
+        self.assertNotIn("arbrook-quillmere", summ["characters"])
+        self.assertNotIn("tavrin-hollowfen", summ["characters"])
         con = sqlite3.connect(self.db)
         got = con.execute("SELECT c.surname, s.level FROM snapshots s JOIN characters c ON c.id=s.character_id "
                           "WHERE s.source='blizzard-api' ORDER BY c.surname").fetchall()
@@ -623,9 +623,9 @@ class BlizzardReviewFixes(BlizzardRoster):
 
     def test_off_roster_own_slug_keeps_owner(self):  # #8
         m = load_bp(); bp_db(self.db).close()
-        self.run_main(m, ["--no-db", "--date", "2026-11-23", "arbrook-veilwind", "brand-new"])
+        self.run_main(m, ["--no-db", "--date", "2026-11-23", "arbrook-quillmere", "brand-new"])
         ch = self.summary()["characters"]
-        self.assertEqual(ch["arbrook-veilwind"]["owner"], OWNER)  # not the guildmate branch
+        self.assertEqual(ch["arbrook-quillmere"]["owner"], OWNER)  # not the guildmate branch
         self.assertEqual(ch["brand-new"]["owner"], "guildmate")  # unknown slug: as before
 
     def test_off_roster_own_slug_uses_full_subdocs(self):  # #8
@@ -635,8 +635,8 @@ class BlizzardReviewFixes(BlizzardRoster):
             seen.append((slug, subdocs is m.SUBDOCS, slim_attunement_quests))
             return 404, None
         with mock.patch.object(m, "pull_char", side_effect=pull):
-            self.run_main(m, ["--no-db", "--date", "2026-11-23", "arbrook-veilwind"])
-        self.assertEqual(seen, [("arbrook-veilwind", True, False)])
+            self.run_main(m, ["--no-db", "--date", "2026-11-23", "arbrook-quillmere"])
+        self.assertEqual(seen, [("arbrook-quillmere", True, False)])
 
     def test_db_run_seeds_from_config_roster(self):  # roster.py reads the config, no second list
         m = load_bp(); bp_db(self.db).close()

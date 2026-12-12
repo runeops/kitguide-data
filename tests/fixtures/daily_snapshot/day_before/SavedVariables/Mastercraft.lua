@@ -179,8 +179,8 @@ MastercraftDB = {
 			["updated"] = 1794100000,
 		},
 		["Player-0000-0000000E"] = {
-			["name"] = "Tenacra",
-			["surname"] = "Skyweaver",
+			["name"] = "Tavrin",
+			["surname"] = "Hollowfen",
 			["class"] = "Mage",
 			["level"] = 5,
 			["money"] = 77,

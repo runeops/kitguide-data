@@ -19,18 +19,18 @@ summary.json says guild "not configured". The slug is never printed.
 
 Usage:
   python3 scripts/blizzard_pull.py              # all tracked chars + guild roster
-  python3 scripts/blizzard_pull.py arbrook-rosandale shock-dog   # just these
+  python3 scripts/blizzard_pull.py arbrook-rosandale guildmate-d   # just these
   --no-db  skip DB writes   --date YYYY-MM-DD  raw folder name (default today)
   --tracked-characters PATH  the owner's roster (default config/tracked_characters.json)
 Default targets (T-005): the owner's roster from config/tracked_characters.json (the
 same list the PC snapshot uses; names matched case-insensitively) plus every
-owner='guildmate' row. A characters row in neither (deleted Veilwind) is history
+owner='guildmate' row. A characters row in neither (deleted Quillmere) is history
 only, not pulled; a roster name with no characters row is printed as a warning.
 Without --no-db the run first seeds missing roster characters in `characters`
 (waypoint.roster, INSERT only). A 404 (under level 10 or hidden) is recorded in
 summary.json and is not a failure; no snapshot row is written for it.
 Explicit slugs skip the roster's names (the roster file must still load and carry an owner): a slug with a characters row keeps that
-row's owner (an off-roster the owner row such as Veilwind is pulled as the owner's),
+row's owner (an off-roster the owner row such as Quillmere is pulled as the owner's),
 an unknown slug is pulled as a guildmate (as before).
 --no-db (T-005 change, scope 4): still never writes, but the default target set
 is the roster-filtered one above and nothing is seeded, so a roster character

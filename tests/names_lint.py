@@ -5,6 +5,7 @@ fold (NFKD, drop combining marks, casefold, dotless i), split camelCase humps, t
 A denylist word is a name's tokens joined (2+ letters, up to 3 runs). A scan tests each token and the joins of 2 and 3
 consecutive tokens of a line, in file contents (UTF-8, UTF-16 with BOM, else latin-1; stored zip members) and in
 every path component. Race and class words are never hits. Output: redacted path, line, fixed text; never a word.
+Box-only extras (guildmates, off-roster characters, other) join the denylist from config/names_extra.local.json.
     python3 tests/names_lint.py                           # scan the repo (exit 1 on a hit, 2 on an error)
     python3 tests/names_lint.py --regenerate [--salt HEX]  # rebuild the denylist from the local files
 Stdlib only. Limits (I11) are in docs/names-lint.md.
@@ -15,7 +16,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DENYLIST = os.path.join(ROOT, "config", "names_denylist.json")
 ROSTER_LOCAL = os.path.join(ROOT, "config", "tracked_characters.local.json")
 GUILD_LOCAL = os.path.join(ROOT, "config", "guild.local.json")
-ALLOWLIST = {"NOTICE": 1}  # the copyright line (the owner's name); every other file must be clean
+EXTRAS_LOCAL = os.path.join(ROOT, "config", "names_extra.local.json")
+EXTRAS_KEYS = ("guildmates", "characters", "other")
+ALLOWLIST = {"NOTICE": 2}  # the copyright line (the owner's given name and surname); every other file must be clean
 # Playable WoW Forever races and classes (warcraft-forever API catalog v1, build 1.60.1.71346, ChrRaces / ChrClasses).
 FOREVER_RACES = ("Human", "Orc", "Dwarf", "Night Elf", "Undead", "Tauren", "Gnome", "Troll", "High Order Skyborne",
                  "Windshaper Skyborne")
@@ -77,12 +80,26 @@ def name_word(text):
     return word if len(word) >= 2 and 1 <= len(runs) <= MAX_RUNS else None
 
 
-def denylist_words(characters, guild_slug, owner=None):
+def denylist_words(characters, guild_slug, owner=None, extras=()):
     names = [c.get(k) for c in characters if isinstance(c, dict) for k in ("name", "surname") if isinstance(c.get(k), str)]
     names += [guild_slug] if isinstance(guild_slug, str) else []
     names += [owner] if isinstance(owner, str) else []
+    names += [x for x in extras if isinstance(x, str)]
     words = [name_word(n) for n in names]
     return sorted({w for w in words if w and w not in RACE_CLASS_WORDS}), words.count(None), names
+
+
+def load_extras(path):
+    """The ONE extras loader: box-only names from a gitignored file. Missing file: (). Bad file: ValueError, fixed text."""
+    if not os.path.isfile(path):
+        return ()
+    doc = read_json(path)
+    ok = isinstance(doc, dict) and doc.get("format") == "names-extra" and doc.get("version") == 1
+    ok = ok and set(doc) <= {"format", "version", *EXTRAS_KEYS}
+    lists = [doc.get(k, []) for k in EXTRAS_KEYS] if ok else []
+    if not ok or not all(isinstance(v, list) and all(isinstance(x, str) and x.strip() for x in v) for v in lists):
+        raise ValueError("names lint: bad extras file")
+    return tuple(x for v in lists for x in v)
 
 
 def build_denylist(words, salt_hex):
@@ -221,13 +238,14 @@ def regenerate(cfg, salt_arg):
         return 2
     roster = read_json(roster_file)["characters"]
     slug = read_json(os.path.join(cfg, "guild.local.json"))["slug"]
+    extras = load_extras(os.path.join(cfg, "names_extra.local.json"))
     old = os.path.join(cfg, "names_denylist.json")
     prev = load_denylist(old) if os.path.isfile(old) else None
     salt = salt_arg or (prev["salt"] if prev else secrets.token_hex(16))
     seen = lambda d: d if not prev else (None if prev["salt"] != d["salt"] else {**d, "entries": sorted(set(d["entries"]) | set(prev["entries"]))})
     if not (len(salt) == 32 and HEX.fullmatch(salt)):
         raise ValueError("salt")
-    words, unhashable, names = denylist_words(roster, slug, owner)
+    words, unhashable, names = denylist_words(roster, slug, owner, extras)
     doc = build_denylist(words, salt)
     lost = roundtrip_failures(names, doc)
     if unhashable or lost:
