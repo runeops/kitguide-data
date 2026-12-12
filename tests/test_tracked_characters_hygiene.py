@@ -75,6 +75,17 @@ def unpin_fixture_roster():
     patch.stop()
     shutil.rmtree(tmp)
 
+def ownerless_roster(case):
+    """The default roster for this test is the committed one minus its owner (placeholder names only)."""
+    path = os.path.join(tempfile.mkdtemp(), "roster.json")
+    case.addCleanup(shutil.rmtree, os.path.dirname(path))
+    with open(tracked_items.CHARACTERS_DEFAULT_PATH, encoding="utf-8") as src, open(path, "w", encoding="utf-8") as dst:
+        json.dump({k: v for k, v in json.load(src).items() if k != "owner"}, dst)
+    patch = mock.patch.object(tracked_items, "CHARACTERS_LOCAL_PATH", path)
+    patch.start()
+    case.addCleanup(patch.stop)
+    return tracked_items
+
 
 def read(path):
     with open(path, "rb") as fh:
