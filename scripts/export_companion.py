@@ -396,6 +396,7 @@ def _synergy(chars, professions):
 
 
 def build(con):
+    tracked_items.load_owner()  # first: before any read, warning or output
     chars = _chars(con)
     # include first_seen only for the owner already handled
     char_index = {}
@@ -447,6 +448,7 @@ def export_from_db(con, out_path=None):
 
 
 def main(argv=None):
+    tracked_items.load_owner()  # first: before any argument, database check or output
     ap = argparse.ArgumentParser(description='Export the Waypoint companion read model.')
     ap.add_argument('--db', default=DEFAULT_DB)
     ap.add_argument('--out', default=DEFAULT_OUT)
