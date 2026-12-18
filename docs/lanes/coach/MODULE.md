@@ -1,6 +1,6 @@
 # Coach/data lane: MODULE.md (planning copy; additive only)
 
-> Updated 2026-12-02 to track `docs/KITGUIDE.md` v0.8 (D-015 amended; Lead is manager). Additive: `KITGUIDE.md` wins every conflict. Daily ops, roster and report format stay in `WAYPOINT.md`. Lives in `runeops/kitguide-data` at `docs/lanes/coach/`, this lane's own tree (KITGUIDE §5, §10).
+> Updated 2026-12-18 to track `docs/KITGUIDE.md` v0.9 (kitguide-data f4a7aa6; D-015 amended; Lead is manager). Additive: `KITGUIDE.md` wins every conflict. Daily ops, roster and report format stay in `WAYPOINT.md`. Lives in `runeops/kitguide-data` at `docs/lanes/coach/`, this lane's own tree (KITGUIDE §5, §10).
 
 ## 1. Scope and ownership (D-020)
 
@@ -32,7 +32,7 @@ Read-only in place (KITGUIDE §3 rules 2, 3): parse `.lua` files where they sit.
 - No secrets in any file, log or prompt. No `waypoint.db` and no Blizzard credentials passed to a CLI or model run.
 - Auction prices: house `us-111` only. Never `us-110` or `us-all`. `waypoint.db` is append-only, except the documented `reported_at` update.
 - Forever is not retail or Classic. Label guesses as guesses. Show `unknown` until a cited source exists.
-- Guild facts never enter a model transcript or a build prompt (KITGUIDE §4). Guildmates: public data only. API data is pruned within 30 days (KITGUIDE §3 rule 6).
+- Guild data may go to an AI (KITGUIDE §4, D-030). Real guild data stays out of committed fixtures and tests, which are synthetic only. No secrets, and no Blizzard-derived data where KITGUIDE prohibits it (D-034). Guildmates: public data only. API data is pruned within 30 days (KITGUIDE §3 rule 6).
 - The box may still compute source-health, pace and raid-readiness and write them into `latest.json`. Once D-023 lands, the App may also compute them locally from the bundled, pinned parser; it must not implement a second parser (D-008, D-023).
 
 ## 5. Tests and gates
