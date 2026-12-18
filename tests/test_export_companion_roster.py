@@ -107,6 +107,10 @@ class FailsLoud(Base):
         m = load('export_companion')
         with self.assertRaises(tracked_items.TrackedConfigError):
             m.build(self.connect(), roster_path=self.ownerless)
+        before = self.seed_latest()  # Low 1: the refused path directly on build
+        with self.assertRaises(daily_snapshot.InputRefused):
+            m.build(self.connect(), roster_path=self.refused)
+        self.assertEqual(hyg.read(self.latest), before)
         for label, path, text in self.bad:
             for how in ("export_from_db", "main"):
                 with self.subTest(roster=label, how=how):
@@ -119,6 +123,16 @@ class FailsLoud(Base):
                     self.assertIn(text, str(code) + said)
                     self.assertEqual(hyg.read(self.latest), before)
 
+    def test_main_rejects_an_abbreviated_roster_flag(self):  # Medium: never silently the default owner
+        m = load('export_companion')
+        for tail in (['--tracked-char', self.other], ['--tracked-c=' + self.other]):
+            with self.subTest(flag=tail[0]):
+                before = self.seed_latest()
+                code, said = run(m.main, ['--db', self.db, '--out', self.latest] + tail)
+                self.assertEqual(code, 2, said)
+                self.assertIn('unrecognized arguments', said)
+                self.assertEqual(hyg.read(self.latest), before)
+
 
 class BlizzardPullExport(Base):
     """The export after a pull uses the pull's roster; a roster error there is not swallowed (Lead ruling)."""
@@ -128,9 +142,14 @@ class BlizzardPullExport(Base):
         m.BASE, m.DB = self.d, self.db
         argv = ['blizzard_pull.py', '--date', '2026-11-23', '--tracked-characters', roster_path]
         stack = contextlib.ExitStack()
+        def fake_get(path, *a, **k):  # the explicit roster's own character answers, so this pull writes a row
+            if path == '/profile/wow/character/testa-banker':
+                return 200, {'id': 8, 'name': 'Testa', 'surname': 'Banker', 'level': 52,
+                             'equipped_item_level': 41, 'last_login_timestamp': 1763884800000}, None
+            return 404, None, None
         for p in (mock.patch.object(m, '_token'), mock.patch.object(sys, 'argv', argv),
                   mock.patch.dict(os.environ, {'WAYPOINT_GUILD_SLUG': 'example-guild'}),
-                  mock.patch.object(m, 'get', side_effect=lambda *a, **k: (404, None, None))):
+                  mock.patch.object(m, 'get', side_effect=fake_get)):
             stack.enter_context(p)
         if export_error is not None:  # the roster error happens before the export writes
             stack.enter_context(mock.patch.object(m, '_export_companion', side_effect=export_error))
@@ -146,13 +165,15 @@ class BlizzardPullExport(Base):
         for err in (tracked_items.TrackedConfigError(tracked_items.OWNER_MISSING),
                     daily_snapshot.InputRefused("refusing --tracked-characters: test")):
             with self.subTest(error=type(err).__name__):
-                before = self.seed_latest()
+                before, rows = self.seed_latest(), self.pulled_rows()
                 code, said = self.pull(self.other, export_error=err)
                 self.assertNotIn(code, (0, None), said)
                 self.assertNotIn('companion export skipped', said)
                 self.assertEqual(hyg.read(self.latest), before)
-                n = self.connect().execute("SELECT COUNT(*) FROM snapshots WHERE source='blizzard-api'").fetchone()[0]
-                self.assertGreater(n, 0)  # the pull itself was committed before the export
+                self.assertEqual(self.pulled_rows(), rows + 1)  # Low 2: this pull's own row (level 52) was committed before the export
+
+    def pulled_rows(self):
+        return self.connect().execute("SELECT COUNT(*) FROM snapshots WHERE character_id=4 AND level=52 AND source='blizzard-api'").fetchone()[0]
 
     def test_other_export_errors_are_still_skipped(self):
         code, said = self.pull(self.other, export_error=RuntimeError("x"))

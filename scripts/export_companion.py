@@ -466,7 +466,7 @@ def export_from_db(con, out_path=None, roster_path=None):
 def main(argv=None):
     tracked_items.load_owner(_checked_roster(_roster_arg(argv)))  # first: before any argument check, database check or output
     roster_path = _roster_arg(argv)
-    ap = argparse.ArgumentParser(description='Export the Waypoint companion read model.')
+    ap = argparse.ArgumentParser(description='Export the Waypoint companion read model.', allow_abbrev=False)
     ap.add_argument('--db', default=DEFAULT_DB)
     ap.add_argument('--out', default=DEFAULT_OUT)
     ap.add_argument('--tracked-characters', default=None, help="roster JSON (default config/tracked_characters.json)")
