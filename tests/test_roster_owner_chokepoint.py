@@ -198,14 +198,19 @@ class FirstStatementPin(unittest.TestCase):
                 with open(os.path.join(ROOT, rel), encoding="utf-8") as fh:
                     fn = next(n for n in ast.parse(fh.read()).body if isinstance(n, ast.FunctionDef) and n.name == name)
                 body = [s for i, s in enumerate(fn.body) if not (i == 0 and isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
-                call = getattr(body[0], "value", None)
+                first = body[0]
+                call = getattr(first, "value", None)
                 target = call.func if isinstance(call, ast.Call) else None
                 self.assertEqual(getattr(target, "attr", getattr(target, "id", None)), "load_owner")
                 if rel == "scripts/export_companion.py":  # LED-62: the explicit roster path travels to the loader
                     self.assertEqual(len(call.args), 1, name)
                     self.assertEqual(call.keywords, [])
-                    if name == "build":
-                        self.assertEqual(getattr(call.args[0], "id", None), "roster_path")
+                    if name == "build":  # the path check wraps the parameter; it loads nothing
+                        arg = call.args[0]
+                        if isinstance(arg, ast.Call):
+                            self.assertEqual(getattr(arg.func, "id", None), "_checked_roster")
+                            arg = arg.args[0]
+                        self.assertEqual(getattr(arg, "id", None), "roster_path")
                 else:
                     self.assertEqual(call.args + call.keywords, [])
 

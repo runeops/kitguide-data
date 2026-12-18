@@ -734,7 +734,7 @@ def cleanup(con, days=RETENTION_DAYS, now=None, keep_raw=None):
     strip_guildmate_raw(con)
     return removed
 
-def _export_companion(con):
+def _export_companion(con, roster_path=None):
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'export_companion.py')
     if not os.path.isfile(path):
         return
@@ -743,7 +743,7 @@ def _export_companion(con):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     dest = os.path.join(BASE, 'companion', 'latest.json')
-    mod.export_from_db(con, dest)
+    mod.export_from_db(con, dest, roster_path=roster_path)
     print('companion:', os.path.relpath(dest, BASE))
 
 def guildmate_public(summ, docs):
@@ -895,7 +895,11 @@ def main():
     if not no_db:
         cleanup(con, keep_raw=date); con.commit()
         try:
-            _export_companion(con)
+            _export_companion(con, roster_path)
+        except (tracked_items.TrackedConfigError, InputRefused):
+            # A roster error is never swallowed: the pull is committed, the companion file is untouched.
+            con.close()
+            sys.exit('companion export failed: roster config error')
         except Exception as e:
             print(f'companion export skipped: {type(e).__name__}')
     if con: con.close()

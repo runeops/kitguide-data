@@ -24,7 +24,7 @@ DEFAULT_DB = os.path.join(BASE, 'waypoint.db')
 DEFAULT_OUT = os.path.join(BASE, 'companion', 'latest.json')
 if BASE not in sys.path:
     sys.path.insert(0, BASE)
-from waypoint import legacy_points, tracked_items  # noqa: E402  (box only; legacy_count = Legacy points earned)
+from waypoint import daily_snapshot, legacy_points, tracked_items  # noqa: E402  (box only; legacy_count = Legacy points earned)
 LEGACY_TABLE = None  # config/legacy_points.json, loaded on first use; tests inject a synthetic one
 
 # Fields a guildmate record may carry in the export. No gear, achievements,
@@ -225,7 +225,7 @@ def _professions(con, char_index):
     return out
 
 
-def _weekly(con, char_index):
+def _weekly(con, char_index, roster_path=None):
     try:
         rows = con.execute(
             "SELECT id, character_id, reset_week, item, status, detail, recorded_at "
@@ -254,7 +254,7 @@ def _weekly(con, char_index):
         watched = con.execute(
             "SELECT item_id, name, reason, added_at FROM watched_items ORDER BY item_id").fetchall()
     watched_out = [{'item_id': w['item_id'], 'name': w['name'], 'reason': w['reason'], 'added_at': w['added_at']} for w in watched]
-    return {'entries': entries, 'watched': watched_out, 'lockouts': _lockouts(rows, char_index)}
+    return {'entries': entries, 'watched': watched_out, 'lockouts': _lockouts(rows, char_index, roster_path)}
 
 
 LOCKOUT_ITEM = 'raid_lockouts'          # written by waypoint.lockouts (T-009)
@@ -302,7 +302,7 @@ def _lockout_detail(status, detail):
     return reason, items, source
 
 
-def _lockouts(rows, char_index):
+def _lockouts(rows, char_index, roster_path=None):
     """Summarize raid_lockouts rows for the owner's characters.
 
     Each character's newest row counts (recorded_at, then id). A character whose
@@ -311,7 +311,7 @@ def _lockouts(rows, char_index):
     not a well-formed waypoint.lockouts record is unavailable (bad_status /
     bad_detail). status: no_writer (no raid_lockouts rows), else locked >
     unavailable > no_lockout. writer/source come only from well-formed rows."""
-    owner = tracked_items.load_owner()
+    owner = tracked_items.load_owner(roster_path)
     mine = [r for r in rows if r['item'] == LOCKOUT_ITEM
             and char_index.get(r['character_id'], {}).get('owner') == owner]
     if not mine:
@@ -355,8 +355,8 @@ def _lockouts(rows, char_index):
             'reset_week': weeks.pop() if len(weeks) == 1 else None, 'characters': chars}
 
 
-def _synergy(chars, professions):
-    owner = tracked_items.load_owner()
+def _synergy(chars, professions, roster_path=None):
+    owner = tracked_items.load_owner(roster_path)
     owner_profs = {}
     for p in professions:
         if p.get('owner') != owner or not p.get('name'):
@@ -395,8 +395,24 @@ def _synergy(chars, professions):
     return out
 
 
-def build(con):
-    tracked_items.load_owner()  # first: before any read, warning or output
+def _checked_roster(roster_path):  # same path check as blizzard_pull --tracked-characters (InputRefused)
+    if roster_path is not None:
+        daily_snapshot.check_input_path(roster_path, '--tracked-characters')
+    return roster_path
+
+
+def _roster_arg(argv):  # the --tracked-characters value in argv (blizzard_pull's two forms), else None
+    argv, path = sys.argv[1:] if argv is None else list(argv), None
+    for i, a in enumerate(argv):
+        if a.startswith('--tracked-characters='):
+            path = a.split('=', 1)[1]
+        elif a == '--tracked-characters' and i + 1 < len(argv):
+            path = argv[i + 1]
+    return path
+
+
+def build(con, roster_path=None):
+    tracked_items.load_owner(_checked_roster(roster_path))  # first: before any read, warning or output
     chars = _chars(con)
     # include first_seen only for the owner already handled
     char_index = {}
@@ -411,7 +427,7 @@ def build(con):
     latest = _latest(con, char_index)
     latest_by_id = {r['character_id']: r for r in latest}
     professions = _professions(con, char_index)
-    synergy = _synergy(chars, professions)
+    synergy = _synergy(chars, professions, roster_path)
     for g in synergy:
         snap = latest_by_id.get(g['character_id']) or {}
         g['level'] = snap.get('level')
@@ -424,18 +440,18 @@ def build(con):
         'characters': chars,
         'latest_snapshots': latest,
         'trends': _trends(con, char_index),
-        'weekly_items': _weekly(con, char_index),
+        'weekly_items': _weekly(con, char_index, roster_path),
         'professions': professions,
         'guildmate_synergy': synergy,
     }
 
 
-def export_from_db(con, out_path=None):
+def export_from_db(con, out_path=None, roster_path=None):
     dest = out_path or DEFAULT_OUT
     prev = con.row_factory
     con.row_factory = sqlite3.Row
     try:
-        data = build(con)
+        data = build(con, roster_path)
     finally:
         con.row_factory = prev
     os.makedirs(os.path.dirname(os.path.abspath(dest)) or '.', exist_ok=True)
@@ -448,16 +464,18 @@ def export_from_db(con, out_path=None):
 
 
 def main(argv=None):
-    tracked_items.load_owner()  # first: before any argument, database check or output
+    tracked_items.load_owner(_checked_roster(_roster_arg(argv)))  # first: before any argument check, database check or output
+    roster_path = _roster_arg(argv)
     ap = argparse.ArgumentParser(description='Export the Waypoint companion read model.')
     ap.add_argument('--db', default=DEFAULT_DB)
     ap.add_argument('--out', default=DEFAULT_OUT)
+    ap.add_argument('--tracked-characters', default=None, help="roster JSON (default config/tracked_characters.json)")
     args = ap.parse_args(argv)
     if not os.path.isfile(args.db):
         sys.exit(f'database not found: {args.db}')
     con = _connect(args.db)
     try:
-        dest, _ = export_from_db(con, args.out)
+        dest, _ = export_from_db(con, args.out, roster_path=roster_path)
     finally:
         con.close()
     print(dest)
