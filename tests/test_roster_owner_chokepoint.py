@@ -201,5 +201,11 @@ class FirstStatementPin(unittest.TestCase):
                 call = getattr(body[0], "value", None)
                 target = call.func if isinstance(call, ast.Call) else None
                 self.assertEqual(getattr(target, "attr", getattr(target, "id", None)), "load_owner")
-                self.assertEqual(call.args + call.keywords, [])
+                if rel == "scripts/export_companion.py":  # LED-62: the explicit roster path travels to the loader
+                    self.assertEqual(len(call.args), 1, name)
+                    self.assertEqual(call.keywords, [])
+                    if name == "build":
+                        self.assertEqual(getattr(call.args[0], "id", None), "roster_path")
+                else:
+                    self.assertEqual(call.args + call.keywords, [])
 
