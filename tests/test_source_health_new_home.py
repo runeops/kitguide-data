@@ -94,7 +94,7 @@ class Script(unittest.TestCase):
     def test_script_names_the_new_home_first(self):
         code = base.read_script()
         self.assertIn(NEW, code)
-        self.assertLess(code.index(NEW + r"\changes"), code.index(OLD + r"\changes"))
+        self.assertLess(code.index(NEW), code.rindex(OLD))
 
 
 if __name__ == "__main__":

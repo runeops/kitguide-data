@@ -96,6 +96,9 @@ def run_ps(shell, script, *args, env=None, merge=False):
     return proc.returncode, proc.stdout.replace(b"\r\n", b"\n"), (proc.stderr or b"").replace(b"\r\n", b"\n")
 
 
+HOME_OLD = b'{"app_data_home":"io.addonwell.desktop"}\n'  # source-health-new-home: the stderr line naming the app-data home read (build() makes the old home)
+
+
 def skipped(*entries):
     """The expected stderr skipped line for (rule, kind) pairs, parsed."""
     return {"skipped": [wayscribe.skipped_entry(rule, kind, scan="source_health_collect") for rule, kind in entries]}
@@ -330,7 +333,7 @@ class Collector(TempCase):
         for shell in SHELLS:
             with self.subTest(shell=shell):
                 code, out, err = self.run_collector(shell, la, account)
-                self.assertEqual((code, err), (0, b""))
+                self.assertEqual((code, err), (0, HOME_OLD))
                 self.assert_clean(out)
                 doc = json.loads(out)
                 self.assertEqual([f["job"] for f in doc["addonwell"]["files"]], ["job-a", "job-c"])
@@ -354,8 +357,9 @@ class Collector(TempCase):
                 code, out, err = self.run_collector(shell, la, account)
                 self.assertEqual(code, 0, err)
                 self.assert_clean(out)
-                self.assertEqual(err.count(b"\n"), 1)
-                self.assertEqual(json.loads(err), skipped(*want))
+                self.assertEqual(err.count(b"\n"), 2)
+                self.assertTrue(err.startswith(HOME_OLD), err)
+                self.assertEqual(json.loads(err[len(HOME_OLD):]), skipped(*want))  # skipped line last
                 self.assert_no_names(out, err)
                 code, merged, _ = self.run_collector(shell, la, account, merge=True)
                 self.assertEqual((code, merged), (0, out + err))  # the document, then the skipped line last
@@ -369,7 +373,8 @@ class Collector(TempCase):
                 self.assertEqual(code, 0, err)
                 self.assert_clean(out)
                 word = ("a path component contains token", "dir")
-                self.assertEqual(json.loads(err), skipped(word, word))  # Realm A, Realm B
+                self.assertTrue(err.startswith(HOME_OLD), err)
+                self.assertEqual(json.loads(err[len(HOME_OLD):]), skipped(word, word))  # Realm A, Realm B  # Realm A, Realm B
 
     def test_tree_account_named_like_a_token_now_passes(self):
         # The old substring check refused any 'token' in $WowAccount; the Python rule exempts the WTF\Account tree.
@@ -377,7 +382,7 @@ class Collector(TempCase):
         for shell in SHELLS:
             with self.subTest(shell=shell):
                 code, out, err = self.run_collector(shell, la, account)
-                self.assertEqual((code, err), (0, b""))
+                self.assertEqual((code, err), (0, HOME_OLD))
                 self.assert_clean(out)
 
     def test_denied_named_targets_exit_2_with_one_nameless_line(self):

@@ -1,5 +1,7 @@
 # Waypoint T-011 source-health collector for the owner's PC (Windows PowerShell 5.1 or 7).
-# Read-only: opens only $env:LOCALAPPDATA\io.addonwell.desktop\changes\<job>.json (never *.brief.json)
+# Read-only: opens only the changes\<job>.json files (never *.brief.json) of ONE app-data folder:
+# $env:LOCALAPPDATA\io.kitguide.desktop when that folder exists, else $env:LOCALAPPDATA\io.addonwell.desktop
+# (the old home). One stderr JSON line {"app_data_home":"<home>"} says which home was used ("none": neither).
 # and <ACCOUNT>\<realm>\<Name-Surname>\SavedVariables\Wayscribe.lua for TRACKED characters only
 # (the $Characters list; other character folders are never listed or opened). Prints ONE line of
 # ASCII-only JSON (format waypoint-source-health-pc v1) to stdout and writes nothing. No paths in
@@ -109,7 +111,14 @@ $MetaField = @{ clientBuild = '"(\d{1,9})"'; interface = '(\d{1,6})'; addonVersi
 
 try {
     $aw = [ordered]@{ status = 'missing'; files = @() }
-    $changesDir = Join-Path $env:LOCALAPPDATA 'io.addonwell.desktop\changes'
+    $homeUsed = 'none'
+    foreach ($h in @('io.kitguide.desktop', 'io.addonwell.desktop')) {  # new home first, old home as fallback
+        $homeDir = Join-Path $env:LOCALAPPDATA $h
+        if (Get-PathDenial $homeDir) { Fail 'refused: credential/config path' }
+        if (Test-Path -LiteralPath $homeDir -PathType Container) { $homeUsed = $h; break }
+    }
+    if ($homeUsed -eq 'none') { $changesDir = Join-Path $env:LOCALAPPDATA 'io.addonwell.desktop\changes' }
+    else { $changesDir = Join-Path (Join-Path $env:LOCALAPPDATA $homeUsed) 'changes' }
     if (Get-PathDenial $changesDir) { Fail 'refused: credential/config path' }
     if (Test-Path -LiteralPath $changesDir -PathType Container) {
         if ((Get-Item -LiteralPath $changesDir).Attributes -band $Reparse) { Fail 'refused: changes folder is a junction/symlink' }
@@ -202,5 +211,7 @@ try {
 }
 # ASCII only: escape anything outside 0x00-0x7F as \uXXXX (valid JSON, encoding-proof).
 [regex]::Replace($json, '[^\x00-\x7F]', { param($m) '\u{0:x4}' -f [int][char]$m.Value })
+# The app-data home used: ONE JSON line on stderr, after the document and before the skipped line.
+[Console]::Error.WriteLine((ConvertTo-Json -InputObject ([ordered]@{ app_data_home = $homeUsed }) -Compress))
 # Denied children passed over: ONE JSON line on stderr, the last write, after the document.
 if ($Skipped.Count) { [Console]::Error.WriteLine((ConvertTo-Json -InputObject ([ordered]@{ skipped = $Skipped.ToArray() }) -Compress -Depth 4)) }

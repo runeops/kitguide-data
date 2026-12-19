@@ -22,7 +22,7 @@ KITGUIDE §6 already requires a paired change, pinned SHAs and fixture digest, o
 
 Read-only in place (KITGUIDE §3 rules 2, 3): parse `.lua` files where they sit. Never copy out of a WoW folder, and never write, move or delete there.
 
-- **Folder allowlist (adds to rule 3):** only the WoW `_forever_` folder, Forever-Addon-Steward and the Kitguide app-data folder (still `io.addonwell.desktop`). Credential, token and config files stay closed.
+- **Folder allowlist (adds to rule 3):** only the WoW `_forever_` folder, Forever-Addon-Steward and the Kitguide app-data folder (`io.kitguide.desktop`, with `io.addonwell.desktop` as the fallback until the app ID migration lands). Credential, token and config files stay closed.
 - **Fail closed.** Unknown or changed schema, wrong-typed table, oversized file, symlink or bad encoding exits 2. Never fall back to `{}`. Read each file once, with a size cap.
 - **Missing is unknown,** never 0 (KITGUIDE §3 rule 10). Say what the addon does not record (for example Wayscribe and Legacy point spends).
 - **Tracked characters only.** Never read or emit account IDs, GUIDs or machine identifiers. Fixtures are synthetic: no real account IDs, GUIDs, other players' names, paths or machine IDs. A test scans fixtures, docs and code for them. Output is schema-validated and deterministic. Jobs are idempotent.

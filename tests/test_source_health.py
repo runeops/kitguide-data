@@ -856,7 +856,8 @@ class PcCollectorScript(unittest.TestCase):
             self.assertNotIn(verb, re.sub(r"\[<>\]|-gt|2>|\\x7F\]", "", self.code), verb)
 
     def test_reads_only_changes_and_tracked_wayscribe(self):
-        self.assertIn("'io.addonwell.desktop\\changes'", self.code)
+        self.assertIn("'io.addonwell.desktop\\changes'", self.code)  # the old home, used when neither app-data folder exists
+        self.assertIn("'io.kitguide.desktop', 'io.addonwell.desktop'", self.code)  # new home first
         self.assertIn("-notlike '*.brief.json'", self.code)
         self.assertIn("'Wayscribe.lua'", self.code)
         self.assertIn("foreach ($name in $Characters)", self.code)
