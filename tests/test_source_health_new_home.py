@@ -165,6 +165,54 @@ class NewHome(base.TempCase):
             with self.subTest(shell=os.path.basename(shell)):
                 self.assertEqual(self.run_collector(shell, la, denied), (2, b"", base.REFUSED))
 
+    def dangling_link_home(self, la, app_id, junction=False):
+        # A link at the home path whose target is gone: on Windows Test-Path is false for it, the link itself stays.
+        target = self.p("gone-target-" + app_id)
+        os.makedirs(target)
+        link = self.p(la, app_id)
+        if junction:
+            import _winapi
+            if not hasattr(_winapi, "CreateJunction"):
+                self.skipTest("_winapi.CreateJunction not available")
+            _winapi.CreateJunction(target, link)
+            self.addCleanup(os.rmdir, link)
+        else:
+            os.symlink(target, link, target_is_directory=True)
+        os.rmdir(target)
+        self.assertTrue(os.path.lexists(link))
+        self.assertFalse(os.path.exists(link))
+
+    def check_dangling_new_home_refused(self, old_present, junction=False):
+        la, account = self.run_case([(OLD, ("old-a",))] if old_present else ())
+        self.dangling_link_home(la, NEW, junction=junction)
+        self.assert_refused(la, account)
+
+    @unittest.skipUnless(can_symlink(), "symlinks cannot be created here")
+    def test_dangling_new_home_link_is_refused_and_does_not_fall_back(self):
+        self.check_dangling_new_home_refused(old_present=True)
+
+    @unittest.skipUnless(can_symlink(), "symlinks cannot be created here")
+    def test_dangling_new_home_link_alone_is_refused(self):
+        self.check_dangling_new_home_refused(old_present=False)
+
+    @unittest.skipUnless(os.name == "nt", "Windows junctions")
+    def test_dangling_new_home_junction_is_refused_and_does_not_fall_back(self):
+        self.check_dangling_new_home_refused(old_present=True, junction=True)
+
+    @unittest.skipUnless(os.name == "nt", "Windows junctions")
+    def test_dangling_new_home_junction_alone_is_refused(self):
+        self.check_dangling_new_home_refused(old_present=False, junction=True)
+
+    @unittest.skipUnless(can_symlink(), "symlinks cannot be created here")
+    def test_denied_account_path_wins_over_a_dangling_new_home_link(self):
+        # The argument checks at :107-:109 run first, independently of the app-data checks (Fable re-plan ruling, option a).
+        la, _ = self.run_case([(OLD, ("old-a",))])
+        self.dangling_link_home(la, NEW)
+        denied = self.p("wow", ".codex", "WTF", "Account", "ACCT")
+        for shell in base.SHELLS:
+            with self.subTest(shell=os.path.basename(shell)):
+                self.assertEqual(self.run_collector(shell, la, denied), (2, b"", base.REFUSED))
+
     @unittest.skipUnless(can_symlink(), "symlinks cannot be created here")
     def test_linked_old_home_when_chosen_is_refused(self):
         la, account = self.run_case(())
@@ -181,6 +229,14 @@ class Script(unittest.TestCase):
     def test_argument_checks_run_before_any_app_data_probe(self):
         code = base.read_script()
         self.assertLess(code.index("if (Get-PathDenial $WowAccount)"), code.index("$newHome = Join-Path"))
+
+    def test_new_home_link_check_does_not_rely_on_test_path(self):
+        # A dangling link: Windows Test-Path is false, so the new home's link check must read the link's own attributes.
+        code = base.read_script()
+        start = code.index("# 1. After the argument checks above")
+        block = code[start:code.index("$oldIs = Test-Path", start)]
+        self.assertIn("[IO.File]::GetAttributes($newHome)", block)
+        self.assertIn("if ($newLinked) { Fail 'refused: app-data folder is a junction/symlink' }", block)
 
 
 if __name__ == "__main__":

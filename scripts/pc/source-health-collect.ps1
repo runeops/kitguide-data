@@ -117,8 +117,14 @@ try {
     $newHome = Join-Path $env:LOCALAPPDATA 'io.kitguide.desktop'
     $oldHome = Join-Path $env:LOCALAPPDATA 'io.addonwell.desktop'
     # 1. After the argument checks above: a linked new home is refused before the marker probe and any app-data deny check, never skipped for the old home.
+    # GetAttributes reads the link itself, so a dangling link (Windows Test-Path false) is refused too; a missing path is not a link.
+    $newLinked = $false
+    try { $newLinked = [bool]([IO.File]::GetAttributes($newHome) -band $Reparse) } catch {
+        $why = $_.Exception; if ($why.InnerException) { $why = $why.InnerException }
+        if (($why -isnot [IO.FileNotFoundException]) -and ($why -isnot [IO.DirectoryNotFoundException])) { throw }
+    }
+    if ($newLinked) { Fail 'refused: app-data folder is a junction/symlink' }
     $newIs = Test-Path -LiteralPath $newHome
-    if ($newIs -and ((Get-Item -LiteralPath $newHome -Force).Attributes -band $Reparse)) { Fail 'refused: app-data folder is a junction/symlink' }
     $newIs = $newIs -and (Test-Path -LiteralPath $newHome -PathType Container)
     $oldIs = Test-Path -LiteralPath $oldHome -PathType Container
     if ($newIs -and ((-not $oldIs) -or (Test-Path -LiteralPath (Join-Path $newHome 'home-migration-done.json') -PathType Leaf))) { $homeUsed = 'io.kitguide.desktop' }
