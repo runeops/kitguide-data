@@ -116,7 +116,7 @@ try {
     $homeUsed = 'none'
     $newHome = Join-Path $env:LOCALAPPDATA 'io.kitguide.desktop'
     $oldHome = Join-Path $env:LOCALAPPDATA 'io.addonwell.desktop'
-    # 1. A linked new home is refused first, before any deny, marker or changes check, never skipped for the old home.
+    # 1. After the argument checks above: a linked new home is refused before the marker probe and any app-data deny check, never skipped for the old home.
     $newIs = Test-Path -LiteralPath $newHome
     if ($newIs -and ((Get-Item -LiteralPath $newHome -Force).Attributes -band $Reparse)) { Fail 'refused: app-data folder is a junction/symlink' }
     $newIs = $newIs -and (Test-Path -LiteralPath $newHome -PathType Container)

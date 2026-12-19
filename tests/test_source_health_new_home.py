@@ -156,6 +156,16 @@ class NewHome(base.TempCase):
         self.assert_refused(la, account)
 
     @unittest.skipUnless(can_symlink(), "symlinks cannot be created here")
+    def test_denied_account_path_wins_over_a_linked_new_home(self):
+        # Fable re-plan ruling (option a): the argument checks at :107-:109 run first, independently of the app-data checks.
+        la, _ = self.run_case([(OLD, ("old-a",))])
+        self.link_home(la, NEW, ("new-a",))
+        denied = self.p("wow", ".codex", "WTF", "Account", "ACCT")
+        for shell in base.SHELLS:
+            with self.subTest(shell=os.path.basename(shell)):
+                self.assertEqual(self.run_collector(shell, la, denied), (2, b"", base.REFUSED))
+
+    @unittest.skipUnless(can_symlink(), "symlinks cannot be created here")
     def test_linked_old_home_when_chosen_is_refused(self):
         la, account = self.run_case(())
         self.link_home(la, OLD, ("old-a",))
@@ -167,6 +177,10 @@ class Script(unittest.TestCase):
         code = base.read_script()
         self.assertIn(NEW, code)
         self.assertLess(code.index(NEW), code.rindex(OLD))
+
+    def test_argument_checks_run_before_any_app_data_probe(self):
+        code = base.read_script()
+        self.assertLess(code.index("if (Get-PathDenial $WowAccount)"), code.index("$newHome = Join-Path"))
 
 
 if __name__ == "__main__":
