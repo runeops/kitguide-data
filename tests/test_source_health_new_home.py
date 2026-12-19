@@ -1,7 +1,9 @@
-"""KGD-source-health-new-home (Coach 5a): the PC collector reads the Kitguide app-data folder first.
+r"""KGD-source-health-new-home (Coach 5a): the PC collector reads the Kitguide app-data folder first.
 
-%LOCALAPPDATA%\io.kitguide.desktop\changes is read when that app-data folder exists; otherwise
-%LOCALAPPDATA%\io.addonwell.desktop\changes (the old home). One stderr line {"app_data_home": ...} says which
+%LOCALAPPDATA%\io.kitguide.desktop\changes is read when that app-data folder exists and either the old home
+%LOCALAPPDATA%\io.addonwell.desktop does not exist or io.kitguide.desktop\home-migration-done.json exists;
+otherwise the old home's changes folder. A new home that is a symlink/junction is refused (exit 2), never
+skipped for the old home; so is a chosen old home that is a symlink/junction. One stderr line {"app_data_home": ...} says which
 home was used ("io.kitguide.desktop", "io.addonwell.desktop" or "none"); the stdout document is unchanged.
 Synthetic temp trees only: nothing here runs on or reads the PC.
 """
@@ -14,6 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import test_ps_collector_deny as base  # noqa: E402
+from _symlinks import can_symlink  # noqa: E402
 
 NEW, OLD = "io.kitguide.desktop", "io.addonwell.desktop"
 
@@ -59,21 +62,36 @@ class NewHome(base.TempCase):
                 self.assertIn({"app_data_home": want_home}, lines)
                 self.assert_no_names(out, err)
 
-    def test_new_home_is_preferred_when_both_exist(self):
-        self.check(((NEW, ("new-a",)), (OLD, ("old-a", "old-b"))), NEW, ["new-a"])
+    def marker(self, la):
+        base.write(self.p(la, NEW, "home-migration-done.json"), {"state": "done"})
+
+    def test_both_exist_without_the_done_marker_reads_the_old_home(self):
+        self.check(((NEW, ("new-a",)), (OLD, ("old-a", "old-b"))), OLD, ["old-a", "old-b"])
+
+    def test_both_exist_with_the_done_marker_reads_the_new_home(self):
+        la, account = self.run_case(((NEW, ("new-a",)), (OLD, ("old-a", "old-b"))))
+        self.marker(la)
+        for shell in base.SHELLS:
+            with self.subTest(shell=os.path.basename(shell)):
+                code, out, err = self.run_collector(shell, la, account)
+                self.assertEqual(code, 0, err)
+                doc = json.loads(out)
+                self.assertEqual([f["job"] for f in doc["addonwell"]["files"]], ["new-a"])
+                self.assertIn({"app_data_home": NEW}, [json.loads(l) for l in err.decode().splitlines() if l.strip()])
+
+    def test_fresh_new_home_without_old_home_or_marker_reads_the_new_home(self):
+        self.check(((NEW, ("new-a",)),), NEW, ["new-a"])
 
     def test_old_home_is_the_fallback_when_the_new_one_is_absent(self):
         self.check(((OLD, ("old-a",)),), OLD, ["old-a"])
 
-    def test_new_home_alone_is_read(self):
-        self.check(((NEW, ("new-a",)),), NEW, ["new-a"])
-
     def test_neither_home_reports_none_and_missing(self):
         self.check((), "none", [])
 
-    def test_new_home_without_changes_does_not_fall_back(self):
+    def test_done_new_home_without_changes_does_not_fall_back(self):
         la, account = self.run_case([(OLD, ("old-a",))])
         os.makedirs(self.p(la, NEW))
+        self.marker(la)
         for shell in base.SHELLS:
             with self.subTest(shell=os.path.basename(shell)):
                 code, out, err = self.run_collector(shell, la, account)
@@ -88,6 +106,40 @@ class NewHome(base.TempCase):
                 code, out, err = self.run_collector(shell, la, account)
                 self.assertEqual(code, 0, err)
                 self.assert_clean(out)
+
+    def link_home(self, la, app_id, target_jobs):
+        target = self.p("link-target-" + app_id)
+        changes = os.path.join(target, "changes")
+        os.makedirs(changes, exist_ok=True)
+        for j in target_jobs:
+            base.write(os.path.join(changes, j + ".json"), job(j))
+        os.symlink(target, self.p(la, app_id), target_is_directory=True)
+
+    def assert_refused(self, la, account):
+        for shell in base.SHELLS:
+            with self.subTest(shell=os.path.basename(shell)):
+                code, out, err = self.run_collector(shell, la, account)
+                self.assertEqual((code, out), (2, b""))
+                self.assertEqual(err, b"source-health-collect: refused: app-data folder is a junction/symlink\n")
+                self.assert_no_names(out, err)
+
+    @unittest.skipUnless(can_symlink(), "symlinks cannot be created here")
+    def test_linked_new_home_is_refused_and_does_not_fall_back(self):
+        la, account = self.run_case([(OLD, ("old-a",))])
+        self.link_home(la, NEW, ("new-a",))
+        self.assert_refused(la, account)
+
+    @unittest.skipUnless(can_symlink(), "symlinks cannot be created here")
+    def test_linked_new_home_alone_is_refused(self):
+        la, account = self.run_case(())
+        self.link_home(la, NEW, ("new-a",))
+        self.assert_refused(la, account)
+
+    @unittest.skipUnless(can_symlink(), "symlinks cannot be created here")
+    def test_linked_old_home_when_chosen_is_refused(self):
+        la, account = self.run_case(())
+        self.link_home(la, OLD, ("old-a",))
+        self.assert_refused(la, account)
 
 
 class Script(unittest.TestCase):

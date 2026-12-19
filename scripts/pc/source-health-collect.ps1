@@ -1,7 +1,9 @@
 # Waypoint T-011 source-health collector for the owner's PC (Windows PowerShell 5.1 or 7).
 # Read-only: opens only the changes\<job>.json files (never *.brief.json) of ONE app-data folder:
-# $env:LOCALAPPDATA\io.kitguide.desktop when that folder exists, else $env:LOCALAPPDATA\io.addonwell.desktop
-# (the old home). One stderr JSON line {"app_data_home":"<home>"} says which home was used ("none": neither).
+# $env:LOCALAPPDATA\io.kitguide.desktop when that folder exists and either the old home
+# $env:LOCALAPPDATA\io.addonwell.desktop does not exist or io.kitguide.desktop\home-migration-done.json
+# exists; otherwise the old home when it exists. A chosen app-data folder that is a junction/symlink is
+# refused (exit 2), also when io.kitguide.desktop is one. One stderr JSON line {"app_data_home":"<home>"} says which home was used ("none": neither).
 # and <ACCOUNT>\<realm>\<Name-Surname>\SavedVariables\Wayscribe.lua for TRACKED characters only
 # (the $Characters list; other character folders are never listed or opened). Prints ONE line of
 # ASCII-only JSON (format waypoint-source-health-pc v1) to stdout and writes nothing. No paths in
@@ -112,12 +114,18 @@ $MetaField = @{ clientBuild = '"(\d{1,9})"'; interface = '(\d{1,6})'; addonVersi
 try {
     $aw = [ordered]@{ status = 'missing'; files = @() }
     $homeUsed = 'none'
-    foreach ($h in @('io.kitguide.desktop', 'io.addonwell.desktop')) {  # new home first, old home as fallback
-        $homeDir = Join-Path $env:LOCALAPPDATA $h
-        if (Get-PathDenial $homeDir) { Fail 'refused: credential/config path' }
-        if (Test-Path -LiteralPath $homeDir -PathType Container) { $homeUsed = $h; break }
-    }
-    if ($homeUsed -eq 'none') { $changesDir = Join-Path $env:LOCALAPPDATA 'io.addonwell.desktop\changes' }
+    $newHome = Join-Path $env:LOCALAPPDATA 'io.kitguide.desktop'
+    $oldHome = Join-Path $env:LOCALAPPDATA 'io.addonwell.desktop'
+    foreach ($d in @($newHome, $oldHome)) { if (Get-PathDenial $d) { Fail 'refused: credential/config path' } }
+    $newIs = Test-Path -LiteralPath $newHome
+    # A linked new home is refused before anything inside it (marker, changes) is looked at, never skipped for the old home.
+    if ($newIs -and ((Get-Item -LiteralPath $newHome -Force).Attributes -band $Reparse)) { Fail 'refused: app-data folder is a junction/symlink' }
+    $newIs = $newIs -and (Test-Path -LiteralPath $newHome -PathType Container)
+    $oldIs = Test-Path -LiteralPath $oldHome -PathType Container
+    if ($newIs -and ((-not $oldIs) -or (Test-Path -LiteralPath (Join-Path $newHome 'home-migration-done.json') -PathType Leaf))) { $homeUsed = 'io.kitguide.desktop' }
+    elseif ($oldIs) { $homeUsed = 'io.addonwell.desktop' }
+    if ($homeUsed -eq 'io.addonwell.desktop' -and ((Get-Item -LiteralPath $oldHome -Force).Attributes -band $Reparse)) { Fail 'refused: app-data folder is a junction/symlink' }
+    if ($homeUsed -eq 'none') { $changesDir = Join-Path $oldHome 'changes' }
     else { $changesDir = Join-Path (Join-Path $env:LOCALAPPDATA $homeUsed) 'changes' }
     if (Get-PathDenial $changesDir) { Fail 'refused: credential/config path' }
     if (Test-Path -LiteralPath $changesDir -PathType Container) {
