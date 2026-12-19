@@ -114,7 +114,7 @@ class Output(unittest.TestCase):
             self.assertEqual(list(row), ["addon", "source", "heading", "heading_from", "confidence", "matched_on",
                                          "matched_text", "reason"])
             self.assertEqual(list(row["source"]), ["id", "url", "title", "published_at", "age_days"])
-            self.assertEqual(row["reason"], pi.REASONS[row["matched_on"]].format(row["matched_text"]))
+            self.assertEqual(row["reason"], pi.REASONS[row["matched_on"]])
 
     def test_counts_and_order(self):
         rows = self.doc["matches"]
@@ -257,6 +257,16 @@ class NoVerdict(unittest.TestCase):
         self.assertIn(b"broken", pi.dumps(doc))  # the source text is quoted verbatim
         self.assertIsNone(self.WORDS.search(self.authored(doc)))
         self.assertEqual(doc["evidence_note"], pi.EVIDENCE_NOTE)
+
+    def test_reason_stays_neutral_for_addon_named_with_banned_word(self):
+        rows = matches(["Broken Goldfix"], "Synthetic notes", ("Broken Goldfix", ["BrokenGoldfix"]))
+        self.assertTrue(rows)
+        for row in rows:
+            self.assertEqual(row["reason"], pi.REASONS[row["matched_on"]])
+            self.assertIsNone(self.WORDS.search(row["reason"].encode()))
+        self.assertIsNone(self.WORDS.search(self.authored(
+            pi.build(news(item(headings=["Broken Goldfix"])), addons(("Broken Goldfix", ["BrokenGoldfix"])), STAMP))))
+
 
 
 class Offline(unittest.TestCase):

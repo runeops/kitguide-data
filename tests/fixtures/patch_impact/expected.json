@@ -23,7 +23,7 @@
       "confidence": "likely",
       "matched_on": "name",
       "matched_text": "Alpha Quest Log",
-      "reason": "The heading names the addon \"Alpha Quest Log\"."
+      "reason": "The heading names the addon."
     },
     {
       "addon": "Alpha Tooltips",
@@ -39,7 +39,7 @@
       "confidence": "possible",
       "matched_on": "token",
       "matched_text": "alpha",
-      "reason": "The heading shares the word \"alpha\" with the addon name or folders."
+      "reason": "The heading shares a distinctive word with the addon."
     },
     {
       "addon": "Goldfix Bars",
@@ -55,7 +55,7 @@
       "confidence": "possible",
       "matched_on": "token",
       "matched_text": "goldfix",
-      "reason": "The heading shares the word \"goldfix\" with the addon name or folders."
+      "reason": "The heading shares a distinctive word with the addon."
     },
     {
       "addon": "Goldfix Bars",
@@ -71,7 +71,7 @@
       "confidence": "likely",
       "matched_on": "folder",
       "matched_text": "GoldfixBars",
-      "reason": "The heading names the addon folder \"GoldfixBars\"."
+      "reason": "The heading names an addon folder."
     },
     {
       "addon": "Goldfix Bars",
@@ -87,7 +87,7 @@
       "confidence": "likely",
       "matched_on": "folder",
       "matched_text": "GoldfixBars",
-      "reason": "The heading names the addon folder \"GoldfixBars\"."
+      "reason": "The heading names an addon folder."
     },
     {
       "addon": "Goldfix Bars",
@@ -103,7 +103,7 @@
       "confidence": "likely",
       "matched_on": "folder",
       "matched_text": "GoldfixBars_Options",
-      "reason": "The heading names the addon folder \"GoldfixBars_Options\"."
+      "reason": "The heading names an addon folder."
     },
     {
       "addon": "Goldfix Bars",
@@ -119,7 +119,7 @@
       "confidence": "possible",
       "matched_on": "token",
       "matched_text": "goldfix",
-      "reason": "The heading shares the word \"goldfix\" with the addon name or folders."
+      "reason": "The heading shares a distinctive word with the addon."
     },
     {
       "addon": "Test Frames",
@@ -135,7 +135,7 @@
       "confidence": "likely",
       "matched_on": "folder",
       "matched_text": "TestFrames",
-      "reason": "The heading names the addon folder \"TestFrames\"."
+      "reason": "The heading names an addon folder."
     }
   ]
 }

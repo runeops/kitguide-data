@@ -37,7 +37,7 @@ all, `patch_impact.STOP`) never match alone. Each item's headings and its title 
 `{"format": "patch-impact", "schema_version": 1, "generated_at", "evidence_note", "counts": {"items", "addons",
 "matches"}, "matches": [{"addon", "source": {"id", "url", "title", "published_at", "age_days"}, "heading",
 "heading_from", "confidence", "matched_on", "matched_text", "reason"}]}`. `evidence_note` is a fixed constant;
-`reason` is a fixed template per `matched_on` quoting `matched_text`. `age_days` is whole days from `published_at` to
+`reason` is fixed text per `matched_on` and quotes nothing; the matched text is in `matched_text`. `age_days` is whole days from `published_at` to
 `generated_at`. Rows are sorted by addon (case-folded), `published_at` newest first, item id, `heading_from`, heading;
 keys in schema order, 2-space indent, LF, trailing newline. `read()` also checks counts, order, reasons and ages.
 

@@ -11,8 +11,8 @@ from .schema_check import SchemaError, errors_for
 
 NEWS_FORMAT, ADDONS_FORMAT, FORMAT, VERSION = "patch-impact-news-items", "patch-impact-addons", "patch-impact", 1
 EVIDENCE_NOTE = "Name matches between patch-note headings and the addon list. Evidence only, not a judgement."
-REASONS = {"folder": 'The heading names the addon folder "{}".', "name": 'The heading names the addon "{}".',
-           "token": 'The heading shares the word "{}" with the addon name or folders.'}
+REASONS = {"folder": "The heading names an addon folder.", "name": "The heading names the addon.",
+           "token": "The heading shares a distinctive word with the addon."}  # fixed text: matched_text is its own field
 STOP = frozenset("action addon addons and auction bag bags bar bars chat config core for frame frames map of options"
                  " raid the tooltip tooltips ui unit units".split())  # generic UI words: never a match on their own
 LIMITS = {"items": 500, "headings": 200, "addons": 500, "folders": 20}  # in code: schema_check has no maxItems
@@ -107,7 +107,7 @@ def validate(doc) -> dict:
     rows = _checked(doc if isinstance(doc, dict) else None, FORMAT, OUTPUT_SCHEMA)["matches"]
     now = epoch(doc["generated_at"])
     if doc["counts"]["matches"] != len(rows) or rows != sorted(rows, key=_order) or any(
-            row["reason"] != REASONS[row["matched_on"]].format(row["matched_text"])
+            row["reason"] != REASONS[row["matched_on"]]
             or (row["confidence"] == "likely") == (row["matched_on"] == "token")
             or row["source"]["age_days"] != (now - epoch(row["source"]["published_at"])) // 86400 for row in rows):
         raise PatchImpactError("the matches do not agree with their counts, order, reasons or ages")
@@ -163,7 +163,7 @@ def build(items_doc, addons_doc, generated_at) -> dict:
                 found[item["id"], text] = (*hit, item, src, text)
         rows += [{"addon": addon["name"], "source": {k: item[k] for k in ("id", "url", "title", "published_at")} | {
             "age_days": (now - epoch(item["published_at"])) // 86400}, "heading": text, "heading_from": src,
-            "confidence": confidence, "matched_on": on, "matched_text": matched, "reason": REASONS[on].format(matched)}
+            "confidence": confidence, "matched_on": on, "matched_text": matched, "reason": REASONS[on]}
             for confidence, on, matched, item, src, text in found.values()]
     doc = {"format": FORMAT, "schema_version": VERSION, "generated_at": generated_at, "evidence_note": EVIDENCE_NOTE,
            "counts": {"items": len(items), "addons": len(addons), "matches": len(rows)},
