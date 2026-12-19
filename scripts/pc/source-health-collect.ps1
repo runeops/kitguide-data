@@ -116,15 +116,19 @@ try {
     $homeUsed = 'none'
     $newHome = Join-Path $env:LOCALAPPDATA 'io.kitguide.desktop'
     $oldHome = Join-Path $env:LOCALAPPDATA 'io.addonwell.desktop'
-    foreach ($d in @($newHome, $oldHome)) { if (Get-PathDenial $d) { Fail 'refused: credential/config path' } }
+    # 1. A linked new home is refused first, before any deny, marker or changes check, never skipped for the old home.
     $newIs = Test-Path -LiteralPath $newHome
-    # A linked new home is refused before anything inside it (marker, changes) is looked at, never skipped for the old home.
     if ($newIs -and ((Get-Item -LiteralPath $newHome -Force).Attributes -band $Reparse)) { Fail 'refused: app-data folder is a junction/symlink' }
     $newIs = $newIs -and (Test-Path -LiteralPath $newHome -PathType Container)
     $oldIs = Test-Path -LiteralPath $oldHome -PathType Container
     if ($newIs -and ((-not $oldIs) -or (Test-Path -LiteralPath (Join-Path $newHome 'home-migration-done.json') -PathType Leaf))) { $homeUsed = 'io.kitguide.desktop' }
     elseif ($oldIs) { $homeUsed = 'io.addonwell.desktop' }
-    if ($homeUsed -eq 'io.addonwell.desktop' -and ((Get-Item -LiteralPath $oldHome -Force).Attributes -band $Reparse)) { Fail 'refused: app-data folder is a junction/symlink' }
+    # 3. Only the chosen home: junction/symlink check, then the credential deny check (an unchosen home is never checked).
+    if ($homeUsed -ne 'none') {
+        $chosenHome = Join-Path $env:LOCALAPPDATA $homeUsed
+        if ((Get-Item -LiteralPath $chosenHome -Force).Attributes -band $Reparse) { Fail 'refused: app-data folder is a junction/symlink' }
+        if (Get-PathDenial $chosenHome) { Fail 'refused: credential/config path' }
+    }
     if ($homeUsed -eq 'none') { $changesDir = Join-Path $oldHome 'changes' }
     else { $changesDir = Join-Path (Join-Path $env:LOCALAPPDATA $homeUsed) 'changes' }
     if (Get-PathDenial $changesDir) { Fail 'refused: credential/config path' }

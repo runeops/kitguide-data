@@ -107,8 +107,8 @@ class NewHome(base.TempCase):
                 self.assertEqual(code, 0, err)
                 self.assert_clean(out)
 
-    def link_home(self, la, app_id, target_jobs):
-        target = self.p("link-target-" + app_id)
+    def link_home(self, la, app_id, target_jobs, target_name=None):
+        target = self.p(target_name or "link-target-" + app_id)
         changes = os.path.join(target, "changes")
         os.makedirs(changes, exist_ok=True)
         for j in target_jobs:
@@ -133,6 +133,26 @@ class NewHome(base.TempCase):
     def test_linked_new_home_alone_is_refused(self):
         la, account = self.run_case(())
         self.link_home(la, NEW, ("new-a",))
+        self.assert_refused(la, account)
+
+    @unittest.skipUnless(can_symlink(), "symlinks cannot be created here")
+    def test_new_home_with_marker_is_read_when_the_old_home_links_to_a_denied_folder(self):
+        la, account = self.run_case([(NEW, ("new-a",))])
+        self.marker(la)
+        self.link_home(la, OLD, ("old-a",), target_name="secret-old-home")
+        for shell in base.SHELLS:
+            with self.subTest(shell=os.path.basename(shell)):
+                code, out, err = self.run_collector(shell, la, account)
+                self.assertEqual(code, 0, err)
+                doc = json.loads(out)
+                self.assertEqual([f["job"] for f in doc["addonwell"]["files"]], ["new-a"])
+                self.assertIn({"app_data_home": NEW}, [json.loads(l) for l in err.decode().splitlines() if l.strip()])
+                self.assert_no_names(out, err)
+
+    @unittest.skipUnless(can_symlink(), "symlinks cannot be created here")
+    def test_new_home_linked_to_a_denied_folder_gets_the_junction_refusal(self):
+        la, account = self.run_case([(OLD, ("old-a",))])
+        self.link_home(la, NEW, ("new-a",), target_name="secret-new-home")
         self.assert_refused(la, account)
 
     @unittest.skipUnless(can_symlink(), "symlinks cannot be created here")
