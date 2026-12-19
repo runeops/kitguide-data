@@ -1,0 +1,11 @@
+{
+  "format": "patch-impact-addons",
+  "schema_version": 1,
+  "addons": [
+    {"name": "Goldfix Bars", "folders": ["GoldfixBars", "GoldfixBars_Options"]},
+    {"name": "Test Frames", "folders": ["TestFrames"]},
+    {"name": "Alpha Tooltips", "folders": ["AlphaTooltips"]},
+    {"name": "Alpha Quest Log", "folders": ["AQL"]},
+    {"name": "Test Bags", "folders": ["TestBags"]}
+  ]
+}

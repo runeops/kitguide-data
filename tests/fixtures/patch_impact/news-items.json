@@ -1,0 +1,41 @@
+{
+  "format": "patch-impact-news-items",
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "news:24300001",
+      "url": "https://news.blizzard.com/en-us/article/24300001/synthetic-hotfixes",
+      "title": "Synthetic hotfixes - December 1, 2026",
+      "published_at": "2026-12-01T18:00:00Z",
+      "headings": ["Classes", "Goldfix Bars", "Bars", "Tooltips"]
+    },
+    {
+      "id": "news:24300002",
+      "url": "https://worldofwarcraft.blizzard.com/en-us/news/24300002/synthetic-notes",
+      "title": "Alpha Quest Log notes",
+      "published_at": "2026-11-28T09:30:00Z",
+      "headings": ["Professions", "GOLDFIX BARS OPTIONS"]
+    },
+    {
+      "id": "news:24300003",
+      "url": "https://news.blizzard.com/en-us/article/24300003/synthetic-weekly",
+      "title": "Synthetic weekly notes",
+      "published_at": "2026-11-20T00:00:00Z",
+      "headings": ["Goldfix", "Test", "Test Frames"]
+    },
+    {
+      "id": "news:24300004",
+      "url": "https://news.blizzard.com/en-us/article/24300004/synthetic-update",
+      "title": "Goldfix Bars",
+      "published_at": "2026-12-01T20:00:00Z",
+      "headings": ["Goldfix Bars", "Goldfix"]
+    },
+    {
+      "id": "news:24300005",
+      "url": "https://news.blizzard.com/en-us/article/24300005/synthetic-maintenance",
+      "title": "Synthetic maintenance",
+      "published_at": "2026-11-25T12:00:00Z",
+      "headings": []
+    }
+  ]
+}
