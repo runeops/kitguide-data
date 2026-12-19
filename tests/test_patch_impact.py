@@ -191,6 +191,21 @@ class Refusals(unittest.TestCase):
         self.refused(news(item()) | {"extra": 1})
         self.refused([], [])
 
+    def test_non_list_headings_or_folders_refused(self):
+        for bad in (5, "Goldfix Bars", {"a": 1}, True):
+            self.assertIn("not a valid", self.refused(news(item() | {"headings": bad})))
+            self.assertIn("not a valid", self.refused(mods=addons(GOLDFIX) | {
+                "addons": [{"name": "Goldfix Bars", "folders": bad}]}))
+
+    def test_schema_refusal_text_is_constant(self):
+        one = news(item()) | {"extra": 1}
+        many = news(item(title=5, headings=[7]) | {"other": 2}) | {"extra": 1}
+        texts = {self.refused(one), self.refused(many), self.refused(news(item() | {"headings": 5}))}
+        self.assertEqual(texts, {"not a valid patch-impact-news-items document"})
+        mods = {self.refused(mods=addons(GOLDFIX) | {"extra": 1}),
+                self.refused(mods=addons(GOLDFIX) | {"addons": [{"name": 5, "folders": 6, "x": 1}]})}
+        self.assertEqual(mods, {"not a valid patch-impact-addons document"})
+
     def test_bad_json(self):
         for raw in (b'{"format": NaN}', b'{"format": Infinity}', b'\xff\xfe{}', b'{"format": "Goldfixmark"',
                     b"[" * 100000, b'{"n": 1' + b"0" * 5000 + b"}"):
@@ -210,8 +225,14 @@ class Refusals(unittest.TestCase):
 class NoVerdict(unittest.TestCase):
     WORDS = re.compile(rb"\b(break|broke|broken|verdict|safe|compatible)\b", re.I)
 
+    def authored(self, doc):  # matcher-authored text only: quoted source title/heading/matched text excluded (Lead, review 1)
+        out = [doc["evidence_note"]]
+        for row in doc["matches"]:
+            out += [row["reason"], row["confidence"], row["matched_on"], row["heading_from"]]
+        return "\n".join(out).encode()
+
     def test_words(self):
-        self.assertIsNone(self.WORDS.search(golden()))
+        self.assertIsNone(self.WORDS.search(self.authored(json.loads(golden()))))
         for template in pi.REASONS.values():
             self.assertIsNone(self.WORDS.search(template.encode()))
 
@@ -229,6 +250,13 @@ class NoVerdict(unittest.TestCase):
         for schema in (pi.NEWS_SCHEMA, pi.ADDONS_SCHEMA, pi.OUTPUT_SCHEMA):
             for text in walk(schema):
                 self.assertIsNone(self.WORDS.search(text.encode()), text)
+
+    def test_source_title_with_banned_word_stays_neutral(self):
+        doc = pi.build(news(item(title="Goldfix Bars broken", headings=["Goldfix Bars is safe"])), addons(GOLDFIX), STAMP)
+        self.assertTrue(doc["matches"])
+        self.assertIn(b"broken", pi.dumps(doc))  # the source text is quoted verbatim
+        self.assertIsNone(self.WORDS.search(self.authored(doc)))
+        self.assertEqual(doc["evidence_note"], pi.EVIDENCE_NOTE)
 
 
 class Offline(unittest.TestCase):

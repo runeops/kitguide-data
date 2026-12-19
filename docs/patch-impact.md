@@ -6,7 +6,8 @@ network, disk, a database, the environment or the clock (`generated_at` is a par
 bytes for the same inputs; `read(raw)` validates bytes. Every refusal is a `PatchImpactError` with fixed text.
 
 The output is **evidence only**: a name match, never a judgement on whether an addon works. An addon with no match has
-no row; unknown stays unknown. The three schemas are dicts in the module and are **box-internal**, not vendored
+no row; unknown stays unknown. The no-judgement wording rule covers the text the matcher writes (keys, `confidence`,
+`evidence_note`, `reason`); source titles and headings are quoted as published. The three schemas are dicts in the module and are **box-internal**, not vendored
 contracts (nothing under `contract/`). Promoting the output to a contract is a later paired slice.
 
 ## Inputs

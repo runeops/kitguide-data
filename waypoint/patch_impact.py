@@ -84,7 +84,8 @@ def _checked(doc, fmt, schema, rows="", inner=""):
             and doc["schema_version"] == VERSION):
         raise PatchImpactError(f"the input is not {fmt} schema_version {VERSION}")
     if rows and isinstance(doc.get(rows), list) and (len(doc[rows]) > LIMITS[rows] or any(
-            len(row.get(inner) or ()) > LIMITS[inner] for row in doc[rows] if isinstance(row, dict))):
+            isinstance(row.get(inner), list) and len(row[inner]) > LIMITS[inner]
+            for row in doc[rows] if isinstance(row, dict))):
         raise PatchImpactError(f"{fmt} has too many {rows} or {inner} (limits {LIMITS})")
     try:
         errors = errors_for(doc, schema)
@@ -93,7 +94,7 @@ def _checked(doc, fmt, schema, rows="", inner=""):
     except (ValueError, RecursionError):  # a number too long to format into an error, or nesting too deep
         errors = [None]
     if errors:
-        raise PatchImpactError(f"not a valid {fmt} document ({len(errors)} schema error(s))")
+        raise PatchImpactError(f"not a valid {fmt} document")
     return doc
 
 
