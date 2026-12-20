@@ -1,6 +1,6 @@
 """KGD-wtf-roster-discovery-v1 (LED-54): waypoint.wtf_roster, read-only roster discovery from WTF folder names
 (docs/wtf-roster.md). Synthetic temp trees only (ACCT_A, ACCT_B, Alpha, Beta, Goldfix, TestChar)."""
-import builtins, os, sys, tempfile, unittest
+import builtins, os, stat, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -8,8 +8,6 @@ ROOT = os.path.dirname(HERE)
 sys.path[:0] = [ROOT]
 
 from waypoint import guarded_fs, wtf_roster as wr  # noqa: E402
-
-FILES = ("Config.wtf", "config-cache.wtf", "auth.json")
 
 
 def can_symlink():
@@ -113,11 +111,30 @@ class Discovery(Base):
         self.assertEqual(wr.discover_characters(self.wtf), ())
 
     def test_invalid_character_folder_names_are_refused(self):
-        for bad in ("   ", "...", " Alpha", "Alpha ", "Al" + chr(92) + "pha", "Al\x01pha"):
+        self.mk("Account", "ACCT_A", "1001", " Alpha")  # a leading space: NTFS can hold it, made on disk
+        self.refused()
+        # Names NTFS cannot hold as written (trailing space or dot, backslash, control char, empty) are listed
+        # through a patched guarded_fs.scandir, so the refusal path runs the same on Linux and Windows.
+        real, realm = guarded_fs.scandir, self.mk("Account", "ACCT_A", "1001")
+
+        class Listed:  # guarded_fs.Scan's context manager, plus one extra listed folder
+            def __init__(self, scan, bad):
+                self.entries = list(scan) + [mock.Mock(name=bad, **{"stat.return_value":
+                                                                  os.stat_result((stat.S_IFDIR | 0o755,) + (0,) * 9)})]
+                self.entries[-1].name = bad
+                scan.close()
+
+            def __enter__(self):
+                return self.entries
+
+            def __exit__(self, *exc):
+                pass
+
+        for bad in ("", "   ", "...", "Alpha ", "Alpha.", "Al" + chr(92) + "pha", "Al/pha", "Al\x01pha"):
             with self.subTest(bad=repr(bad)):
-                self.setUp()
-                self.mk("Account", "ACCT_A", "1001", bad)
-                self.refused()
+                listing = lambda path, **kw: Listed(real(path, **kw), bad) if os.path.basename(path) == "1001" else real(path, **kw)
+                with mock.patch.object(guarded_fs, "scandir", listing):
+                    self.refused()
 
     def test_limits_fail_closed(self):
         self.standard()
