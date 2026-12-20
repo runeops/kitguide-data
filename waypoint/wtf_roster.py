@@ -87,8 +87,8 @@ def _folders(path: str) -> list[str]:
 
 
 def _bad_name(name: str) -> bool:
-    return (not name.strip() or name != name.strip() or not name.strip(". ") or "/" in name or "\\" in name
-            or any(ord(ch) < 32 or ord(ch) == 127 for ch in name))
+    return (not name.strip() or name != name.strip() or not name.strip(". ") or name.endswith(".") or "/" in name
+            or "\\" in name or any(ord(ch) < 32 or 0x7F <= ord(ch) <= 0x9F for ch in name))
 
 
 def discover_characters(wtf_root) -> tuple[str, ...]:

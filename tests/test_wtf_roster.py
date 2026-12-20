@@ -111,10 +111,10 @@ class Discovery(Base):
         self.assertEqual(wr.discover_characters(self.wtf), ())
 
     def test_invalid_character_folder_names_are_refused(self):
-        self.mk("Account", "ACCT_A", "1001", " Alpha")  # a leading space: NTFS can hold it, made on disk
+        leading = self.mk("Account", "ACCT_A", "1001", " Alpha")  # a leading space: NTFS can hold it, made on disk
         self.refused()
-        # Names NTFS cannot hold as written (trailing space or dot, backslash, control char, empty) are listed
-        # through a patched guarded_fs.scandir, so the refusal path runs the same on Linux and Windows.
+        os.rmdir(leading)  # clean base tree, so each listed name below is refused on its own
+        # Names NTFS cannot hold as written are listed via a patched guarded_fs.scandir: same on Linux and Windows.
         real, realm = guarded_fs.scandir, self.mk("Account", "ACCT_A", "1001")
 
         class Listed:  # guarded_fs.Scan's context manager, plus one extra listed folder
@@ -130,7 +130,7 @@ class Discovery(Base):
             def __exit__(self, *exc):
                 pass
 
-        for bad in ("", "   ", "...", "Alpha ", "Alpha.", "Al" + chr(92) + "pha", "Al/pha", "Al\x01pha"):
+        for bad in ("", "   ", "...", "Alpha ", "Alpha.", "Al" + chr(92) + "pha", "Al/pha", "Al\x01pha", "Al\u0080pha"):
             with self.subTest(bad=repr(bad)):
                 listing = lambda path, **kw: Listed(real(path, **kw), bad) if os.path.basename(path) == "1001" else real(path, **kw)
                 with mock.patch.object(guarded_fs, "scandir", listing):
