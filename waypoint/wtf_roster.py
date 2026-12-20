@@ -42,7 +42,7 @@ def _fail(message: str):
 
 
 def _is_link(st) -> bool:
-    return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & REPARSE_POINT)
+    return stat.S_ISLNK(st.st_mode) or bool((getattr(st, "st_file_attributes", 0) or 0) & REPARSE_POINT)
 
 
 def _check_dir(path: str) -> None:

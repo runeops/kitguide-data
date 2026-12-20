@@ -120,7 +120,7 @@ class Discovery(Base):
         class Listed:  # guarded_fs.Scan's context manager, plus one extra listed folder
             def __init__(self, scan, bad):
                 self.entries = list(scan) + [mock.Mock(name=bad, **{"stat.return_value":
-                                                                  os.stat_result((stat.S_IFDIR | 0o755,) + (0,) * 9)})]
+                                                                  mock.Mock(st_mode=stat.S_IFDIR | 0o755, st_file_attributes=0)})]
                 self.entries[-1].name = bad
                 scan.close()
 
@@ -135,6 +135,10 @@ class Discovery(Base):
                 listing = lambda path, **kw: Listed(real(path, **kw), bad) if os.path.basename(path) == "1001" else real(path, **kw)
                 with mock.patch.object(guarded_fs, "scandir", listing):
                     self.refused()
+
+    def test_link_check_treats_missing_file_attributes_as_no_reparse_point(self):
+        self.assertFalse(wr._is_link(mock.Mock(st_mode=stat.S_IFDIR | 0o755, st_file_attributes=None)))
+        self.assertTrue(wr._is_link(mock.Mock(st_mode=stat.S_IFDIR | 0o755, st_file_attributes=0x400)))
 
     def test_limits_fail_closed(self):
         self.standard()
