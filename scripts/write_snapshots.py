@@ -14,8 +14,9 @@ OWNER = tracked_items.load_owner()  # roster config: CLI/local file, else the pl
 taken_at = "2026-11-23 03:09:00"
 source = "savedvariables"
 
+DB_PATH = os.environ.get("WAYPOINT_DB", "/" + "workspace/waypoint/waypoint.db")
 try:
-    con = guarded_fs.sqlite_connect(os.environ.get("WAYPOINT_DB", "/workspace/waypoint/waypoint.db"), what="WAYPOINT_DB")
+    con = guarded_fs.sqlite_connect(DB_PATH, what="WAYPOINT_DB")
 except guarded_fs.CredentialPathDenied as exc:
     print(f"write_snapshots: {guarded_fs.refusal(exc)}", file=sys.stderr)
     sys.exit(2)
