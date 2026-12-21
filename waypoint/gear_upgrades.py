@@ -48,7 +48,7 @@ import os
 import sqlite3
 import sys
 
-from . import inventory as inv_mod
+from . import guarded_fs, inventory as inv_mod
 from .itemdb import STAT_NAMES, ItemDB, load_config
 from .tracked_items import load_owner
 
@@ -695,7 +695,7 @@ def _write_json(path, doc):
         os.replace(tmp, path)
     except BaseException:
         if os.path.exists(tmp):
-            os.unlink(tmp)
+            guarded_fs.unlink(tmp, what="--out")
         raise
 
 

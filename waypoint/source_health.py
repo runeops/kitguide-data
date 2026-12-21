@@ -50,7 +50,7 @@ import urllib.parse
 import urllib.request
 from datetime import date as _date, datetime, timedelta
 
-from . import path_deny
+from . import guarded_fs, path_deny
 from .daily_snapshot import InputRefused, check_input_path
 from .schema_check import SchemaError, validate_or_raise
 from .tracked_items import TrackedConfigError, characters_path, load_characters
@@ -788,7 +788,7 @@ def write_out(out_dir: str, doc) -> str:
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
-            os.remove(tmp)
+            guarded_fs.unlink(tmp, what="--out")
     return path
 
 

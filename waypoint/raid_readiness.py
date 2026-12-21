@@ -52,6 +52,7 @@ import sys
 from datetime import date as _date
 from urllib.parse import urlsplit
 
+from . import guarded_fs
 from .daily_snapshot import InputRefused, check_input_path
 from .schema_check import DAILY_FORMAT, SchemaError, validate_or_raise
 from .tracked_items import TrackedConfigError, load_characters, load_owner
@@ -696,7 +697,7 @@ def write(doc, out_dir):
         os.replace(tmp, path)
     except BaseException:
         if os.path.exists(tmp):
-            os.unlink(tmp)
+            guarded_fs.unlink(tmp, what="--out")
         raise
     return path, True
 

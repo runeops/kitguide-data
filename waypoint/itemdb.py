@@ -47,6 +47,8 @@ import sys
 import time
 import urllib.request
 
+from . import guarded_fs
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG = os.path.join(ROOT, "config", "gear.json")
 CONNECTOR_FILE = os.path.join(ROOT, "data", "gear", "items-forever.json")
@@ -178,7 +180,7 @@ def _atomic_write(path, data):
         os.replace(tmp, path)
     except BaseException:
         if os.path.exists(tmp):
-            os.unlink(tmp)
+            guarded_fs.unlink(tmp, what="--out")
         raise
 
 
@@ -290,7 +292,7 @@ def merge_connector(path, connector_path=CONNECTOR_FILE, client_build=None):
         os.replace(tmp, connector_path)
     except BaseException:
         if os.path.exists(tmp):
-            os.unlink(tmp)
+            guarded_fs.unlink(tmp, what="--out")
         raise
     return len(ans["data"])
 

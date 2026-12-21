@@ -1660,9 +1660,9 @@ class SqliteUriBytes(SqliteCase):
 class Unlink(TempCase):
     """guarded_fs.unlink (LED-53a): os.unlink after check_path on the literal path and its resolved full path."""
 
-    def refuse(self, path, error=pd.CredentialPathDenied, **kw):
+    def refuse(self, path, error=pd.CredentialPathDenied):
         with mock.patch.object(os, "unlink") as real, self.assertRaises(error) as cm:
-            gfs.unlink(path, what=WHAT, **kw)
+            gfs.unlink(path, what=WHAT, error=error)
         self.assertIs(type(cm.exception), error)
         self.assertEqual(real.call_args_list, [], "os.unlink ran before the refusal")
         return cm.exception
@@ -1680,8 +1680,7 @@ class Unlink(TempCase):
             for error in (pd.CredentialPathDenied, RowDenied):
                 with self.subTest(parts=parts, error=error.__name__):
                     path = self.make("file", *parts)
-                    kw = {} if error is pd.CredentialPathDenied else {"error": error}
-                    self.assertRefusal(self.refuse(path, error, **kw), rule, False)
+                    self.assertRefusal(self.refuse(path, error), rule, False)
                     self.assertTrue(os.path.isfile(path))
 
     @needs_symlinks

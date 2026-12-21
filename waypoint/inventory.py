@@ -512,7 +512,7 @@ def write(doc, out_dir):
         gfs.replace(tmp, path, **out)
     except BaseException:
         try:
-            os.unlink(tmp)  # created above (checked); no stat first
+            gfs.unlink(tmp, **out)  # created above (checked); no stat first
         except OSError:
             pass
         raise

@@ -12,7 +12,7 @@ no exec, compile or importlib here (tests/test_guarded_fs.py NoCodeLoading).
 path; `error` is CredentialPathDenied or a reader's subclass. Each path argument is converted once
 with os.fspath (str or bytes, else os.fspath's TypeError) and that one value is checked and passed
 to the real call (a bytes path is never joined with str). Factory-built: TABLE's exports; by hand:
-scandir, glob, bundled_data, replace, mkstemp. exits_2_on_denial(prefix) maps a refusal in a CLI
+scandir, glob, bundled_data, replace, mkstemp, unlink. exits_2_on_denial(prefix) maps a refusal in a CLI
 main to exit 2. Per-export table, threat model and limits: docs/credential-deny.md, "Guarded file system".
 """
 from __future__ import annotations
@@ -34,7 +34,7 @@ from .path_deny import CODE, CredentialPathDenied, _verdict, check_path  # _verd
 __all__ = ["CredentialPathDenied", "DeniedEntry", "GuardedEntry", "Scan", "TABLE", "bundled_data",
            "exists", "exits_2_on_denial", "getmtime", "getsize", "glob", "isdir", "isfile", "islink", "lexists",
            "listdir", "lstat", "makedirs", "mkstemp", "open", "os_open", "replace", "resolved",
-           "scandir", "sqlite_connect", "stat"]
+           "scandir", "sqlite_connect", "stat", "unlink"]
 
 # export -> (module, function): the real call, looked up when the export is called.
 TABLE = {
@@ -279,6 +279,15 @@ def replace(src, dst, *, what: str, error: type[CredentialPathDenied] = Credenti
     check_path(src, what=what, error=error)
     check_path(dst, what=what, error=error)
     return os.replace(src, dst)
+
+
+def unlink(path, *, what: str, error: type[CredentialPathDenied] = CredentialPathDenied) -> None:
+    """os.unlink(path) after check_path on it: the literal path, then its resolved full path (the
+    resolved parent and, for a symlink, its target), as replace checks each of its paths. A missing
+    allowed path raises FileNotFoundError from os.unlink."""
+    path = os.fspath(path)  # once: this value is checked and used
+    check_path(path, what=what, error=error)
+    return os.unlink(path)
 
 
 TEMP_NAME_ATTEMPTS = 16  # as waypoint.raid_readiness.make_temp_file; tempfile.mkstemp tries TMP_MAX names

@@ -841,7 +841,7 @@ def write_output(path: str, data: bytes, inputs: list[Source]) -> bool:
     except BaseException as exc:
         left = None
         try:
-            os.unlink(tmp)
+            gfs.unlink(tmp, what="--out")
         except FileNotFoundError:
             pass
         except OSError:
