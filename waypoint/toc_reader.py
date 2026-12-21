@@ -640,12 +640,18 @@ def _folder_name(name, what: str) -> str:
 def _version_row(record: dict) -> dict:
     folder, status = _folder_name(record.get("folder"), "scan addon"), record.get("status")
     reason = status if status in UNKNOWN_VERSION_REASONS[1:4] else None
+    if reason is not None and "issues" in record and record["issues"] != []:
+        raise TocError("scan addon: a record without a read TOC has no issues")
     if reason is None:
         if status != "ok":
             raise TocError("scan addon: unrecognized status")
+        if not isinstance(record.get("fields"), dict):
+            raise TocError("scan addon: a status ok record needs a fields object")
         issues, fields = record.get("issues"), record.get("fields")
-        if not isinstance(issues, list) or not all(isinstance(i, dict) for i in issues) or not isinstance(fields, dict):
-            raise TocError("scan addon: a status ok record needs a fields object and an issues list")
+        if not isinstance(issues, list) or not all(
+                isinstance(i, dict) and isinstance(i.get("field"), str) and i["field"] and i.get("code") in ISSUE_CODES
+                and isinstance(i.get("detail"), str) for i in issues):
+            raise TocError("scan addon: issues must be a list of {field, code, detail} issues")
         codes = [i.get("code") for i in issues if i.get("field") == "version"]
         version = fields.get("version")
         if "version_placeholder" in codes:
@@ -653,7 +659,9 @@ def _version_row(record: dict) -> dict:
         elif codes:
             reason = "invalid_version"
         elif isinstance(version, str) and version.strip(BLANK):
-            return {"folder": folder, "version": version, "reason": None}
+            if version.strip().casefold() != "unknown":
+                return {"folder": folder, "version": version, "reason": None}
+            reason = "invalid_version"  # a literal "Unknown" would read as an unknown row
         else:
             reason = "missing_version"
     return {"folder": folder, "version": UNKNOWN_VERSION, "reason": reason}

@@ -12,7 +12,7 @@ Each row is `{"folder": str, "version": str, "reason": str | None}`. A known ver
 | `no_toc`, `no_selected_toc`, `toc_too_large` | the addon's record status (no TOC could be read) |
 | `missing_version` | status `ok`, no issue on `## Version`, and no non-blank `## Version` value |
 | `version_placeholder` | status `ok`, and `## Version` holds an unsubstituted `@...@` packager token |
-| `invalid_version` | status `ok`, and `## Version` has another issue (duplicate, too long, conditional, invalid) |
+| `invalid_version` | status `ok`, and `## Version` has another issue (duplicate, too long, conditional, invalid), or its value is `Unknown` in any case (for example `unknown`, ` Unknown `) |
 
 Rows are sorted by `(folder.casefold(), folder)`, the order `scan_addons_dir` uses. Duplicate names in `expected_folders` count once.
 

@@ -78,7 +78,7 @@ class VersionMapping(unittest.TestCase):
                                  [{"folder": "A", "version": "Unknown", "reason": reason}])
         both = [issue("duplicate_field"), issue("version_placeholder")]
         self.assertEqual(self.rows(ok("A", None, both))[0]["reason"], "version_placeholder")
-        self.assertEqual(self.rows(ok("A", None, [issue("duplicate_field", "title"), issue("x", "notes")])),
+        self.assertEqual(self.rows(ok("A", None, [issue("duplicate_field", "title"), issue("invalid_value", "notes")])),
                          [{"folder": "A", "version": "Unknown", "reason": "missing_version"}])
 
     def test_missing_and_known_versions(self):
@@ -87,6 +87,13 @@ class VersionMapping(unittest.TestCase):
                 self.assertEqual(self.rows(ok("A", version))[0],
                                  {"folder": "A", "version": "Unknown", "reason": "missing_version"})
         self.assertEqual(self.rows(ok("A", "2.0-beta"))[0], {"folder": "A", "version": "2.0-beta", "reason": None})
+        self.assertEqual(self.rows(ok("A", "Unknowns"))[0], {"folder": "A", "version": "Unknowns", "reason": None})
+
+    def test_literal_unknown_version_is_invalid(self):
+        for version in ("Unknown", "unknown", "UNKNOWN", " Unknown ", "\tunknown\t"):
+            with self.subTest(version=version):
+                self.assertEqual(self.rows(ok("A", version)),
+                                 [{"folder": "A", "version": "Unknown", "reason": "invalid_version"}])
 
     def test_expected_folders_missing_duplicates_and_case(self):
         rows = self.rows(ok("Beta", "1"), expected_folders=["zeta", "Alpha", "Beta", "zeta", "beta"])
@@ -115,7 +122,15 @@ class FailClosed(unittest.TestCase):
                scan({"folder": "A", "status": "ok", "fields": None, "issues": []}),
                scan({"folder": "A", "status": "ok", "fields": {"version": "1"}}),
                scan({"folder": "A", "status": "ok", "fields": {"version": "1"}, "issues": "x"}),
-               scan({"folder": "A", "status": "ok", "fields": {"version": "1"}, "issues": ["x"]})]
+               scan({"folder": "A", "status": "ok", "fields": {"version": "1"}, "issues": ["x"]}),
+               scan(ok("A", "1", [{}])), scan(ok("A", "1", [issue("not_a_code")])),
+               scan(ok("A", "1", [{"field": "version", "code": "duplicate_field", "detail": 5}])),
+               scan(ok("A", "1", [{"field": "", "code": "duplicate_field", "detail": "d"}])),
+               scan(ok("A", "1", [{"field": 5, "code": "duplicate_field", "detail": "d"}])),
+               scan(ok("A", "1", [{"code": "duplicate_field", "detail": "d"}])),
+               scan(ok("A", "1", [{"field": "version", "code": ["duplicate_field"], "detail": "d"}])),
+               scan({"folder": "A", "status": "no_toc", "fields": None, "issues": [issue("duplicate_field")]}),
+               scan({"folder": "A", "status": "toc_too_large", "fields": None, "issues": "x"})]
         for value in bad:
             with self.subTest(scan=value):
                 with self.assertRaises(tr.TocError):
