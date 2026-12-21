@@ -3,6 +3,7 @@ listed, checked, connected or written (CredentialPathDenied, even for a denied p
 with one stderr line carrying neither the path nor its parent folder; a denied output leaves no temp file).
 Synthetic temp folders only; no network."""
 import ast, contextlib, inspect, io, json, os, shutil, sys, tempfile, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT); sys.path.insert(0, HERE)
@@ -57,8 +58,10 @@ class GuardedRaidReadiness(unittest.TestCase):
                 self.assertDenied(rr._read_capped, path, "snapshot")
         with open(LIST_NEW, "rb") as fh:
             self.assertEqual(rr._read_capped(LIST_NEW, "--addons-list"), fh.read())
-        for fn, path in ((rr.read_addons_list, self.p("auth.json")), (rr.read_collection, self.p(".codex", "missing.json"))):
-            self.assertDenied(fn, path, None, DAY)
+        for fn in (rr.read_addons_list, rr.read_collection):
+            for path in self.denied_paths():  # existing and missing denied paths, both readers
+                with self.subTest(reader=fn.__name__, path=os.path.basename(path)):
+                    self.assertDenied(fn, path, None, DAY)
         self.assertTrue(rr.read_addons_list(LIST_NEW, None, DAY)["folders"])
         self.assertTrue(rr.read_collection(COLLECTION, None, DAY)["slugs"] is not None)
 
@@ -99,6 +102,10 @@ class GuardedRaidReadiness(unittest.TestCase):
             self.assertDenied(rr.load_inventory, None, d, DAY)
         self.assertEqual(rr.load_inventory(None, self.p("inv"), DAY), (None, None))
         self.write(self.p("inv", "auth.json"), {})
+        self.assertDenied(rr.load_inventory, None, self.p("inv"), DAY)
+        os.remove(self.p("inv", "auth.json"))
+        require_symlinks(self)
+        os.symlink(self.p("inv"), self.p("inv", "auth.json"))  # symlinked credential-named entry
         self.assertDenied(rr.load_inventory, None, self.p("inv"), DAY)
 
     def test_build_checks_every_input_before_load_owner(self):
@@ -170,6 +177,41 @@ class GuardedRaidReadiness(unittest.TestCase):
         os.remove(self.p("hist", "auth.json"))
         self.write(self.p("inv", "auth.json"), {})
         self.assertRefused(*self.run_cli(["--inventory-dir", self.p("inv")]))
+
+    def test_db_observations_checks_empty_tracked_characters_path(self):
+        old = os.getcwd(); os.chdir(self.p(".codex"))
+        try:
+            with mock_load_owner() as owner:
+                self.assertDenied(rr.db_observations, self.p("missing.db"), DAY, [], False, "")
+                owner.assert_not_called()
+        finally:
+            os.chdir(old)
+
+    def test_write_refuses_report_symlink_into_denied_place_before_probe(self):
+        require_symlinks(self)
+        doc = rr.build(DAY, characters=trr.CHARS, history_dir=self.p("hist"), db_path=None)
+        self.write(self.p("auth.json"), {})
+        os.symlink(self.p("auth.json"), self.p("out", DAY + ".json"))
+        probed, real = [], os.path.isfile
+        def spy(path):
+            probed.append(path); return real(path)
+        with mock.patch.object(rr.os.path, "isfile", spy):
+            self.assertDenied(rr.write, doc, self.p("out"))
+        self.assertEqual(probed, [])
+        self.assertEqual(self.leftovers(), [])
+
+    def test_attunement_reason_refuses_script_symlink_into_denied_place_before_probe(self):
+        require_symlinks(self)
+        pkg = self.p("pkg"); os.makedirs(self.p("pkg", "waypoint")); os.makedirs(self.p("pkg", "scripts"))
+        self.write(self.p(".codex", "onyxia_attunement.py"), "UNKNOWN_REASON = 'x'\n")
+        os.symlink(self.p(".codex", "onyxia_attunement.py"), self.p("pkg", "scripts", "onyxia_attunement.py"))
+        probed, real = [], os.path.isfile
+        def spy(path):
+            probed.append(path); return real(path)
+        with mock.patch.object(rr, "__file__", self.p("pkg", "waypoint", "raid_readiness.py")), \
+                mock.patch.object(rr.os.path, "isfile", spy):
+            self.assertDenied(rr._attunement_reason)
+        self.assertEqual(probed, [])
 
 
 @contextlib.contextmanager

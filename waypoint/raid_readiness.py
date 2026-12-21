@@ -93,7 +93,8 @@ def _attunement_reason():
     """The reason text from scripts/onyxia_attunement.py (one source of truth), else a copy."""
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts",
                         "onyxia_attunement.py")
-    if os.path.isfile(path):  # read, never imported: the module-level UNKNOWN_REASON literal only
+    path_deny.check_path(path, what="attunement script")  # ahead of the isfile probe (a symlink into a denied folder)
+    if guarded_fs.isfile(path, what="attunement script"):  # read, never imported: the module-level UNKNOWN_REASON literal only
         with guarded_fs.open(path, encoding="utf-8", what="attunement script") as fh:
             for node in ast.parse(fh.read()).body:
                 if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "UNKNOWN_REASON" for t in node.targets):
@@ -172,7 +173,7 @@ def history_observations(history_dir, report_date, warnings):
     """Dated levels from daily snapshots dated on or before the report date."""
     path_deny.check_path(history_dir, what="--history")  # ahead of check_input_path, whose refusal names the path part
     check_input_path(history_dir, "--history")
-    if not os.path.isdir(history_dir):
+    if not guarded_fs.isdir(history_dir, what="--history"):
         raise RaidReadinessError("--history folder not found (a typo must not look like 'no history')")
     obs, read, skipped = [], [], []
     try:
@@ -233,11 +234,11 @@ def history_observations(history_dir, report_date, warnings):
 def db_observations(db_path, report_date, warnings, explicit, tracked_characters_path=None):
     """Dated levels from waypoint.db (read-only; the file is never created)."""
     path_deny.check_path(db_path, what="--db")  # ahead of load_owner (placeholder warning) and the existence check
-    if tracked_characters_path:
+    if tracked_characters_path is not None:  # "" is the working directory, which may be denied
         path_deny.check_path(tracked_characters_path, what="--tracked-characters")
     owner = load_owner(tracked_characters_path)  # from the roster file the call uses
     check_input_path(db_path, "--db")
-    if not os.path.isfile(db_path):
+    if not guarded_fs.isfile(db_path, what="--db"):
         if explicit:
             raise RaidReadinessError(f"--db {os.path.basename(db_path)} not found")
         return [], None
@@ -710,7 +711,8 @@ def write(doc, out_dir):
     guarded_fs.makedirs(out_dir, exist_ok=True, what="--out")
     path = os.path.join(out_dir, f"{doc['date']}.json")
     data = dumps(doc)
-    if os.path.isfile(path):
+    path_deny.check_path(path, what="--out")  # ahead of the isfile probe (an existing report may be a symlink into a denied place)
+    if guarded_fs.isfile(path, what="--out"):
         with guarded_fs.open(path, encoding="utf-8", what="--out") as fh:
             if fh.read() == data:
                 return path, False
@@ -721,7 +723,7 @@ def write(doc, out_dir):
         os.chmod(tmp, 0o644)
         guarded_fs.replace(tmp, path, what="--out")
     except BaseException:
-        if os.path.exists(tmp):
+        if guarded_fs.lexists(tmp, what="--out"):
             guarded_fs.unlink(tmp, what="--out")
         raise
     return path, True
