@@ -43,13 +43,13 @@ progress, and name/ids. The full completed-quest list is discarded after the
 attunement ids are extracted. Cleanup prunes raw API folders older than 30 days,
 strips leftover guildmate detail, and upserts journey summaries.
 """
-import os, sys, json, time, sqlite3, datetime, re, shutil
+import functools, io, os, sys, json, time, sqlite3, datetime, re
 import requests
 from zoneinfo import ZoneInfo
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from onyxia_attunement import attunement_from_docs, label as attune_label, slim_completed_quests
-from waypoint import guarded_fs, legacy_points, roster as roster_seed, tracked_items
+from waypoint import guarded_fs, legacy_points, path_deny, roster as roster_seed, tracked_items
 from waypoint.daily_snapshot import InputRefused, check_input_path
 
 CT = ZoneInfo('America/Chicago')
@@ -95,6 +95,7 @@ def guild_slug():
                 data = json.load(fh)
         except FileNotFoundError:
             return None
+        except guarded_fs.CredentialPathDenied: raise
         except ValueError:  # bad JSON or encoding
             data = None
         slug = data.get('slug') if isinstance(data, dict) else 0  # 0: not a dict, fails below
@@ -143,6 +144,7 @@ def get(path, ns, **params):
 def load_roster(path, need_roster=True):
     """-> (The owner's roster ((name, surname), ...), config class/race/faction for the seed) from
     config/tracked_characters.json or PATH; exits on a bad file."""
+    if path is not None: path_deny.check_path(path, what='--tracked-characters')  # "" is the cwd; ahead of check_input_path
     try:
         if path is not None:
             check_input_path(path, '--tracked-characters')
@@ -150,7 +152,10 @@ def load_roster(path, need_roster=True):
         if not need_roster:
             return None, None
         return roster_seed.load(path), roster_seed.load_details(path)
-    except (tracked_items.TrackedConfigError, InputRefused) as e:
+    except InputRefused:  # one generic line, exit 2, never the path part
+        raise path_deny.CredentialPathDenied('--tracked-characters', GENERIC_RULE) from None
+    except tracked_items.TrackedConfigDenied: raise  # a denied roster (e.g. the default local one) exits 2 via the decorator
+    except tracked_items.TrackedConfigError as e:
         sys.exit(f'roster: {e}')
 
 def default_targets(con, roster=None):
@@ -172,9 +177,21 @@ def ensure_char(con, first, surname, owner, cls=None, race=None, faction=None):
                       (first, surname, 'us', owner, cls, race, faction))
     return cur.lastrowid
 
+GENERIC_RULE = 'a path component looks like a credential/config location'
+def _entries(folder, what):
+    path_deny.check_path(folder, what=what)
+    names = sorted(guarded_fs.listdir(folder, what=what)) if guarded_fs.isdir(folder, what=what) else []
+    for name in names: path_deny.check_path(os.path.join(folder, name), what=what)
+    return names
+def _tree(folder, what, remove=False):
+    for name in _entries(folder, what):
+        child = os.path.join(folder, name)
+        if not guarded_fs.islink(child, what=what) and guarded_fs.isdir(child, what=what): _tree(child, what, remove)
+        elif remove: guarded_fs.unlink(child, what=what)
+    if remove: os.rmdir(folder)
 def save(outdir, slug, doc, body):
-    d = os.path.join(outdir, slug); os.makedirs(d, exist_ok=True)
-    with open(os.path.join(d, doc.replace('/', '_') + '.json'), 'w') as f:
+    d = os.path.join(outdir, slug); guarded_fs.makedirs(d, exist_ok=True, what='raw output')
+    with guarded_fs.open(os.path.join(d, doc.replace('/', '_') + '.json'), 'w', what='raw output') as f:
         json.dump(body, f, indent=1)
 
 _ach_cat_cache = {}
@@ -521,7 +538,7 @@ def upsert_journey_summaries(con):
 
 def write_journey_files(con):
     outdir = os.path.join(BASE, 'journey', 'summary')
-    os.makedirs(outdir, exist_ok=True)
+    guarded_fs.makedirs(outdir, exist_ok=True, what='journey summary')
     rows = con.execute(
         """SELECT character_id, owner, name, surname, class, level, ilvl, gold_copper,
                   professions_json, legacy_ids_json, legacy_count, first_seen,
@@ -551,11 +568,11 @@ def write_journey_files(con):
                 'character_id', 'owner', 'name', 'surname', 'slug', 'class', 'level', 'ilvl',
                 'professions', 'last_login_ct', 'attunement')}
         records.append(out)
-        with open(os.path.join(outdir, slug + '.json'), 'w') as f:
+        with guarded_fs.open(os.path.join(outdir, slug + '.json'), 'w', what='journey summary') as f:
             json.dump(out, f, indent=2, sort_keys=True)
             f.write('\n')
     index = {'characters': records}
-    with open(os.path.join(outdir, 'index.json'), 'w') as f:
+    with guarded_fs.open(os.path.join(outdir, 'index.json'), 'w', what='journey summary') as f:
         json.dump(index, f, indent=2, sort_keys=True)
         f.write('\n')
     return outdir
@@ -572,11 +589,9 @@ def prune_raw(days=RETENTION_DAYS, now=None, keep=None):
     """Delete raw/blizzard-api/<YYYY-MM-DD>/ folders older than `days`. Returns removed names."""
     root = os.path.join(BASE, 'raw', 'blizzard-api')
     removed = []
-    if not os.path.isdir(root):
-        return removed
     today = (now or datetime.datetime.now(CT)).date()
     cutoff = today - datetime.timedelta(days=days)
-    for name in sorted(os.listdir(root)):
+    for name in _entries(root, 'raw folder'):
         if not _iso_date_dir(name):
             continue
         if keep and name == keep:
@@ -584,9 +599,8 @@ def prune_raw(days=RETENTION_DAYS, now=None, keep=None):
         if datetime.date.fromisoformat(name) >= cutoff:
             continue
         path = os.path.join(root, name)
-        if os.path.isdir(path):
-            shutil.rmtree(path)
-            removed.append(name)
+        if not guarded_fs.islink(path, what='raw folder') and guarded_fs.isdir(path, what='raw folder'):
+            _tree(path, 'raw folder'); _tree(path, 'raw folder', remove=True); removed.append(name)
     return removed
 
 def prune_gear_reports(days=RETENTION_DAYS, now=None):
@@ -595,21 +609,20 @@ def prune_gear_reports(days=RETENTION_DAYS, now=None):
     (equipped_as_of where equipped_source is blizzard-api), is more than `days` ago. Other entries in the folder are left alone."""
     root = os.path.join(BASE, 'reports', 'gear')
     removed = []
-    if not os.path.isdir(root):
-        return removed
     cutoff = (now or datetime.datetime.now(CT)).date() - datetime.timedelta(days=days)
-    for name in sorted(os.listdir(root)):
+    for name in _entries(root, 'gear report'):
         path = os.path.join(root, name)
         m = re.fullmatch(r'(\d{4}-\d{2}-\d{2})\.json', name)
-        if not m or not os.path.isfile(path) or os.path.islink(path):
+        if not m or guarded_fs.islink(path, what='gear report') or not guarded_fs.isfile(path, what='gear report'):
             continue
         try:
             oldest = datetime.date.fromisoformat(m.group(1))
         except ValueError:
             continue  # not a real date: not one of ours
         try:
-            with open(path, encoding='utf-8') as fh:
+            with guarded_fs.open(path, encoding='utf-8', what='gear report') as fh:
                 doc = json.load(fh)
+        except guarded_fs.CredentialPathDenied: raise
         except (OSError, ValueError):
             doc = None  # unreadable: the file date decides
         rows = doc.get('characters') if isinstance(doc, dict) else None
@@ -643,26 +656,26 @@ def strip_guildmate_raw(con):
     """Drop guildmate API files and summary fields other than level/class/professions (+ name/ids)."""
     slugs = guildmate_slugs(con)
     root = os.path.join(BASE, 'raw', 'blizzard-api')
-    if not os.path.isdir(root):
-        return
-    for name in os.listdir(root):
+    for name in _entries(root, 'raw folder'):
         if not _iso_date_dir(name):
             continue
         date_dir = os.path.join(root, name)
-        if not os.path.isdir(date_dir):
+        if not guarded_fs.isdir(date_dir, what='raw folder'):
             continue
+        _entries(date_dir, 'raw folder')
         for slug in slugs:
             d = os.path.join(date_dir, slug)
-            if not os.path.isdir(d):
+            if not guarded_fs.isdir(d, what='guildmate raw'):
                 continue
-            for fn in os.listdir(d):
+            for fn in _entries(d, 'guildmate raw'):
                 if fn not in GUILDMATE_RAW_KEEP:
                     guarded_fs.unlink(os.path.join(d, fn), what='guildmate raw')
         summary_path = os.path.join(date_dir, 'summary.json')
-        if os.path.isfile(summary_path):
+        if guarded_fs.isfile(summary_path, what='summary'):
             try:
-                with open(summary_path) as f:
+                with guarded_fs.open(summary_path, what='summary') as f:
                     report = json.load(f)
+            except guarded_fs.CredentialPathDenied: raise
             except (OSError, ValueError):
                 continue
             chars = report.get('characters')
@@ -670,7 +683,7 @@ def strip_guildmate_raw(con):
                 for slug, entry in list(chars.items()):
                     if slug in slugs or (isinstance(entry, dict) and entry.get('owner') == 'guildmate'):
                         chars[slug] = _slim_guildmate_summary_entry(entry)
-                with open(summary_path, 'w') as f:
+                with guarded_fs.open(summary_path, 'w', what='summary') as f:
                     json.dump(report, f, indent=1)
                     f.write('\n')
 
@@ -736,13 +749,10 @@ def cleanup(con, days=RETENTION_DAYS, now=None, keep_raw=None):
 
 def _export_companion(con, roster_path=None):
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'export_companion.py')
-    if not os.path.isfile(path):
+    path_deny.check_path(path, what='companion export script')
+    if not guarded_fs.isfile(path, what='companion export script'):
         return
-    import importlib.util
-    spec = importlib.util.spec_from_file_location('waypoint_export_companion', path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    dest = os.path.join(BASE, 'companion', 'latest.json')
+    import export_companion as mod; dest = os.path.join(BASE, 'companion', 'latest.json')
     mod.export_from_db(con, dest, roster_path=roster_path)
     print('companion:', os.path.relpath(dest, BASE))
 
@@ -759,6 +769,21 @@ def guildmate_public(summ, docs):
         'statuses': {k: statuses[k] for k in ('profile', 'professions', 'quests/completed') if k in statuses},
     }
 
+def _stderr_held(fn):
+    @functools.wraps(fn)
+    def wrapped(*args, **kwargs):
+        buf, prev = io.StringIO(), sys.stderr
+        sys.stderr = buf
+        try: return fn(*args, **kwargs)
+        except guarded_fs.CredentialPathDenied:
+            buf = None; raise
+        finally:
+            sys.stderr = prev
+            if buf is not None and (text := buf.getvalue()):
+                prev.write(text); prev.flush()
+    return wrapped
+@guarded_fs.exits_2_on_denial('blizzard_pull: FAILED')
+@_stderr_held
 def main():
     argv = sys.argv[1:]
     no_db = '--no-db' in argv
@@ -789,13 +814,13 @@ def main():
         sys.exit(f'blizzard_pull: {e}')
     guild = guild_slug()
     _token()  # before creating the dated folder, so a failed login leaves no folder that looks like a pull
-    outdir = os.path.join(BASE, 'raw', 'blizzard-api', date); os.makedirs(outdir, exist_ok=True)
+    outdir = os.path.join(BASE, 'raw', 'blizzard-api', date); guarded_fs.makedirs(outdir, exist_ok=True, what='raw output')
     # --no-db opens the database read-only (or not at all if it is missing), so it can never write.
     if no_db:
-        con = sqlite3.connect(f'file:{DB}?mode=ro', uri=True) if os.path.exists(DB) else None
+        con = guarded_fs.sqlite_connect(f'file:{DB}?mode=ro', uri=True, what='database') if guarded_fs.exists(DB, what='database') else None
     else:
         try:
-            con = sqlite3.connect(DB, timeout=DB_LOCK_TIMEOUT_S)
+            con = guarded_fs.sqlite_connect(DB, timeout=DB_LOCK_TIMEOUT_S, what='database')
             con.execute(f'PRAGMA busy_timeout={int(DB_LOCK_TIMEOUT_S * 1000)}')
             con.execute('PRAGMA foreign_keys=ON')
             ensure_schema(con)
@@ -893,9 +918,11 @@ def main():
                             (cid, now, 'blizzard-api', summ['level'], summ['ilvl_equipped'], _j(summ['gear']),
                              _j(summ['specializations']), _j(summ['professions']), json.dumps(extra)))
     if not no_db:
-        cleanup(con, keep_raw=date); con.commit()
+        try: cleanup(con, keep_raw=date); con.commit()
+        except BaseException: con.close(); raise
         try:
             _export_companion(con, roster_path)
+        except guarded_fs.CredentialPathDenied: con.close(); raise
         except (tracked_items.TrackedConfigError, InputRefused):
             # A roster error is never swallowed: the pull is committed, the companion file is untouched.
             con.close()
@@ -903,7 +930,7 @@ def main():
         except Exception as e:
             print(f'companion export skipped: {type(e).__name__}')
     if con: con.close()
-    with open(os.path.join(outdir, 'summary.json'), 'w') as f: json.dump(report, f, indent=1)
+    with guarded_fs.open(os.path.join(outdir, 'summary.json'), 'w', what='raw output') as f: json.dump(report, f, indent=1)
     print('summary:', os.path.relpath(os.path.join(outdir, 'summary.json'), BASE))
     # Non-zero exit when nothing usable came back, so a caller cannot mistake it for a quiet day.
     # 404s are expected (sub-10 characters); any other failure counts.
@@ -918,4 +945,4 @@ def main():
                  + ('; Legacy unknown: see the FAILED line above' if legacy_errors else ''))
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

@@ -37,6 +37,7 @@ def load(path=None):
     try:
         with guarded_fs.open(path or DEFAULT_PATH, encoding='utf-8', what='legacy points allowlist') as fh:
             d = json.load(fh, object_pairs_hook=_pairs)
+    except guarded_fs.CredentialPathDenied: raise
     except (OSError, ValueError) as e:
         raise e if isinstance(e, LegacyPointsError) else LegacyPointsError(UNREADABLE_TEXT) from None
     if isinstance(d, dict) and ('points' in d or d.get('format') == 'kitguide-legacy-points'):
