@@ -43,12 +43,11 @@ from __future__ import annotations
 
 import argparse
 import json
-import tempfile
 import os
 import sqlite3
 import sys
 
-from . import guarded_fs, inventory as inv_mod
+from . import guarded_fs, inventory as inv_mod, path_deny
 from .itemdb import STAT_NAMES, ItemDB, load_config
 from .tracked_items import load_owner
 
@@ -140,18 +139,14 @@ def stat_text(stats):
 
 # --------------------------------------------------------------------------- inputs
 
-def _db_uri(db_path):
-    from urllib.parse import quote
-    return f"file:{quote(os.path.abspath(db_path))}?mode=ro"
-
-
 def db_characters(db_path, report_date=None):
     """The owner's US characters: {slug: {name, surname, class, level, api_gear, api_taken_at}} (read-only).
     Only rows taken on or before report_date (CT) are used, so a back-dated report never sees later data."""
     from .daily_snapshot import _companion
     slug_of = _companion().slug_of
     cutoff = f"{report_date} 23:59:59" if report_date else "9999-12-31 23:59:59"
-    con = sqlite3.connect(_db_uri(db_path), uri=True)
+    from urllib.parse import quote
+    con = guarded_fs.sqlite_connect(f"file:{quote(os.path.abspath(db_path))}?mode=ro", uri=True, what="--db")
     try:
         out = {}
         for cid, name, surname, cls in con.execute(
@@ -176,14 +171,16 @@ def api_observed(raw_dir, slug, taken_at, notes):
     if not taken_at:
         return {}
     path = os.path.join(raw_dir, taken_at[:10], slug, "equipment.json")
-    if not os.path.isfile(path):
+    if not guarded_fs.isfile(path, what="--raw"):  # a denied path is refused even when it does not exist
         return {}
     try:
-        with open(path, encoding="utf-8") as fh:
+        with guarded_fs.open(path, encoding="utf-8", what="--raw") as fh:
             doc = json.load(fh)
         items = doc.get("equipped_items") or []
         if not isinstance(items, list):
             raise ValueError("equipped_items is not a list")
+    except guarded_fs.CredentialPathDenied:
+        raise
     except (OSError, ValueError, AttributeError):
         notes.append("Raw equipment.json unreadable: item data stats used instead of observed ones.")
         return {}
@@ -268,9 +265,9 @@ def owned_items(inv_row):
 
 
 def load_rewards(path=REWARDS):
-    if not os.path.isfile(path):
+    if not guarded_fs.isfile(path, what="rewards"):  # a denied path is refused even when it does not exist
         return []
-    with open(path, encoding="utf-8") as fh:
+    with guarded_fs.open(path, encoding="utf-8", what="rewards") as fh:
         return json.load(fh).get("items", [])
 
 
@@ -278,11 +275,13 @@ def load_ah(path):
     """-> (prices {id: row}, as_of) or (None, None) when there is no cache. Validated like the main
     price file (ah_prices.load_prices: us-111 house id and key, schema, as_of)."""
     from . import ah_prices
-    if not path or not os.path.isfile(path):
+    if not path or not guarded_fs.isfile(path, what="--ah"):  # a denied path is refused even when it does not exist
         return None, None
     try:
         doc, _ = ah_prices.load_prices(path)
         return {int(k): v for k, v in doc["prices"].items()}, doc.get("as_of")
+    except guarded_fs.CredentialPathDenied:
+        raise
     except (ah_prices.PricesError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         raise GearError(f"gear price cache unusable: {exc}") from None
 
@@ -686,19 +685,21 @@ def fetch_ah(report_date, db_path, cfg, db, path):
 
 def _write_json(path, doc):
     folder = os.path.dirname(os.path.abspath(path))
-    os.makedirs(folder, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
+    guarded_fs.isfile(path, what="--out")  # a denied output is refused before any folder or temp file is made
+    guarded_fs.makedirs(folder, exist_ok=True, what="--out")
+    fd, tmp = guarded_fs.mkstemp(folder, suffix=".tmp", what="--out")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(doc, fh, indent=1, sort_keys=True)
         os.chmod(tmp, 0o644)
-        os.replace(tmp, path)
+        guarded_fs.replace(tmp, path, what="--out")
     except BaseException:
         if os.path.exists(tmp):
             guarded_fs.unlink(tmp, what="--out")
         raise
 
 
+@guarded_fs.exits_2_on_denial("gear_upgrades: FAILED")
 def main(argv=None):
     load_owner()  # first: before any argument, AH refresh, read or output
     from . import ah_prices
@@ -716,6 +717,9 @@ def main(argv=None):
     mode.add_argument("--stdout", action="store_true", help="print the JSON (no file)")
     mode.add_argument("--lines", action="store_true", help="write the file and print the daily-report lines")
     args = ap.parse_args(argv)
+    for flag, v in (("--inventory", args.inventory), ("--db", args.db), ("--raw", args.raw), ("--ah", args.ah), ("--out", args.out)):
+        if v:
+            path_deny.check_path(v, what=flag)  # ahead of check_input_path, whose refusal names the path part
     notes = []
     try:
         for flag, v in (("--inventory", args.inventory), ("--db", args.db), ("--raw", args.raw), ("--ah", args.ah), ("--out", args.out)):
@@ -728,10 +732,14 @@ def main(argv=None):
             try:
                 n = fetch_ah(args.date, args.db, cfg, db, args.ah)
                 print(f"gear_upgrades: priced {n or 0} candidate ids on us-111 -> {args.ah}", file=sys.stderr)
+            except guarded_fs.CredentialPathDenied:
+                raise
             except Exception as exc:  # an unavailable or odd source never blocks the report
                 notes.append(f"AH refresh failed ({type(exc).__name__}); using the previous gear price cache if any.")
                 print(f"gear_upgrades: AH refresh failed, continuing: {type(exc).__name__}: {exc}", file=sys.stderr)
         doc = build(args.date, args.db, args.raw, inv_path, args.ah, cfg, db, notes=notes)
+    except guarded_fs.CredentialPathDenied:
+        raise  # exits_2_on_denial prints the one refusal line
     except (GearError, inv_mod.InventoryError, OSError, ValueError, KeyError, sqlite3.Error) as exc:
         print(f"gear_upgrades: FAILED: {exc}", file=sys.stderr)
         return 2

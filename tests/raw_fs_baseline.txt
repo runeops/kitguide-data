@@ -17,11 +17,6 @@ scripts/export_companion.py::_attunement::importlib.util.spec_from_file_location
 scripts/export_companion.py::_connect::sqlite3.connect::1  # R5b
 scripts/export_companion.py::export_from_db::open::1  # R5b
 scripts/export_companion.py::main::main::undecorated::1  # R5b
-waypoint/gear_upgrades.py::<module>::import:tempfile::1  # R5a
-waypoint/gear_upgrades.py::api_observed::open::1  # R5a
-waypoint/gear_upgrades.py::db_characters::sqlite3.connect::1  # R5a
-waypoint/gear_upgrades.py::load_rewards::open::1  # R5a
-waypoint/gear_upgrades.py::main::main::undecorated::1  # R5a
 waypoint/raid_readiness.py::<module>::import:pathlib::1  # R5a
 waypoint/raid_readiness.py::_attunement_reason::importlib.util.spec_from_file_location::1  # R5a
 waypoint/raid_readiness.py::_read_capped::open::1  # R5a
