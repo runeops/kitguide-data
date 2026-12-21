@@ -28,6 +28,7 @@ import os
 import re
 from datetime import date as _date
 
+from . import guarded_fs as gfs
 from .daily_compat import read_schema
 from .schema_check import DAILY_FORMAT, DAILY_SCHEMA, DAILY_VERSION, SchemaError, errors_for, load_schema
 
@@ -42,9 +43,11 @@ class DiffError(ValueError):
 
 def _load(path):
     try:
-        with open(path, "rb") as fh:
+        with gfs.open(path, "rb", what="previous snapshot") as fh:
             raw = fh.read()
         doc = json.loads(raw.decode("utf-8"))
+    except gfs.CredentialPathDenied:
+        raise  # never wrapped: DiffError quotes the exception and the file name
     except (OSError, ValueError) as exc:
         raise DiffError(f"previous snapshot {os.path.basename(path)}: unreadable ({exc})") from exc
     if not isinstance(doc, dict) or doc.get("format") != FORMAT:
@@ -68,7 +71,7 @@ def _load(path):
 def find_previous(history_dir, report_date):
     """-> (doc, raw, date, skipped_dates) or (None, None, None, skipped_dates)."""
     try:
-        names = os.listdir(history_dir)
+        names = gfs.listdir(history_dir, what="--history")
     except FileNotFoundError:
         raise DiffError(f"history folder not found: {history_dir} (--history, default --out; "
                         f"create it or fix the path; a missing folder is not a first run)") from None

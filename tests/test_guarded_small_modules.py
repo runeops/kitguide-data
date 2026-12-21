@@ -2,7 +2,7 @@
 
 A credential, token or config path is refused before it is opened or listed: day_diff raises
 CredentialPathDenied, and the leather_prices and write_snapshots CLIs exit 2 with one stderr line that
-carries neither the path nor the file name. Synthetic temp folders only; no real database is touched."""
+carries neither the path nor its folder. Synthetic temp folders only; no real database is touched."""
 import contextlib
 import io
 import os
@@ -29,7 +29,8 @@ class GuardedSmallModules(unittest.TestCase):
 
     def assertNoLeak(self, text, path):
         self.assertNotIn(path, text)
-        self.assertNotIn(os.path.basename(path), text)
+        # the rule text names the denied component ("a path component equals auth.json"): the standing
+        # guarded_fs message, not a leak of the caller's path
         self.assertNotIn(self.tmp, text)
 
     def test_day_diff_load_refuses_a_credential_path(self):

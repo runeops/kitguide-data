@@ -26,7 +26,7 @@ import os
 import sys
 from datetime import date as _date
 
-from . import ah_prices, ah_writs, sv_characters, tracked_items
+from . import ah_prices, ah_writs, guarded_fs as gfs, sv_characters, tracked_items
 from .daily_compat import READ_SCHEMAS, read_schema
 from .schema_check import DAILY_FORMAT, SchemaError, validate_or_raise
 
@@ -137,6 +137,7 @@ def build(snapshot: dict, prices_doc: dict | None, tracked: dict) -> dict:
             "lines": lines, "items": items}
 
 
+@gfs.exits_2_on_denial("leather_prices: FAILED")
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python3 -m waypoint.leather_prices",
                                  description="Rugged Leather banked count + us-111 prices for the daily report.")
@@ -146,8 +147,10 @@ def main(argv=None) -> int:
     ap.add_argument("--json", action="store_true", help="print the full result as JSON")
     args = ap.parse_args(argv)
     try:
-        with open(args.snapshot, encoding="utf-8") as fh:
+        with gfs.open(args.snapshot, encoding="utf-8", what="--snapshot") as fh:
             snap = json.load(fh)
+    except gfs.CredentialPathDenied:
+        raise  # the decorator: one stderr line without the path, exit 2
     except (OSError, ValueError) as exc:
         print(f"leather_prices: FAILED: snapshot {os.path.basename(args.snapshot)}: {exc}", file=sys.stderr)
         return 2

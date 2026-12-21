@@ -4,17 +4,21 @@ Kept for the record of what was imported. It refuses to run twice: if rows with
 this taken_at/source already exist, it exits without writing.
 WAYPOINT_DB overrides the database path (used for testing on a copy).
 """
-import os, sqlite3, json, sys
+import os, json, sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from waypoint import tracked_items  # noqa: E402
+from waypoint import guarded_fs, tracked_items  # noqa: E402
 
 OWNER = tracked_items.load_owner()  # roster config: CLI/local file, else the placeholder (one WAYPOINT WARNING on the PC)
 
 taken_at = "2026-11-23 03:09:00"
 source = "savedvariables"
 
-con = sqlite3.connect(os.environ.get("WAYPOINT_DB", "/workspace/waypoint/waypoint.db"))
+try:
+    con = guarded_fs.sqlite_connect(os.environ.get("WAYPOINT_DB", "/workspace/waypoint/waypoint.db"), what="WAYPOINT_DB")
+except guarded_fs.CredentialPathDenied as exc:
+    print(f"write_snapshots: {guarded_fs.refusal(exc)}", file=sys.stderr)
+    sys.exit(2)
 cur = con.cursor()
 
 if cur.execute("SELECT COUNT(*) FROM snapshots WHERE taken_at=? AND source=?", (taken_at, source)).fetchone()[0]:
