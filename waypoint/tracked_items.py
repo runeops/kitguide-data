@@ -69,7 +69,6 @@ def characters_path(path: str | None = None) -> str | None:
 def _load_json(path, default_path, bundled_name, schema, label):
     if not path and default_path == CHARACTERS_DEFAULT_PATH:  # also roster.load_details
         path = characters_path()
-    name = os.path.basename(path) if path else bundled_name
     guard = {"what": f"{label} config", "error": TrackedConfigDenied}
     try:
         if path is None and not gfs.isfile(default_path, **guard):  # PC bundle
@@ -86,24 +85,24 @@ def _load_json(path, default_path, bundled_name, schema, label):
         validate_or_raise(doc, schema)
     except gfs.CredentialPathDenied:  # unchanged: never rewrapped with the file name
         raise
-    except OSError as exc:  # strerror only: str(exc) carries the full path (a Windows user name on the PC)
-        raise TrackedConfigError(f"{label} config {name}: {exc.strerror or type(exc).__name__}") from None
-    except (ValueError, SchemaError) as exc:
-        raise TrackedConfigError(f"{label} config {name}: {exc}") from None
-    return name, doc
+    except OSError:  # constant text: str(exc) carries the full path (a Windows user name on the PC), and no file name
+        raise TrackedConfigError(f"{label} config: unreadable") from None
+    except (ValueError, SchemaError):  # constant text: no raw JSON / schema message, no file name
+        raise TrackedConfigError(f"{label} config: invalid") from None
+    return os.path.basename(path) if path else bundled_name, doc
 
 
 def load_characters(path: str | None = None) -> tuple:
     """-> ((name, surname), ...) in config order. Default: characters_path()."""
-    name, doc = _load_json(path, CHARACTERS_DEFAULT_PATH, CHARACTERS_BUNDLED_NAME, CHARACTERS_SCHEMA,
-                           "tracked characters")
+    _, doc = _load_json(path, CHARACTERS_DEFAULT_PATH, CHARACTERS_BUNDLED_NAME, CHARACTERS_SCHEMA,
+                        "tracked characters")
     if not doc["characters"]:
-        raise TrackedConfigError(f"tracked characters config {name}: no characters listed")
+        raise TrackedConfigError("tracked characters config: no characters listed")
     out = []
     for c in doc["characters"]:
         key = (c["name"], c["surname"])
         if key in out:
-            raise TrackedConfigError(f"tracked characters config {name}: {' '.join(key)} listed twice")
+            raise TrackedConfigError("tracked characters config: a character is listed twice")
         out.append(key)
     return tuple(out)
 
@@ -131,22 +130,19 @@ def load_owner(path: str | None = None) -> str:
 
 
 def load(path: str | None = None) -> dict:
-    name, doc = _load_json(path, DEFAULT_PATH, BUNDLED_NAME, SCHEMA, "tracked items")
+    _, doc = _load_json(path, DEFAULT_PATH, BUNDLED_NAME, SCHEMA, "tracked items")
     seen = set()
     for item in doc["items"]:
         if item["item_id"] in seen:
-            raise TrackedConfigError(f"tracked items config {name}: item {item['item_id']} listed twice")
+            raise TrackedConfigError("tracked items config: an item is listed twice")
         seen.add(item["item_id"])
         who = set()
         for t in item["targets"]:
             if ("character" in t) == ("guid" in t):  # also in the schema (oneOf); kept for a clear message
-                raise TrackedConfigError(f"tracked items config {name}: item {item['item_id']} target needs "
-                                         "exactly one of character / guid")
+                raise TrackedConfigError("tracked items config: a target needs exactly one of character / guid")
             key = t.get("character") or t.get("guid")
             if key in who:
-                label = t.get("character") or "one GUID"  # never print a GUID
-                raise TrackedConfigError(f"tracked items config {name}: item {item['item_id']} has two targets "
-                                         f"for {label}")
+                raise TrackedConfigError("tracked items config: an item has two targets for one character")  # no name/GUID
             who.add(key)
     return doc
 
