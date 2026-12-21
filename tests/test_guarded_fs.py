@@ -67,7 +67,7 @@ WHAT = "--input"
 SENTINEL = object()
 TABLE_NAMES = ("open", "os_open", "stat", "lstat", "listdir", "isfile", "isdir", "exists", "lexists", "islink",
                "getsize", "getmtime", "makedirs", "sqlite_connect", "resolved")
-HAND_NAMES = ("scandir", "glob", "bundled_data", "replace", "mkstemp")
+HAND_NAMES = ("scandir", "glob", "bundled_data", "replace", "mkstemp", "unlink")
 
 
 def equals(name):
@@ -223,6 +223,9 @@ EXPORTS = (
     Row("replace (target)", "replace", (os, "replace"), "file", "data.lua",
         lambda p, other, **kw: gfs.replace(other, p, **kw),
         lambda p, other: ((other, p), {}), sentinel, is_sentinel),
+    Row("unlink", "unlink", (os, "unlink"), "file", "data.lua",
+        lambda p, other, **kw: gfs.unlink(p, **kw),
+        lambda p, other: ((p,), {}), sentinel, is_sentinel),
     Row("mkstemp", "mkstemp", (os, "open"), "dir", "folder",
         lambda p, other, **kw: gfs.mkstemp(p, prefix=".x.", suffix=".tmp", **kw),
         lambda p, other: ((TempPath(p, ".x.", ".tmp"), gfs.TEMP_OPEN_FLAGS, 0o600), {}),
@@ -1653,6 +1656,57 @@ class SqliteUriBytes(SqliteCase):
         result = self.assertNoConnect(denied, self.p(".codex"))
         self.assertRefusal(result, equals(".codex"), True, what="--db")
         self.assertEqual(self.read(denied), "fake-codex")
+
+class Unlink(TempCase):
+    """guarded_fs.unlink (LED-53a): os.unlink after check_path on the literal path and its resolved full path."""
+
+    def refuse(self, path, error=pd.CredentialPathDenied, **kw):
+        with mock.patch.object(os, "unlink") as real, self.assertRaises(error) as cm:
+            gfs.unlink(path, what=WHAT, **kw)
+        self.assertIs(type(cm.exception), error)
+        self.assertEqual(real.call_args_list, [], "os.unlink ran before the refusal")
+        return cm.exception
+
+    def test_removes_an_allowed_file(self):
+        for form in (str, pathlib.Path, os.fsencode):
+            with self.subTest(form=form.__name__):
+                path = self.make("file", "clean", "tmp.lua")
+                self.assertIsNone(gfs.unlink(form(path), what=WHAT))
+                self.assertFalse(os.path.lexists(path))
+
+    def test_refuses_a_denied_file_and_leaves_it(self):
+        for parts, rule in ((("auth.json",), equals("auth.json")), (("Config.wtf",), equals("config.wtf")),
+                            ((".codex", "x.tmp"), equals(".codex")), (("secret.tmp",), contains("secret"))):
+            for error in (pd.CredentialPathDenied, RowDenied):
+                with self.subTest(parts=parts, error=error.__name__):
+                    path = self.make("file", *parts)
+                    kw = {} if error is pd.CredentialPathDenied else {"error": error}
+                    self.assertRefusal(self.refuse(path, error, **kw), rule, False)
+                    self.assertTrue(os.path.isfile(path))
+
+    @needs_symlinks
+    def test_refuses_a_symlink_to_a_denied_file_and_leaves_it(self):
+        target = self.make("file", "vault", "auth.json")
+        for broken in (False, True):
+            with self.subTest(broken=broken):
+                if broken:
+                    os.unlink(target)
+                link = self.p(f"link-{broken}.tmp")
+                os.symlink(target, link)
+                self.assertRefusal(self.refuse(link), equals("auth.json"), True)
+                self.assertTrue(os.path.islink(link))
+                self.assertEqual(os.path.lexists(target), not broken)
+
+    def test_a_missing_denied_path_is_refused_before_file_not_found(self):
+        self.assertRefusal(self.refuse(self.p("missing", "auth.json")), equals("auth.json"), False)
+
+    def test_an_allowed_missing_path_raises_file_not_found(self):
+        with self.assertRaises(FileNotFoundError):
+            gfs.unlink(self.p("clean", "missing.tmp"), what=WHAT)
+
+    def test_unlink_is_exported(self):
+        self.assertIn("unlink", gfs.__all__)
+
 
 if __name__ == "__main__":
     unittest.main()
