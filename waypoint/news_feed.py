@@ -48,6 +48,8 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
+
+from . import guarded_fs as gfs
 from zoneinfo import ZoneInfo
 
 FEED_URL = "https://news.blizzard.com/en-us/api/news/blizzard?feedCxpProductIds[]=world-of-warcraft-forever"
@@ -209,9 +211,9 @@ def content_hash(p: dict) -> str:
 
 def connect(path: str) -> sqlite3.Connection:
     """Open an existing database read-write; never create one."""
-    if not os.path.isfile(path):
+    if not gfs.isfile(path, what="--db"):
         raise FeedError(f"database {os.path.basename(path)!r} does not exist (create it from db/schema.sql)")
-    con = sqlite3.connect(f"file:{urllib.parse.quote(os.path.abspath(path))}?mode=rw", uri=True)
+    con = gfs.sqlite_connect(f"file:{urllib.parse.quote(os.path.abspath(path))}?mode=rw", uri=True, what="--db")
     cols = {r[1] for r in con.execute("PRAGMA table_info(news_seen)")}
     if not COLUMNS <= cols:
         con.close()
@@ -339,7 +341,7 @@ def seed(con: sqlite3.Connection, urls, now: str | None = None, ids=()) -> int:
 
 def _load(args) -> tuple[list[dict], bool]:
     if args.from_file:
-        with open(args.from_file, "rb") as fh:
+        with gfs.open(args.from_file, "rb", what="--from-file") as fh:
             doc = parse_page(read_capped(fh, MAX_BYTES), os.path.basename(args.from_file))
         entries, more = items_from_page(doc), has_next_page(doc)
     else:
@@ -349,6 +351,7 @@ def _load(args) -> tuple[list[dict], bool]:
     return entries, more
 
 
+@gfs.exits_2_on_denial("news_feed: FAILED")
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python3 -m waypoint.news_feed", description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -389,6 +392,8 @@ def main(argv=None) -> int:
                 print(json.dumps({"marked": mark_reported(con, ids, args.now)}))
         finally:
             con.close()
+    except gfs.CredentialPathDenied:
+        raise  # the decorator: one stderr line without the path, exit 2
     except (FeedError, OSError, sqlite3.Error, ValueError, OverflowError) as exc:
         print(f"news_feed: {exc}", file=sys.stderr)
         return 2

@@ -43,7 +43,7 @@ import sqlite3
 import sys
 from datetime import date as _date
 
-from . import roster, tracked_items
+from . import guarded_fs as gfs, roster, tracked_items
 from .daily_compat import READ_SCHEMAS, read_schema
 from .schema_check import DAILY_FORMAT, SchemaError, validate_or_raise
 
@@ -68,7 +68,7 @@ def _j(v):
 def load_snapshot(snap_dir: str, day: str) -> tuple[dict, str]:
     name = f"{day}.json"
     try:
-        with open(os.path.join(snap_dir, name), "rb") as fh:
+        with gfs.open(os.path.join(snap_dir, name), "rb", what="--snapshots") as fh:
             raw = fh.read()
     except OSError as exc:
         raise SnapshotImportError(f"{name}: cannot read ({exc.strerror})") from None
@@ -92,10 +92,10 @@ def load_snapshot(snap_dir: str, day: str) -> tuple[dict, str]:
 
 def open_db(path: str):
     name = os.path.basename(path)
-    if not os.path.isfile(path):
+    if not gfs.isfile(path, what="--db"):
         raise SnapshotImportError(f"database {name} not found (set --db or WAYPOINT_DB); not creating one")
     try:
-        con = sqlite3.connect(f"file:{os.path.abspath(path)}?mode=rw", uri=True, timeout=LOCK_TIMEOUT_S,
+        con = gfs.sqlite_connect(f"file:{os.path.abspath(path)}?mode=rw", uri=True, what="--db", timeout=LOCK_TIMEOUT_S,
                               isolation_level=None)  # transactions are explicit (BEGIN IMMEDIATE in main)
         tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     except sqlite3.Error as exc:
@@ -175,6 +175,7 @@ def run(doc: dict, sha: str, con, names, defaults=None, roster_path=None) -> dic
     return res
 
 
+@gfs.exits_2_on_denial("import_snapshot: FAILED")
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python3 -m waypoint.import_snapshot",
                                  description="Append snapshots/<date>.json (daily-snapshot v6, or v5 / v4 / v3 for an "
@@ -195,6 +196,8 @@ def main(argv=None) -> int:
                 raise ValueError
         except ValueError:
             raise SnapshotImportError(f"--date must be a real YYYY-MM-DD, got {args.date!r}") from None
+        gfs.isdir(args.snapshots, what="--snapshots")
+        gfs.isfile(db, what="--db")
         tracked_items.load_owner(args.tracked_characters)  # first: a roster without an owner stops the import before anything else
         names = roster.load(args.tracked_characters)
         defaults = roster.load_details(args.tracked_characters)

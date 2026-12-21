@@ -51,12 +51,13 @@ import argparse
 import datetime
 import json
 import os
-import pathlib
+import urllib.request
 import re
 import sqlite3
 import sys
 from zoneinfo import ZoneInfo
 
+from waypoint import guarded_fs as gfs
 from waypoint.daily_snapshot import InputRefused, check_input_path
 from waypoint.tracked_items import TrackedConfigError, load_owner
 
@@ -226,7 +227,7 @@ def classify(http_status, body, reset_start=None, observed_at=None) -> dict:
 
 def _read_json(path):
     """-> parsed JSON, or raises ValueError/OSError. Reads at most MAX_FILE_BYTES."""
-    with open(path, "rb") as f:
+    with gfs.open(path, "rb", what="--raw") as f:
         data = f.read(MAX_FILE_BYTES + 1)
     if len(data) > MAX_FILE_BYTES:
         raise ValueError("file too large")
@@ -254,6 +255,8 @@ def probe_raw(raw_dir, reset_start=None) -> dict:
         raise LockoutInputError("--raw folder not found")
     try:
         summary = _read_json(os.path.join(raw_dir, "summary.json"))
+    except gfs.CredentialPathDenied:
+        raise  # never read as "missing"
     except (OSError, ValueError, UnicodeDecodeError):
         raise LockoutInputError("summary.json missing or unreadable in --raw") from None
     if not isinstance(summary, dict):
@@ -287,6 +290,8 @@ def probe_raw(raw_dir, reset_start=None) -> dict:
                 continue
             try:
                 body = _read_json(path)
+            except gfs.CredentialPathDenied:
+                raise  # never read as unparseable
             except (OSError, ValueError, UnicodeDecodeError):
                 body = None
         out.append({"slug": slug, **classify(st, body, reset_start, observed_at)})
@@ -295,13 +300,18 @@ def probe_raw(raw_dir, reset_start=None) -> dict:
             "characters": out}
 
 
+def _db_uri(db_path):
+    """Read-write SQLite file: URI of db_path; pathname2url gives ///C:/... on Windows, /... on Linux."""
+    return "file:" + urllib.request.pathname2url(os.path.abspath(db_path)) + "?mode=rw"
+
+
 def _open_db(db_path):
     name = os.path.basename(db_path)
-    if not os.path.isfile(db_path):
+    if not gfs.isfile(db_path, what="--db"):
         raise DbError(f"database {name} not found; not creating one")
-    uri = pathlib.Path(os.path.abspath(db_path)).as_uri() + "?mode=rw"
+    uri = _db_uri(db_path)
     try:
-        con = sqlite3.connect(uri, uri=True, timeout=DB_TIMEOUT_S, isolation_level=None)
+        con = gfs.sqlite_connect(uri, uri=True, what="--db", timeout=DB_TIMEOUT_S, isolation_level=None)
     except sqlite3.Error as exc:
         raise DbError(f"database {name}: {exc}") from None
     try:
@@ -368,6 +378,7 @@ def append_db(probe, db_path) -> tuple[int, int, list]:
     return added, skipped, missing
 
 
+@gfs.exits_2_on_denial("lockouts: FAILED")
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python3 -m waypoint.lockouts", description="Raid lockout source probe (T-009).")
     ap.add_argument("--raw", required=True, help="raw/blizzard-api/<date> folder from the daily pull")
@@ -375,12 +386,14 @@ def main(argv=None) -> int:
     ap.add_argument("--reset-start", help='current weekly reset start, "YYYY-MM-DD HH:MM" America/Chicago')
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
+    gfs.isdir(args.raw, what="--raw")  # a --raw link into a credential location: refused before the roster
     if args.db is not None:
         try:
             check_input_path(args.db, "--db")
         except InputRefused as exc:
             print(f"lockouts: {exc}", file=sys.stderr)
             return 2
+        gfs.isfile(args.db, what="--db")  # a --db link into a credential location: refused before the probe
     try:
         reset = parse_reset_start(args.reset_start) if args.reset_start is not None else None
         probe = probe_raw(args.raw, reset)
