@@ -6,21 +6,22 @@ WAYPOINT_DB overrides the database path (used for testing on a copy).
 """
 import os, json, sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 from waypoint import guarded_fs, tracked_items  # noqa: E402
-
-OWNER = tracked_items.load_owner()  # roster config: CLI/local file, else the placeholder (one WAYPOINT WARNING on the PC)
 
 taken_at = "2026-11-23 03:09:00"
 source = "savedvariables"
 
-DB_PATH = os.environ.get("WAYPOINT_DB", "/" + "workspace/waypoint/waypoint.db")
+DB_PATH = os.environ.get("WAYPOINT_DB", os.path.join(ROOT, "waypoint.db"))
 try:
     con = guarded_fs.sqlite_connect(DB_PATH, what="WAYPOINT_DB")
 except guarded_fs.CredentialPathDenied as exc:
     print(f"write_snapshots: {guarded_fs.refusal(exc)}", file=sys.stderr)
     sys.exit(2)
 cur = con.cursor()
+
+OWNER = tracked_items.load_owner()  # roster config: CLI/local file, else the placeholder (one WAYPOINT WARNING on the PC)
 
 if cur.execute("SELECT COUNT(*) FROM snapshots WHERE taken_at=? AND source=?", (taken_at, source)).fetchone()[0]:
     sys.exit(f"already imported ({source} @ {taken_at}); refusing to write duplicate rows")

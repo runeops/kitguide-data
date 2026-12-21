@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 
-from waypoint import day_diff, guarded_fs, leather_prices, tracked_items  # noqa: E402
+from waypoint import day_diff, guarded_fs, leather_prices  # noqa: E402
 
 SCRIPT = os.path.join(ROOT, "scripts", "write_snapshots.py")
 
@@ -29,8 +29,6 @@ class GuardedSmallModules(unittest.TestCase):
 
     def assertNoLeak(self, text, path):
         self.assertNotIn(path, text)
-        # the rule text names the denied component ("a path component equals auth.json"): the standing
-        # guarded_fs message, not a leak of the caller's path
         self.assertNotIn(self.tmp, text)
 
     def test_day_diff_load_refuses_a_credential_path(self):
@@ -61,16 +59,28 @@ class GuardedSmallModules(unittest.TestCase):
         os.makedirs(folder)
         path = os.path.join(folder, "waypoint.db")
         err = io.StringIO()
-        # the owner is read before the DB is opened; pin it so a box-local roster file cannot decide the test
-        with mock.patch.object(tracked_items, "load_owner", return_value="Zowner"), \
-                mock.patch.dict(os.environ, {"WAYPOINT_DB": path}), \
+        with mock.patch.dict(os.environ, {"WAYPOINT_DB": path}), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
             with self.assertRaises(SystemExit) as cm:
                 runpy.run_path(SCRIPT, run_name="__main__")
         self.assertEqual(cm.exception.code, 2)
+        self.assertEqual(len(err.getvalue().splitlines()), 1, err.getvalue())
         self.assertIn("CREDENTIAL_PATH_DENIED", err.getvalue())
         self.assertNoLeak(err.getvalue(), path)
         self.assertEqual(os.listdir(folder), [])
+
+    def test_write_snapshots_refuses_a_db_named_auth_json_with_one_stderr_line(self):
+        path = os.path.join(self.tmp, "auth.json")
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {"WAYPOINT_DB": path}), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            with self.assertRaises(SystemExit) as cm:
+                runpy.run_path(SCRIPT, run_name="__main__")
+        self.assertEqual(cm.exception.code, 2)
+        self.assertEqual(len(err.getvalue().splitlines()), 1, err.getvalue())
+        self.assertTrue(err.getvalue().startswith("write_snapshots: refusing WAYPOINT_DB: CREDENTIAL_PATH_DENIED"))
+        self.assertNoLeak(err.getvalue(), path)
+        self.assertEqual(os.listdir(self.tmp), [])
 
 
 if __name__ == "__main__":
