@@ -1373,7 +1373,7 @@ class NoRawFileSystemCalls(unittest.TestCase):
         "os.path.getmtime", "glob.glob", "tempfile.mkstemp", "pkgutil.get_data", "sqlite3.connect",
         "importlib.util.spec_from_file_location"})
     ALLOWED_IN_LOAD_EXPORT = ("os.path.realpath", "os.path.realpath")  # R4: the source is read via read_input
-    GUARDED = frozenset({"lstat", "os_open", "stat", "resolved", "lexists", "mkstemp", "replace"})
+    GUARDED = frozenset({"lstat", "os_open", "stat", "resolved", "lexists", "mkstemp", "replace", "unlink"})
 
     @staticmethod
     def dotted(node):
@@ -1431,7 +1431,7 @@ class NoRawFileSystemCalls(unittest.TestCase):
                 self.assertEqual(len(what), 1, f"line {call.lineno}: {name} without what=")
                 used.setdefault(name[4:], set()).add(ast.unparse(what[0]))
         self.assertEqual(set(used), self.GUARDED)
-        for name in ("resolved", "lexists", "mkstemp", "replace", "stat"):
+        for name in ("resolved", "lexists", "mkstemp", "replace", "stat", "unlink"):
             self.assertEqual(used[name], {"'--out'"}, name)
         self.assertEqual((used["os_open"], used["lstat"]), ({"flag"}, {"flag", "'--out'"}))  # read_input, _out_stat
 
