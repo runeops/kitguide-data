@@ -178,14 +178,19 @@ def ensure_char(con, first, surname, owner, cls=None, race=None, faction=None):
     return cur.lastrowid
 
 GENERIC_RULE = 'a path component looks like a credential/config location'
-def _entries(folder, what, remove=False, scan=False):
+def _entries(folder, what, remove=False, scan=False, seen=None):
     path_deny.check_path(folder, what=what)
+    if scan:  # cycle guard: each real folder is scanned once (symlinked folders are followed by the scan only)
+        seen = set() if seen is None else seen
+        real = os.path.realpath(folder)
+        if real in seen: return []
+        seen.add(real)
     names = sorted(guarded_fs.listdir(folder, what=what)) if remove or guarded_fs.isdir(folder, what=what) else []
     for name in names:
-        child = os.path.join(folder, name); path_deny.check_path(child, what=what)
-        folder_child = guarded_fs.isdir(child, what=what) and not guarded_fs.islink(child, what=what)
+        child = os.path.join(folder, name); path_deny.check_path(child, what=what)  # resolves a symlink before any listing below
+        folder_child = guarded_fs.isdir(child, what=what) and (scan or not guarded_fs.islink(child, what=what))
         if remove: _entries(child, what, remove=True) if folder_child else guarded_fs.unlink(child, what=what)
-        elif scan and folder_child: _entries(child, what, scan=True)
+        elif scan and folder_child: _entries(child, what, scan=True, seen=seen)
     if remove: os.rmdir(folder)
     return names
 def save(outdir, slug, doc, body):
@@ -771,8 +776,10 @@ def guildmate_public(summ, docs):
     }
 
 def _precheck_paths(date):  # every path this run uses, ahead of load_owner() (which may print the placeholder warning)
-    for path in (DB, DB + '-journal', DB + '-wal', DB + '-shm'):  # the side files guarded sqlite_connect checks
-        path_deny.check_path(path, what='database')
+    path_deny.check_path(DB, what='database')  # first, before resolving it
+    real = os.path.realpath(DB)  # SQLite puts the side files beside a linked database's target
+    for path in [DB + side for side in ('-journal', '-wal', '-shm')] + [real + side for side in ('-journal', '-wal', '-shm')]:
+        path_deny.check_path(path, what='database')  # the side files guarded sqlite_connect checks, beside DB and its target
     for path, what in ((os.path.join(BASE, 'config', 'guild.local.json'), 'guild slug'),
                        (legacy_points.DEFAULT_PATH, 'legacy points allowlist'),
                        (os.path.join(os.path.dirname(os.path.abspath(__file__)), 'export_companion.py'), 'companion export script')):

@@ -244,6 +244,29 @@ class GuardedBlizzardPull(unittest.TestCase):
                 self.assertRefused(*self.run_main(["--no-db", "--date", "2026-11-23"]))
                 os.remove(link)
 
+    def test_linked_database_denied_target_sidecars_and_symlinked_raw_dirs_are_one_stderr_line(self):
+        require_symlinks(self)
+        missing = self.p("no-local", "tracked_characters.local.json")
+        target = self.p("store", "real.db"); self.write(target, "")
+        for side in ("-wal", "-shm", "-journal"):
+            with self.subTest(side=side), mock.patch.object(tracked_items, "CHARACTERS_LOCAL_PATH", missing):
+                self.db().close(); os.remove(self.m.DB)
+                os.symlink(target, self.m.DB)  # waypoint.db -> allowed database
+                os.symlink(self.p(".codex", "side"), target + side)  # its side file beside the target -> denied folder
+                self.assertRefused(*self.run_main(["--date", "2026-11-23"]))
+                os.remove(self.m.DB); os.remove(target + side)
+        self.db().close()
+        ok = self.p("okdir"); self.write(os.path.join(ok, "auth.json"))
+        loop = self.b("raw", "blizzard-api", "2026-11-02"); os.makedirs(loop)
+        os.symlink(loop, os.path.join(loop, "loop"))  # a cycle must not hang the scan
+        for argv in (["--no-db", "--date", "2026-11-23"], ["--date", "2026-11-23"]):
+            for link in ("2026-11-01", "2026-11-23"):
+                path = self.b("raw", "blizzard-api", link)
+                with self.subTest(argv=argv, link=link), mock.patch.object(tracked_items, "CHARACTERS_LOCAL_PATH", missing):
+                    os.symlink(ok, path)  # dated raw folder -> allowed folder holding auth.json
+                    self.assertRefused(*self.run_main(argv))
+                    self.assertEqual(sorted(os.listdir(ok)), ["auth.json"])  # nothing written through the link
+                    os.remove(path)
 
 
 if __name__ == "__main__":
