@@ -221,13 +221,15 @@ def read_changes_dir(path: str):
         return {"status": "missing", "entries": []}, None
     if os.path.islink(path) or not os.path.isdir(path):
         raise SourceHealthError("--changes-dir is not a folder")
-    names = sorted(n for n in guarded_fs.listdir(path, what="--changes-dir") if n.endswith(".json") and not n.endswith(".brief.json"))
+    listed = guarded_fs.listdir(path, what="--changes-dir")
+    for n in listed:  # every listed path, ahead of the .json filter, the count check and file validation
+        path_deny.check_path(os.path.join(path, n), what="--changes-dir")
+    names = sorted(n for n in listed if n.endswith(".json") and not n.endswith(".brief.json"))
     if len(names) > MAX_CHANGES_FILES:
         raise SourceHealthError(f"--changes-dir: more than {MAX_CHANGES_FILES} changes files")
     entries, digest = [], hashlib.sha256()
     for n in names:
         full = os.path.join(path, n)
-        path_deny.check_path(full, what="--changes-dir")  # ahead of the type/size checks, so a denied name is CredentialPathDenied
         if os.path.islink(full) or not os.path.isfile(full):
             raise SourceHealthError(f"changes file {n}: not a regular file (symlink or folder)")
         if os.path.getsize(full) > MAX_CHANGES_BYTES:

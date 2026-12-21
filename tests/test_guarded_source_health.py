@@ -90,6 +90,13 @@ class GuardedSourceHealth(unittest.TestCase):
                     os.chdir(old)
                 self.assertRefused(code, out.getvalue(), err.getvalue())
 
+    def test_read_changes_dir_refuses_denied_file_before_count_check(self):
+        d = self.p("ok", "changes")
+        for i in range(sh.MAX_CHANGES_FILES + 1):
+            self.write(os.path.join(d, "many-%05d.json" % i), {"created": "x", "entries": []})
+        self.write(os.path.join(d, "auth.json"), {"created": "x", "entries": []})
+        self.assertDenied(sh.read_changes_dir, d)
+
     def test_write_out_refuses_denied_output_and_writes_atomically(self):
         doc = {"date": "2026-11-27", "b": 1}
         for out in (self.p("auth.json"), self.p(".codex", "out"), self.p("private-secret-folder", "new", "out")):
