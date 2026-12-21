@@ -1,0 +1,3 @@
+## Interface-Forever: 11508
+## Title: Rehearsal Placeholder
+## Version: @project-version@

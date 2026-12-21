@@ -1,0 +1,7 @@
+[
+  {"folder": "RehearsalKnown", "version": "1.4.2", "reason": null},
+  {"folder": "RehearsalMissing", "version": "Unknown", "reason": "not_installed"},
+  {"folder": "RehearsalNoToc", "version": "Unknown", "reason": "no_toc"},
+  {"folder": "RehearsalNoVersion", "version": "Unknown", "reason": "missing_version"},
+  {"folder": "RehearsalPlaceholder", "version": "Unknown", "reason": "version_placeholder"}
+]
