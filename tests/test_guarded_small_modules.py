@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 
-from waypoint import day_diff, guarded_fs, leather_prices  # noqa: E402
+from waypoint import day_diff, guarded_fs, leather_prices, tracked_items  # noqa: E402
 
 SCRIPT = os.path.join(ROOT, "scripts", "write_snapshots.py")
 
@@ -61,7 +61,9 @@ class GuardedSmallModules(unittest.TestCase):
         os.makedirs(folder)
         path = os.path.join(folder, "waypoint.db")
         err = io.StringIO()
-        with mock.patch.dict(os.environ, {"WAYPOINT_DB": path}), \
+        # the owner is read before the DB is opened; pin it so a box-local roster file cannot decide the test
+        with mock.patch.object(tracked_items, "load_owner", return_value="Zowner"), \
+                mock.patch.dict(os.environ, {"WAYPOINT_DB": path}), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
             with self.assertRaises(SystemExit) as cm:
                 runpy.run_path(SCRIPT, run_name="__main__")
