@@ -201,6 +201,11 @@ class FirstStatementPin(unittest.TestCase):
                 first = body[0]
                 call = getattr(first, "value", None)
                 target = call.func if isinstance(call, ast.Call) else None
+                if (rel, name) == ("waypoint/lockouts.py", "probe_raw"):  # Lead ask-yo6sx6: only the --raw path-deny guard may precede
+                    self.assertEqual(getattr(target, "attr", None), "check_path")
+                    body = body[1:]
+                    call = getattr(body[0], "value", None)
+                    target = call.func if isinstance(call, ast.Call) else None
                 self.assertEqual(getattr(target, "attr", getattr(target, "id", None)), "load_owner")
                 if rel == "scripts/export_companion.py":  # LED-62: the explicit roster path travels to the loader
                     self.assertEqual(len(call.args), 1, name)

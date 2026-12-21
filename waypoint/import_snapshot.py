@@ -43,7 +43,7 @@ import sqlite3
 import sys
 from datetime import date as _date
 
-from . import guarded_fs as gfs, roster, tracked_items
+from . import guarded_fs as gfs, path_deny, roster, tracked_items
 from .daily_compat import READ_SCHEMAS, read_schema
 from .schema_check import DAILY_FORMAT, SchemaError, validate_or_raise
 
@@ -190,6 +190,7 @@ def main(argv=None) -> int:
         from .daily_snapshot import InputRefused, check_input_path
         for flag, path in (("--snapshots", args.snapshots), ("--db", db), ("--tracked-characters", args.tracked_characters)):
             if path is not None:
+                path_deny.check_path(path, what=flag)  # ahead of check_input_path, whose refusal names the path part
                 check_input_path(path, flag)
         try:
             if _date.fromisoformat(args.date).isoformat() != args.date:

@@ -57,7 +57,7 @@ import sqlite3
 import sys
 from zoneinfo import ZoneInfo
 
-from waypoint import guarded_fs as gfs
+from waypoint import guarded_fs as gfs, path_deny
 from waypoint.daily_snapshot import InputRefused, check_input_path
 from waypoint.tracked_items import TrackedConfigError, load_owner
 
@@ -246,7 +246,8 @@ def _http_status(entry):
 def probe_raw(raw_dir, reset_start=None) -> dict:
     """Classify every the owner character in one pull folder. Raises LockoutInputError,
     including when the pull is not inside the reset week that starts at reset_start."""
-    owner = load_owner()  # first: before any input check
+    path_deny.check_path(raw_dir, what="--raw")  # a denied --raw is refused before the roster (Lead ask-yo6sx6)
+    owner = load_owner()  # then the roster: before any other input check
     try:
         check_input_path(raw_dir, "--raw")
     except InputRefused as exc:
@@ -388,6 +389,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     gfs.isdir(args.raw, what="--raw")  # a --raw link into a credential location: refused before the roster
     if args.db is not None:
+        path_deny.check_path(args.db, what="--db")  # ahead of check_input_path, whose refusal names the path part
         try:
             check_input_path(args.db, "--db")
         except InputRefused as exc:

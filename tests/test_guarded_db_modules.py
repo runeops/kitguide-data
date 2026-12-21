@@ -47,7 +47,7 @@ class GuardedDbModules(unittest.TestCase):
         text = err.getvalue()
         self.assertEqual((code, len(text.splitlines()), out.getvalue()), (2, 1, ""), text)
         self.assertTrue(text.startswith(prefix + ": refusing") and "CREDENTIAL_PATH_DENIED" in text, text)
-        for part in (path, self.tmp, os.path.basename(self.tmp)):
+        for part in (path, self.tmp, os.path.basename(self.tmp), "private-secret-folder"):
             self.assertNotIn(part, text)
 
     def test_import_snapshot(self):
@@ -96,3 +96,24 @@ class GuardedDbModules(unittest.TestCase):
         shutil.copy(os.path.join(HERE, "fixtures", "news_feed", "page1.json"), page)
         self.assertRefused(nf.main, ["poll", "--db", self.p("waypoint.db"), "--from-file", page], page, "news_feed: FAILED")
 
+    def test_denied_parent_folder_name_never_leaked(self):  # Review 1 finding 1: ahead of check_input_path
+        folder = self.p("private-secret-folder")
+        os.makedirs(folder)
+        make_db(self.p("waypoint.db")); os.makedirs(self.p("snaps"))
+        for main, argv, prefix in (
+                (imp.main, ["--date", DATE, "--snapshots", self.p("snaps"), "--db", os.path.join(folder, "waypoint.db")], "import_snapshot: FAILED"),
+                (imp.main, ["--date", DATE, "--snapshots", folder, "--db", self.p("waypoint.db")], "import_snapshot: FAILED"),
+                (lockouts.main, ["--raw", folder], "lockouts: FAILED"),
+                (lockouts.main, ["--raw", self.p("snaps"), "--db", os.path.join(folder, "waypoint.db")], "lockouts: FAILED")):
+            with self.subTest(prefix=prefix, argv=argv[1]):
+                self.assertRefused(main, argv, folder, prefix)
+
+    def test_probe_raw_refuses_denied_folder_before_load_owner(self):  # Review 1 finding 2
+        folder = self.p("private-secret-folder")
+        os.makedirs(folder)
+        err = io.StringIO()
+        with mock.patch.object(lockouts, "load_owner", side_effect=AssertionError("roster loaded")) as lo, \
+                contextlib.redirect_stderr(err), self.assertRaises(gfs.CredentialPathDenied) as cm:
+            lockouts.probe_raw(folder)
+        lo.assert_not_called(); self.assertEqual(err.getvalue(), "")
+        self.assertNotIn("private-secret-folder", str(cm.exception))
