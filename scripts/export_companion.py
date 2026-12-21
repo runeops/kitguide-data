@@ -24,7 +24,7 @@ DEFAULT_DB = os.path.join(BASE, 'waypoint.db')
 DEFAULT_OUT = os.path.join(BASE, 'companion', 'latest.json')
 if BASE not in sys.path:
     sys.path.insert(0, BASE)
-from waypoint import daily_snapshot, legacy_points, tracked_items  # noqa: E402  (box only; legacy_count = Legacy points earned)
+from waypoint import daily_snapshot, guarded_fs, legacy_points, path_deny, tracked_items  # noqa: E402  (box only; legacy_count = Legacy points earned)
 LEGACY_TABLE = None  # config/legacy_points.json, loaded on first use; tests inject a synthetic one
 
 # Fields a guildmate record may carry in the export. No gear, achievements,
@@ -69,11 +69,8 @@ def _attunement(value):
     """T-008: show stored attunement through onyxia_attunement.display(), so an
     unverified-id count (including the false zero "0 of 16") exports as unknown."""
     if not _ONYXIA:
-        import importlib.util
-        spec = importlib.util.spec_from_file_location('onyxia_attunement', os.path.join(HERE, 'onyxia_attunement.py'))
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        _ONYXIA.append(mod)
+        from scripts import onyxia_attunement  # normal import; scripts/ is a namespace package under BASE (on sys.path)
+        _ONYXIA.append(onyxia_attunement)
     return _ONYXIA[0].display(value)
 
 
@@ -82,7 +79,7 @@ def _dump(obj):
 
 
 def _connect(db):
-    con = sqlite3.connect(db)
+    con = guarded_fs.sqlite_connect(db, what='--db')
     con.row_factory = sqlite3.Row
     con.execute('PRAGMA foreign_keys=ON')
     return con
@@ -397,6 +394,7 @@ def _synergy(chars, professions, roster_path=None):
 
 def _checked_roster(roster_path):  # same path check as blizzard_pull --tracked-characters (InputRefused)
     if roster_path is not None:
+        path_deny.check_path(roster_path, what='--tracked-characters', error=daily_snapshot.InputDenied)  # ahead of check_input_path, whose refusal names the path part
         daily_snapshot.check_input_path(roster_path, '--tracked-characters')
     return roster_path
 
@@ -448,21 +446,23 @@ def build(con, roster_path=None):
 
 def export_from_db(con, out_path=None, roster_path=None):
     dest = out_path or DEFAULT_OUT
+    guarded_fs.isfile(dest, what='--out')  # a denied output is refused before any read, folder, temp file or write
     prev = con.row_factory
     con.row_factory = sqlite3.Row
     try:
         data = build(con, roster_path)
     finally:
         con.row_factory = prev
-    os.makedirs(os.path.dirname(os.path.abspath(dest)) or '.', exist_ok=True)
+    guarded_fs.makedirs(os.path.dirname(os.path.abspath(dest)) or '.', exist_ok=True, what='--out')
     text = _dump(data)
     tmp = dest + '.tmp'
-    with open(tmp, 'w') as f:
+    with guarded_fs.open(tmp, 'w', what='--out') as f:
         f.write(text)
-    os.replace(tmp, dest)
+    guarded_fs.replace(tmp, dest, what='--out')
     return dest, data
 
 
+@guarded_fs.exits_2_on_denial('export_companion: FAILED')
 def main(argv=None):
     tracked_items.load_owner(_checked_roster(_roster_arg(argv)))  # first: before any argument check, database check or output
     roster_path = _roster_arg(argv)
@@ -471,7 +471,8 @@ def main(argv=None):
     ap.add_argument('--out', default=DEFAULT_OUT)
     ap.add_argument('--tracked-characters', default=None, help="roster JSON (default config/tracked_characters.json)")
     args = ap.parse_args(argv)
-    if not os.path.isfile(args.db):
+    path_deny.check_path(args.out, what='--out')
+    if not guarded_fs.isfile(args.db, what='--db'):  # a denied --db is refused even when it does not exist
         sys.exit(f'database not found: {args.db}')
     con = _connect(args.db)
     try:
@@ -482,4 +483,4 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

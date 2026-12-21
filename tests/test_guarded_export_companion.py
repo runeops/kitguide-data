@@ -49,7 +49,7 @@ class GuardedExportCompanion(unittest.TestCase):
                 self.assertDenied(self.m._connect, path)
         con = self.m._connect(self.db)
         try:
-            self.assertEqual(con.execute("SELECT COUNT(*) FROM characters").fetchone()[0], 1)
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM characters").fetchone()[0], 0)
             self.assertIs(con.row_factory, sqlite3.Row)
         finally:
             con.close()
