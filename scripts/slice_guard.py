@@ -1038,9 +1038,8 @@ def make_temp_file(directory: str, prefix: str = "", suffix: str = "") -> tuple[
     (the name may be a directory or a file being deleted). os.access ignores ACLs, so in a
     directory whose ACL denies creating files mkstemp tries tempfile.TMP_MAX names; here the
     bound ends it with FileExistsError naming the directory. Every other error is raised at
-    once. The same function is in scripts/contract_digest.py, scripts/slice_guard.py and
-    waypoint/raid_readiness.py (self-contained files); tests/test_bounded_temp.py keeps the
-    three copies identical."""
+    once. The same function is in scripts/contract_digest.py and scripts/slice_guard.py
+    (self-contained files); tests/test_bounded_temp.py keeps the two copies identical."""
     for _ in range(TEMP_NAME_ATTEMPTS):
         path = os.path.abspath(os.path.join(directory, f"{prefix}{os.urandom(6).hex()}{suffix}"))
         try:
