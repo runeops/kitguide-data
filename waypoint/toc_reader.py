@@ -625,6 +625,61 @@ def render(doc: dict) -> str:
 
 # ---------------------------------------------------------------- command line
 
+# ---------------------------------------------------------------- D-027 version rows (pure)
+
+UNKNOWN_VERSION = "Unknown"
+UNKNOWN_VERSION_REASONS = ("not_installed", "no_toc", "no_selected_toc", "toc_too_large", "missing_version",
+                           "version_placeholder", "invalid_version")
+
+
+def _folder_name(name, what: str) -> str:
+    if not isinstance(name, str) or name_problem(name) is not None:
+        raise TocError(f"{what}: not a valid folder name")  # the name is never echoed
+    return name
+
+def _version_row(record: dict) -> dict:
+    folder, status = _folder_name(record.get("folder"), "scan addon"), record.get("status")
+    reason = status if status in UNKNOWN_VERSION_REASONS[1:4] else None
+    if reason is None:
+        if status != "ok":
+            raise TocError("scan addon: unrecognized status")
+        issues, fields = record.get("issues"), record.get("fields")
+        if not isinstance(issues, list) or not all(isinstance(i, dict) for i in issues) or not isinstance(fields, dict):
+            raise TocError("scan addon: a status ok record needs a fields object and an issues list")
+        codes = [i.get("code") for i in issues if i.get("field") == "version"]
+        version = fields.get("version")
+        if "version_placeholder" in codes:
+            reason = "version_placeholder"
+        elif codes:
+            reason = "invalid_version"
+        elif isinstance(version, str) and version.strip(BLANK):
+            return {"folder": folder, "version": version, "reason": None}
+        else:
+            reason = "missing_version"
+    return {"folder": folder, "version": UNKNOWN_VERSION, "reason": reason}
+
+def version_rows(scan, *, expected_folders=()) -> list[dict]:
+    """D-027 rows {"folder", "version", "reason"} of a scan_addons_dir document, plus a not_installed
+    row per expected folder it does not list (exact match). Known: reason None; else UNKNOWN_VERSION
+    with one UNKNOWN_VERSION_REASONS reason. Pure. TocError on malformed input (fail closed)."""
+    if not isinstance(scan, dict) or not isinstance(scan.get("addons"), list) \
+            or not all(isinstance(r, dict) for r in scan["addons"]):
+        raise TocError("scan must be a scan document with an addons list of records")
+    rows = [_version_row(r) for r in scan["addons"]]
+    seen = {row["folder"] for row in rows}
+    if len(seen) != len(rows):
+        raise TocError("scan addons: a folder is listed twice")
+    try:
+        if isinstance(expected_folders, (str, bytes)):
+            raise TypeError
+        expected = list(expected_folders)
+    except TypeError:
+        raise TocError("expected_folders must be an iterable of folder names, not a string") from None
+    for folder in dict.fromkeys(_folder_name(f, "expected_folders") for f in expected):
+        if folder not in seen:
+            rows.append({"folder": folder, "version": UNKNOWN_VERSION, "reason": "not_installed"})
+    return sorted(rows, key=lambda r: (r["folder"].casefold(), r["folder"]))
+
 USAGE = "usage: toc_reader.py {file PATH.toc | addon FOLDER | scan ADDONS_DIR} [--json]"
 MODES = {"file": lambda p, denied: build_document("file", [read_file_record(p)]),
          "addon": lambda p, denied: build_document("addon", [read_addon_folder(p, skipped=denied)]),
