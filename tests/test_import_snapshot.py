@@ -599,12 +599,15 @@ class BlizzardReviewFixes(BlizzardRoster):
     def test_tracked_characters_credential_path_refused(self):  # #5
         m = load_bp(); bp_db(self.db).close()
         m.BASE, m.DB = self.tmp, self.db
-        out = io.StringIO()
-        with mock.patch.object(m, "_token") as tok, redirect_stdout(out), \
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(m, "_token") as tok, redirect_stdout(out), redirect_stderr(err), \
              mock.patch.object(sys, "argv", ["blizzard_pull.py", "--tracked-characters", "/x/.codex/auth.json"]):
-            with self.assertRaises(SystemExit) as cm:
-                m.main()
-        self.assertIn("refusing --tracked-characters", str(cm.exception))
+            code = m.main()  # repo-wide exits_2_on_denial contract (Lead ruling ask-lrtvoa / ask-v544db)
+        self.assertEqual((code, len(err.getvalue().splitlines())), (2, 1), err.getvalue())
+        self.assertIn("refusing --tracked-characters", err.getvalue())
+        self.assertIn("CREDENTIAL_PATH_DENIED", err.getvalue())
+        for bad in ("/x", "Traceback", "path part"):  # the generic rule reason may name the denied component
+            self.assertNotIn(bad, err.getvalue())
         tok.assert_not_called()
 
     def test_roster_case_insensitive_and_missing_warned(self):  # #6
