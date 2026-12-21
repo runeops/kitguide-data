@@ -129,7 +129,7 @@ class GuardedRaidReadiness(unittest.TestCase):
         self.assertEqual((path, changed), (self.p("out", "sub", DAY + ".json"), True))
         self.assertEqual(rr.write(doc, out), (path, False))  # unchanged content is not rewritten
         self.assertEqual(self.leftovers(), [])
-        self.assertTrue(hasattr(rr, "make_temp_file"))
+        self.assertFalse(hasattr(rr, "make_temp_file"))
 
     def run_cli(self, extra, cwd=None):
         out, err = io.StringIO(), io.StringIO()

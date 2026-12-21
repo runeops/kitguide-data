@@ -1,7 +1,6 @@
-"""KGD-rails-windows-hardening item 1: the bounded temp-file helper, make_temp_file, in its three
-self-contained copies (scripts/contract_digest.py, scripts/slice_guard.py and
-waypoint/raid_readiness.py; the scripts stay single files, so each has its own copy, and the
-copies are checked to be identical here).
+"""KGD-rails-windows-hardening item 1: the bounded temp-file helper, make_temp_file, in its two
+self-contained copies (scripts/contract_digest.py and scripts/slice_guard.py; the scripts stay
+single files, so each has its own copy, and the copies are checked to be identical here).
 
 Why it exists: on Windows, tempfile.mkstemp takes a PermissionError from os.open as a possible
 name collision while os.path.isdir(dir) and os.access(dir, W_OK) are true, and os.access
@@ -29,11 +28,10 @@ sys.path.insert(0, HERE)
 
 import contract_digest as cd  # noqa: E402
 import slice_guard as sg  # noqa: E402
-from waypoint import raid_readiness as rr  # noqa: E402
 from _tempfail import FakeOs, refuse_creating  # noqa: E402
 from _winperm import deny_write  # noqa: E402
 
-COPIES = {"contract_digest": cd, "slice_guard": sg, "raid_readiness": rr}
+COPIES = {"contract_digest": cd, "slice_guard": sg}
 ATTEMPTS = 16
 IS_ROOT = hasattr(os, "geteuid") and os.geteuid() == 0
 
@@ -74,7 +72,7 @@ class Contract(Base):
                 self.assertNotIn("tempfile.mkstemp(", inspect.getsource(mod), "no mkstemp call left in this module")
         self.assertGreaterEqual(tempfile.TMP_MAX, 10000, "product code never patches tempfile.TMP_MAX")
 
-    def test_the_three_copies_are_identical(self):
+    def test_the_two_copies_are_identical(self):
         sources = {name: inspect.getsource(mod.make_temp_file) for name, mod in COPIES.items()}
         self.assertEqual(len(set(sources.values())), 1, sources)
         flags = {name: mod.TEMP_OPEN_FLAGS for name, mod in COPIES.items()}
