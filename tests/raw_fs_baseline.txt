@@ -1,9 +1,6 @@
 # Raw file-system reads not yet behind waypoint.guarded_fs (KGD-rails-raw-fs-lint, R2b).
 # file::function::symbol::count  # owning slice. Tests: tests/test_no_raw_fs.py.
 # Never edit by hand; regenerate: python3 tests/test_no_raw_fs.py --write-baseline
-scripts/bbb_crosscheck.py::<module>::import:tempfile::1  # R5b
-scripts/bbb_crosscheck.py::fetch_item_html::open::1  # R5b
-scripts/bbb_crosscheck.py::main::main::undecorated::1  # R5b
 scripts/blizzard_pull.py::<module>::import:shutil::1  # R5b
 scripts/blizzard_pull.py::_export_companion::importlib.util.spec_from_file_location::1  # R5b
 scripts/blizzard_pull.py::main::main::undecorated::1  # R5b
@@ -20,11 +17,6 @@ scripts/export_companion.py::_attunement::importlib.util.spec_from_file_location
 scripts/export_companion.py::_connect::sqlite3.connect::1  # R5b
 scripts/export_companion.py::export_from_db::open::1  # R5b
 scripts/export_companion.py::main::main::undecorated::1  # R5b
-waypoint/ah_prices.py::<module>::import:pathlib::1  # R5b
-waypoint/ah_prices.py::<module>::import:tempfile::1  # R5b
-waypoint/ah_prices.py::_open_db::sqlite3.connect::1  # R5b
-waypoint/ah_prices.py::load_prices::open::1  # R5b
-waypoint/ah_prices.py::main::main::undecorated::1  # R5b
 waypoint/gear_upgrades.py::<module>::import:tempfile::1  # R5a
 waypoint/gear_upgrades.py::api_observed::open::1  # R5a
 waypoint/gear_upgrades.py::db_characters::sqlite3.connect::1  # R5a
