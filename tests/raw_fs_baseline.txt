@@ -22,13 +22,6 @@ waypoint/gear_upgrades.py::api_observed::open::1  # R5a
 waypoint/gear_upgrades.py::db_characters::sqlite3.connect::1  # R5a
 waypoint/gear_upgrades.py::load_rewards::open::1  # R5a
 waypoint/gear_upgrades.py::main::main::undecorated::1  # R5a
-waypoint/itemdb.py::<module>::import:tempfile::1  # R5b
-waypoint/itemdb.py::ItemDB.load::open::2  # R5b
-waypoint/itemdb.py::compute_index::open::3  # R5b
-waypoint/itemdb.py::compute_sets::open::2  # R5b
-waypoint/itemdb.py::load_config::open::1  # R5b
-waypoint/itemdb.py::main::main::undecorated::1  # R5b
-waypoint/itemdb.py::merge_connector::open::2  # R5b
 waypoint/raid_readiness.py::<module>::import:pathlib::1  # R5a
 waypoint/raid_readiness.py::_attunement_reason::importlib.util.spec_from_file_location::1  # R5a
 waypoint/raid_readiness.py::_read_capped::open::1  # R5a

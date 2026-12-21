@@ -78,10 +78,14 @@ class GuardedItemdb(unittest.TestCase):
             shutil.copy(self.p("ok", "tables", name), self.p(".codex", "wago-b1", name))
         self.assertDenied(itemdb.build_cache, "b1", self.p(".codex"))
         self.assertFalse(os.path.exists(self.p(".codex", "itemdb-b1.json")))
+        shutil.rmtree(self.p(".codex", "wago-b1"))
+        self.assertDenied(itemdb.download, "b1", self.p(".codex"), opener=lambda *a, **k: self.fail("network"), approved=True)
+        self.assertEqual(os.listdir(self.p(".codex")), [])  # refused before the cache folder is created
         self.assertNoTmp()
         path = self.p("ok", "sub", "c.json")
         itemdb._atomic_write(path, b"{}")
-        self.assertEqual(open(path, "rb").read(), b"{}")
+        with open(path, "rb") as fh:
+            self.assertEqual(fh.read(), b"{}")
         if os.name != "nt":
             self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o644)
         out = self.p("ok", "items.json")

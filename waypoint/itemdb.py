@@ -40,7 +40,6 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import tempfile
 import math
 import os
 import sys
@@ -76,7 +75,7 @@ class ItemDataError(ValueError):
 
 
 def load_config(path=CONFIG):
-    with open(path, encoding="utf-8") as fh:
+    with guarded_fs.open(path, encoding="utf-8", what="config") as fh:
         return json.load(fh)
 
 
@@ -86,10 +85,10 @@ def download(build, cache_dir=CACHE_DIR, opener=urllib.request.urlopen, approved
     if approved is None:
         approved = (load_config().get("client_tables_download") or {}).get("approved") is True  # literal true only
     out = os.path.join(cache_dir, f"wago-{build}")
-    os.makedirs(out, exist_ok=True)
+    guarded_fs.makedirs(out, exist_ok=True, what="cache")  # a denied cache folder is refused before it is created
     for table in TABLES:
         path = os.path.join(out, f"{table}.csv")
-        if os.path.isfile(path) and os.path.getsize(path) > 0:
+        if guarded_fs.isfile(path, what="cache") and guarded_fs.getsize(path, what="cache") > 0:
             continue
         if approved is not True:  # a literal true only, from config or the caller
             raise ItemDataError(f"{table}.csv for build {build} is not cached and the wago.tools download is not "
@@ -106,12 +105,12 @@ def download(build, cache_dir=CACHE_DIR, opener=urllib.request.urlopen, approved
 
 def compute_index(table_dir):
     """Client tables -> {id: record} for equippable items with quality >= 1."""
-    with open(os.path.join(table_dir, "RandPropPoints.csv"), encoding="utf-8") as fh:
+    with guarded_fs.open(os.path.join(table_dir, "RandPropPoints.csv"), encoding="utf-8", what="tables") as fh:
         rpp = {int(r["ID"]): r for r in csv.DictReader(fh)}
-    with open(os.path.join(table_dir, "Item.csv"), encoding="utf-8") as fh:
+    with guarded_fs.open(os.path.join(table_dir, "Item.csv"), encoding="utf-8", what="tables") as fh:
         items = {int(r["ID"]): r for r in csv.DictReader(fh)}
     out = {}
-    with open(os.path.join(table_dir, "ItemSparse.csv"), encoding="utf-8") as fh:
+    with guarded_fs.open(os.path.join(table_dir, "ItemSparse.csv"), encoding="utf-8", what="tables") as fh:
         for r in csv.DictReader(fh):
             inv = int(r["InventoryType"])
             if inv not in EQUIPPABLE:
@@ -143,15 +142,15 @@ def compute_sets(table_dir):
     """ItemSet + ItemSetSpell -> {set id: {"name", "items", "thresholds"}} (bonus piece counts)."""
     sets = {}
     path = os.path.join(table_dir, "ItemSet.csv")
-    if not os.path.isfile(path):
+    if not guarded_fs.isfile(path, what="tables"):
         return sets
-    with open(path, encoding="utf-8") as fh:
+    with guarded_fs.open(path, encoding="utf-8", what="tables") as fh:
         for r in csv.DictReader(fh):
             items = sorted(int(v) for k, v in r.items() if k.startswith("ItemID_") and v not in ("", "0"))
             sets[int(r["ID"])] = {"name": r["Name_lang"], "items": items, "thresholds": []}
     spell_path = os.path.join(table_dir, "ItemSetSpell.csv")
-    if os.path.isfile(spell_path):
-        with open(spell_path, encoding="utf-8") as fh:
+    if guarded_fs.isfile(spell_path, what="tables"):
+        with guarded_fs.open(spell_path, encoding="utf-8", what="tables") as fh:
             for r in csv.DictReader(fh):
                 s = sets.get(int(r["ItemSetID"]))
                 if s is not None and int(r["Threshold"]) not in s["thresholds"]:
@@ -171,13 +170,14 @@ def build_cache(build, cache_dir=CACHE_DIR):
 def _atomic_write(path, data):
     """Unique temp file in the same folder, then rename: concurrent builders never share a temp name."""
     folder = os.path.dirname(os.path.abspath(path))
-    os.makedirs(folder, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
+    guarded_fs.isfile(path, what="--out")  # a denied output is refused before any folder or temp file is made
+    guarded_fs.makedirs(folder, exist_ok=True, what="--out")
+    fd, tmp = guarded_fs.mkstemp(folder, suffix=".tmp", what="--out")
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
         os.chmod(tmp, 0o644)
-        os.replace(tmp, path)
+        guarded_fs.replace(tmp, path, what="--out")
     except BaseException:
         if os.path.exists(tmp):
             guarded_fs.unlink(tmp, what="--out")
@@ -210,27 +210,31 @@ class ItemDB:
         idx = os.path.join(cache_dir, f"itemdb-{build}.json")
         connector, notes = {}, []
         # Each source is optional and loaded on its own: one broken file never hides the other.
-        if os.path.isfile(idx):
+        if guarded_fs.isfile(idx, what="cache"):  # a denied path is refused even when it does not exist
             try:
-                with open(idx, encoding="utf-8") as fh:
+                with guarded_fs.open(idx, encoding="utf-8", what="cache") as fh:
                     doc = json.load(fh)
                 if doc.get("build") == build:
                     computed = {int(k): v for k, v in doc["items"].items()}
                     sets = {int(k): v for k, v in doc.get("sets", {}).items()}
                 else:
                     notes.append(f"Client index {os.path.basename(idx)} is not marked build {build}: not used.")
+            except guarded_fs.CredentialPathDenied:
+                raise
             except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
                 computed, sets = {}, {}
                 notes.append(f"Client index {os.path.basename(idx)} unreadable ({type(exc).__name__}): not used.")
-        if os.path.isfile(connector_path):
+        if guarded_fs.isfile(connector_path, what="connector"):  # a denied path is refused even when it does not exist
             try:
-                with open(connector_path, encoding="utf-8") as fh:
+                with guarded_fs.open(connector_path, encoding="utf-8", what="connector") as fh:
                     doc = json.load(fh)
                 if doc.get("build") != build:
                     # Records from another (or an unnamed) client build never stand in for this build's values.
                     notes.append(f"Connector export is for build {doc.get('build')}, not {build}: not used.")
                 else:
                     connector = {int(k): v for k, v in doc.get("items", {}).items()}
+            except guarded_fs.CredentialPathDenied:
+                raise
             except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
                 connector = {}
                 notes.append(f"Connector export unreadable ({type(exc).__name__}): not used.")
@@ -258,7 +262,7 @@ def merge_connector(path, connector_path=CONNECTOR_FILE, client_build=None):
     """Add a get_records answer (JSON, possibly wrapped in other text) to the committed export.
     The answer's build must be the pinned client build; records from an older build in the file
     are dropped (never mixed). Written atomically."""
-    with open(path, encoding="utf-8") as fh:
+    with guarded_fs.open(path, encoding="utf-8", what="--merge-connector") as fh:
         raw = fh.read()
     ans = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
     if ans.get("resource") != "items" or not isinstance(ans.get("data"), list):
@@ -269,8 +273,8 @@ def merge_connector(path, connector_path=CONNECTOR_FILE, client_build=None):
         raise ItemDataError(f"answer is for build {build!r}, config/gear.json pins {client_build!r}: "
                             "change client_build (and rebuild the cache) first")
     doc = {"format": "waypoint-forever-items", "schema_version": 1, "items": {}}
-    if os.path.isfile(connector_path):
-        with open(connector_path, encoding="utf-8") as fh:
+    if guarded_fs.isfile(connector_path, what="--out"):  # a denied output is refused even when it does not exist
+        with guarded_fs.open(connector_path, encoding="utf-8", what="--out") as fh:
             doc = json.load(fh)
         if doc.get("build") != build:
             doc["items"] = {}  # another or an unnamed build: start over rather than mix
@@ -282,14 +286,14 @@ def merge_connector(path, connector_path=CONNECTOR_FILE, client_build=None):
     doc["observed_at"] = (ans.get("source") or {}).get("observedAt")
     doc["items"] = dict(sorted(doc["items"].items(), key=lambda kv: int(kv[0])))
     folder = os.path.dirname(os.path.abspath(connector_path))
-    os.makedirs(folder, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
+    guarded_fs.makedirs(folder, exist_ok=True, what="--out")
+    fd, tmp = guarded_fs.mkstemp(folder, suffix=".tmp", what="--out")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(doc, fh, indent=1, sort_keys=True)
             fh.write("\n")
         os.chmod(tmp, 0o644)
-        os.replace(tmp, connector_path)
+        guarded_fs.replace(tmp, connector_path, what="--out")
     except BaseException:
         if os.path.exists(tmp):
             guarded_fs.unlink(tmp, what="--out")
@@ -297,6 +301,7 @@ def merge_connector(path, connector_path=CONNECTOR_FILE, client_build=None):
     return len(ans["data"])
 
 
+@guarded_fs.exits_2_on_denial("itemdb: FAILED")
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python3 -m waypoint.itemdb")
     g = ap.add_mutually_exclusive_group(required=True)
@@ -314,6 +319,8 @@ def main(argv=None):
             print(",".join(str(i) for i in ids if i not in db.connector))
         else:
             print(f"itemdb: merged {merge_connector(args.merge_connector)} connector records into {CONNECTOR_FILE}")
+    except guarded_fs.CredentialPathDenied:
+        raise  # exits_2_on_denial prints the one refusal line
     except (OSError, ValueError, KeyError) as exc:
         print(f"itemdb: FAILED: {exc}", file=sys.stderr)
         return 2
