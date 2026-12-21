@@ -20,14 +20,11 @@ scripts/export_companion.py::_attunement::importlib.util.spec_from_file_location
 scripts/export_companion.py::_connect::sqlite3.connect::1  # R5b
 scripts/export_companion.py::export_from_db::open::1  # R5b
 scripts/export_companion.py::main::main::undecorated::1  # R5b
-scripts/write_snapshots.py::<module>::sqlite3.connect::1  # R5b
 waypoint/ah_prices.py::<module>::import:pathlib::1  # R5b
 waypoint/ah_prices.py::<module>::import:tempfile::1  # R5b
 waypoint/ah_prices.py::_open_db::sqlite3.connect::1  # R5b
 waypoint/ah_prices.py::load_prices::open::1  # R5b
 waypoint/ah_prices.py::main::main::undecorated::1  # R5b
-waypoint/day_diff.py::_load::open::1  # R5a
-waypoint/day_diff.py::find_previous::os.listdir::1  # R5a
 waypoint/gear_upgrades.py::<module>::import:tempfile::1  # R5a
 waypoint/gear_upgrades.py::api_observed::open::1  # R5a
 waypoint/gear_upgrades.py::db_characters::sqlite3.connect::1  # R5a
@@ -43,8 +40,6 @@ waypoint/itemdb.py::compute_sets::open::2  # R5b
 waypoint/itemdb.py::load_config::open::1  # R5b
 waypoint/itemdb.py::main::main::undecorated::1  # R5b
 waypoint/itemdb.py::merge_connector::open::2  # R5b
-waypoint/leather_prices.py::main::main::undecorated::1  # R5b
-waypoint/leather_prices.py::main::open::1  # R5b
 waypoint/lockouts.py::<module>::import:pathlib::1  # R5a
 waypoint/lockouts.py::_open_db::sqlite3.connect::1  # R5a
 waypoint/lockouts.py::_read_json::open::1  # R5a
