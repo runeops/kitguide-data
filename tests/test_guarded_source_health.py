@@ -7,6 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT); sys.path.insert(0, HERE)
 from waypoint import source_health as sh, guarded_fs as gfs  # noqa: E402
 import test_tracked_characters_hygiene as hyg  # noqa: E402
+from _symlinks import require_symlinks  # noqa: E402
 
 FIX = os.path.join(HERE, "fixtures", "source_health")
 ROSTER = os.path.join(FIX, "tracked_characters.json")
@@ -62,6 +63,32 @@ class GuardedSourceHealth(unittest.TestCase):
         self.assertEqual(changes["status"], "ok"); self.assertTrue(changes["entries"]); self.assertEqual(meta["kind"], "changes_dir")
         self.write(self.p("ok", "changes", "auth.json"), {"created": "x", "entries": []})
         self.assertDenied(sh.read_changes_dir, self.p("ok", "changes"))
+
+    def test_read_changes_dir_refuses_denied_symlink_or_oversize_file_inside(self):
+        d, f = self.p("ok", "changes"), self.p("ok", "changes", "auth.json")
+        self.write(f, " " * (sh.MAX_CHANGES_BYTES + 1))  # oversized credential-named file
+        self.assertDenied(sh.read_changes_dir, d)
+        os.remove(f)
+        require_symlinks(self)
+        os.symlink(self.p("ok", "changes", "job-0001.json"), f)  # symlinked credential-named file
+        self.assertDenied(sh.read_changes_dir, d)
+        os.remove(f)
+        os.makedirs(f)  # credential-named folder
+        self.assertDenied(sh.read_changes_dir, d)
+
+    def test_cli_refusal_for_empty_string_path_flags(self):
+        denied_cwd = self.p(".codex")
+        for flag in ("--pc-json", "--changes-dir", "--snapshot", "--addons-json", "--history", "--config",
+                     "--tracked-characters", "--repo-root", "--out", "--catalog-manifest"):
+            with self.subTest(flag=flag):
+                out, err = io.StringIO(), io.StringIO()
+                old = os.getcwd(); os.chdir(denied_cwd)
+                try:
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                        code = sh.main(["--date", "2026-11-27", "--tracked-characters", ROSTER, flag, ""])
+                finally:
+                    os.chdir(old)
+                self.assertRefused(code, out.getvalue(), err.getvalue())
 
     def test_write_out_refuses_denied_output_and_writes_atomically(self):
         doc = {"date": "2026-11-27", "b": 1}

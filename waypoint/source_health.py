@@ -227,6 +227,7 @@ def read_changes_dir(path: str):
     entries, digest = [], hashlib.sha256()
     for n in names:
         full = os.path.join(path, n)
+        path_deny.check_path(full, what="--changes-dir")  # ahead of the type/size checks, so a denied name is CredentialPathDenied
         if os.path.islink(full) or not os.path.isfile(full):
             raise SourceHealthError(f"changes file {n}: not a regular file (symlink or folder)")
         if os.path.getsize(full) > MAX_CHANGES_BYTES:
@@ -860,7 +861,7 @@ def main(argv=None) -> int:
         return int(exc.code or 0)
     for flag in ("pc_json", "changes_dir", "snapshot", "addons_json", "history", "config", "tracked_characters",
                  "repo_root", "out", "catalog_manifest"):
-        if getattr(args, flag):
+        if getattr(args, flag) is not None:
             path_deny.check_path(getattr(args, flag), what="--" + flag.replace("_", "-"))
     try:
         if args.print_collector:
