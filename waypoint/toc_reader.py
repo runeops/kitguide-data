@@ -658,7 +658,7 @@ def _version_row(record: dict) -> dict:
             reason = "version_placeholder"
         elif codes:
             reason = "invalid_version"
-        elif isinstance(version, str) and version.strip(BLANK):
+        elif isinstance(version, str) and version.strip():
             if version.strip().casefold() != "unknown":
                 return {"folder": folder, "version": version, "reason": None}
             reason = "invalid_version"  # a literal "Unknown" would read as an unknown row

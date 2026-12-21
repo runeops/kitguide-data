@@ -8,6 +8,7 @@ import copy
 import json
 import os
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -82,7 +83,7 @@ class VersionMapping(unittest.TestCase):
                          [{"folder": "A", "version": "Unknown", "reason": "missing_version"}])
 
     def test_missing_and_known_versions(self):
-        for version in (None, "", "  ", "\t", 5):
+        for version in (None, "", "  ", "\t", "\u00a0", 5):
             with self.subTest(version=version):
                 self.assertEqual(self.rows(ok("A", version))[0],
                                  {"folder": "A", "version": "Unknown", "reason": "missing_version"})
@@ -90,11 +91,18 @@ class VersionMapping(unittest.TestCase):
         self.assertEqual(self.rows(ok("A", "Unknowns"))[0], {"folder": "A", "version": "Unknowns", "reason": None})
 
     def test_literal_unknown_version_is_invalid(self):
-        for version in ("Unknown", "unknown", "UNKNOWN", " Unknown ", "\tunknown\t"):
+        for version in ("Unknown", "unknown", "UNKNOWN", " Unknown ", "\tunknown\t", "\u00a0Unknown\u00a0"):
             with self.subTest(version=version):
                 self.assertEqual(self.rows(ok("A", version)),
                                  [{"folder": "A", "version": "Unknown", "reason": "invalid_version"}])
 
+    def test_nbsp_only_version_in_a_real_scan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "Nb"))
+            with open(os.path.join(tmp, "Nb", "Nb.toc"), "w", encoding="utf-8") as fh:
+                fh.write("## Version: \u00a0\n")
+            self.assertEqual(tr.version_rows(tr.scan_addons_dir(tmp)),
+                             [{"folder": "Nb", "version": "Unknown", "reason": "missing_version"}])
     def test_expected_folders_missing_duplicates_and_case(self):
         rows = self.rows(ok("Beta", "1"), expected_folders=["zeta", "Alpha", "Beta", "zeta", "beta"])
         self.assertEqual(rows, [{"folder": "Alpha", "version": "Unknown", "reason": "not_installed"},
