@@ -663,9 +663,10 @@ class Mkstemp(TempCase):
             self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
 
     def test_bounded_attempts_like_make_temp_file(self):
-        from waypoint import raid_readiness
-        self.assertEqual(gfs.TEMP_NAME_ATTEMPTS, raid_readiness.TEMP_NAME_ATTEMPTS)
-        self.assertEqual(gfs.TEMP_OPEN_FLAGS, raid_readiness.TEMP_OPEN_FLAGS)
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        import contract_digest
+        self.assertEqual(gfs.TEMP_NAME_ATTEMPTS, contract_digest.TEMP_NAME_ATTEMPTS)
+        self.assertEqual(gfs.TEMP_OPEN_FLAGS, contract_digest.TEMP_OPEN_FLAGS)
         folder = self.make("dir", "out")
         taken = mock.Mock(side_effect=FileExistsError(17, "File exists"))
         with mock.patch.object(os, "open", taken), self.assertRaises(FileExistsError) as cm:

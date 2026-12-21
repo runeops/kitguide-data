@@ -15,6 +15,7 @@ from unittest import mock
 
 from waypoint import inventory as inv_mod
 from waypoint import raid_readiness as rr
+from waypoint import guarded_fs
 from waypoint.schema_check import errors_for, load_schema
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -622,7 +623,7 @@ class Cli(Base):
         # Windows retries a PermissionError in an existing directory os.access calls writable
         self.assertWriteRefused(code, out, err, "no usable temporary file name after 16 attempts"
                                 if os.name == "nt" else "Permission denied")
-        self.assertLessEqual(len(attempts), rr.TEMP_NAME_ATTEMPTS)
+        self.assertLessEqual(len(attempts), guarded_fs.TEMP_NAME_ATTEMPTS)
 
     def test_replace_fails_exits_2_and_removes_the_temp_file(self):
         args = self.unwritable_args()
