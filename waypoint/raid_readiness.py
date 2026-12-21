@@ -41,18 +41,18 @@ name after TEMP_NAME_ATTEMPTS tries): exit 2, a FAILED line, no traceback.
 from __future__ import annotations
 
 import argparse
+import ast
 import errno
 import hashlib
 import json
 import os
-import pathlib
 import re
 import sqlite3
 import sys
 from datetime import date as _date
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
-from . import guarded_fs
+from . import guarded_fs, path_deny
 from .daily_snapshot import InputRefused, check_input_path
 from .schema_check import DAILY_FORMAT, SchemaError, validate_or_raise
 from .tracked_items import TrackedConfigError, load_characters, load_owner
@@ -93,12 +93,11 @@ def _attunement_reason():
     """The reason text from scripts/onyxia_attunement.py (one source of truth), else a copy."""
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts",
                         "onyxia_attunement.py")
-    if os.path.isfile(path):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("onyxia_attunement", path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        return mod.UNKNOWN_REASON
+    if os.path.isfile(path):  # read, never imported: the module-level UNKNOWN_REASON literal only
+        with guarded_fs.open(path, encoding="utf-8", what="attunement script") as fh:
+            for node in ast.parse(fh.read()).body:
+                if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "UNKNOWN_REASON" for t in node.targets):
+                    return ast.literal_eval(node.value)
     return _ATTUNEMENT_REASON_FALLBACK
 
 
@@ -129,7 +128,10 @@ class RaidReadinessError(ValueError):
     """Input that cannot be read exactly: exit 2, nothing written."""
 
 
-ERRORS = (RaidReadinessError, InputRefused, SchemaError, TrackedConfigError)
+ERRORS = (RaidReadinessError, InputRefused, SchemaError, TrackedConfigError, guarded_fs.CredentialPathDenied)
+PATH_FLAGS = (("history", "--history"), ("db", "--db"), ("inventory_json", "--inventory-json"),
+              ("inventory_dir", "--inventory-dir"), ("addons_list", "--addons-list"), ("collection", "--collection"),
+              ("tracked_characters", "--tracked-characters"), ("out", "--out"))
 
 
 def _day(value, what):
@@ -149,8 +151,9 @@ def slug_of(name, surname):
 
 
 def _read_capped(path, what):
+    path_deny.check_path(path, what=what)  # ahead of the open, even when the path does not exist
     try:
-        with open(path, "rb") as fh:
+        with guarded_fs.open(path, "rb", what=what) as fh:
             raw = fh.read(MAX_INPUT_BYTES + 1)
     except OSError as exc:
         raise RaidReadinessError(f"{what} {os.path.basename(path)}: unreadable ({exc.strerror})") from None
@@ -167,15 +170,18 @@ def _obs(slug, ct, level, source):
 
 def history_observations(history_dir, report_date, warnings):
     """Dated levels from daily snapshots dated on or before the report date."""
+    path_deny.check_path(history_dir, what="--history")  # ahead of check_input_path, whose refusal names the path part
     check_input_path(history_dir, "--history")
     if not os.path.isdir(history_dir):
         raise RaidReadinessError("--history folder not found (a typo must not look like 'no history')")
     obs, read, skipped = [], [], []
     try:
-        names = sorted(os.listdir(history_dir))
+        listed = guarded_fs.listdir(history_dir, what="--history")
     except OSError as exc:
         raise RaidReadinessError(f"--history folder unreadable ({exc.strerror})") from None
-    for name in names:
+    for name in listed:  # every listed path, ahead of the dated-name filter and each file read
+        path_deny.check_path(os.path.join(history_dir, name), what="--history")
+    for name in sorted(listed):
         m = DATE_FILE.match(name)
         if not m:
             continue
@@ -226,16 +232,20 @@ def history_observations(history_dir, report_date, warnings):
 
 def db_observations(db_path, report_date, warnings, explicit, tracked_characters_path=None):
     """Dated levels from waypoint.db (read-only; the file is never created)."""
-    owner = load_owner(tracked_characters_path)  # first, from the roster file the call uses
+    path_deny.check_path(db_path, what="--db")  # ahead of load_owner (placeholder warning) and the existence check
+    if tracked_characters_path:
+        path_deny.check_path(tracked_characters_path, what="--tracked-characters")
+    owner = load_owner(tracked_characters_path)  # from the roster file the call uses
     check_input_path(db_path, "--db")
     if not os.path.isfile(db_path):
         if explicit:
             raise RaidReadinessError(f"--db {os.path.basename(db_path)} not found")
         return [], None
-    uri = pathlib.Path(os.path.abspath(db_path)).as_uri() + "?mode=ro"
+    absolute = os.path.abspath(db_path).replace("\\", "/")
+    uri = "file://" + quote(absolute if absolute.startswith("/") else "/" + absolute) + "?mode=ro"  # as Path.as_uri()
     marks = ",".join("?" * len(DB_LEVEL_SOURCES))
     try:
-        con = sqlite3.connect(uri, uri=True)
+        con = guarded_fs.sqlite_connect(uri, uri=True, what="--db")
         try:
             rows = con.execute(
                 "SELECT c.name, c.surname, s.taken_at, s.source, s.level FROM snapshots s "
@@ -347,16 +357,20 @@ def load_inventory(inventory_path, inventory_dir, report_date, warnings=None):
     from . import inventory as inv_mod
     path = inventory_path
     if path:
+        path_deny.check_path(path, what="--inventory-json")
         check_input_path(path, "--inventory-json")
     elif inventory_dir:
+        path_deny.check_path(inventory_dir, what="--inventory-dir")
         check_input_path(inventory_dir, "--inventory-dir")
+        try:  # every listed path, ahead of latest() and the dated-name filter
+            listed = guarded_fs.listdir(inventory_dir, what="--inventory-dir")
+        except OSError:
+            listed = []
+        for name in listed:
+            path_deny.check_path(os.path.join(inventory_dir, name), what="--inventory-dir")
         path = inv_mod.latest(inventory_dir, report_date)
         chosen = os.path.basename(path)[:10] if path else ""
-        try:
-            passed = sorted(n for n in os.listdir(inventory_dir)
-                            if DATE_FILE.match(n) and chosen < n[:10] <= report_date)
-        except OSError:
-            passed = []
+        passed = sorted(n for n in listed if DATE_FILE.match(n) and chosen < n[:10] <= report_date)
         if passed and warnings is not None:
             warnings.append({"code": "inventory_newer_skipped", "text": (
                 f"Newer inventory file(s) not usable (offline, no_data or invalid), so an older scan is used: "
@@ -365,6 +379,8 @@ def load_inventory(inventory_path, inventory_dir, report_date, warnings=None):
         return None, None
     try:
         doc = inv_mod.load_doc(path)
+    except guarded_fs.CredentialPathDenied:
+        raise
     except (OSError, ValueError, SchemaError) as exc:
         raise RaidReadinessError(f"inventory {os.path.basename(path)}: not usable ({str(exc)[:200]})") from None
     if doc["date"] > report_date:
@@ -440,6 +456,7 @@ def _observed_date(path, explicit, report_date, flag):
 
 
 def read_addons_list(path, explicit_date, report_date):
+    path_deny.check_path(path, what="--addons-list")
     check_input_path(path, "--addons-list")
     observed = _observed_date(path, explicit_date, report_date, "--addons-list")
     raw = _read_capped(path, "--addons-list")
@@ -472,6 +489,7 @@ def read_addons_list(path, explicit_date, report_date):
 
 
 def read_collection(path, explicit_date, report_date):
+    path_deny.check_path(path, what="--collection")
     check_input_path(path, "--collection")
     observed = _observed_date(path, explicit_date, report_date, "--collection")
     raw = _read_capped(path, "--collection")
@@ -533,12 +551,18 @@ def dbm_packages(report_date, folder_list, collection):
 def build(report_date, *, characters=None, tracked_characters_path=None, history_dir=DEFAULT_HISTORY,
           db_path=None, db_explicit=True, inventory_path=None, inventory_dir=None, addons_list=None,
           addons_list_date=None, collection=None, collection_date=None, window_days=DEFAULT_WINDOW_DAYS):
-    owner = load_owner(tracked_characters_path)  # first: before any --no-db, DB or inventory branch
+    for value, flag in ((history_dir, "--history"), (db_path, "--db"), (inventory_path, "--inventory-json"),
+                        (inventory_dir, "--inventory-dir"), (addons_list, "--addons-list"), (collection, "--collection"),
+                        (tracked_characters_path, "--tracked-characters")):
+        if value is not None:  # ahead of load_owner, so a denial is the only stderr line
+            path_deny.check_path(value, what=flag)
+    owner = load_owner(tracked_characters_path)  # before any --no-db, DB or inventory branch
     report_date = _day(report_date, "--date").isoformat()
     if not _is_int(window_days) or not 1 <= window_days <= 60:
         raise RaidReadinessError(f"--window-days {window_days!r} is not 1..60")
     if characters is None:
         if tracked_characters_path:
+            path_deny.check_path(tracked_characters_path, what="--tracked-characters")
             check_input_path(tracked_characters_path, "--tracked-characters")
         characters = load_characters(tracked_characters_path)
     warnings = []
@@ -682,19 +706,20 @@ def make_temp_file(directory: str, prefix: str = "", suffix: str = "") -> tuple[
 
 
 def write(doc, out_dir):
-    os.makedirs(out_dir, exist_ok=True)
+    path_deny.check_path(out_dir, what="--out")  # a denied output is refused before any folder or temp file is made
+    guarded_fs.makedirs(out_dir, exist_ok=True, what="--out")
     path = os.path.join(out_dir, f"{doc['date']}.json")
     data = dumps(doc)
     if os.path.isfile(path):
-        with open(path, encoding="utf-8") as fh:
+        with guarded_fs.open(path, encoding="utf-8", what="--out") as fh:
             if fh.read() == data:
                 return path, False
-    fd, tmp = make_temp_file(out_dir, prefix=f".{doc['date']}.", suffix=".tmp")
+    fd, tmp = guarded_fs.mkstemp(out_dir, prefix=f".{doc['date']}.", suffix=".tmp", what="--out")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(data)
         os.chmod(tmp, 0o644)
-        os.replace(tmp, path)
+        guarded_fs.replace(tmp, path, what="--out")
     except BaseException:
         if os.path.exists(tmp):
             guarded_fs.unlink(tmp, what="--out")
@@ -702,6 +727,7 @@ def write(doc, out_dir):
     return path, True
 
 
+@guarded_fs.exits_2_on_denial("raid_readiness: FAILED")
 def main(argv=None):
     from .daily_snapshot import _iso_date, _today_ct
     ap = argparse.ArgumentParser(prog="python3 -m waypoint.raid_readiness", description=__doc__.split("\n\n")[0])
@@ -726,7 +752,11 @@ def main(argv=None):
     ap.add_argument("--stdout", action="store_true", help="print, write no file")
     ap.add_argument("--print-lines", action="store_true", help="print the daily-report lines")
     args = ap.parse_args(argv)
+    for attr, flag in PATH_FLAGS:  # is not None: "" is the working directory, which may be denied
+        if getattr(args, attr) is not None:
+            path_deny.check_path(getattr(args, attr), what=flag)
     try:
+        path_deny.check_path(args.out, what="--out")
         check_input_path(args.out, "--out")
         if os.path.realpath(args.out) == os.path.realpath(args.history):
             raise RaidReadinessError("--out is the --history folder; it would overwrite daily snapshots")
@@ -738,6 +768,8 @@ def main(argv=None):
                                                                                  or DEFAULT_INVENTORY_DIR),
             addons_list=args.addons_list, addons_list_date=args.addons_list_date,
             collection=args.collection, collection_date=args.collection_date, window_days=args.window_days)
+    except guarded_fs.CredentialPathDenied:
+        raise  # exits_2_on_denial prints the one refusal line
     except ERRORS as exc:
         print(f"raid_readiness: FAILED, nothing written: {str(exc)[:400]}", file=sys.stderr)
         return 2

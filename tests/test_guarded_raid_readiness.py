@@ -156,7 +156,7 @@ class GuardedRaidReadiness(unittest.TestCase):
                     self.assertRefused(*self.run_cli([flag, path]))
         self.assertFalse(os.path.exists(self.p(".codex", "out")))
         code, out, err = self.run_cli([])
-        self.assertEqual((code, err.count("\n")), (0, 1), (out, err))
+        self.assertEqual((code, err), (0, ""), (out, err)); self.assertTrue(os.path.isfile(self.p("out", DAY + ".json")))
 
     def test_cli_refusal_for_empty_string_path_flags(self):
         for flag in FLAGS:
