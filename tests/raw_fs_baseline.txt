@@ -22,11 +22,3 @@ waypoint/raid_readiness.py::load_inventory::os.listdir::1  # R5a
 waypoint/raid_readiness.py::main::main::undecorated::1  # R5a
 waypoint/raid_readiness.py::make_temp_file::os.open::1  # R5a
 waypoint/raid_readiness.py::write::open::1  # R5a
-waypoint/source_health.py::<module>::import:tempfile::1  # R5a
-waypoint/source_health.py::_read_file::open::1  # R5a
-waypoint/source_health.py::load_roster::open::1  # R5a
-waypoint/source_health.py::main::main::undecorated::1  # R5a
-waypoint/source_health.py::print_collector::open::1  # R5a
-waypoint/source_health.py::read_changes_dir::open::1  # R5a
-waypoint/source_health.py::read_changes_dir::os.listdir::1  # R5a
-waypoint/source_health.py::write_out::open::1  # R5a

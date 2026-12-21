@@ -52,7 +52,8 @@ class GuardedSourceHealth(unittest.TestCase):
                 self.assertDenied(sh._exists, path, "--snapshot")
                 self.assertDenied(sh.load_roster, path)
                 self.assertDenied(sh.print_collector, path)
-        self.assertEqual(sh._read_file(ROSTER, "--tracked-characters"), open(ROSTER, "rb").read())
+        with open(ROSTER, "rb") as fh:
+            self.assertEqual(sh._read_file(ROSTER, "--tracked-characters"), fh.read())
 
     def test_read_changes_dir_refuses_denied_dir_and_denied_file_inside(self):
         for d in (self.p(".codex"), self.p("private-secret-folder"), self.p(".codex", "missing")):

@@ -43,7 +43,6 @@ import os
 import platform
 import re
 import sys
-import tempfile
 import unicodedata
 import urllib.error
 import urllib.parse
@@ -104,18 +103,20 @@ def _sha(data: bytes) -> str:
 
 
 def _read_file(path: str, flag: str, limit: int = MAX_INPUT_BYTES) -> bytes:
+    path_deny.check_path(path, what=flag)  # ahead of check_input_path, whose refusal names the path part
     check_input_path(path, flag)
     if os.path.islink(path) or not os.path.isfile(path):
         raise SourceHealthError(f"{flag}: {os.path.basename(path)} is not a regular file")
     if os.path.getsize(path) > limit:
         raise SourceHealthError(f"{flag}: {os.path.basename(path)} is larger than {limit} bytes")
-    with open(path, "rb") as fh:
+    with guarded_fs.open(path, "rb", what=flag) as fh:
         return fh.read(limit + 1)
 
 
 def _exists(path: str, flag: str) -> bool:
     """A named input that is not there is a missing source (unknown), not a failure.
     The credential/config path guard runs first, so a refused name still exits 2."""
+    path_deny.check_path(path, what=flag)
     check_input_path(path, flag)
     return os.path.lexists(path)
 
@@ -173,9 +174,10 @@ def load_config(path: str | None):
 
 def load_roster(path: str | None):
     if path:
+        path_deny.check_path(path, what="--tracked-characters")
         check_input_path(path, "--tracked-characters")
     chars = load_characters(src := characters_path(path) or os.path.join(ROOT, "config", "tracked_characters.json"))
-    with open(src, "rb") as fh:
+    with guarded_fs.open(src, "rb", what="--tracked-characters") as fh:
         raw = fh.read()
     slugs = [f"{n}-{s}".lower() for n, s in chars]
     return slugs, {"kind": "tracked_characters", "file": os.path.basename(src), "sha256": _sha(raw)}
@@ -213,12 +215,13 @@ def _entries_from_doc(doc, label: str):
 
 def read_changes_dir(path: str):
     """-> (changes, input_meta). changes is {"status": "missing"} or {"status": "ok", "entries": [...]}."""
+    path_deny.check_path(path, what="--changes-dir")
     check_input_path(path, "--changes-dir")
     if not os.path.lexists(path):
         return {"status": "missing", "entries": []}, None
     if os.path.islink(path) or not os.path.isdir(path):
         raise SourceHealthError("--changes-dir is not a folder")
-    names = sorted(n for n in os.listdir(path) if n.endswith(".json") and not n.endswith(".brief.json"))
+    names = sorted(n for n in guarded_fs.listdir(path, what="--changes-dir") if n.endswith(".json") and not n.endswith(".brief.json"))
     if len(names) > MAX_CHANGES_FILES:
         raise SourceHealthError(f"--changes-dir: more than {MAX_CHANGES_FILES} changes files")
     entries, digest = [], hashlib.sha256()
@@ -228,7 +231,7 @@ def read_changes_dir(path: str):
             raise SourceHealthError(f"changes file {n}: not a regular file (symlink or folder)")
         if os.path.getsize(full) > MAX_CHANGES_BYTES:
             raise SourceHealthError(f"changes file {n}: larger than {MAX_CHANGES_BYTES} bytes")
-        with open(full, "rb") as fh:
+        with guarded_fs.open(full, "rb", what="--changes-dir") as fh:
             raw = fh.read(MAX_CHANGES_BYTES + 1)
         entries += _entries_from_doc(_json(raw, f"changes file {n}"), f"changes file {n}")
         digest.update(f"{n}:{_sha(raw)}\n".encode())
@@ -622,6 +625,7 @@ def build(args) -> dict:
     cfg, cfg_meta = load_config(args.config)
     roster, roster_meta = load_roster(args.tracked_characters)
     repo_root = args.repo_root or ROOT
+    path_deny.check_path(repo_root, what="--repo-root")
     check_input_path(repo_root, "--repo-root")
     inputs, headline = [], []
 
@@ -763,6 +767,7 @@ def out_path(out_dir: str, day: str) -> str:
 def check_out(args) -> None:
     """--out may never replace an input: refuse when the output file is an input file, or the
     output folder is the --history folder (where the daily snapshots live)."""
+    path_deny.check_path(args.out, what="--out")
     check_input_path(args.out, "--out")
     target = os.path.realpath(out_path(args.out, args.date))
     for flag in ("pc_json", "snapshot", "addons_json", "catalog_manifest", "config", "tracked_characters"):
@@ -774,18 +779,19 @@ def check_out(args) -> None:
 
 
 def write_out(out_dir: str, doc) -> str:
-    os.makedirs(out_dir, exist_ok=True)
+    path_deny.check_path(out_dir, what="--out")  # a denied output is refused before any folder or temp file is made
+    guarded_fs.makedirs(out_dir, exist_ok=True, what="--out")
     path = out_path(out_dir, doc["date"])
     data = _dump(doc).encode("utf-8")
     if os.path.isfile(path) and not os.path.islink(path):
-        with open(path, "rb") as fh:
+        with guarded_fs.open(path, "rb", what="--out") as fh:
             if fh.read() == data:
                 return path  # unchanged content is not rewritten
-    fd, tmp = tempfile.mkstemp(dir=out_dir, prefix=".source-health-", suffix=".json")
+    fd, tmp = guarded_fs.mkstemp(out_dir, prefix=".source-health-", suffix=".json", what="--out")
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
-        os.replace(tmp, path)
+        guarded_fs.replace(tmp, path, what="--out")
     finally:
         if os.path.exists(tmp):
             guarded_fs.unlink(tmp, what="--out")
@@ -813,18 +819,20 @@ def deny_block(text: str) -> str:
 def print_collector(tracked_characters=None) -> str:
     """The PC collector with $Characters filled from the tracked roster ($WowAccount stays a placeholder)."""
     if tracked_characters:
+        path_deny.check_path(tracked_characters, what="--tracked-characters")
         check_input_path(tracked_characters, "--tracked-characters")
     names = [f"{n}-{s}" for n, s in load_characters(tracked_characters)]
     for name in names:
         if not re.match(r"^[^\\/.\s'-]+-[^\\/.\s'-]+$", name):
             raise SourceHealthError("tracked character name not usable in the collector")
-    with open(PS1, encoding="utf-8") as fh:
+    with guarded_fs.open(PS1, encoding="utf-8", what="collector script") as fh:
         text = deny_block(fh.read())
     if text.count(CHARACTERS_PLACEHOLDER) != 1:
         raise SourceHealthError("collector script has no $Characters placeholder")
     return text.replace(CHARACTERS_PLACEHOLDER, "$Characters = @(" + ", ".join(f"'{n}'" for n in names) + ")")
 
 
+@guarded_fs.exits_2_on_denial("source_health: FAILED")
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python3 -m waypoint.source_health", description=__doc__.split("\n\n")[0])
     ap.add_argument("--date")
@@ -850,6 +858,10 @@ def main(argv=None) -> int:
         args = ap.parse_args(argv)
     except SystemExit as exc:
         return int(exc.code or 0)
+    for flag in ("pc_json", "changes_dir", "snapshot", "addons_json", "history", "config", "tracked_characters",
+                 "repo_root", "out", "catalog_manifest"):
+        if getattr(args, flag):
+            path_deny.check_path(getattr(args, flag), what="--" + flag.replace("_", "-"))
     try:
         if args.print_collector:
             text = print_collector(args.tracked_characters)
@@ -864,6 +876,8 @@ def main(argv=None) -> int:
         doc = build(args)
         if args.out:
             write_out(args.out, doc)
+    except guarded_fs.CredentialPathDenied:
+        raise  # exits_2_on_denial prints the one refusal line
     except (SourceHealthError, InputRefused, SchemaError, TrackedConfigError) as exc:
         print(f"source_health: error: {exc}", file=sys.stderr)
         return 2
