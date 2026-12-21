@@ -42,16 +42,15 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import pathlib
 import re
 import sqlite3
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
+from . import guarded_fs as gfs
 from .schema_check import SchemaError, validate_or_raise
 
 API = "https://forever-ah.com/v1"
@@ -105,7 +104,7 @@ def load_prices(path: str) -> tuple[dict, bytes]:
     addon_integrations and bbb_crosscheck all get their doc from here. The file and the returned
     raw bytes (prices_sha256) stay exactly as forever-ah sent them."""
     try:
-        with open(path, "rb") as fh:
+        with gfs.open(path, "rb", what="--load") as fh:
             raw = fh.read()
     except OSError as exc:
         raise PricesError(f"{os.path.basename(path)}: cannot read ({exc.strerror})") from exc
@@ -154,16 +153,16 @@ def scanned_at_ct(as_of: str) -> str:
 
 def _db_uri(db_path: str) -> str:
     """file: URI with the path percent-escaped (?, #, % are path characters here)."""
-    return pathlib.Path(os.path.abspath(db_path)).as_uri() + "?mode=rw"
+    return "file:" + urllib.request.pathname2url(os.path.abspath(db_path)) + "?mode=rw"  # ///C:/... on Windows
 
 
 def _open_db(db_path: str):
     """Open an existing database read-write; never create one. Raises DbError."""
     name = os.path.basename(db_path)
-    if not os.path.isfile(db_path):
+    if not gfs.isfile(db_path, what="--db"):
         raise DbError(f"database {name} not found (set --db or WAYPOINT_DB); not creating one")
     try:
-        con = sqlite3.connect(_db_uri(db_path), uri=True, timeout=DB_TIMEOUT_S, isolation_level=None)
+        con = gfs.sqlite_connect(_db_uri(db_path), uri=True, what="--db", timeout=DB_TIMEOUT_S, isolation_level=None)
         cols = {r[1] for r in con.execute("PRAGMA table_info(ah_prices)")}
     except sqlite3.Error as exc:
         raise DbError(f"database {name}: {exc}") from None
@@ -270,6 +269,21 @@ def fetch(item_ids, opener=urllib.request.urlopen, sleep=time.sleep) -> dict:
     return doc
 
 
+
+def write_atomic(path: str, text: str, what: str) -> None:
+    folder = os.path.dirname(os.path.abspath(path)) or "."
+    gfs.isfile(path, what=what); gfs.makedirs(folder, exist_ok=True, what=what)  # denied output refused before any temp file
+    fd, tmp = gfs.mkstemp(folder, suffix=".tmp", what=what)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        gfs.replace(tmp, path, what=what)
+    except BaseException:
+        try: gfs.unlink(tmp, what=what)
+        except OSError: pass
+        raise
+
+@gfs.exits_2_on_denial("ah_prices: FAILED")
 def main(argv=None, opener=urllib.request.urlopen, sleep=time.sleep):
     from . import ah_writs
     ap = argparse.ArgumentParser(prog="python3 -m waypoint.ah_prices",
@@ -285,6 +299,8 @@ def main(argv=None, opener=urllib.request.urlopen, sleep=time.sleep):
     if args.load and args.no_db:
         ap.error("--load needs the database")
     db_path = None if args.no_db else (args.db or os.environ.get("WAYPOINT_DB") or DEFAULT_DB)
+    if db_path is not None:
+        gfs.isfile(db_path, what="--db")  # a denied --db is refused before the fetch and before the cache is written
     if args.load:
         try:
             doc, _ = load_prices(args.load)
@@ -304,12 +320,7 @@ def main(argv=None, opener=urllib.request.urlopen, sleep=time.sleep):
     except (PricesError, ah_writs.WritsDataError) as exc:
         print(f"ah_prices: FAILED, nothing written: {exc}", file=sys.stderr)
         return EXIT_FETCH
-    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(args.out)), suffix=".tmp")
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump(doc, fh, indent=2, sort_keys=True)
-        fh.write("\n")
-    os.replace(tmp, args.out)
+    write_atomic(args.out, json.dumps(doc, indent=2, sort_keys=True) + "\n", "--out")
     print(f"ah_prices: {args.out} ({len(doc['prices'])} items priced, house {HOUSE}, as of {doc['as_of']})")
     if db_path is None:
         print("ah_prices: --no-db, not written to the database")

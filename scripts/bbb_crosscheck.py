@@ -38,7 +38,6 @@ import json
 import os
 import re
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -48,7 +47,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from waypoint import ah_prices  # noqa: E402
+from waypoint import ah_prices, guarded_fs as gfs  # noqa: E402
 from waypoint.leather_prices import money  # noqa: E402
 
 HOSTS = frozenset({"bootybaybroker.com", "www.bootybaybroker.com"})
@@ -368,10 +367,10 @@ def fetch_item_html(item_id: int, opener, sleep, cache_dir: str | None,
     """GET the public item page, or read it from cache. Never calls /api/."""
     path = cache_path(cache_dir, item_id) if cache_dir else None
     if use_cache:
-        if not path or not os.path.isfile(path):
+        if not path or not gfs.isfile(path, what="--cache-dir"):
             raise CrosscheckError(f"item {item_id}: no cached HTML at {path}")
         try:
-            with open(path, encoding="utf-8") as fh:
+            with gfs.open(path, encoding="utf-8", what="--cache-dir") as fh:
                 return fh.read()
         except OSError as exc:
             raise CrosscheckError(f"item {item_id}: cannot read cache ({exc})") from exc
@@ -398,11 +397,7 @@ def fetch_item_html(item_id: int, opener, sleep, cache_dir: str | None,
     except UnicodeDecodeError as exc:
         raise CrosscheckError(f"item {item_id}: page is not UTF-8 ({exc})") from exc
     if path:
-        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), suffix=".tmp")
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(html)
-        os.replace(tmp, path)
+        ah_prices.write_atomic(path, html, "--cache-dir")
     return html
 
 
@@ -501,6 +496,7 @@ def parse_ids(text: str) -> list[int]:
     return out
 
 
+@gfs.exits_2_on_denial("bbb_crosscheck: FAILED")
 def main(argv=None, opener=None, sleep=time.sleep):
     ap = argparse.ArgumentParser(
         prog="python3 scripts/bbb_crosscheck.py",
@@ -525,13 +521,7 @@ def main(argv=None, opener=None, sleep=time.sleep):
         if args.fetch_prices:
             prices_doc = ah_prices.fetch(item_ids, opener=ah_prices_opener(opener), sleep=sleep)
             if args.prices_out:
-                os.makedirs(os.path.dirname(os.path.abspath(args.prices_out)) or ".", exist_ok=True)
-                fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(args.prices_out)) or ".",
-                                           suffix=".tmp")
-                with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                    json.dump(prices_doc, fh, indent=2, sort_keys=True)
-                    fh.write("\n")
-                os.replace(tmp, args.prices_out)
+                ah_prices.write_atomic(args.prices_out, json.dumps(prices_doc, indent=2, sort_keys=True) + "\n", "--prices-out")
         else:
             prices_doc = load_fah(args.prices)
         bbb_opener = opener or default_opener().open
