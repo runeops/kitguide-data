@@ -549,6 +549,16 @@ def dbm_packages(report_date, folder_list, collection):
 
 # --------------------------------------------------------------------------- build / output
 
+def _check_listed(directory, flag):
+    """path_deny.check_path on every entry of a folder (a missing or unreadable folder is left to its reader)."""
+    try:
+        listed = guarded_fs.listdir(directory, what=flag)
+    except OSError:
+        return
+    for name in listed:
+        path_deny.check_path(os.path.join(directory, name), what=flag)
+
+
 def build(report_date, *, characters=None, tracked_characters_path=None, history_dir=DEFAULT_HISTORY,
           db_path=None, db_explicit=True, inventory_path=None, inventory_dir=None, addons_list=None,
           addons_list_date=None, collection=None, collection_date=None, window_days=DEFAULT_WINDOW_DAYS):
@@ -557,6 +567,9 @@ def build(report_date, *, characters=None, tracked_characters_path=None, history
                         (tracked_characters_path, "--tracked-characters")):
         if value is not None:  # ahead of load_owner, so a denial is the only stderr line
             path_deny.check_path(value, what=flag)
+    _check_listed(history_dir, "--history")  # listed entries too, ahead of load_owner's placeholder warning
+    if inventory_dir and not inventory_path:
+        _check_listed(inventory_dir, "--inventory-dir")
     owner = load_owner(tracked_characters_path)  # before any --no-db, DB or inventory branch
     report_date = _day(report_date, "--date").isoformat()
     if not _is_int(window_days) or not 1 <= window_days <= 60:
@@ -762,6 +775,8 @@ def main(argv=None):
         check_input_path(args.out, "--out")
         if os.path.realpath(args.out) == os.path.realpath(args.history):
             raise RaidReadinessError("--out is the --history folder; it would overwrite daily snapshots")
+        if not args.stdout and isinstance(args.date, str):  # the report file write() checks, ahead of load_owner
+            path_deny.check_path(os.path.join(args.out, f"{args.date}.json"), what="--out")
         doc = build(
             args.date, tracked_characters_path=args.tracked_characters, history_dir=args.history,
             db_path=None if args.no_db else (args.db or DEFAULT_DB), db_explicit=bool(args.db),

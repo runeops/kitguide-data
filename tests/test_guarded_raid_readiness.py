@@ -2,12 +2,12 @@
 listed, checked, connected or written (CredentialPathDenied, even for a denied path that does not exist; the CLI exits 2
 with one stderr line carrying neither the path nor its parent folder; a denied output leaves no temp file).
 Synthetic temp folders only; no network."""
-import ast, contextlib, inspect, io, json, os, shutil, sys, tempfile, unittest
+import ast, contextlib, inspect, io, json, os, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT); sys.path.insert(0, HERE)
-from waypoint import raid_readiness as rr, guarded_fs as gfs  # noqa: E402
+from waypoint import raid_readiness as rr, guarded_fs as gfs, tracked_items  # noqa: E402
 import test_raid_readiness as trr  # noqa: E402  (snapshot, write_history, make_db, CHARS)
 import test_tracked_characters_hygiene as hyg  # noqa: E402
 from _symlinks import require_symlinks  # noqa: E402
@@ -212,6 +212,32 @@ class GuardedRaidReadiness(unittest.TestCase):
                 mock.patch.object(rr.os.path, "isfile", spy):
             self.assertDenied(rr._attunement_reason)
         self.assertEqual(probed, [])
+
+    def test_cli_no_local_roster_denied_listed_entry_is_one_stderr_line(self):
+        """No local roster and no --tracked-characters: a denied entry inside --history, --inventory-dir or the report
+        file itself still exits 2 with the one refusal line (no placeholder-owner warning ahead of it)."""
+        missing = self.p("no-local", "tracked_characters.local.json")
+        base = [sys.executable, "-B", "-m", "waypoint.raid_readiness", "--date", DAY, "--no-db", "--out", self.p("out")]
+        cases = {"history": [], "inventory": ["--inventory-dir", self.p("inv")], "report symlink": []}
+        for label, extra in cases.items():
+            with self.subTest(case=label):
+                if label == "report symlink":
+                    require_symlinks(self)
+                    self.write(self.p("auth.json"), {})
+                    os.symlink(self.p("auth.json"), self.p("out", DAY + ".json"))
+                else:
+                    self.write(self.p("hist" if label == "history" else "inv", "auth.json"), {})
+                argv = base + ["--history", self.p("hist")] + (extra or ["--no-inventory"])
+                env = dict(os.environ, PYTHONPATH=ROOT)
+                with mock.patch.object(tracked_items, "CHARACTERS_LOCAL_PATH", missing):
+                    # the CLI runs in a child whose default roster is the committed one (no local roster file)
+                    done = subprocess.run(argv, cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual((done.returncode, len(done.stderr.splitlines()), done.stdout), (2, 1, ""), done.stderr)
+                self.assertIn("CREDENTIAL_PATH_DENIED", done.stderr); self.assertNotIn("WARNING", done.stderr)
+                self.assertNotIn("Traceback", done.stderr); self.assertNotIn(os.path.basename(self.tmp), done.stderr)
+                for f in (self.p("hist", "auth.json"), self.p("inv", "auth.json"), self.p("out", DAY + ".json")):
+                    if os.path.lexists(f):
+                        os.remove(f)
 
 
 @contextlib.contextmanager
