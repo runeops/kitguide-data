@@ -67,7 +67,7 @@ def main(argv=None):
                     day = ct_datetime(now).date().isoformat()
                     gfs.replace(temp, os.path.join(args.reports_dir, f"legacy-{day}.md"), what="--reports-dir")
                 except BaseException:
-                    os.unlink(temp)  # as cooldowns_report.py: raw unlink of our own temp file
+                    gfs.unlink(temp, what="--reports-dir")
                     raise
             except OSError as exc:  # an OSError message carries the path: print its kind only
                 raise Failed(f"cannot write the report file ({type(exc).__name__})") from None

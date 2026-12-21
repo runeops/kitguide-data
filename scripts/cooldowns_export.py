@@ -39,7 +39,7 @@ def export(snapshot_path, root, generated_at):
             out.write(payload)
         gfs.replace(temp, target, what="--root")
     except BaseException:
-        os.unlink(temp)
+        gfs.unlink(temp, what="--root")
         raise
     return target
 

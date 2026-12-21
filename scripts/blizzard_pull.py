@@ -624,7 +624,7 @@ def prune_gear_reports(days=RETENTION_DAYS, now=None):
                 except ValueError:
                     pass
         if oldest < cutoff:
-            os.remove(path)
+            guarded_fs.unlink(path, what='gear report')
             removed.append(name)
     return removed
 
@@ -657,7 +657,7 @@ def strip_guildmate_raw(con):
                 continue
             for fn in os.listdir(d):
                 if fn not in GUILDMATE_RAW_KEEP:
-                    os.remove(os.path.join(d, fn))
+                    guarded_fs.unlink(os.path.join(d, fn), what='guildmate raw')
         summary_path = os.path.join(date_dir, 'summary.json')
         if os.path.isfile(summary_path):
             try:

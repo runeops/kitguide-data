@@ -21,7 +21,7 @@ def write(folder, payload):
             out.write(payload)
         gfs.replace(temp, os.path.join(folder, "recipe-sources.json"), what="--cache")
     except BaseException:
-        os.unlink(temp)  # as legacy_report.py: raw unlink of our own temp file
+        gfs.unlink(temp, what="--cache")
         raise
 
 @gfs.exits_2_on_denial(PREFIX)

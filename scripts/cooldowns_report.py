@@ -71,7 +71,7 @@ def write(folder, day, payload) -> None:
             out.write(payload)
         gfs.replace(temp, os.path.join(folder, f"cooldowns-{day}.md"), what="--reports-dir")
     except BaseException:
-        os.unlink(temp)  # raw unlink allowed as in cooldowns_export.py:42 (Lead H3; the lint does not record it)
+        gfs.unlink(temp, what="--reports-dir")
         raise
 
 
