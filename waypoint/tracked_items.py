@@ -20,6 +20,7 @@ import sys
 from datetime import date as _date
 
 from . import guarded_fs as gfs
+from . import wtf_roster
 from . import sv_characters as svc
 from .schema_check import SchemaError, validate_or_raise
 
@@ -105,6 +106,19 @@ def load_characters(path: str | None = None) -> tuple:
             raise TrackedConfigError("tracked characters config: a character is listed twice")
         out.append(key)
     return tuple(out)
+
+
+KEYS_BOTH = "tracked characters: pass wtf_root or tracked_characters_path, not both"
+
+
+def load_character_keys(wtf_root=None, tracked_characters_path=None) -> tuple[str, ...]:
+    """Sorted, deduplicated character keys: the WTF folder names (wtf_roster) when wtf_root is given, else the
+    tracked characters config as "Name Surname". Both given ("" counts) fails closed. A WtfRosterError is not rewrapped."""
+    if wtf_root is not None and tracked_characters_path is not None:
+        raise TrackedConfigError(KEYS_BOTH)
+    if wtf_root is not None:
+        return wtf_roster.discover_characters(wtf_root)
+    return tuple(sorted({f"{n} {s}" for n, s in load_characters(tracked_characters_path)}))
 
 
 OWNER_MISSING = "tracked characters config: no owner listed"

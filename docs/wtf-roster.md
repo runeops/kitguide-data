@@ -35,5 +35,6 @@ returned once. Regular files at any listed level are skipped without being opene
 
 ## Status
 
-v1 is standalone (`pc_gate: none`): nothing imports it yet and it is not in `dist-pc/waypoint-pc.zip`.
-Wiring it into `tracked_items.py` is a follow-up slice.
+`tracked_items.load_character_keys(wtf_root=None, tracked_characters_path=None)` returns these keys when
+`wtf_root` is given, else the tracked characters config as sorted `"Name Surname"` keys; giving both fails.
+`waypoint/wtf_roster.py` is bundled in `dist-pc/waypoint-pc.zip`.

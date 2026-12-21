@@ -51,6 +51,7 @@ FILES = (  # (path in zip, source path under ROOT)
     # T-007: per-character Wayscribe journals (read in place, part of the daily snapshot v4).
     ("waypoint/wayscribe.py", "waypoint/wayscribe.py"),
     ("waypoint/tracked_items.py", "waypoint/tracked_items.py"),
+    ("waypoint/wtf_roster.py", "waypoint/wtf_roster.py"),  # LED-67: tracked_items.load_character_keys(wtf_root=...)
     # T-003 tracked items: the default config and its schema, read with pkgutil inside the zip.
     ("waypoint/tracked_items.json", "config/tracked_items.json"),
     ("waypoint/tracked-items.schema.json", "contract/v1/tracked-items.schema.json"),
