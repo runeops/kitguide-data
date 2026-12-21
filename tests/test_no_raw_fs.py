@@ -109,6 +109,8 @@ READ_CALLS = frozenset({
     "importlib.machinery.ExtensionFileLoader", "importlib.machinery.FileFinder", "importlib.machinery.PathFinder",
     "importlib.abc.FileLoader", "argparse.FileType", "logging.FileHandler", "logging.basicConfig",
     "platform.libc_ver", "winreg.LoadKey", "winreg.SaveKey"})
+# LED-53b: raw deletions by path, which go through guarded_fs.unlink.
+DELETE_CALLS = frozenset({"os.unlink", "os.remove"})
 # importlib.resources is reachable as an attribute of importlib, so its readers are flagged by name
 # as well as the module on import.
 RESOURCE_READS = frozenset(f"importlib.resources.{name}" for name in (
@@ -132,7 +134,7 @@ READ_MODULES = (
     "aifc", "sunau", "imghdr", "sndhdr", "uu", "pipes", "mailcap", "nntplib", "msilib", "spwd",  # 3.12 only
     "_winapi", "_dbm", "_gdbm", "_ssl", "_ctypes", "_tkinter", "_imp",  # C modules that open a path
 )
-FLAGGED_CALLS = OPEN_CALLS | ALSO_OPENS | IMPORT_OPENS | READ_CALLS | RESOURCE_READS
+FLAGGED_CALLS = OPEN_CALLS | ALSO_OPENS | IMPORT_OPENS | READ_CALLS | RESOURCE_READS | DELETE_CALLS
 FLAGGED_MODULES = OPEN_MODULES + ALSO_OPEN_MODULES + READ_MODULES
 # The modules that own a flagged call: one of these may appear only as an attribute base (or as
 # getattr/hasattr's first argument with a literal name); any other reference is `alias:<module>`.
@@ -954,7 +956,8 @@ class Symbols(unittest.TestCase):
         ("from os import walk, path\nfor x in walk(p): pass", {("<module>", "os.walk"): 2}),
         ("from os import *\nscandir(p)", {("<module>", "os.scandir"): 2, ("<module>", "os.open"): 1,
                                           ("<module>", "os.listdir"): 1, ("<module>", "os.walk"): 1,
-                                          ("<module>", "os.fwalk"): 1, ("<module>", "os.startfile"): 1}),
+                                          ("<module>", "os.fwalk"): 1, ("<module>", "os.startfile"): 1,
+                                          ("<module>", "os.unlink"): 1, ("<module>", "os.remove"): 1}),
         # (a star import binds them all; os.startfile since R2b fix 2)
         ("import posix\nposix.listdir(p)", {("<module>", "os.listdir"): 1}),
         ("import nt\nnt.scandir(p)", {("<module>", "os.scandir"): 1}),
@@ -1030,7 +1033,7 @@ class Symbols(unittest.TestCase):
         "import os\nos.path.isdir(p)", "import os\nos.path.islink(p)", "import os\nos.path.getsize(p)",
         "import os\nos.path.getmtime(p)", "import os.path as op\nop.realpath(p); op.exists(p)",
         "from os import path\npath.isfile(p)", "from os.path import realpath, exists",
-        "import os\nos.fdopen(fd)", "import os\nos.replace(a, b); os.makedirs(p); os.unlink(p)",
+        "import os\nos.fdopen(fd)", "import os\nos.replace(a, b); os.makedirs(p)",
         "self.open(p)", "OPENER.open(req)", "import urllib.request\nurllib.request.urlopen(u)",
         "fh.read()", "x = {'open': 1}['open']", "import io\nio.StringIO(s)", "import os\nos.path.join(a, 'open')",
         "def opener(p):\n    return p", "from . import lua_sv\nlua_sv.parse_file(p)",
@@ -1040,6 +1043,14 @@ class Symbols(unittest.TestCase):
         "exec(code, namespace)", "import importlib.machinery\nimportlib.machinery.ModuleSpec(n, None, origin=p)",
         "import importlib\nimportlib.import_module('waypoint.lua_sv')", "import runpy",
     )
+
+    def test_unlink_and_remove_are_flagged(self):  # LED-53b
+        for source, symbol in (("import os\nos.unlink(p)", "os.unlink"), ("import os\nos.remove(p)", "os.remove"),
+                               ("from os import unlink, remove\nunlink(p); remove(p)", None),
+                               ("import posix\nposix.unlink(p)", "os.unlink"), ("import nt\nnt.remove(p)", "os.remove")):
+            with self.subTest(source=source):
+                self.assertEqual(found(source), {("<module>", symbol): 1} if symbol else
+                                 {("<module>", "os.unlink"): 2, ("<module>", "os.remove"): 2})
 
     def test_flagged_under_every_alias(self):
         for source, expected in self.FLAGGED:
