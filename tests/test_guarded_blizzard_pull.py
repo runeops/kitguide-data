@@ -110,6 +110,9 @@ class GuardedBlizzardPull(unittest.TestCase):
         with mock.patch.object(tracked_items, "CHARACTERS_LOCAL_PATH", missing):
             self.assertRefused(*self.run_main(["--date", "2026-11-23"]))
         self.assertEqual(os.listdir(self.p(".codex")), [])
+        con = sqlite3.connect(self.m.DB)
+        try: self.assertEqual(con.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0], 0)  # late refusal: rows uncommitted
+        finally: con.close()
     def test_a3_review_1_and_2_symlinks_and_sidecars_exit_2(self):
         require_symlinks(self)
         self.db().close()

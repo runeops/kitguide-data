@@ -918,17 +918,18 @@ def main():
                             (cid, now, 'blizzard-api', summ['level'], summ['ilvl_equipped'], _j(summ['gear']),
                              _j(summ['specializations']), _j(summ['professions']), json.dumps(extra)))
     if not no_db:
-        try: cleanup(con, keep_raw=date); con.commit()
+        try: cleanup(con, keep_raw=date)
         except BaseException: con.close(); raise
         try:
             _export_companion(con, roster_path)
-        except guarded_fs.CredentialPathDenied: con.close(); raise
+        except guarded_fs.CredentialPathDenied: con.close(); raise  # denial (also TrackedConfigDenied): rows stay uncommitted
         except (tracked_items.TrackedConfigError, InputRefused):
             # A roster error is never swallowed: the pull is committed, the companion file is untouched.
-            con.close()
+            con.commit(); con.close()
             sys.exit('companion export failed: roster config error')
         except Exception as e:
             print(f'companion export skipped: {type(e).__name__}')
+        con.commit()
     if con: con.close()
     with guarded_fs.open(os.path.join(outdir, 'summary.json'), 'w', what='raw output') as f: json.dump(report, f, indent=1)
     print('summary:', os.path.relpath(os.path.join(outdir, 'summary.json'), BASE))
