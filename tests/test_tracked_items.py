@@ -636,3 +636,110 @@ class ConstantConfigErrors(unittest.TestCase):
                     call(denied)
                 self.assertIn("CREDENTIAL_PATH_DENIED", str(cm.exception))
                 self.assertNotIn(self.tmp, str(cm.exception))
+
+
+class CharacterKeys(unittest.TestCase):
+    """LED-67: tracked_items.load_character_keys reads the roster from WTF folder names (wtf_roster) or from the
+    tracked characters config. Synthetic temp trees and configs only (ACCT_A, ACCT_B, 1001, Alpha, Beta, TestChar)."""
+
+    BOTH = "tracked characters: pass wtf_root or tracked_characters_path, not both"
+    ZIP = os.path.join(ROOT, "dist-pc", "waypoint-pc.zip")
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.wtf = os.path.join(self.tmp, "Zzyzxwtf", "WTF")
+        for parts in (("Account", "ACCT_A", "1001", "Beta"), ("Account", "ACCT_A", "1002", "Alpha"),
+                      ("Account", "ACCT_B", "1001", "Alpha"), ("Account", "ACCT_B", "1001", "TestChar")):
+            os.makedirs(os.path.join(self.wtf, *parts))
+        self.roster = os.path.join(self.tmp, "Zzyzxdir", "Zzyzxroster.json")
+        os.makedirs(os.path.dirname(self.roster))
+        with open(self.roster, "w", encoding="utf-8") as fh:
+            json.dump(ConstantConfigErrors.roster(("Beta", "Two"), ("Alpha", "One"), ("TestChar", "Three")), fh)
+
+    def leaks(self, text, *extra):
+        for leak in (self.tmp, "Zzyzxwtf", "Zzyzxdir", "Zzyzxroster", "ACCT_A", "ACCT_B", "Alpha", "Beta",
+                     "TestChar", *extra):
+            self.assertNotIn(leak, text)
+
+    def test_wtf_root_gives_sorted_deduplicated_opaque_keys(self):
+        from waypoint import wtf_roster
+        got = tracked_items.load_character_keys(wtf_root=self.wtf)
+        self.assertIsInstance(got, tuple)
+        self.assertEqual(got, ("Alpha", "Beta", "TestChar"))
+        self.assertEqual(got, wtf_roster.discover_characters(self.wtf))
+
+    def test_tracked_characters_path_gives_sorted_deduplicated_full_names(self):
+        got = tracked_items.load_character_keys(tracked_characters_path=self.roster)
+        self.assertIsInstance(got, tuple)
+        self.assertEqual(got, ("Alpha One", "Beta Two", "TestChar Three"))
+
+    def test_neither_arg_falls_back_to_load_characters_default(self):
+        from unittest import mock
+        with mock.patch.object(tracked_items, "CHARACTERS_LOCAL_PATH", os.path.join(self.tmp, "absent.json")):
+            got = tracked_items.load_character_keys()
+            want = tuple(sorted({f"{n} {s}" for n, s in tracked_items.load_characters(None)}))
+        self.assertIsInstance(got, tuple)
+        self.assertEqual(got, want)
+        self.assertEqual(got, ("Testa Banker", "Testi Nobank", "Testn Ever", "Testo Stale", "Testu Noinv"))
+
+    def test_both_args_fail_closed_with_constant_text(self):
+        for wtf_root, path in ((self.wtf, self.roster), ("", self.roster), (self.wtf, ""), ("", "")):
+            with self.subTest(wtf_root=wtf_root == "", tracked_characters_path=path == ""):
+                with self.assertRaises(tracked_items.TrackedConfigError) as cm:
+                    tracked_items.load_character_keys(wtf_root=wtf_root, tracked_characters_path=path)
+                self.assertEqual(str(cm.exception), self.BOTH)
+                self.assertIsNone(cm.exception.__cause__)
+                self.leaks(str(cm.exception))
+
+    def test_bad_wtf_root_raises_wtf_roster_error_unchanged(self):
+        from waypoint import wtf_roster
+        missing = os.path.join(self.tmp, "Zzyzxabsent", "WTF")
+        with self.assertRaises(wtf_roster.WtfRosterError) as direct:
+            wtf_roster.discover_characters(missing)
+        with self.assertRaises(wtf_roster.WtfRosterError) as cm:
+            tracked_items.load_character_keys(wtf_root=missing)
+        self.assertNotIsInstance(cm.exception, tracked_items.TrackedConfigError)
+        self.assertIs(type(cm.exception), wtf_roster.WtfRosterError)
+        self.assertEqual(str(cm.exception), str(direct.exception))
+        self.leaks(str(cm.exception), "Zzyzxabsent")
+
+    def test_bad_characters_config_keeps_constant_tracked_config_error(self):
+        with self.assertRaises(tracked_items.TrackedConfigError) as cm:
+            tracked_items.load_character_keys(tracked_characters_path=os.path.join(self.tmp, "Zzyzxdir", "Zzyzxno.json"))
+        self.assertEqual(str(cm.exception), "tracked characters config: unreadable")
+
+    def run_zip(self, code, *args):
+        import subprocess
+        env = {"PATH": os.environ.get("PATH", ""), "PYTHONDONTWRITEBYTECODE": "1"}
+        for k in ("SYSTEMROOT", "SystemRoot"):  # Windows needs it to start Python
+            if k in os.environ:
+                env[k] = os.environ[k]
+        return subprocess.run([sys.executable, "-B", "-I", "-c", code, self.ZIP, *args], cwd=self.tmp,
+                              capture_output=True, text=True, env=env)
+
+    def test_pc_zip_bundles_wtf_roster_and_serves_load_character_keys(self):
+        code = ("import json, sys\n"
+                "sys.path.insert(0, sys.argv[1])\n"
+                "import waypoint.tracked_items as ti, waypoint.wtf_roster as wr\n"
+                "keys = ti.load_character_keys(wtf_root=sys.argv[2])\n"
+                "print(json.dumps([list(keys), isinstance(keys, tuple), ti.__file__, wr.__file__, ROOT_ON_PATH]))\n"
+                ).replace("ROOT_ON_PATH", repr(ROOT) + " in sys.path")
+        r = self.run_zip(code, self.wtf)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        keys, is_tuple, ti_file, wr_file, root_on_path = json.loads(r.stdout)
+        self.assertEqual((keys, is_tuple, root_on_path), (["Alpha", "Beta", "TestChar"], True, False))
+        for f in (ti_file, wr_file):
+            self.assertIn("waypoint-pc.zip", f)
+
+    def test_pc_zip_bad_wtf_root_raises_wtf_roster_error(self):
+        code = ("import sys\n"
+                "sys.path.insert(0, sys.argv[1])\n"
+                "import waypoint.tracked_items as ti, waypoint.wtf_roster as wr\n"
+                "try:\n"
+                "    ti.load_character_keys(wtf_root=sys.argv[2])\n"
+                "except wr.WtfRosterError as e:\n"
+                "    print(type(e).__name__, isinstance(e, ti.TrackedConfigError), str(e))\n")
+        r = self.run_zip(code, os.path.join(self.tmp, "Zzyzxabsent", "WTF"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(r.stdout.startswith("WtfRosterError False wtf roster:"), r.stdout)
