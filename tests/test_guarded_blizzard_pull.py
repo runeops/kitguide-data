@@ -210,6 +210,40 @@ class GuardedBlizzardPull(unittest.TestCase):
                 self.write(self.b(*parts, "auth.json"))
                 self.assertRefused(*self.run_main(["--no-db", "--date", "2026-11-23"]))
                 os.remove(self.b(*parts, "auth.json"))
+    def test_writes_refuse_existing_and_missing_denied_journey_and_summary_folders(self):
+        con = self.db()
+        for base in (self.p(".codex"), self.p(".codex", "missing"), self.p("private-secret-folder", "missing")):
+            with self.subTest(base=base.replace(self.tmp, "")):
+                self.m.BASE = base
+                self.assertDenied(self.m.write_journey_files, con)
+                self.assertRefused(*self.run_main(["--no-db", "--date", "2026-11-23"]))
+                self.assertFalse(os.path.lexists(os.path.join(base, "journey")))
+                self.assertFalse(os.path.lexists(os.path.join(base, "raw")))
+        con.close()
+    def test_default_local_roster_symlink_into_denied_place_exits_2(self):
+        require_symlinks(self)
+        self.db().close()
+        local = self.p("local", "tracked_characters.local.json"); os.makedirs(os.path.dirname(local))
+        os.symlink(self.p(".codex", "roster.json"), local)  # missing target inside a denied folder
+        with mock.patch.object(tracked_items, "CHARACTERS_LOCAL_PATH", local):
+            self.assertRefused(*self.run_main(["--no-db", "--date", "2026-11-23"]))
+        with mock.patch.object(tracked_items, "CHARACTERS_LOCAL_PATH", local):
+            self.assertDenied(self.m.load_roster, None)
+    def test_no_local_roster_denied_database_sidecars_and_later_config_reads_are_one_stderr_line(self):
+        require_symlinks(self)
+        self.db().close()
+        missing = self.p("no-local", "tracked_characters.local.json")
+        cases = [self.m.DB + side for side in ("-wal", "-shm", "-journal")] + [
+            self.b("config", "guild.local.json"), self.b("config", "legacy_points.json")]
+        for link in cases:
+            with self.subTest(link=os.path.basename(link)), \
+                    mock.patch.object(tracked_items, "CHARACTERS_LOCAL_PATH", missing), \
+                    mock.patch.object(self.m.legacy_points, "DEFAULT_PATH", self.b("config", "legacy_points.json")):
+                os.makedirs(os.path.dirname(link), exist_ok=True)
+                os.symlink(self.p(".codex", "target"), link)  # missing target inside a denied folder
+                self.assertRefused(*self.run_main(["--no-db", "--date", "2026-11-23"]))
+                os.remove(link)
+
 
 
 if __name__ == "__main__":

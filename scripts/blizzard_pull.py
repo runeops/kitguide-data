@@ -154,6 +154,7 @@ def load_roster(path, need_roster=True):
         return roster_seed.load(path), roster_seed.load_details(path)
     except InputRefused:  # one generic line, exit 2, never the path part
         raise path_deny.CredentialPathDenied('--tracked-characters', GENERIC_RULE) from None
+    except tracked_items.TrackedConfigDenied: raise  # a denied roster (e.g. the default local one) exits 2 via the decorator
     except tracked_items.TrackedConfigError as e:
         sys.exit(f'roster: {e}')
 
@@ -770,7 +771,12 @@ def guildmate_public(summ, docs):
     }
 
 def _precheck_paths(date):  # every path this run uses, ahead of load_owner() (which may print the placeholder warning)
-    path_deny.check_path(DB, what='database')
+    for path in (DB, DB + '-journal', DB + '-wal', DB + '-shm'):  # the side files guarded sqlite_connect checks
+        path_deny.check_path(path, what='database')
+    for path, what in ((os.path.join(BASE, 'config', 'guild.local.json'), 'guild slug'),
+                       (legacy_points.DEFAULT_PATH, 'legacy points allowlist'),
+                       (os.path.join(os.path.dirname(os.path.abspath(__file__)), 'export_companion.py'), 'companion export script')):
+        path_deny.check_path(path, what=what)  # read later in the run: refused here, before any warning
     for parts, what in ((('raw', 'blizzard-api'), 'raw folder'), (('reports', 'gear'), 'gear report'), (('journey',), 'journey summary')):
         _entries(os.path.join(BASE, *parts), what, scan=True)
     outdir = os.path.join(BASE, 'raw', 'blizzard-api', date)
