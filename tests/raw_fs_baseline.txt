@@ -13,12 +13,4 @@ scripts/blizzard_pull.py::save::open::1  # R5b
 scripts/blizzard_pull.py::strip_guildmate_raw::open::2  # R5b
 scripts/blizzard_pull.py::strip_guildmate_raw::os.listdir::2  # R5b
 scripts/blizzard_pull.py::write_journey_files::open::2  # R5b
-waypoint/raid_readiness.py::<module>::import:pathlib::1  # R5a
-waypoint/raid_readiness.py::_attunement_reason::importlib.util.spec_from_file_location::1  # R5a
-waypoint/raid_readiness.py::_read_capped::open::1  # R5a
-waypoint/raid_readiness.py::db_observations::sqlite3.connect::1  # R5a
-waypoint/raid_readiness.py::history_observations::os.listdir::1  # R5a
-waypoint/raid_readiness.py::load_inventory::os.listdir::1  # R5a
-waypoint/raid_readiness.py::main::main::undecorated::1  # R5a
 waypoint/raid_readiness.py::make_temp_file::os.open::1  # R5a
-waypoint/raid_readiness.py::write::open::1  # R5a
