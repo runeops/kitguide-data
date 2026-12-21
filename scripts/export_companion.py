@@ -462,9 +462,23 @@ def export_from_db(con, out_path=None, roster_path=None):
     return dest, data
 
 
+def _precheck_cli_paths(argv):  # Lead ask-2r5jn4: denied --db/--out/--tracked-characters refused before load_owner() can warn
+    args = sys.argv[1:] if argv is None else list(argv)
+    for i, a in enumerate(args):
+        for flag in ('--tracked-characters', '--db', '--out'):
+            v = a.split('=', 1)[1] if a.startswith(flag + '=') else (args[i + 1] if a == flag and i + 1 < len(args) else None)
+            if v is not None:
+                path_deny.check_path(v, what=flag)
+                try:
+                    daily_snapshot.check_input_path(v, flag)
+                except daily_snapshot.InputRefused:  # its message names the path part
+                    raise path_deny.CredentialPathDenied(flag, 'a path component looks like a credential/config location') from None
+
+
 @guarded_fs.exits_2_on_denial('export_companion: FAILED')
 def main(argv=None):
-    tracked_items.load_owner(_checked_roster(_roster_arg(argv)))  # first: before any argument check, database check or output
+    _precheck_cli_paths(argv)  # the only guard ahead of load_owner (FirstStatementPin, Lead ask-2r5jn4)
+    tracked_items.load_owner(_checked_roster(_roster_arg(argv)))  # then the roster: before any argument check, database check or output
     roster_path = _roster_arg(argv)
     ap = argparse.ArgumentParser(description='Export the Waypoint companion read model.', allow_abbrev=False)
     ap.add_argument('--db', default=DEFAULT_DB)
@@ -477,6 +491,11 @@ def main(argv=None):
     con = _connect(args.db)
     try:
         dest, _ = export_from_db(con, args.out, roster_path=roster_path)
+    except guarded_fs.CredentialPathDenied:
+        raise
+    except daily_snapshot.InputRefused:  # Lead ask-2r5jn4: one generic line, exit 2, never the path part
+        print('export_companion: FAILED: refusing path: a path component looks like a credential/config location', file=sys.stderr)
+        return 2
     finally:
         con.close()
     print(dest)

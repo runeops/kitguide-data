@@ -201,6 +201,11 @@ class FirstStatementPin(unittest.TestCase):
                 first = body[0]
                 call = getattr(first, "value", None)
                 target = call.func if isinstance(call, ast.Call) else None
+                if (rel, name) == ("scripts/export_companion.py", "main"):  # Lead ask-2r5jn4: only the CLI path pre-check may precede
+                    self.assertEqual(getattr(target, "id", None), "_precheck_cli_paths")
+                    body = body[1:]
+                    call = getattr(body[0], "value", None)
+                    target = call.func if isinstance(call, ast.Call) else None
                 if (rel, name) == ("waypoint/lockouts.py", "probe_raw"):  # Lead ask-yo6sx6: only the --raw path-deny guard may precede
                     self.assertEqual(getattr(target, "attr", None), "check_path")
                     body = body[1:]

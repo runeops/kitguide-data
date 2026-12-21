@@ -109,6 +109,24 @@ class GuardedExportCompanion(unittest.TestCase):
         self.assertNoTmp()
         self.assertEqual(self.run_cli(None, None, True)[::2], (0, ""))  # happy path in script mode still exits 0
         self.assertTrue(os.path.exists(self.p("ok", "latest.json")))
+    def run_unpinned(self, flag, path):  # clean checkout: no local roster, so load_owner() would print the placeholder warning
+        if hyg._pins:
+            hyg.unpin_fixture_roster(); self.addCleanup(hyg.pin_fixture_roster)
+        with mock.patch.object(self.m.tracked_items, "CHARACTERS_LOCAL_PATH", self.p("ok", "no-local-roster.json")):
+            argv = ["--db", self.db, "--out", self.p("ok", "latest.json"), flag, path]
+            r = subprocess.run([sys.executable, "-B", SCRIPT] + argv, cwd=self.tmp, capture_output=True, text=True, timeout=120)
+        return r.returncode, r.stdout, r.stderr
+    def test_refusals_stay_one_line_without_a_local_roster_and_for_account_folder_rosters(self):
+        cases = [("--db", self.p(".codex", "missing.db")), ("--out", self.p("auth.json")), ("--tracked-characters", self.p(".codex", "r.json")),
+                 ("--tracked-characters", self.p("WTF", "Account", "SecretRealm", "roster.json"))]
+        for flag, path in cases:
+            with self.subTest(flag=flag, path=os.path.basename(os.path.dirname(path))):
+                code, out, text = self.run_unpinned(flag, path)
+                self.assertEqual((code, len(text.splitlines()), out), (2, 1, ""), (code, text))
+                self.assertTrue(text.startswith("export_companion: FAILED: refusing ") and "a path component " in text, text)
+                for part in (self.tmp, os.path.basename(self.tmp), "SecretRealm", "Account", "Traceback", "WAYPOINT WARNING"):
+                    self.assertNotIn(part, text)
+        self.assertFalse(os.path.exists(self.p("ok", "latest.json")))
 
 
 if __name__ == "__main__":
