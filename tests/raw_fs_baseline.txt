@@ -1,16 +1,4 @@
 # Raw file-system reads not yet behind waypoint.guarded_fs (KGD-rails-raw-fs-lint, R2b).
 # file::function::symbol::count  # owning slice. Tests: tests/test_no_raw_fs.py.
 # Never edit by hand; regenerate: python3 tests/test_no_raw_fs.py --write-baseline
-scripts/blizzard_pull.py::<module>::import:shutil::1  # R5b
-scripts/blizzard_pull.py::_export_companion::importlib.util.spec_from_file_location::1  # R5b
-scripts/blizzard_pull.py::main::main::undecorated::1  # R5b
-scripts/blizzard_pull.py::main::open::1  # R5b
-scripts/blizzard_pull.py::main::sqlite3.connect::2  # R5b
-scripts/blizzard_pull.py::prune_gear_reports::open::1  # R5b
-scripts/blizzard_pull.py::prune_gear_reports::os.listdir::1  # R5b
-scripts/blizzard_pull.py::prune_raw::os.listdir::1  # R5b
-scripts/blizzard_pull.py::save::open::1  # R5b
-scripts/blizzard_pull.py::strip_guildmate_raw::open::2  # R5b
-scripts/blizzard_pull.py::strip_guildmate_raw::os.listdir::2  # R5b
-scripts/blizzard_pull.py::write_journey_files::open::2  # R5b
 waypoint/raid_readiness.py::make_temp_file::os.open::1  # R5a
