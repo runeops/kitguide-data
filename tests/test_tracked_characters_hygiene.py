@@ -239,7 +239,12 @@ class Loader(unittest.TestCase):
                     with self.assertRaises(tracked_items.TrackedConfigError) as ctx:
                         call()
                     self.assertNotIsInstance(ctx.exception, tracked_items.TrackedConfigDenied)
-                    self.assertIn("tracked_characters.local.json", str(ctx.exception))
+                    want = {"no characters": "tracked characters config: no characters listed",
+                            "listed twice": "tracked characters config: a character is listed twice"}.get(
+                        case, "tracked characters config: unreadable" if case in ("directory", "dangling link")
+                        else "tracked characters config: invalid")
+                    self.assertEqual(str(ctx.exception), want)  # LED-59: constant text, no file name
+                    self.assertNotIn("tracked_characters.local.json", str(ctx.exception))
                     self.assertNotIn(self.tmp, str(ctx.exception))
 
     def test_denied_local_path(self):
@@ -321,7 +326,8 @@ class PcPrecedence(unittest.TestCase):  # --tracked-characters > <Waypoint>/loca
                         fh.write("{nope")
                     rc, out, warned, err = run(*mode)
                     self.assertEqual((rc, out, warned, len(err.splitlines())), (2, {}, 0, 1))
-                    self.assertIn("tracked_characters.local.json", err)
+                    self.assertIn("tracked characters config: invalid", err)  # LED-59: constant text, no file name
+                    self.assertNotIn("tracked_characters.local.json", err)
                     self.assertNotIn(tmp, err)
                     os.remove(local)
 

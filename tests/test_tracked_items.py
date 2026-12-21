@@ -167,7 +167,8 @@ class Targets(Base):
     def test_same_target_twice_is_a_config_error(self):
         code, _, err = run("--date", "2026-11-23", "--input", self.inp, "--stdout", "--tracked-items",
                            self.cfg([{"character": "Testa Banker", "goal": 8}, {"character": "Testa Banker", "goal": 9}]))
-        self.assertEqual(code, 2); self.assertIn("two targets for Testa Banker", err)
+        self.assertEqual(code, 2); self.assertIn("tracked items config: an item has two targets for one character", err)
+        self.assertNotIn("Testa", err)
 
     def test_caps_line_up(self):
         """Review #8: the longest allowed name and goal with both qualifiers still validates."""
@@ -309,7 +310,8 @@ class Roster(Base):
             with open(bad, "w") as fh:
                 json.dump({"format": "waypoint-tracked-characters", "schema_version": 1, "characters": chars}, fh)
             code, _, err = run("--date", "2026-11-23", "--input", self.inp, "--tracked-characters", bad, "--stdout")
-            self.assertEqual(code, 2, chars); self.assertIn("tracked characters config roster.json", err)
+            self.assertEqual(code, 2, chars); self.assertIn("tracked characters config: ", err)
+            self.assertNotIn("roster.json", err); self.assertNotIn("Testa", err)
         code, _, err = run("--date", "2026-11-23", "--input", self.inp, "--tracked-characters", "/x/secret/r.json", "--stdout")
         self.assertEqual(code, 2); self.assertIn("refusing --tracked-characters", err)
 
@@ -347,7 +349,8 @@ class Config(Base):
             with open(bad, "w") as fh:
                 fh.write(text)
             code, _, err = run("--date", "2026-11-23", "--input", self.inp, "--tracked-items", bad, "--stdout")
-            self.assertEqual(code, 2); self.assertIn("tracked items config bad.json", err)
+            self.assertEqual(code, 2); self.assertIn("tracked items config: invalid", err)
+            self.assertNotIn("bad.json", err)
         code, _, err = run("--date", "2026-11-23", "--input", self.inp, "--tracked-items", "/x/.codex/t.json", "--stdout")
         self.assertEqual(code, 2); self.assertIn("refusing --tracked-items", err)
 
@@ -382,14 +385,16 @@ class Config(Base):
         self.assertNotIn("pc_config_mismatch", out)
 
     def test_config_errors_name_the_file_only(self):
-        """Review #9: an OSError message carries the full path; only the file name is printed."""
+        """Review #9: an OSError message carries the full path; LED-59: no path, file name or strerror is printed."""
         absent = os.path.join(self.tmp, "somedir", "absent.json")
         code, _, err = run("--date", "2026-11-23", "--input", self.inp, "--tracked-items", absent, "--stdout")
         self.assertEqual(code, 2)
-        self.assertIn("tracked items config absent.json: No such file or directory", err)
-        self.assertNotIn(self.tmp, err); self.assertNotIn("somedir", err)
+        self.assertIn("tracked items config: unreadable", err)
+        self.assertNotIn(self.tmp, err); self.assertNotIn("somedir", err); self.assertNotIn("absent.json", err)
+        self.assertNotIn("No such file", err)
         code, _, err = run("--date", "2026-11-23", "--input", self.inp, "--tracked-characters", absent, "--stdout")
-        self.assertEqual(code, 2); self.assertNotIn("somedir", err)
+        self.assertEqual(code, 2); self.assertNotIn("somedir", err); self.assertNotIn("absent.json", err)
+        self.assertIn("tracked characters config: unreadable", err)
 
 
 class DayDiff(Base):
@@ -538,3 +543,96 @@ class PcOverrides(unittest.TestCase):
         finally:
             shutil.rmtree(tmp)
 
+
+GUID_A = "Player-0000-0000F0A1"
+
+
+class ConstantConfigErrors(unittest.TestCase):
+    """LED-59: every TrackedConfigError is purely constant text: no path, file name, character name, GUID,
+    item_id or raw strerror / JSON / schema message. TrackedConfigDenied passes through unchanged."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def write(self, name, data):
+        path = os.path.join(self.tmp, "Zzyzxdir", name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as fh:
+            fh.write(data if isinstance(data, bytes) else json.dumps(data).encode())
+        return path
+
+    def fails(self, call, path, want, *leaks):
+        with self.assertRaises(tracked_items.TrackedConfigError) as cm:
+            call(path)
+        text = str(cm.exception)
+        self.assertNotIsInstance(cm.exception, tracked_items.TrackedConfigDenied)
+        self.assertEqual(text, want)
+        self.assertIsNone(cm.exception.__cause__)
+        for leak in (self.tmp, "Zzyzxdir", os.path.basename(path), *leaks):
+            self.assertNotIn(leak, text)
+
+    @staticmethod
+    def items(*items):
+        return {"format": "waypoint-tracked-items", "schema_version": 1, "items": list(items)}
+
+    @staticmethod
+    def roster(*chars):
+        return {"format": "waypoint-tracked-characters", "schema_version": 1,
+                "characters": [{"name": n, "surname": s} for n, s in chars]}
+
+    def test_items_unreadable_or_invalid(self):
+        absent = os.path.join(self.tmp, "Zzyzxdir", "Zzyzxabsent.json")
+        folder = os.path.join(self.tmp, "Zzyzxdir"); os.makedirs(folder, exist_ok=True)
+        for case, path in (("missing", absent), ("directory", folder),
+                           ("not json", self.write("Zzyzxbad.json", b"{")),
+                           ("not utf-8", self.write("Zzyzxutf.json", bytes([255, 254]) + b"{}")),
+                           ("schema", self.write("Zzyzxschema.json", self.items({"item_id": "Zzyzxid", "name": "Alpha"})))):
+            with self.subTest(case=case):
+                want = "tracked items config: unreadable" if case in ("missing", "directory") else "tracked items config: invalid"
+                self.fails(tracked_items.load, path, want, "Zzyzxid", "No such file", "Expecting", "directory")
+
+    def test_items_duplicate_item_id(self):
+        doc = self.items({"item_id": 61999, "name": "Alpha", "targets": []},
+                         {"item_id": 61999, "name": "Beta", "targets": []})
+        self.fails(tracked_items.load, self.write("Zzyzxdup.json", doc), "tracked items config: an item is listed twice",
+                   "61999", "Alpha", "Beta")
+
+    def test_items_target_missing_or_both_character_and_guid(self):
+        for case, target in (("missing", {"goal": 5}), ("both", {"character": "Alpha Beta", "guid": GUID_A, "goal": 5})):
+            with self.subTest(case=case):  # the schema oneOf rejects these first: constant "invalid"
+                doc = self.items({"item_id": 61999, "name": "Alpha", "targets": [target]})
+                self.fails(tracked_items.load, self.write("Zzyzxtarget.json", doc),
+                           "tracked items config: invalid",
+                           "61999", "Alpha", GUID_A, "F0A1")
+
+    def test_items_duplicate_target_character_or_guid(self):
+        for case, t in (("character", {"character": "Alpha Beta"}), ("guid", {"guid": GUID_A})):
+            with self.subTest(case=case):
+                doc = self.items({"item_id": 61999, "name": "Alpha",
+                                  "targets": [dict(t, goal=5), dict(t, goal=6)]})
+                self.fails(tracked_items.load, self.write("Zzyzxtwice.json", doc),
+                           "tracked items config: an item has two targets for one character",
+                           "61999", "Alpha", "Beta", GUID_A, "F0A1")
+
+    def test_characters_unreadable_invalid_empty_or_duplicate(self):
+        absent = os.path.join(self.tmp, "Zzyzxdir", "Zzyzxabsent.json")
+        cases = (("missing", absent, "tracked characters config: unreadable"),
+                 ("not json", self.write("Zzyzxbad.json", b"{"), "tracked characters config: invalid"),
+                 ("schema", self.write("Zzyzxschema.json", {"format": "Zzyzxfmt"}), "tracked characters config: invalid"),
+                 ("empty", self.write("Zzyzxempty.json", self.roster()), "tracked characters config: no characters listed"),
+                 ("duplicate", self.write("Zzyzxdup.json", self.roster(("Alpha", "Beta"), ("Alpha", "Beta"))),
+                  "tracked characters config: a character is listed twice"))
+        for case, path, want in cases:
+            with self.subTest(case=case):
+                self.assertTrue(want.startswith("tracked characters config"))
+                self.fails(tracked_items.load_characters, path, want, "Alpha", "Beta", "Zzyzxfmt", "No such file")
+
+    def test_denied_path_passes_through_unchanged(self):
+        for call in (tracked_items.load, tracked_items.load_characters):
+            with self.subTest(call=call.__name__):
+                denied = os.path.join(self.tmp, ".codex", "Zzyzx.json")
+                with self.assertRaises(tracked_items.TrackedConfigDenied) as cm:
+                    call(denied)
+                self.assertIn("CREDENTIAL_PATH_DENIED", str(cm.exception))
+                self.assertNotIn(self.tmp, str(cm.exception))
