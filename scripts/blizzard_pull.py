@@ -771,6 +771,12 @@ def _export_companion(con, roster_path=None):
     mod.export_from_db(con, dest, roster_path=roster_path)
     print('companion:', os.path.relpath(dest, BASE))
 
+def _assert_guildmate(con, obj, keys, context):  # a refused field never leaves the database open (Windows locks it)
+    try: gsel.assert_guildmate_fields(obj, keys, context=context)
+    except gsel.GuildmateFieldError:
+        if con: con.close()
+        raise
+
 def guildmate_public(summ, docs):
     statuses = (docs or {}).get('_statuses') or {}
     return {
@@ -895,6 +901,7 @@ def main():
         exclude |= {slug_of(n, s_) for n, s_ in owner_roster or ()} | {t[1] for t in targets}
         new = gsel.select_roster_guildmates((roster or {}).get('members'), level_above, exclude)
         if len(new) > gcfg['max_new_per_run']:
+            if con: con.close()
             sys.exit(f'blizzard_pull: {len(new)} new guildmates above level {level_above} exceeds max_new_per_run '
                      f"{gcfg['max_new_per_run']}; nothing pulled (raise config/guildmates.json max_new_per_run)")
         targets += [(None, m[0], 'guildmate') for m in new]
@@ -913,7 +920,7 @@ def main():
         attune = attunement_from_docs(docs, summ.get('faction'))
         if owner == 'guildmate':
             pub = guildmate_public(summ, docs)
-            gsel.assert_guildmate_fields(pub, gsel.GUILDMATE_REPORT_KEYS, context='report entry')
+            _assert_guildmate(con, pub, gsel.GUILDMATE_REPORT_KEYS, 'report entry')
             report['characters'][slug] = pub
             nprof = '?' if pub['professions'] is None else len(pub['professions'])
             att = pub.get('attunement')
@@ -939,7 +946,7 @@ def main():
                          'last_login_ct': summ.get('last_login_ct'),
                          'attunement': attune,
                          'statuses': report['characters'][slug].get('statuses')}
-                gsel.assert_guildmate_fields(extra, gsel.GUILDMATE_EXTRA_KEYS, context='snapshot extra')
+                _assert_guildmate(con, extra, gsel.GUILDMATE_EXTRA_KEYS, 'snapshot extra')
                 con.execute("""INSERT INTO snapshots(character_id,taken_at,source,level,ilvl,gear_json,talents_json,professions_json,is_summary,extra_json)
                                VALUES(?,?,?,?,?,?,?,?,0,?)""",
                             (cid, now, 'blizzard-api', summ['level'], summ.get('ilvl_equipped'), None, None,

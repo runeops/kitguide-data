@@ -42,16 +42,23 @@ class GuildmateSelection(unittest.TestCase):
         con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Goldfix','Hotel','us','guildmate')")
         con.execute("INSERT INTO characters(name,surname,region,owner) VALUES('Goldfix','Golf','us','Otherowner')")
         con.commit(); con.close()
-        self.cfg = os.path.join(self.d, 'guildmates.json')
-    def tearDown(self):
-        shutil.rmtree(self.d)
+        self.cfg, self.cons = os.path.join(self.d, 'guildmates.json'), []
+    def tearDown(self):  # every exit path closes the database, else Windows cannot delete it
+        try:
+            for c in self.cons:
+                with self.assertRaises(sqlite3.ProgrammingError, msg='main left the database open'):
+                    c.execute('SELECT 1')
+        finally:
+            for c in self.cons: c.close()
+            shutil.rmtree(self.d)
     def put_cfg(self, cfg):
         with open(self.cfg, 'w') as f:
             f.write(cfg if isinstance(cfg, str) else json.dumps(cfg))
     def run_main(self, argv=(), members=None, roster_status=200, env=None, guild='testg', cfg=None, patch=None):
         m = load()
         m.BASE, m.DB = self.d, self.db
-        self.called = []
+        self.called, real_connect = [], m.guarded_fs.sqlite_connect
+        connect = lambda *a, **k: self.cons.append(real_connect(*a, **k)) or self.cons[-1]
         members = [member('Alpha', 26), member('Bravo', 25)] if members is None else members
 
         def g(path, ns, **params):
@@ -81,6 +88,7 @@ class GuildmateSelection(unittest.TestCase):
         with contextlib.ExitStack() as st:
             for pt in (mock.patch.object(gs, 'CONFIG', self.cfg), mock.patch.object(m, '_token'),
                        mock.patch.object(m, 'get', side_effect=g), mock.patch('builtins.print'),
+                       mock.patch.object(m.guarded_fs, 'sqlite_connect', side_effect=connect),
                        mock.patch.object(sys, 'argv', ['blizzard_pull.py', '--date', DATE] + list(argv)),
                        mock.patch.dict(os.environ, e)):
                 st.enter_context(pt)
