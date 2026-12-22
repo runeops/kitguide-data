@@ -49,7 +49,7 @@ from zoneinfo import ZoneInfo
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from onyxia_attunement import attunement_from_docs, label as attune_label, slim_completed_quests
-from waypoint import guarded_fs, legacy_points, path_deny, roster as roster_seed, tracked_items
+from waypoint import guarded_fs, guildmate_select as gsel, legacy_points, path_deny, roster as roster_seed, tracked_items
 from waypoint.daily_snapshot import InputRefused, check_input_path
 
 CT = ZoneInfo('America/Chicago')
@@ -315,8 +315,8 @@ def pull_char(slug, outdir, subdocs=None, slim_attunement_quests=False):
     st, prof, lm = get(f'/profile/wow/character/{slug}', NS_PROFILE)
     if st != 200:
         return st, None
-    docs = {'profile': prof}
-    save(outdir, slug, 'profile', prof)
+    docs = {'profile': prof}  # full profile stays in memory (guildmate attunement needs the faction)
+    save(outdir, slug, 'profile', gsel.slim_guildmate_profile(prof) if slim_attunement_quests else prof)
     statuses = {'profile': st}
     for d in subdocs:
         s2, body, _ = get(f'/profile/wow/character/{slug}/{d}', NS_PROFILE)
@@ -498,6 +498,8 @@ def upsert_journey_summaries(con):
     built = []
     for cid, name, surname, owner, cls, first_seen in rows:
         rec = build_journey_row(con, cid, name, surname, owner, cls, first_seen)
+        if owner == 'guildmate':
+            gsel.assert_guildmate_fields(rec, gsel.GUILDMATE_JOURNEY_KEYS, context='journey record')
         built.append(rec)
         con.execute(
             """INSERT INTO journey_summaries(
@@ -564,9 +566,11 @@ def write_journey_files(con):
             'attunement': None if rec['attunement_json'] is None else json.loads(rec['attunement_json']),
         }
         if rec['owner'] == 'guildmate':
+            gsel.assert_guildmate_fields(rec, gsel.GUILDMATE_JOURNEY_KEYS, context='journey record')
             out = {k: out[k] for k in (
                 'character_id', 'owner', 'name', 'surname', 'slug', 'class', 'level', 'ilvl',
                 'professions', 'last_login_ct', 'attunement')}
+            gsel.assert_guildmate_fields(out, gsel.GUILDMATE_JOURNEY_FILE_KEYS, context='journey file')
         records.append(out)
         with guarded_fs.open(os.path.join(outdir, slug + '.json'), 'w', what='journey summary') as f:
             json.dump(out, f, indent=2, sort_keys=True)
@@ -670,6 +674,17 @@ def strip_guildmate_raw(con):
             for fn in _entries(d, 'guildmate raw'):
                 if fn not in GUILDMATE_RAW_KEEP:
                     guarded_fs.unlink(os.path.join(d, fn), what='guildmate raw')
+            prof_path = os.path.join(d, 'profile.json')
+            if guarded_fs.isfile(prof_path, what='guildmate raw'):
+                try:
+                    with guarded_fs.open(prof_path, encoding='utf-8', what='guildmate raw') as f:
+                        prof = json.load(f)
+                except guarded_fs.CredentialPathDenied: raise
+                except (OSError, ValueError):
+                    prof = None
+                if isinstance(prof, dict) and not set(prof) <= set(gsel.GUILDMATE_PROFILE_KEEP):
+                    with guarded_fs.open(prof_path, 'w', what='guildmate raw') as f:
+                        json.dump(gsel.slim_guildmate_profile(prof), f, indent=1)
         summary_path = os.path.join(date_dir, 'summary.json')
         if guarded_fs.isfile(summary_path, what='summary'):
             try:
@@ -812,6 +827,11 @@ def main():
         _legacy_table()
     except legacy_points.LegacyPointsError as e:
         sys.exit(f'blizzard_pull: {e}')
+    try:
+        gcfg = gsel.load_guildmate_config()
+    except guarded_fs.CredentialPathDenied: raise
+    except ValueError as e:
+        sys.exit(f'blizzard_pull: guildmate config: {e}')
     guild = guild_slug()
     _token()  # before creating the dated folder, so a failed login leaves no folder that looks like a pull
     outdir = os.path.join(BASE, 'raw', 'blizzard-api', date); guarded_fs.makedirs(outdir, exist_ok=True, what='raw output')
@@ -863,6 +883,23 @@ def main():
         targets = [known.get(a, (None, a, 'guildmate')) for a in args]
     else:
         targets = default_targets(con, owner_roster) if con else []
+    level_above, new = gcfg['roster_level_above'], []
+    if args:
+        reason = 'explicit slugs'
+    elif st2 != 200:
+        reason = 'roster unavailable'
+    else:
+        reason = 'ok'
+        rows = con.execute("SELECT name, surname, owner FROM characters WHERE region='us'").fetchall() if con else []
+        exclude = {slug_of(n, s_) for n, s_, o in rows if o != 'guildmate'}
+        exclude |= {slug_of(n, s_) for n, s_ in owner_roster or ()} | {t[1] for t in targets}
+        new = gsel.select_roster_guildmates((roster or {}).get('members'), level_above, exclude)
+        if len(new) > gcfg['max_new_per_run']:
+            sys.exit(f'blizzard_pull: {len(new)} new guildmates above level {level_above} exceeds max_new_per_run '
+                     f"{gcfg['max_new_per_run']}; nothing pulled (raise config/guildmates.json max_new_per_run)")
+        targets += [(None, m[0], 'guildmate') for m in new]
+    report['guildmate_selection'] = {'level_above': level_above, 'added': len(new), 'reason': reason}
+
     for cid, slug, owner in targets:
         subdocs = GUILDMATE_SUBDOCS if owner == 'guildmate' else SUBDOCS
         st, docs = pull_char(slug, outdir, subdocs=subdocs, slim_attunement_quests=(owner == 'guildmate'))
@@ -876,6 +913,7 @@ def main():
         attune = attunement_from_docs(docs, summ.get('faction'))
         if owner == 'guildmate':
             pub = guildmate_public(summ, docs)
+            gsel.assert_guildmate_fields(pub, gsel.GUILDMATE_REPORT_KEYS, context='report entry')
             report['characters'][slug] = pub
             nprof = '?' if pub['professions'] is None else len(pub['professions'])
             att = pub.get('attunement')
@@ -901,6 +939,7 @@ def main():
                          'last_login_ct': summ.get('last_login_ct'),
                          'attunement': attune,
                          'statuses': report['characters'][slug].get('statuses')}
+                gsel.assert_guildmate_fields(extra, gsel.GUILDMATE_EXTRA_KEYS, context='snapshot extra')
                 con.execute("""INSERT INTO snapshots(character_id,taken_at,source,level,ilvl,gear_json,talents_json,professions_json,is_summary,extra_json)
                                VALUES(?,?,?,?,?,?,?,?,0,?)""",
                             (cid, now, 'blizzard-api', summ['level'], summ.get('ilvl_equipped'), None, None,
