@@ -216,6 +216,78 @@ class CompanionExport(unittest.TestCase):
             'weekly_items', 'professions', 'guildmate_synergy'})
 
 
+
+class IlvlCarryForward(unittest.TestCase):
+    """LED-51: last known ilvl carried forward with ilvl_as_of / ilvl_stale (stored taken_at only)."""
+
+    def run_rows(self, rows=(), null_ilvl=(), drop_view=False):
+        m = load()
+        with Tmp() as t:
+            con = sqlite3.connect(t.db); con.row_factory = sqlite3.Row
+            for cid in null_ilvl:
+                con.execute("UPDATE snapshots SET ilvl = NULL WHERE character_id = ?", (cid,))
+            for cid, taken, source, ilvl in rows:
+                con.execute("INSERT INTO snapshots(character_id,taken_at,source,level,ilvl) VALUES(?,?,?,50,?)",
+                            (cid, taken, source, ilvl))
+            if drop_view:
+                con.execute("DROP VIEW v_companion_latest")
+            con.commit()
+            a, b = os.path.join(t.d, 'a.json'), os.path.join(t.d, 'b.json')
+            _, data = m.export_from_db(con, a)
+            m.export_from_db(con, b)
+            same = open(a, 'rb').read() == open(b, 'rb').read()
+            con.close()
+        return data, same
+
+    def ilvl_of(self, data, cid):
+        rec = next(s for s in data['latest_snapshots'] if s['character_id'] == cid)
+        return rec, (rec['ilvl'], rec['ilvl_as_of'], rec['ilvl_stale'])
+
+    def test_newest_real_ilvl_is_fresh(self):
+        data, _ = self.run_rows()
+        self.assertEqual(self.ilvl_of(data, 1)[1], (39, '2026-11-23 03:00:00', False))
+
+    def test_null_newest_carries_earlier_ilvl_forward(self):
+        data, _ = self.run_rows([(1, '2026-11-24 03:00:00', 'blizzard-api', None)])
+        rec, got = self.ilvl_of(data, 1)
+        self.assertEqual(got, (39, '2026-11-23 03:00:00', True))
+        self.assertEqual(rec['taken_at'], '2026-11-24 03:00:00')  # the row itself is still the newest
+
+    def test_same_timestamp_staleness_is_by_row_id(self):
+        data, _ = self.run_rows([(1, '2026-11-25 03:00:00', 'armory', 54),
+                                 (1, '2026-11-25 03:00:00', 'blizzard-api', None)])
+        self.assertEqual(self.ilvl_of(data, 1)[1], (54, '2026-11-25 03:00:00', True))
+
+    def test_summary_and_inventory_rows_are_ignored(self):
+        data, _ = self.run_rows([(1, '2026-11-24 03:00:00', 'blizzard-api', None),
+                                 (1, '2026-11-25 03:00:00', 'journey-summary', 99),
+                                 (1, '2026-11-26 03:00:00', 'pc-inventory', 98)])
+        self.assertEqual(self.ilvl_of(data, 1)[1], (39, '2026-11-23 03:00:00', True))
+
+    def test_no_real_ilvl_is_unknown(self):
+        data, _ = self.run_rows([(1, '2026-11-24 03:00:00', 'journey-summary', 77),
+                                 (1, '2026-11-25 03:00:00', 'pc-inventory', 76)], null_ilvl=[1])
+        self.assertEqual(self.ilvl_of(data, 1)[1], (None, None, None))
+
+    def test_guildmate_gets_ilvl_fields_but_no_private_fields(self):
+        data, _ = self.run_rows([(2, '2026-11-24 03:00:00', 'blizzard-api', None)])
+        rec, got = self.ilvl_of(data, 2)
+        self.assertEqual(got, (40, '2026-11-23 03:00:00', True))
+        for key in ('gold_copper', 'legacy_ids', 'legacy_count', 'gear'):
+            self.assertNotIn(key, rec)
+
+    def test_fallback_query_without_view_matches(self):
+        rows = [(1, '2026-11-24 03:00:00', 'blizzard-api', None)]
+        snaps = self.run_rows(rows)[0]['latest_snapshots']
+        self.assertEqual(self.ilvl_of({'latest_snapshots': snaps}, 1)[1], (39, '2026-11-23 03:00:00', True))
+        self.assertEqual(snaps, self.run_rows(rows, drop_view=True)[0]['latest_snapshots'])
+
+    def test_export_stays_byte_identical(self):
+        data, same = self.run_rows([(1, '2026-11-24 03:00:00', 'blizzard-api', None)])
+        self.assertTrue(same)
+        self.assertEqual(self.ilvl_of(data, 1)[1], (39, '2026-11-23 03:00:00', True))
+
+
 if __name__ == '__main__':
     unittest.main()
 
