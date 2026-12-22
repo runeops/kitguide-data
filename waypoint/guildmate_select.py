@@ -18,7 +18,7 @@ GUILDMATE_PROFILE_KEEP = ('id', 'name', 'surname', 'level', 'character_class', '
                           'equipped_item_level', 'average_item_level')
 GUILDMATE_REPORT_KEYS = frozenset({'id', 'name', 'surname', 'level', 'class', 'ilvl', 'last_login_ct',
                                    'professions', 'attunement', 'owner', 'statuses'})
-GUILDMATE_EXTRA_KEYS = frozenset({'id', 'class', 'last_login_ct', 'attunement', 'statuses'})
+GUILDMATE_EXTRA_KEYS = frozenset({'id', 'class', 'last_login_ct', 'attunement', 'statuses', 'condensed_from', 'level', 'ilvl'})
 GUILDMATE_JOURNEY_KEYS = frozenset({
     'character_id', 'owner', 'name', 'surname', 'class', 'level', 'ilvl', 'gold_copper', 'professions_json',
     'legacy_ids_json', 'legacy_count', 'first_seen', 'last_login_ct', 'last_level_up_at', 'last_snapshot_at',

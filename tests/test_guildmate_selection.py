@@ -260,3 +260,25 @@ class GuildmateSelection(unittest.TestCase):
         self.assertIn(sl('Alpha'), self.pulled())
         self.assertNotIn(sl('Bravo'), self.pulled())
         self.assertEqual(self.summary()['guildmate_selection'], {'level_above': 25, 'added': 1, 'reason': 'ok'})
+    def test_review2_strip_nested_profile_key_and_condensed_extra(self):
+        raw = self.raw_dir('2026-12-20', sl('Hotel'))
+        os.makedirs(raw)
+        with open(os.path.join(raw, 'profile.json'), 'w') as f:
+            json.dump({'id': 1, 'name': 'Goldfix', 'character_class': {'gear': 1}}, f)
+        with self.assertRaises(gs.GuildmateFieldError):
+            self.run_main(members=[member('Alpha', 26)])
+        with open(os.path.join(raw, 'profile.json'), 'w') as f:
+            json.dump({'id': 1, 'name': 'Goldfix', 'character_class': {'name': 'Mage'}, 'guild': {'name': 'Testg'}}, f)
+        self.assertEqual(self.run_main(members=[member('Alpha', 26)])[0], 0)
+        self.assertEqual(self.js(os.path.join(raw, 'profile.json')), {'id': 1, 'name': 'Goldfix',
+                                                                     'character_class': {'name': 'Mage'}})
+        con = sqlite3.connect(self.db)
+        con.execute("UPDATE snapshots SET taken_at='2026-01-01 00:00:00' WHERE source='blizzard-api'")
+        m = load(); m.condense_old(con); con.commit()
+        rows = con.execute("SELECT s.extra_json FROM snapshots s JOIN characters c ON c.id=s.character_id "
+                           "WHERE c.owner='guildmate' AND s.is_summary=1 AND s.source='blizzard-api'").fetchall()
+        con.close()
+        self.assertTrue(rows)
+        for (ex,) in rows:
+            self.assertEqual(set(json.loads(ex)), {'condensed_from', 'level', 'ilvl'})
+            gs.assert_guildmate_fields(json.loads(ex), gs.GUILDMATE_EXTRA_KEYS)

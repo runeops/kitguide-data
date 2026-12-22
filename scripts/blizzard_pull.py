@@ -682,9 +682,11 @@ def strip_guildmate_raw(con):
                 except guarded_fs.CredentialPathDenied: raise
                 except (OSError, ValueError):
                     prof = None
-                if isinstance(prof, dict) and not set(prof) <= set(gsel.GUILDMATE_PROFILE_KEEP):
-                    with guarded_fs.open(prof_path, 'w', what='guildmate raw') as f:
-                        json.dump(gsel.slim_guildmate_profile(prof), f, indent=1)
+                if isinstance(prof, dict):
+                    slim = gsel.slim_guildmate_profile(prof)
+                    if slim != prof:
+                        with guarded_fs.open(prof_path, 'w', what='guildmate raw') as f:
+                            json.dump(slim, f, indent=1)
         summary_path = os.path.join(date_dir, 'summary.json')
         if guarded_fs.isfile(summary_path, what='summary'):
             try:
