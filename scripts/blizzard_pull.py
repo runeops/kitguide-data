@@ -50,6 +50,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from onyxia_attunement import attunement_from_docs, label as attune_label, slim_completed_quests
 from waypoint import guarded_fs, legacy_points, path_deny, roster as roster_seed, tracked_items
+from waypoint import guildmate_fields as gf
 from waypoint.daily_snapshot import InputRefused, check_input_path
 
 CT = ZoneInfo('America/Chicago')
@@ -315,6 +316,8 @@ def pull_char(slug, outdir, subdocs=None, slim_attunement_quests=False):
     st, prof, lm = get(f'/profile/wow/character/{slug}', NS_PROFILE)
     if st != 200:
         return st, None
+    if slim_attunement_quests and not isinstance(prof, dict): return 200, None  # F11: 200 with a non-object body: failed pull
+    if slim_attunement_quests: prof = gf.project(prof, 'raw profile')
     docs = {'profile': prof}
     save(outdir, slug, 'profile', prof)
     statuses = {'profile': st}
@@ -325,9 +328,11 @@ def pull_char(slug, outdir, subdocs=None, slim_attunement_quests=False):
             if slim_attunement_quests and d == 'quests/completed':
                 # Never write the full completed-quest list for a guildmate.
                 body = slim_completed_quests(body)
+                gf.check(body, 'raw attunement')
                 docs[d] = body
                 save(outdir, slug, 'attunement', body)
                 continue
+            if slim_attunement_quests and d == 'professions': body = gf.project(body, 'raw professions')
             docs[d] = body; save(outdir, slug, d, body)
     docs['_statuses'] = statuses; docs['_last_modified'] = lm
     return 200, docs
@@ -467,17 +472,17 @@ def build_journey_row(con, cid, name, surname, owner, cls, first_seen):
             break
     attune_json = None if attune is None else json.dumps(attune, sort_keys=True)
     if owner == 'guildmate':
-        return {
+        return gf.check({
             'character_id': cid, 'owner': owner, 'name': name, 'surname': surname,
             'class': cls, 'level': level,
             'ilvl': _latest_value(con, cid, 'ilvl'),
             'gold_copper': None,
-            'professions_json': _latest_value(con, cid, 'professions_json'),
+            'professions_json': gf.project_json(_latest_value(con, cid, 'professions_json'), 'professions'),
             'legacy_ids_json': None, 'legacy_count': None,
             'first_seen': first_seen, 'last_login_ct': last_login,
             'last_level_up_at': None, 'last_snapshot_at': taken_at,
-            'attunement_json': attune_json,
-        }
+            'attunement_json': gf.project_json(attune_json, 'attunement'),
+        }, 'journey row')
     return {
         'character_id': cid, 'owner': owner, 'name': name, 'surname': surname,
         'class': cls, 'level': level,
@@ -526,6 +531,7 @@ def upsert_journey_summaries(con):
         if rec['legacy_ids_json'] is not None:
             extra['legacy_ids'] = json.loads(rec['legacy_ids_json'])
             extra.pop('legacy_ids_json', None)
+        if rec['owner'] == 'guildmate': gf.check(extra, 'journey extra')
         con.execute("DELETE FROM snapshots WHERE character_id=? AND source=?", (cid, JOURNEY_SOURCE))
         con.execute(
             """INSERT INTO snapshots(character_id,taken_at,source,level,ilvl,gold_copper,
@@ -564,9 +570,9 @@ def write_journey_files(con):
             'attunement': None if rec['attunement_json'] is None else json.loads(rec['attunement_json']),
         }
         if rec['owner'] == 'guildmate':
-            out = {k: out[k] for k in (
+            out = gf.check({k: out[k] for k in (
                 'character_id', 'owner', 'name', 'surname', 'slug', 'class', 'level', 'ilvl',
-                'professions', 'last_login_ct', 'attunement')}
+                'professions', 'last_login_ct', 'attunement')}, 'journey file')
         records.append(out)
         with guarded_fs.open(os.path.join(outdir, slug + '.json'), 'w', what='journey summary') as f:
             json.dump(out, f, indent=2, sort_keys=True)
@@ -642,15 +648,7 @@ def prune_gear_reports(days=RETENTION_DAYS, now=None):
     return removed
 
 def _slim_guildmate_summary_entry(entry):
-    if not isinstance(entry, dict):
-        return entry
-    keep = ('id', 'name', 'surname', 'level', 'class', 'professions', 'owner', 'status', 'why',
-            'statuses', 'last_login_ct', 'ilvl', 'ilvl_equipped', 'ilvl_avg', 'attunement')
-    out = {k: entry[k] for k in keep if k in entry}
-    if 'statuses' in out and isinstance(out['statuses'], dict):
-        out['statuses'] = {k: out['statuses'][k] for k in ('profile', 'professions', 'quests/completed')
-                           if k in out['statuses']}
-    return out
+    return gf.project(entry, 'report failure' if isinstance(entry, dict) and 'why' in entry else 'report entry')
 
 def strip_guildmate_raw(con):
     """Drop guildmate API files and summary fields other than level/class/professions (+ name/ids)."""
@@ -670,6 +668,17 @@ def strip_guildmate_raw(con):
             for fn in _entries(d, 'guildmate raw'):
                 if fn not in GUILDMATE_RAW_KEEP:
                     guarded_fs.unlink(os.path.join(d, fn), what='guildmate raw')
+                    continue
+                path = os.path.join(d, fn)
+                try:
+                    with guarded_fs.open(path, encoding='utf-8', what='guildmate raw') as f: body = json.load(f)
+                except guarded_fs.CredentialPathDenied: raise
+                except (OSError, ValueError): body = None
+                if not isinstance(body, dict):  # unreadable or non-object: deleted
+                    guarded_fs.unlink(path, what='guildmate raw'); continue
+                slim = gf.project(body, 'raw ' + fn[:-5])
+                if slim != body:
+                    with guarded_fs.open(path, 'w', what='guildmate raw') as f: json.dump(slim, f, indent=1)
         summary_path = os.path.join(date_dir, 'summary.json')
         if guarded_fs.isfile(summary_path, what='summary'):
             try:
@@ -682,7 +691,8 @@ def strip_guildmate_raw(con):
             if isinstance(chars, dict):
                 for slug, entry in list(chars.items()):
                     if slug in slugs or (isinstance(entry, dict) and entry.get('owner') == 'guildmate'):
-                        chars[slug] = _slim_guildmate_summary_entry(entry)
+                        if isinstance(entry, dict): chars[slug] = _slim_guildmate_summary_entry(entry)
+                        else: del chars[slug]  # non-object guildmate entry: removed
                 with guarded_fs.open(summary_path, 'w', what='summary') as f:
                     json.dump(report, f, indent=1)
                     f.write('\n')
@@ -694,35 +704,17 @@ def strip_guildmate_snapshots(con):
         return
     qmarks = ','.join('?' * len(ids))
     rows = con.execute(
-        f"SELECT s.id, s.extra_json, c.class FROM snapshots s JOIN characters c ON c.id=s.character_id "
+        f"SELECT s.id, s.extra_json, s.professions_json, c.class FROM snapshots s JOIN characters c ON c.id=s.character_id "
         f"WHERE c.id IN ({qmarks}) AND s.source != ?",
         (*ids, JOURNEY_SOURCE)).fetchall()
-    for sid, extra, cls in rows:
-        slim = {}
-        if extra:
-            try:
-                data = json.loads(extra)
-            except (TypeError, ValueError):
-                data = None
-            if isinstance(data, dict):
-                if data.get('id') is not None:
-                    slim['id'] = data['id']
-                if data.get('class'):
-                    slim['class'] = data['class']
-                if data.get('last_login_ct'):
-                    slim['last_login_ct'] = data['last_login_ct']
-                if data.get('attunement') is not None:
-                    slim['attunement'] = data['attunement']
-                statuses = data.get('statuses')
-                if isinstance(statuses, dict):
-                    slim['statuses'] = {k: statuses[k] for k in ('profile', 'professions', 'quests/completed')
-                                        if k in statuses}
-        if cls and 'class' not in slim:
+    for sid, extra, profs, cls in rows:
+        slim = gf.project(json.loads(gf.project_json(extra, 'stored extra') or '{}'), 'stored extra')
+        if cls and not slim.get('class') and 'condensed_from' not in slim:
             slim['class'] = cls
         con.execute(
             """UPDATE snapshots SET gold_copper=NULL, gear_json=NULL, talents_json=NULL,
-               extra_json=? WHERE id=?""",
-            (_j(slim) if slim else None, sid))
+               professions_json=?, extra_json=? WHERE id=?""",
+            (gf.project_json(profs, 'professions'), _j(slim) if slim else None, sid))
 
 def condense_old(con, days=RETENTION_DAYS, now=None):
     """30-day rule: blizzard-api detail rows older than `days` are condensed (raw JSON dropped, is_summary=1)."""
@@ -734,17 +726,18 @@ def condense_old(con, days=RETENTION_DAYS, now=None):
 def cleanup(con, days=RETENTION_DAYS, now=None, keep_raw=None):
     """Journey summary, 30-day condense + raw prune, and guildmate field stripping."""
     ensure_schema(con)
+    strip_guildmate_raw(con)
+    strip_guildmate_snapshots(con)
     upsert_journey_summaries(con)
     write_journey_files(con)
-    strip_guildmate_snapshots(con)
     condense_old(con, days=days, now=now)
+    strip_guildmate_snapshots(con)  # condensed guildmate rows pass the stored extra shape too
     # Re-upsert so a condensed row cannot wipe professions out of the durable summary
     # (summaries read the latest *non-null* professions/level, then we rewrite the files).
     upsert_journey_summaries(con)
     write_journey_files(con)
     removed = prune_raw(days=days, now=now, keep=keep_raw)
     prune_gear_reports(days=days, now=now)
-    strip_guildmate_raw(con)
     return removed
 
 def _export_companion(con, roster_path=None):
@@ -769,15 +762,22 @@ def guildmate_public(summ, docs):
         'statuses': {k: statuses[k] for k in ('profile', 'professions', 'quests/completed') if k in statuses},
     }
 
+_OPEN_CONS = []
+
 def _stderr_held(fn):
     @functools.wraps(fn)
     def wrapped(*args, **kwargs):
         buf, prev = io.StringIO(), sys.stderr
+        start = len(_OPEN_CONS)
         sys.stderr = buf
         try: return fn(*args, **kwargs)
         except guarded_fs.CredentialPathDenied:
             buf = None; raise
+        except BaseException:  # any error or exit closes the DB connections main() opened
+            for c in _OPEN_CONS[start:]: c.close()
+            raise
         finally:
+            del _OPEN_CONS[start:]
             sys.stderr = prev
             if buf is not None and (text := buf.getvalue()):
                 prev.write(text); prev.flush()
@@ -818,9 +818,10 @@ def main():
     # --no-db opens the database read-only (or not at all if it is missing), so it can never write.
     if no_db:
         con = guarded_fs.sqlite_connect(f'file:{DB}?mode=ro', uri=True, what='database') if guarded_fs.exists(DB, what='database') else None
+        if con: _OPEN_CONS.append(con)
     else:
         try:
-            con = guarded_fs.sqlite_connect(DB, timeout=DB_LOCK_TIMEOUT_S, what='database')
+            con = guarded_fs.sqlite_connect(DB, timeout=DB_LOCK_TIMEOUT_S, what='database'); _OPEN_CONS.append(con)
             con.execute(f'PRAGMA busy_timeout={int(DB_LOCK_TIMEOUT_S * 1000)}')
             con.execute('PRAGMA foreign_keys=ON')
             ensure_schema(con)
@@ -866,16 +867,17 @@ def main():
     for cid, slug, owner in targets:
         subdocs = GUILDMATE_SUBDOCS if owner == 'guildmate' else SUBDOCS
         st, docs = pull_char(slug, outdir, subdocs=subdocs, slim_attunement_quests=(owner == 'guildmate'))
-        if st != 200:
+        if st != 200 or docs is None:
             report['characters'][slug] = {'status': st, 'owner': owner,
                                           'why': 'not found: under level 10, renamed/deleted, or hidden by privacy' if st == 404 else 'error'}
+            if owner == 'guildmate': gf.check(report['characters'][slug], 'report failure')
             print(f'{slug}: HTTP {st}' + (' (expected: under level 10 or hidden; skipped)' if st == 404 else ''))
             continue
         summ = summarize(docs, legacy)
         unknown = summ.pop('legacy_unknown', None)  # memory only: never written to summary.json or extra_json
         attune = attunement_from_docs(docs, summ.get('faction'))
         if owner == 'guildmate':
-            pub = guildmate_public(summ, docs)
+            pub = gf.check(guildmate_public(summ, docs), 'report entry')
             report['characters'][slug] = pub
             nprof = '?' if pub['professions'] is None else len(pub['professions'])
             att = pub.get('attunement')
@@ -897,10 +899,10 @@ def main():
                 con.execute("UPDATE characters SET class=? WHERE id=? AND (class IS NULL OR class != ?)",
                             (summ['class'], cid, summ['class']))
             if owner == 'guildmate':
-                extra = {'id': summ.get('id'), 'class': summ.get('class'),
+                extra = gf.check({'id': summ.get('id'), 'class': summ.get('class'),
                          'last_login_ct': summ.get('last_login_ct'),
                          'attunement': attune,
-                         'statuses': report['characters'][slug].get('statuses')}
+                         'statuses': report['characters'][slug].get('statuses')}, 'snapshot extra')
                 con.execute("""INSERT INTO snapshots(character_id,taken_at,source,level,ilvl,gear_json,talents_json,professions_json,is_summary,extra_json)
                                VALUES(?,?,?,?,?,?,?,?,0,?)""",
                             (cid, now, 'blizzard-api', summ['level'], summ.get('ilvl_equipped'), None, None,
