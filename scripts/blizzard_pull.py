@@ -872,7 +872,7 @@ def main():
         report['guild'] = {'status': st, 'member_count': (g or {}).get('member_count'),
                            'members': sorted([{'slug': m['character'].get('slug'), 'level': m['character'].get('level'),
                                                'rank': m.get('rank'), 'id': m['character'].get('id')}
-                                              for m in roster.get('members', [])], key=lambda r: -(r['level'] or 0))}
+                                              for m in roster.get('members', [])], key=lambda r: -(r['level'] if isinstance(r['level'], int) and not isinstance(r['level'], bool) else 0))}
     elif guild is None:
         report['guild'] = {'status': None, 'reason': 'not configured'}
         print('guild: not configured (WAYPOINT_GUILD_SLUG or config/guild.local.json); roster skipped')

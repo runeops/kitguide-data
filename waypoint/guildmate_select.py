@@ -36,8 +36,8 @@ class GuildmateFieldError(ValueError):
 
 def _forbidden(k):
     k = str(k).lower()
-    return (k in {'gear', 'equipment', 'stat', 'stats', 'statistics', 'quests', 'reputations', 'pvp', 'guild'}
-            or k.startswith(('achievement', 'legacy', 'gold', 'statistics_', 'gear_', 'equipment_')))
+    return (k in {'gear', 'equipment', 'quests', 'reputations', 'pvp', 'guild'} or (k.startswith('stat') and not k.startswith('status'))
+            or k.startswith(('achievement', 'legacy', 'gold', 'gear_', 'equipment_')))
 
 
 def assert_guildmate_fields(obj, allowed, *, context=''):
@@ -66,7 +66,9 @@ def slim_guildmate_profile(doc):
     """The public profile fields only (present keys copied)."""
     if not isinstance(doc, dict):
         return {}
-    return {k: doc[k] for k in GUILDMATE_PROFILE_KEEP if k in doc}
+    slim = {k: doc[k] for k in GUILDMATE_PROFILE_KEEP if k in doc}
+    assert_guildmate_fields(slim, GUILDMATE_PROFILE_KEEP, context='raw profile')
+    return slim
 
 
 def _pos_int(v, key):

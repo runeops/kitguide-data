@@ -249,3 +249,14 @@ class GuildmateSelection(unittest.TestCase):
             return mock.patch.object(m, 'build_journey_row', side_effect=wrapped)
         with self.assertRaises(gs.GuildmateFieldError):
             self.run_main(members=[member('Alpha', 26)], patch=add_journey)
+    def test_review1_nested_private_keys_and_string_roster_level(self):
+        with self.assertRaises(gs.GuildmateFieldError):
+            gs.slim_guildmate_profile({'id': 1, 'name': 'Goldfix', 'character_class': {'gear': {'x': 1}}})
+        with self.assertRaises(gs.GuildmateFieldError):
+            gs.assert_guildmate_fields({'professions': [{'stat_bonus': 1}]}, gs.GUILDMATE_REPORT_KEYS)
+        gs.assert_guildmate_fields({'statuses': {'profile': 200}}, gs.GUILDMATE_REPORT_KEYS)
+        code, _ = self.run_main(members=[member('Alpha', 26), member('Bravo', '40')])
+        self.assertEqual(code, 0)
+        self.assertIn(sl('Alpha'), self.pulled())
+        self.assertNotIn(sl('Bravo'), self.pulled())
+        self.assertEqual(self.summary()['guildmate_selection'], {'level_above': 25, 'added': 1, 'reason': 'ok'})
