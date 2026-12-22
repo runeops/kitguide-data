@@ -31,7 +31,7 @@ LEGACY_TABLE = None  # config/legacy_points.json, loaded on first use; tests inj
 # statistics, quests, gold, ilvl, or other detail.
 GUILDMATE_CHAR_KEYS = ('id', 'name', 'surname', 'region', 'owner', 'class')
 GUILDMATE_SNAP_KEYS = ('character_id', 'name', 'surname', 'slug', 'owner', 'class',
-                       'taken_at', 'source', 'level', 'ilvl', 'last_login_ct',
+                       'taken_at', 'source', 'level', 'ilvl', 'ilvl_as_of', 'ilvl_stale', 'last_login_ct',
                        'professions', 'attunement')
 GUILDMATE_TREND_KEYS = ('taken_at', 'source', 'level', 'ilvl', 'snapshot_id')
 
@@ -99,17 +99,31 @@ def _chars(con):
     return out
 
 
+def _ilvl_carry(con, r):
+    """(ilvl, ilvl_as_of, ilvl_stale): newest real ilvl at or before row r; stale when it is an older row (by id)."""
+    if r['ilvl'] is not None:
+        return r['ilvl'], r['taken_at'], False
+    c = con.execute(
+        "SELECT id, taken_at, ilvl FROM snapshots WHERE character_id = ? AND ilvl IS NOT NULL "
+        "AND source NOT IN ('journey-summary', 'pc-inventory') "
+        "AND (taken_at < ? OR (taken_at = ? AND id <= ?)) ORDER BY taken_at DESC, id DESC LIMIT 1",
+        (r['character_id'], r['taken_at'], r['taken_at'], r['id'])).fetchone()
+    if c is None:
+        return None, None, None
+    return c['ilvl'], c['taken_at'], c['id'] != r['id']
+
+
 def _latest(con, char_index):
     try:
         rows = con.execute(
-            "SELECT character_id, taken_at, source, level, ilvl, gold_copper, "
+            "SELECT id, character_id, taken_at, source, level, ilvl, gold_copper, "
             "professions_json, extra_json FROM v_companion_latest "
             "ORDER BY character_id").fetchall()
     except sqlite3.OperationalError:
         rows = con.execute(
-            """SELECT character_id, taken_at, source, level, ilvl, gold_copper,
+            """SELECT id, character_id, taken_at, source, level, ilvl, gold_copper,
                       professions_json, extra_json FROM (
-                   SELECT s.character_id, s.taken_at, s.source, s.level, s.ilvl, s.gold_copper,
+                   SELECT s.id, s.character_id, s.taken_at, s.source, s.level, s.ilvl, s.gold_copper,
                           s.professions_json, s.extra_json,
                           ROW_NUMBER() OVER (PARTITION BY s.character_id ORDER BY s.taken_at DESC, s.id DESC) AS rn
                    FROM snapshots s WHERE s.source NOT IN ('journey-summary', 'pc-inventory')
@@ -131,6 +145,7 @@ def _latest(con, char_index):
             'gold_copper': r['gold_copper'],
             'professions': _load_json(r['professions_json']),
         }
+        rec['ilvl'], rec['ilvl_as_of'], rec['ilvl_stale'] = _ilvl_carry(con, r)
         extra = _load_json(r['extra_json']) or {}
         rec['last_login_ct'] = extra.get('last_login_ct') if isinstance(extra, dict) else None
         rec['attunement'] = _attunement(extra.get('attunement')) if isinstance(extra, dict) else None
