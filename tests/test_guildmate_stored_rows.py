@@ -100,13 +100,17 @@ class StoredRows(unittest.TestCase):
     def assertScanPasses(self):
         """End-state scan (G8): guildmate snapshot rows of every source, journey rows, journey files and index entries."""
         con = self.w.con
-        rows = con.execute('SELECT s.source, s.gold_copper, s.gear_json, s.talents_json, s.professions_json, s.extra_json '
-                           "FROM snapshots s JOIN characters c ON c.id=s.character_id WHERE c.owner='guildmate'").fetchall()
+        rows = con.execute('SELECT s.source, s.gold_copper, s.gear_json, s.talents_json, s.professions_json, s.extra_json, '
+                           "s.is_summary FROM snapshots s JOIN characters c ON c.id=s.character_id WHERE c.owner='guildmate'"
+                           ).fetchall()
         self.assertTrue(rows)
-        for source, gold, gear, talents, profs, extra in rows:
+        for source, gold, gear, talents, profs, extra, summary in rows:
             self.assertEqual((gold, gear, talents), (None, None, None), source)
             data = None if extra is None else json.loads(extra)
             gf.check(data, 'journey extra' if source == self.m.JOURNEY_SOURCE else 'stored extra')
+            if source != self.m.JOURNEY_SOURCE and summary:  # every condensed row, whatever its stored extra was
+                self.assertEqual(gf.check(data, 'condensed extra'), data)
+                self.assertEqual(sorted(data), sorted(gf.SHAPES['condensed extra']))
             if isinstance(data, dict) and 'condensed_from' in data:
                 self.assertEqual(gf.check(data, 'condensed extra'), data)
             gf.check(None if profs is None else json.loads(profs), 'PROFS')
@@ -172,17 +176,19 @@ class StoredRows(unittest.TestCase):
         own, gm = seed(self.w)
         olds = [{'condensed_from': 'blizzard-api', 'level': 'fifty', 'ilvl': 'high'},
                 {'condensed_from': 'blizzard-api', 'level': 30.0, 'ilvl': None},
-                {'condensed_from': 'blizzard-api', 'ilvl': 25.5, 'class': 'Warrior', 'gear': [1]}]
+                {'condensed_from': 'blizzard-api', 'ilvl': 25.5, 'class': 'Warrior', 'gear': [1]},
+                'not json', '[1, 2]', DEEP, None, {'class': 'Warrior', 'condensed_from': 5}]  # unreadable extra, still condensed
         for extra in olds:
             put(self.w, gm, 50, 'blizzard-api', 'fifty', 'high', extra=extra)
-        self.w.con.execute("UPDATE snapshots SET is_summary=1 WHERE extra_json LIKE '%condensed_from%'")
+        self.w.con.execute('UPDATE snapshots SET is_summary=1 WHERE taken_at LIKE ?', (self.w.day(50) + '%',))
         self.w.con.commit()
         sql = "SELECT extra_json FROM snapshots WHERE character_id=? AND taken_at LIKE ? ORDER BY id"
         for _ in range(2):
             self.m.cleanup(self.w.con)
             got = [json.loads(r[0]) for r in self.w.con.execute(sql, (gm, self.w.day(50) + '%'))]
             self.assertEqual(got, [{'condensed_from': 'blizzard-api', 'level': None, 'ilvl': None}] * 2
-                             + [{'condensed_from': 'blizzard-api', 'level': None, 'ilvl': 25.5}])
+                             + [{'condensed_from': 'blizzard-api', 'level': None, 'ilvl': 25.5}]
+                             + [{'condensed_from': 'blizzard-api', 'level': None, 'ilvl': None}] * 5)
             for data in got:
                 self.assertEqual(gf.check(data, 'condensed extra'), data)
             self.assertScanPasses()

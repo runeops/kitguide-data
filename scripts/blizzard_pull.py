@@ -771,14 +771,15 @@ def strip_guildmate_snapshots(con):
         return
     qmarks = ','.join('?' * len(ids))
     rows = con.execute(
-        f"SELECT s.id, s.extra_json, s.professions_json, c.class FROM snapshots s JOIN characters c ON c.id=s.character_id "
-        f"WHERE c.id IN ({qmarks}) AND s.source != ?",
+        f"SELECT s.id, s.source, s.is_summary, s.extra_json, s.professions_json, c.class FROM snapshots s "
+        f"JOIN characters c ON c.id=s.character_id WHERE c.id IN ({qmarks}) AND s.source != ?",
         (*ids, JOURNEY_SOURCE)).fetchall()
-    for sid, extra, profs, cls in rows:
+    for sid, source, summary, extra, profs, cls in rows:
         slim = gf.project_json(extra, 'stored extra') or {}
-        condensed = 'condensed_from' in slim
+        condensed = bool(summary) or 'condensed_from' in slim  # is_summary too: an unreadable extra on a condensed row
         if condensed:  # exactly its three keys; a dropped (wrong-typed) level or ilvl stays as null
             slim = {k: slim.get(k) for k in gf.SHAPES['condensed extra']}
+            slim['condensed_from'] = slim['condensed_from'] or source
         else:
             slim = {k: v for k, v in slim.items() if v is not None}
         if cls and not slim.get('class') and not condensed:
