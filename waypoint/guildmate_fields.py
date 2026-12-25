@@ -1,7 +1,8 @@
 """Guildmate public-data gate (KITGUIDE section 3 hard rule 5): one closed nested shape per guildmate sink.
 
 Typed leaves, None always allowed: int (exact int, not bool, signed 64-bit), number (such an int or a finite float),
-string (UTF-8 encodable str), bool, null (None only), and ('json', shape): a string whose JSON is exactly shape.
+string (UTF-8 encodable str), bool, null (None only), and ('json', shape): JSON text, which project re-serializes
+canonically (sorted keys, no spaces) from its parsed projection, so duplicate or unknown keys never survive in the text.
 project drops unknown keys, wrong-typed leaves and null or wrong-typed list elements at every depth (a value that is
 not the expected container gives None, unknown); check raises GuildmateFieldError unless project(obj, kind) == obj.
 Nothing raises on input of any shape. No denylist: a field is public only if a shape names it. No file I/O.
@@ -92,7 +93,8 @@ def _walk(obj, shape):
         return obj if _LEAF_OK[shape](obj) else _DROP
     if isinstance(shape, tuple):
         data = _loads(obj)
-        return obj if data is not _DROP and _walk(data, shape[1]) == data else _DROP
+        kept = _DROP if data is _DROP else _walk(data, shape[1])
+        return _DROP if kept is _DROP else json.dumps(kept, separators=(',', ':'), sort_keys=True)
     if isinstance(shape, list):
         if not isinstance(obj, list):
             return _DROP

@@ -25,6 +25,12 @@ RAWP = {'profession': REF, 'skill_points': 10, 'max_skill_points': 75, 'known_re
 SNAP = {'id': 9, 'class': 'Warrior', 'last_login_ct': '2026-12-10 01:00 CT', 'attunement': ATT, 'statuses': ST}
 COND = {'condensed_from': 'blizzard-api', 'level': 47, 'ilvl': 40.5}
 WHO = {'name': 'Examplename', 'surname': 'Sample', 'class': 'Warrior', 'level': 47}
+
+
+def canon(value):
+    return json.dumps(value, separators=(',', ':'), sort_keys=True)
+
+
 CLEAN = {
     'REF': REF, 'ATT': ATT, 'PROFS': [PROF], 'STATUSES': ST,
     'raw profile': {'id': 9, 'name': 'Examplename', 'surname': 'Sample', 'level': 47, 'last_login_timestamp': 1763884800000,
@@ -37,9 +43,9 @@ CLEAN = {
     'snapshot extra': SNAP, 'condensed extra': COND, 'stored extra': {**SNAP, **COND},
     'journey extra': {'class': 'Warrior', 'first_seen': 'a', 'last_login_ct': 'b', 'last_snapshot_at': 'c', 'attunement': ATT},
     'journey row': {'character_id': 2, 'owner': 'guildmate', **WHO, 'ilvl': 40.5, 'gold_copper': None,
-                    'professions_json': json.dumps([PROF]), 'legacy_ids_json': None, 'legacy_count': None, 'first_seen': 'a',
+                    'professions_json': canon([PROF]), 'legacy_ids_json': None, 'legacy_count': None, 'first_seen': 'a',
                     'last_login_ct': 'b', 'last_level_up_at': None, 'last_snapshot_at': 'c',
-                    'attunement_json': json.dumps(ATT, sort_keys=True)},
+                    'attunement_json': canon(ATT)},
     'journey file': {'character_id': 2, 'owner': 'guildmate', **WHO, 'slug': 'examplename-sample', 'ilvl': 40,
                      'last_login_ct': 'b', 'professions': [PROF], 'attunement': ATT},
 }
@@ -121,14 +127,32 @@ class Shapes(unittest.TestCase):
     def test_a2_journey_row_private_columns_and_json_contents(self):
         row = CLEAN['journey row']
         bads = ({'legacy_count': 3}, {'gold_copper': 0}, {'legacy_ids_json': '[1]'}, {'last_level_up_at': 'x'},
-                {'professions_json': json.dumps([{**PROF, 'talents': [1]}])},
-                {'attunement_json': json.dumps({**ATT, 'last_step': {'id': 1, 'gear': 2}})}, {'attunement_json': '{bad'})
+                {'attunement_json': '{bad'}, {'attunement_json': '[]'}, {'professions_json': '{"id":1}'})
         for bad in bads:
             (col,) = bad
             self.assertNotIn(col, gf.project({**row, **bad}, 'journey row'), bad)
             with self.assertRaises(gf.GuildmateFieldError, msg=bad):
                 gf.check({**row, **bad}, 'journey row')
-        gf.check({**row, 'attunement_json': 'null', 'professions_json': json.dumps([PROF], indent=2)}, 'journey row')
+        self.assertEqual(gf.check({**row, 'attunement_json': 'null'}, 'journey row')['attunement_json'], 'null')
+
+    def test_json_columns_reserialized_canonically(self):
+        row = CLEAN['journey row']
+        dup = '{"chain":{"gold_copper":1},"chain":"alliance"}'  # Review 1 High: json.loads keeps only the last key
+        cases = (({'attunement_json': dup}, 'attunement_json', '{"chain":"alliance"}'),
+                 ({'attunement_json': '{"chain":"alliance","chain":{"gold_copper":1}}'}, 'attunement_json', '{}'),
+                 ({'attunement_json': json.dumps({**ATT, 'last_step': {'id': 1, 'gear': 2}})}, 'attunement_json',
+                  canon({**ATT, 'last_step': {'id': 1}})),
+                 ({'professions_json': json.dumps([{**PROF, 'talents': [1]}, None])}, 'professions_json', canon([PROF])),
+                 ({'professions_json': json.dumps([PROF], indent=2)}, 'professions_json', canon([PROF])),
+                 ({'attunement_json': ' null '}, 'attunement_json', 'null'))
+        for bad, col, want in cases:
+            out = gf.project({**row, **bad}, 'journey row')
+            self.assertEqual(out, {**row, col: want}, bad)
+            self.assertNotIn('gold_copper', out[col])
+            self.assertEqual(gf.project(out, 'journey row'), out)
+            self.assertIs(gf.check(out, 'journey row'), out)
+            with self.assertRaises(gf.GuildmateFieldError, msg=bad):
+                gf.check({**row, **bad}, 'journey row')
 
     def test_a3_typed_leaves(self):
         table = (
