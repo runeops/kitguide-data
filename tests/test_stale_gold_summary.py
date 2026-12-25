@@ -63,7 +63,7 @@ class StaleGoldSummary(unittest.TestCase):
         self.snap(cid, '2026-12-08 20:00:00', 'blizzard-api', level=55, ilvl=55.0, gold=5000, prof=PROF_PC)
         self.snap(cid, '2026-12-10 06:00:00', bp.JOURNEY_SOURCE, level=50, ilvl=50.0, prof=PROF_SUM)
         rec = build()
-        self.assertEqual((rec['level'], rec['ilvl'], rec['gold_copper'], rec['professions_json']), (55, 55.0, None, PROF_PC))
+        self.assertEqual((rec['level'], rec['ilvl'], rec['gold_copper'], rec['professions_json']), (55, 55.0, None, '[{"name":"Alchemy","skill":150}]'))
 
 
 if __name__ == '__main__':

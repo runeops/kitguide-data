@@ -501,17 +501,20 @@ def build_journey_row(con, cid, name, surname, owner, cls, first_seen):
             break
     attune_json = None if attune is None else json.dumps(attune, sort_keys=True)
     if owner == 'guildmate':
-        return {
+        # S1a's projection gives the compact canonical JSON text the journey row shape expects.
+        texts = {'professions_json': _latest_value(con, cid, 'professions_json'), 'attunement_json': attune_json}
+        canon = gf.project(texts, 'journey row')
+        return gf.check({
             'character_id': cid, 'owner': owner, 'name': name, 'surname': surname,
             'class': cls, 'level': level,
             'ilvl': _latest_value(con, cid, 'ilvl'),
             'gold_copper': None,
-            'professions_json': _latest_value(con, cid, 'professions_json'),
+            'professions_json': canon.get('professions_json'),
             'legacy_ids_json': None, 'legacy_count': None,
             'first_seen': first_seen, 'last_login_ct': last_login,
             'last_level_up_at': None, 'last_snapshot_at': taken_at,
-            'attunement_json': attune_json,
-        }
+            'attunement_json': canon.get('attunement_json'),
+        }, 'journey row')
     return {
         'character_id': cid, 'owner': owner, 'name': name, 'surname': surname,
         'class': cls, 'level': level,
@@ -557,6 +560,8 @@ def upsert_journey_summaries(con):
                  if rec.get(k) is not None}
         if rec.get('attunement_json'):
             extra['attunement'] = json.loads(rec['attunement_json'])
+        if rec['owner'] == 'guildmate':
+            gf.check(extra, 'journey extra')
         if rec['legacy_ids_json'] is not None:
             extra['legacy_ids'] = json.loads(rec['legacy_ids_json'])
             extra.pop('legacy_ids_json', None)
@@ -598,9 +603,9 @@ def write_journey_files(con):
             'attunement': None if rec['attunement_json'] is None else json.loads(rec['attunement_json']),
         }
         if rec['owner'] == 'guildmate':
-            out = {k: out[k] for k in (
+            out = gf.check({k: out[k] for k in (
                 'character_id', 'owner', 'name', 'surname', 'slug', 'class', 'level', 'ilvl',
-                'professions', 'last_login_ct', 'attunement')}
+                'professions', 'last_login_ct', 'attunement')}, 'journey file')
         records.append(out)
         _write_json(os.path.join(outdir, slug + '.json'), out, 'journey summary', indent=2, sort_keys=True, newline=True)
     index = {'characters': records}
@@ -759,41 +764,34 @@ def strip_guildmate_raw(con):
                         guarded_fs.unlink(summary_path, what='summary')  # too deep to write back: fail closed, no dirty entry stays
 
 def strip_guildmate_snapshots(con):
-    """Existing guildmate snapshot rows keep level + professions only; drop gear and other detail."""
+    """Old stored guildmate rows: extra and professions projected to their closed shapes (stored data, never raised on),
+    gold, gear and talents NULL; then a level that is not an integer or an ilvl that is not finite becomes NULL."""
     ids = [r[0] for r in con.execute("SELECT id FROM characters WHERE owner='guildmate'")]
     if not ids:
         return
     qmarks = ','.join('?' * len(ids))
     rows = con.execute(
-        f"SELECT s.id, s.extra_json, c.class FROM snapshots s JOIN characters c ON c.id=s.character_id "
+        f"SELECT s.id, s.extra_json, s.professions_json, c.class FROM snapshots s JOIN characters c ON c.id=s.character_id "
         f"WHERE c.id IN ({qmarks}) AND s.source != ?",
         (*ids, JOURNEY_SOURCE)).fetchall()
-    for sid, extra, cls in rows:
-        slim = {}
-        if extra:
-            try:
-                data = json.loads(extra)
-            except (TypeError, ValueError):
-                data = None
-            if isinstance(data, dict):
-                if data.get('id') is not None:
-                    slim['id'] = data['id']
-                if data.get('class'):
-                    slim['class'] = data['class']
-                if data.get('last_login_ct'):
-                    slim['last_login_ct'] = data['last_login_ct']
-                if data.get('attunement') is not None:
-                    slim['attunement'] = data['attunement']
-                statuses = data.get('statuses')
-                if isinstance(statuses, dict):
-                    slim['statuses'] = {k: statuses[k] for k in ('profile', 'professions', 'quests/completed')
-                                        if k in statuses}
-        if cls and 'class' not in slim:
+    for sid, extra, profs, cls in rows:
+        slim = gf.project_json(extra, 'stored extra') or {}
+        condensed = 'condensed_from' in slim
+        if not condensed:  # a condensed row keeps its three keys, even null ones
+            slim = {k: v for k, v in slim.items() if v is not None}
+        if cls and not slim.get('class') and not condensed:
             slim['class'] = cls
         con.execute(
             """UPDATE snapshots SET gold_copper=NULL, gear_json=NULL, talents_json=NULL,
-               extra_json=? WHERE id=?""",
-            (_j(slim) if slim else None, sid))
+               professions_json=?, extra_json=? WHERE id=?""",
+            (_j(gf.project_json(profs, 'PROFS')), _j(slim) if slim else None, sid))
+    # Typed columns, before any journey build: level an exact integer, ilvl a finite number (9e999 is SQLite's Inf).
+    con.execute(
+        f"UPDATE snapshots SET level=NULL WHERE character_id IN ({qmarks}) "
+        "AND typeof(level) NOT IN ('integer', 'null')", ids)
+    con.execute(
+        f"UPDATE snapshots SET ilvl=NULL WHERE character_id IN ({qmarks}) "
+        "AND (typeof(ilvl) NOT IN ('integer', 'real', 'null') OR ilvl IN (9e999, -9e999))", ids)
 
 def condense_old(con, days=RETENTION_DAYS, now=None):
     """30-day rule: blizzard-api detail rows older than `days` are condensed (raw JSON dropped, is_summary=1)."""
@@ -805,17 +803,18 @@ def condense_old(con, days=RETENTION_DAYS, now=None):
 def cleanup(con, days=RETENTION_DAYS, now=None, keep_raw=None):
     """Journey summary, 30-day condense + raw prune, and guildmate field stripping."""
     ensure_schema(con)
+    strip_guildmate_raw(con)
+    strip_guildmate_snapshots(con)
     upsert_journey_summaries(con)
     write_journey_files(con)
-    strip_guildmate_snapshots(con)
     condense_old(con, days=days, now=now)
+    strip_guildmate_snapshots(con)
     # Re-upsert so a condensed row cannot wipe professions out of the durable summary
     # (summaries read the latest *non-null* professions/level, then we rewrite the files).
     upsert_journey_summaries(con)
     write_journey_files(con)
     removed = prune_raw(days=days, now=now, keep=keep_raw)
     prune_gear_reports(days=days, now=now)
-    strip_guildmate_raw(con)
     return removed
 
 def _export_companion(con, roster_path=None):
