@@ -721,7 +721,10 @@ def strip_guildmate_raw(con):
                 with guarded_fs.open(summary_path, what='summary') as f:
                     report = json.load(f)
             except guarded_fs.CredentialPathDenied: raise
-            except (OSError, ValueError, RecursionError):
+            except OSError:
+                continue  # cannot be read: left as it is
+            except (ValueError, RecursionError):
+                guarded_fs.unlink(summary_path, what='summary')  # cannot be parsed or too deep: fail closed, no dirty entry stays
                 continue
             chars = report.get('characters') if isinstance(report, dict) else None
             if isinstance(chars, dict):

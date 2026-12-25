@@ -204,20 +204,30 @@ class GuildmateRawFiles(unittest.TestCase):
         odd = [w.write(w.raw(1, 'summary.json'), [1, 2]), w.write(w.raw(2, 'summary.json'), {'characters': [1]})]
         w.write(w.raw(3, gw.KNOWN_GM, 'profile.json'), DEEP)
         deep3 = w.write(w.raw(3, 'summary.json'), '{"characters": {"%s": {"level": 5, "junk": %s}}, "deep": %s}' % (gw.KNOWN_GM, DEEP, DEEP))
-        w.write(w.raw(4, 'summary.json'), '{"characters": {"%s": {"level": 5, "junk": %s}}}' % (gw.KNOWN_GM, DEEP))
+        deep4 = w.write(w.raw(4, 'summary.json'), '{"characters": {"%s": {"level": 5, "junk": %s}}}' % (gw.KNOWN_GM, DEEP))
+        bad6 = w.write(w.raw(6, 'summary.json'), '{"characters": {"%s": {"level": 5, "junk": 1' % gw.KNOWN_GM)
+        deep7 = w.write(w.raw(7, 'summary.json'), '{"characters": {"%s": %s}}' % (gw.KNOWN_GM, '[' * 10 ** 6 + ']' * 10 ** 6))
         self.m.cleanup(w.con)
         self.assertEqual([text(p) for p in odd], ['[1, 2]', '{"characters": [1]}'])
-        # Lead Q1, fail closed: read but too deep to write back -> unlinked (3.12+); 3.11 cannot parse it, so it is left
-        self.assertTrue(not os.path.exists(deep3) or 'junk' in text(deep3))
+        # Lead ruling (Review 1 High), fail closed: an unparseable or too-deep summary.json is unlinked on every Python
+        self.assertFalse(os.path.lexists(bad6))
+        self.assertFalse(os.path.lexists(deep7))  # too deep to load on 3.11, 3.12 and 3.13+
+        clean = json.dumps({'characters': {gw.KNOWN_GM: {'level': 5}}}, indent=1) + '\n'
+        for p in (deep3, deep4):  # 5,000 deep: 3.11 cannot load it, 3.12 cannot write it back -> unlinked; 3.13+ projects it
+            self.assertTrue(not os.path.lexists(p) or 'junk' not in text(p))
+        self.assertTrue(not os.path.lexists(deep4) or text(deep4) == clean)
         self.assertNotIn('.tmp', ' '.join(os.listdir(w.raw(3))))
         forced = w.write(w.raw(5, 'summary.json'), {'characters': {gw.KNOWN_GM: gw.DIRTY_ENTRY, gw.OWNER_SLUG: gw.OWNER_ENTRY}})
         with mock.patch.object(self.m, '_write_json', side_effect=RecursionError):
             self.m.strip_guildmate_raw(w.con)
         self.assertFalse(os.path.lexists(forced))  # the rewrite failed: no dirty guildmate entry stays on disk
+        forced = w.write(w.raw(5, 'summary.json'), {'characters': {gw.KNOWN_GM: gw.DIRTY_ENTRY, gw.OWNER_SLUG: gw.OWNER_ENTRY}})
+        with mock.patch.object(self.m.json, 'load', side_effect=RecursionError):  # 3.11 on a 5,000-deep file, on any Python
+            self.m.strip_guildmate_raw(w.con)
+        self.assertFalse(os.path.lexists(forced))  # the load failed: unlinked, not left dirty
         profile = w.raw(3, gw.KNOWN_GM, 'profile.json')
         self.assertTrue(not os.path.exists(profile) or read(profile) == {})  # 3.11: unparsable, gone; 3.12+: projected
-        self.assertIn(text(w.raw(4, 'summary.json')), (json.dumps({'characters': {gw.KNOWN_GM: {'level': 5}}}, indent=1) + '\n',
-                                                         '{"characters": {"%s": {"level": 5, "junk": %s}}}' % (gw.KNOWN_GM, DEEP)))
+        self.assertEqual(gw.scan_files(w.base, self.m.owner_slugs(w.con))[0], [])
 
 
 if __name__ == '__main__':

@@ -151,6 +151,8 @@ def scan_files(base, owners):
             problems += [f'{date}/{name}: link'] if os.path.islink(p) else []
         summary = os.path.join(dd, 'summary.json')
         report = None if os.path.islink(summary) else _load(summary)
+        if report is None and os.path.isfile(summary) and not os.path.islink(summary):
+            problems.append(f'{date}/summary.json: unparseable')  # fail closed: it may hold dirty guildmate data
         chars = report.get('characters') if isinstance(report, dict) else None
         for slug, e in chars.items() if isinstance(chars, dict) else []:
             gm = slug.lower() not in owners or (isinstance(e, dict) and e.get('owner') == 'guildmate')
