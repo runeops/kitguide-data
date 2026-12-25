@@ -1,6 +1,7 @@
 """export_companion reads the owner from the roster path it is given (LED-62). Placeholder names only."""
-import ast, contextlib, glob, importlib.util, io, json, os, shutil, sqlite3, sys, tempfile, unittest
+import ast, contextlib, datetime, glob, importlib.util, io, json, os, re, shutil, sqlite3, sys, tempfile, unittest
 from unittest import mock
+from zoneinfo import ZoneInfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -52,11 +53,13 @@ class Base(unittest.TestCase):
         con = sqlite3.connect(self.db)
         with open(os.path.join(ROOT, "db", "schema.sql"), encoding="utf-8") as fh:
             con.executescript(fh.read())
+        # 3 days old in CT, the pull's 30-day condense clock: inside the window on any run date
+        taken = (datetime.datetime.now(ZoneInfo('America/Chicago')) - datetime.timedelta(days=3)).strftime('%Y-%m-%d %H:%M:%S')
         for i, (n, s, o) in enumerate([('Arbrook', 'Rosandale', DEFAULT_OWNER), ('Zalt', 'Otherly', OTHER_OWNER),
                                        ('Testg', 'Guildmate', 'guildmate')], 1):
             con.execute("INSERT INTO characters(name,surname,region,owner,class) VALUES(?,?,'us',?,'Shaman')", (n, s, o))
             con.execute("INSERT INTO snapshots(character_id,taken_at,source,level,ilvl,professions_json) VALUES(?,?,?,?,?,?)",
-                        (i, '2026-11-23 03:00:00', 'blizzard-api', 47, 40,
+                        (i, taken, 'blizzard-api', 47, 40,
                          '[{"name":"Leatherworking","kind":"primaries","skill":100,"max":225}]'))
             if o != 'guildmate':
                 con.execute("INSERT INTO weekly_status(character_id,reset_week,item,status,detail,recorded_at) "
@@ -179,6 +182,21 @@ class BlizzardPullExport(Base):
         code, said = self.pull(self.other, export_error=RuntimeError("x"))
         self.assertIn(code, (0, None), said)
         self.assertIn('companion export skipped: RuntimeError', said)
+
+
+class SeededRowsInWindow(Base):
+    """The seeded rows sit inside the pull's real-clock 30-day condense, so the tests above do not rot."""
+
+    def test_seeded_snapshots_survive_condense_today_and_condense_after_the_window(self):
+        m, con = load('blizzard_pull'), sqlite3.connect(self.db)
+        self.addCleanup(con.close)
+        q = "SELECT taken_at, is_summary, professions_json IS NULL FROM snapshots WHERE source='blizzard-api'"
+        m.condense_old(con)  # the real clock, as the pull's cleanup uses it
+        rows = con.execute(q).fetchall()
+        self.assertEqual([r[1:] for r in rows], [(0, 0)] * 3)
+        self.assertTrue(all(re.fullmatch(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}', r[0]) for r in rows), rows)
+        m.condense_old(con, now=datetime.datetime.now(m.CT) + datetime.timedelta(days=31))  # the rule still bites
+        self.assertEqual([r[1:] for r in con.execute(q)], [(1, 1)] * 3)
 
 
 class ExportCallPin(unittest.TestCase):
