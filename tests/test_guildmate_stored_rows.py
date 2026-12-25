@@ -168,6 +168,25 @@ class StoredRows(unittest.TestCase):
         self.assertEqual(json.loads(self.w.con.execute('SELECT professions_json FROM journey_summaries WHERE character_id=?',
                                                        (gm,)).fetchone()[0]), PROFS)
 
+    def test_a5_condensed_row_stored_before_the_gate_keeps_exactly_three_keys(self):
+        own, gm = seed(self.w)
+        olds = [{'condensed_from': 'blizzard-api', 'level': 'fifty', 'ilvl': 'high'},
+                {'condensed_from': 'blizzard-api', 'level': 30.0, 'ilvl': None},
+                {'condensed_from': 'blizzard-api', 'ilvl': 25.5, 'class': 'Warrior', 'gear': [1]}]
+        for extra in olds:
+            put(self.w, gm, 50, 'blizzard-api', 'fifty', 'high', extra=extra)
+        self.w.con.execute("UPDATE snapshots SET is_summary=1 WHERE extra_json LIKE '%condensed_from%'")
+        self.w.con.commit()
+        sql = "SELECT extra_json FROM snapshots WHERE character_id=? AND taken_at LIKE ? ORDER BY id"
+        for _ in range(2):
+            self.m.cleanup(self.w.con)
+            got = [json.loads(r[0]) for r in self.w.con.execute(sql, (gm, self.w.day(50) + '%'))]
+            self.assertEqual(got, [{'condensed_from': 'blizzard-api', 'level': None, 'ilvl': None}] * 2
+                             + [{'condensed_from': 'blizzard-api', 'level': None, 'ilvl': 25.5}])
+            for data in got:
+                self.assertEqual(gf.check(data, 'condensed extra'), data)
+            self.assertScanPasses()
+
     def test_a6_end_state_scan_passes_and_a_second_cleanup_changes_nothing(self):
         seed(self.w)
         gw.seed_dirty(self.w, 1)  # dirty old raw files in the same world: strip_guildmate_raw runs in the same cleanup

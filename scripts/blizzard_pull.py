@@ -777,7 +777,9 @@ def strip_guildmate_snapshots(con):
     for sid, extra, profs, cls in rows:
         slim = gf.project_json(extra, 'stored extra') or {}
         condensed = 'condensed_from' in slim
-        if not condensed:  # a condensed row keeps its three keys, even null ones
+        if condensed:  # exactly its three keys; a dropped (wrong-typed) level or ilvl stays as null
+            slim = {k: slim.get(k) for k in gf.SHAPES['condensed extra']}
+        else:
             slim = {k: v for k, v in slim.items() if v is not None}
         if cls and not slim.get('class') and not condensed:
             slim['class'] = cls
