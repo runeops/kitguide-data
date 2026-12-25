@@ -50,6 +50,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from onyxia_attunement import attunement_from_docs, label as attune_label, slim_completed_quests
 from waypoint import guarded_fs, legacy_points, path_deny, roster as roster_seed, tracked_items
+from waypoint import guildmate_fields as gf
 from waypoint.daily_snapshot import InputRefused, check_input_path
 
 CT = ZoneInfo('America/Chicago')
@@ -189,10 +190,28 @@ def _tree(folder, what, remove=False):
         if not guarded_fs.islink(child, what=what) and guarded_fs.isdir(child, what=what): _tree(child, what, remove)
         elif remove: guarded_fs.unlink(child, what=what)
     if remove: os.rmdir(folder)
+def _write_json(path, doc, what, indent=1, sort_keys=False, newline=False):
+    """The one JSON writer: a temp file in the same folder, then guarded_fs.replace, so a link or hard link at path is
+    replaced by a new regular file and never written through. The temp file is removed on any error."""
+    path_deny.check_path(path, what=what)  # refused before any temp file is made
+    fd, tmp = guarded_fs.mkstemp(os.path.dirname(path), suffix='.tmp', what=what)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump(doc, f, indent=indent, sort_keys=sort_keys)
+            if newline:
+                f.write('\n')
+        os.chmod(tmp, 0o644)
+        guarded_fs.replace(tmp, path, what=what)
+    except BaseException:
+        if os.path.exists(tmp):
+            guarded_fs.unlink(tmp, what=what)
+        raise
 def save(outdir, slug, doc, body):
-    d = os.path.join(outdir, slug); guarded_fs.makedirs(d, exist_ok=True, what='raw output')
-    with guarded_fs.open(os.path.join(d, doc.replace('/', '_') + '.json'), 'w', what='raw output') as f:
-        json.dump(body, f, indent=1)
+    d = os.path.join(outdir, slug)
+    if guarded_fs.islink(d, what='raw output'):
+        guarded_fs.unlink(d, what='raw output')  # a symlinked character folder: the link, never its target
+    guarded_fs.makedirs(d, exist_ok=True, what='raw output')
+    _write_json(os.path.join(d, doc.replace('/', '_') + '.json'), body, 'raw output')
 
 _ach_cat_cache = {}
 def legacy_ids(outdir):
@@ -568,19 +587,14 @@ def write_journey_files(con):
                 'character_id', 'owner', 'name', 'surname', 'slug', 'class', 'level', 'ilvl',
                 'professions', 'last_login_ct', 'attunement')}
         records.append(out)
-        with guarded_fs.open(os.path.join(outdir, slug + '.json'), 'w', what='journey summary') as f:
-            json.dump(out, f, indent=2, sort_keys=True)
-            f.write('\n')
+        _write_json(os.path.join(outdir, slug + '.json'), out, 'journey summary', indent=2, sort_keys=True, newline=True)
     index = {'characters': records}
-    with guarded_fs.open(os.path.join(outdir, 'index.json'), 'w', what='journey summary') as f:
-        json.dump(index, f, indent=2, sort_keys=True)
-        f.write('\n')
+    _write_json(os.path.join(outdir, 'index.json'), index, 'journey summary', indent=2, sort_keys=True, newline=True)
     return outdir
 
-def guildmate_slugs(con):
-    rows = con.execute(
-        "SELECT name, surname FROM characters WHERE owner='guildmate' AND surname IS NOT NULL").fetchall()
-    return {slug_of(n, s) for n, s in rows}
+def owner_slugs(con):
+    """Slugs the pull treats as not a guildmate: same rows and slug rule as default_targets."""
+    return {slug for _, slug, owner in default_targets(con, None) if owner != 'guildmate'}
 
 def _iso_date_dir(name):
     return bool(re.fullmatch(r'\d{4}-\d{2}-\d{2}', name))
@@ -642,19 +656,43 @@ def prune_gear_reports(days=RETENTION_DAYS, now=None):
     return removed
 
 def _slim_guildmate_summary_entry(entry):
-    if not isinstance(entry, dict):
-        return entry
-    keep = ('id', 'name', 'surname', 'level', 'class', 'professions', 'owner', 'status', 'why',
-            'statuses', 'last_login_ct', 'ilvl', 'ilvl_equipped', 'ilvl_avg', 'attunement')
-    out = {k: entry[k] for k in keep if k in entry}
-    if 'statuses' in out and isinstance(out['statuses'], dict):
-        out['statuses'] = {k: out['statuses'][k] for k in ('profile', 'professions', 'quests/completed')
-                           if k in out['statuses']}
-    return out
+    """A guildmate summary entry as its closed shape (report failure when it has 'why'); None when not an object."""
+    kind = 'report failure' if isinstance(entry, dict) and 'why' in entry else 'report entry'
+    return gf.project(entry, kind)
+
+def _strip_guildmate_file(path, fn):
+    """One entry of a guildmate raw folder: a kept regular file becomes its closed projection; anything else goes.
+    A link is removed, never followed; a FIFO or other special file is removed, never opened."""
+    what = 'guildmate raw'
+    if guarded_fs.islink(path, what=what):
+        guarded_fs.unlink(path, what=what)
+        return
+    if guarded_fs.isdir(path, what=what):
+        _tree(path, what)
+        _tree(path, what, remove=True)
+        return
+    if fn not in GUILDMATE_RAW_KEEP or not guarded_fs.isfile(path, what=what):
+        guarded_fs.unlink(path, what=what)
+        return
+    try:
+        with guarded_fs.open(path, encoding='utf-8', what=what) as f:
+            body = json.load(f)
+    except guarded_fs.CredentialPathDenied:
+        raise
+    except (OSError, ValueError, RecursionError):
+        guarded_fs.unlink(path, what=what)  # cannot be read or parsed
+        return
+    slim = gf.project(body, 'raw ' + fn[:-5])
+    if slim is None:
+        guarded_fs.unlink(path, what=what)  # top level is not an object
+    elif slim != body:
+        _write_json(path, slim, what)
 
 def strip_guildmate_raw(con):
-    """Drop guildmate API files and summary fields other than level/class/professions (+ name/ids)."""
-    slugs = guildmate_slugs(con)
+    """Closed folder rule: in a dated folder every sub-folder but _guild, _static and OWNER slugs is guildmate data.
+    Its kept files become their closed projection, everything else in it goes; links are removed, never followed.
+    Guildmate summary entries become their closed projection; OWNER entries are left as they are."""
+    owners = owner_slugs(con)
     root = os.path.join(BASE, 'raw', 'blizzard-api')
     for name in _entries(root, 'raw folder'):
         if not _iso_date_dir(name):
@@ -662,30 +700,45 @@ def strip_guildmate_raw(con):
         date_dir = os.path.join(root, name)
         if not guarded_fs.isdir(date_dir, what='raw folder'):
             continue
-        _entries(date_dir, 'raw folder')
-        for slug in slugs:
-            d = os.path.join(date_dir, slug)
-            if not guarded_fs.isdir(d, what='guildmate raw'):
+        names = _entries(date_dir, 'raw folder')
+        if guarded_fs.islink(date_dir, what='raw folder'):
+            continue  # a symlinked dated folder: listed once for the credential check, never cleaned
+        folders = []  # every candidate listed before the first change in this dated folder
+        for sub in names:
+            d = os.path.join(date_dir, sub)
+            if sub in ('_guild', '_static') or sub.lower() in owners or not guarded_fs.isdir(d, what='guildmate raw'):
                 continue
-            for fn in _entries(d, 'guildmate raw'):
-                if fn not in GUILDMATE_RAW_KEEP:
-                    guarded_fs.unlink(os.path.join(d, fn), what='guildmate raw')
+            folders.append((d, None if guarded_fs.islink(d, what='guildmate raw') else _entries(d, 'guildmate raw')))
+        for d, files in folders:
+            if files is None:
+                guarded_fs.unlink(d, what='guildmate raw')  # a symlinked guildmate folder: the link, never its target
+                continue
+            for fn in files:
+                _strip_guildmate_file(os.path.join(d, fn), fn)
         summary_path = os.path.join(date_dir, 'summary.json')
-        if guarded_fs.isfile(summary_path, what='summary'):
+        if not guarded_fs.islink(summary_path, what='summary') and guarded_fs.isfile(summary_path, what='summary'):
             try:
                 with guarded_fs.open(summary_path, what='summary') as f:
                     report = json.load(f)
             except guarded_fs.CredentialPathDenied: raise
-            except (OSError, ValueError):
+            except (OSError, ValueError, RecursionError):
                 continue
-            chars = report.get('characters')
+            chars = report.get('characters') if isinstance(report, dict) else None
             if isinstance(chars, dict):
+                changed = False
                 for slug, entry in list(chars.items()):
-                    if slug in slugs or (isinstance(entry, dict) and entry.get('owner') == 'guildmate'):
-                        chars[slug] = _slim_guildmate_summary_entry(entry)
-                with guarded_fs.open(summary_path, 'w', what='summary') as f:
-                    json.dump(report, f, indent=1)
-                    f.write('\n')
+                    if slug.lower() not in owners or (isinstance(entry, dict) and entry.get('owner') == 'guildmate'):
+                        slim = _slim_guildmate_summary_entry(entry)
+                        changed = changed or slim is None or slim != entry
+                        if slim is None:
+                            del chars[slug]
+                        else:
+                            chars[slug] = slim
+                if changed:
+                    try:
+                        _write_json(summary_path, report, 'summary', newline=True)
+                    except RecursionError:
+                        guarded_fs.unlink(summary_path, what='summary')  # too deep to write back: fail closed, no dirty entry stays
 
 def strip_guildmate_snapshots(con):
     """Existing guildmate snapshot rows keep level + professions only; drop gear and other detail."""
@@ -931,7 +984,7 @@ def main():
             print(f'companion export skipped: {type(e).__name__}')
         con.commit()
     if con: con.close()
-    with guarded_fs.open(os.path.join(outdir, 'summary.json'), 'w', what='raw output') as f: json.dump(report, f, indent=1)
+    _write_json(os.path.join(outdir, 'summary.json'), report, 'raw output')
     print('summary:', os.path.relpath(os.path.join(outdir, 'summary.json'), BASE))
     # Non-zero exit when nothing usable came back, so a caller cannot mistake it for a quiet day.
     # 404s are expected (sub-10 characters); any other failure counts.
