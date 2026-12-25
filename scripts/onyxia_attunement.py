@@ -91,13 +91,21 @@ def completed_quest_ids(docs_or_body):
     if 'quests' not in body:
         # distinguish missing subdoc (handled by caller) from empty
         return set()
+    quests = body.get('quests')
+    if quests is not None and not isinstance(quests, list):
+        return None  # a malformed quests value is unknown, never an empty (zero) set
     ids = set()
-    for item in body.get('quests') or []:
-        if isinstance(item, dict) and item.get('id') is not None:
-            ids.add(int(item['id']))
-        elif isinstance(item, int):
-            ids.add(int(item))
+    for item in quests or []:
+        qid = _quest_id(item)
+        if qid is not None:
+            ids.add(qid)
     return ids
+
+
+def _quest_id(item):
+    """The one total id reader for quests/completed elements: an exact int id, else None."""
+    qid = item.get('id') if isinstance(item, dict) else item
+    return qid if type(qid) is int else None
 
 
 def slim_completed_quests(body):
@@ -106,13 +114,14 @@ def slim_completed_quests(body):
         return {'quests': []}
     kept = []
     seen = set()
-    for item in body.get('quests') or []:
-        qid = item.get('id') if isinstance(item, dict) else item if isinstance(item, int) else None
+    quests = body.get('quests')
+    for item in quests if isinstance(quests, list) else []:
+        qid = _quest_id(item)
         if qid is None:
             continue
-        qid = int(qid)
+        name = item.get('name') if isinstance(item, dict) else None
         if qid in ALL_ATTUNE_IDS and qid not in seen:
-            kept.append({'id': qid} if not isinstance(item, dict) else {'id': qid, **{k: item[k] for k in item if k == 'id' or k == 'name'}})
+            kept.append({'id': qid, 'name': name} if type(name) is str else {'id': qid})
             seen.add(qid)
     return {'quests': sorted(kept, key=lambda x: x['id'])}
 
