@@ -241,7 +241,10 @@ def legacy_ids(outdir):
 
 def ms_to_ct(ms):
     if not ms: return None
-    return datetime.datetime.fromtimestamp(ms / 1000, tz=CT).strftime('%Y-%m-%d %H:%M CT')
+    try:
+        return datetime.datetime.fromtimestamp(ms / 1000, tz=CT).strftime('%Y-%m-%d %H:%M CT')
+    except (TypeError, ValueError, OverflowError, OSError):  # not a usable timestamp (Windows: OSError when out of range)
+        return None
 
 def summarize(docs, legacy, table=None):
     p = docs.get('profile') or {}
@@ -334,6 +337,12 @@ def pull_char(slug, outdir, subdocs=None, slim_attunement_quests=False):
     st, prof, lm = get(f'/profile/wow/character/{slug}', NS_PROFILE)
     if st != 200:
         return st, None
+    if slim_attunement_quests:  # a guildmate: external bodies are projected to their closed shapes, never raised on
+        if not isinstance(prof, dict):
+            return 200, None  # F11: a 200 profile that is not an object is a failed pull; nothing is written
+        fac = prof.get('faction')
+        faction = fac.get('name') if isinstance(fac, dict) and isinstance(fac.get('name'), str) else None  # memory only (assumption 5)
+        prof = gf.project(prof, 'raw profile')
     docs = {'profile': prof}
     save(outdir, slug, 'profile', prof)
     statuses = {'profile': st}
@@ -341,14 +350,20 @@ def pull_char(slug, outdir, subdocs=None, slim_attunement_quests=False):
         s2, body, _ = get(f'/profile/wow/character/{slug}/{d}', NS_PROFILE)
         statuses[d] = s2
         if s2 == 200 and body is not None:
+            if slim_attunement_quests and not isinstance(body, dict):
+                continue  # a non-object guildmate sub-document is not fetched: unknown, never empty; not saved
             if slim_attunement_quests and d == 'quests/completed':
                 # Never write the full completed-quest list for a guildmate.
-                body = slim_completed_quests(body)
+                body = gf.project(slim_completed_quests(body), 'raw attunement')
                 docs[d] = body
                 save(outdir, slug, 'attunement', body)
                 continue
+            if slim_attunement_quests and d == 'professions':
+                body = gf.project(body, 'raw professions')
             docs[d] = body; save(outdir, slug, d, body)
     docs['_statuses'] = statuses; docs['_last_modified'] = lm
+    if slim_attunement_quests:
+        docs['_faction'] = faction
     return 200, docs
 
 def _j(v):
@@ -820,11 +835,37 @@ def guildmate_public(summ, docs):
         'ilvl': summ.get('ilvl_equipped'),
         'last_login_ct': summ.get('last_login_ct'),
         'professions': summ.get('professions'),
-        'attunement': attunement_from_docs(docs, summ.get('faction')),
+        'attunement': attunement_from_docs(docs, (docs or {}).get('_faction')),  # the in-memory faction (assumption 5)
         'owner': 'guildmate',
         'statuses': {k: statuses[k] for k in ('profile', 'professions', 'quests/completed') if k in statuses},
     }
 
+def _guildmate_failure(st, why):
+    return gf.check({'status': st, 'owner': 'guildmate', 'why': why}, 'report failure')
+
+_BAD_RESPONSE = (TypeError, ValueError, LookupError, AttributeError, ArithmeticError, RecursionError)
+def pull_guildmate(slug, outdir, legacy):
+    """One guildmate, isolated: (status, checked report entry) or (status, checked failure entry). A bad API body is a
+    failed pull for this guildmate only; a credential denial, an AssertionError or a GuildmateFieldError propagates."""
+    st, pub = 200, None
+    try:
+        st, docs = pull_char(slug, outdir, subdocs=GUILDMATE_SUBDOCS, slim_attunement_quests=True)
+        if st == 200 and docs is not None:
+            pub = guildmate_public(summarize(docs, legacy), docs)
+    except guarded_fs.CredentialPathDenied:
+        raise
+    except _BAD_RESPONSE:
+        pub = None  # a response that came back but cannot be used: a failed pull for this guildmate only
+    if st != 200:
+        return st, _guildmate_failure(st, 'not found: under level 10, renamed/deleted, or hidden by privacy' if st == 404 else 'error')
+    if pub is None:
+        return st, _guildmate_failure(st, 'unusable response')
+    pub = gf.check(pub, 'report entry')  # code-built from projected data: outside the try, so a code bug still raises
+    if not all(isinstance(pub[k], str) and pub[k].strip() for k in ('name', 'surname')):
+        return st, _guildmate_failure(st, 'identity: no name and surname')
+    return st, pub
+
+_OPEN_CONS = []  # DB connections main() opened (main is not reentrant)
 def _stderr_held(fn):
     @functools.wraps(fn)
     def wrapped(*args, **kwargs):
@@ -834,6 +875,8 @@ def _stderr_held(fn):
         except guarded_fs.CredentialPathDenied:
             buf = None; raise
         finally:
+            while _OPEN_CONS:
+                _OPEN_CONS.pop().close()  # main's DB connections: closed on return and on any error, exit or denial
             sys.stderr = prev
             if buf is not None and (text := buf.getvalue()):
                 prev.write(text); prev.flush()
@@ -874,9 +917,12 @@ def main():
     # --no-db opens the database read-only (or not at all if it is missing), so it can never write.
     if no_db:
         con = guarded_fs.sqlite_connect(f'file:{DB}?mode=ro', uri=True, what='database') if guarded_fs.exists(DB, what='database') else None
+        if con:
+            _OPEN_CONS.append(con)
     else:
         try:
             con = guarded_fs.sqlite_connect(DB, timeout=DB_LOCK_TIMEOUT_S, what='database')
+            _OPEN_CONS.append(con)
             con.execute(f'PRAGMA busy_timeout={int(DB_LOCK_TIMEOUT_S * 1000)}')
             con.execute('PRAGMA foreign_keys=ON')
             ensure_schema(con)
@@ -914,30 +960,35 @@ def main():
     legacy_errors = []
 
     if args:
-        # Explicit slugs: every us row keeps its own owner (roster not used); unknown slugs are guildmates as before.
+        # Explicit slugs, lower-cased first: every us row keeps its own owner (roster not used); unknown slugs are guildmates.
         known = {t[1]: t for t in (default_targets(con, None) if con else [])}
-        targets = [known.get(a, (None, a, 'guildmate')) for a in args]
+        targets = [known.get(a.lower(), (None, a.lower(), 'guildmate')) for a in args]
     else:
         targets = default_targets(con, owner_roster) if con else []
+    owners = owner_slugs(con) if con else set()
     for cid, slug, owner in targets:
-        subdocs = GUILDMATE_SUBDOCS if owner == 'guildmate' else SUBDOCS
-        st, docs = pull_char(slug, outdir, subdocs=subdocs, slim_attunement_quests=(owner == 'guildmate'))
-        if st != 200:
-            report['characters'][slug] = {'status': st, 'owner': owner,
-                                          'why': 'not found: under level 10, renamed/deleted, or hidden by privacy' if st == 404 else 'error'}
-            print(f'{slug}: HTTP {st}' + (' (expected: under level 10 or hidden; skipped)' if st == 404 else ''))
-            continue
-        summ = summarize(docs, legacy)
-        unknown = summ.pop('legacy_unknown', None)  # memory only: never written to summary.json or extra_json
-        attune = attunement_from_docs(docs, summ.get('faction'))
         if owner == 'guildmate':
-            pub = guildmate_public(summ, docs)
+            st, pub = pull_guildmate(slug, outdir, legacy)
+            if 'why' not in pub and slug_of(pub['name'], pub['surname']) in owners:
+                pub = _guildmate_failure(st, 'identity: names a character that is not a guildmate')  # writes nothing to the DB
+        else:
+            st, docs = pull_char(slug, outdir, subdocs=SUBDOCS, slim_attunement_quests=False)
+        if st != 200 or (owner == 'guildmate' and 'why' in pub):
+            report['characters'][slug] = pub if owner == 'guildmate' else {'status': st, 'owner': owner,
+                                          'why': 'not found: under level 10, renamed/deleted, or hidden by privacy' if st == 404 else 'error'}
+            print(f'{slug}: HTTP {st}' + (' (expected: under level 10 or hidden; skipped)' if st == 404 else f" ({pub['why']})" if st == 200 else ''))
+            continue
+        if owner == 'guildmate':
+            summ = pub  # the checked public entry: the guildmate DB writes below read only its values
             report['characters'][slug] = pub
             nprof = '?' if pub['professions'] is None else len(pub['professions'])
             att = pub.get('attunement')
             att_s = attune_label(att)  # T-008: never a raw count while quest ids are unverified
             print(f"{slug}: L{pub['level']} ilvl {pub.get('ilvl')} {pub.get('class') or '?'} professions {nprof} {att_s}")
         else:
+            summ = summarize(docs, legacy)
+            unknown = summ.pop('legacy_unknown', None)  # memory only: never written to summary.json or extra_json
+            attune = attunement_from_docs(docs, summ.get('faction'))
             summ['statuses'] = docs['_statuses']; summ['owner'] = owner
             summ['attunement'] = attune
             report['characters'][slug] = summ
@@ -953,14 +1004,11 @@ def main():
                 con.execute("UPDATE characters SET class=? WHERE id=? AND (class IS NULL OR class != ?)",
                             (summ['class'], cid, summ['class']))
             if owner == 'guildmate':
-                extra = {'id': summ.get('id'), 'class': summ.get('class'),
-                         'last_login_ct': summ.get('last_login_ct'),
-                         'attunement': attune,
-                         'statuses': report['characters'][slug].get('statuses')}
+                extra = gf.check({k: pub[k] for k in ('id', 'class', 'last_login_ct', 'attunement', 'statuses')}, 'snapshot extra')
                 con.execute("""INSERT INTO snapshots(character_id,taken_at,source,level,ilvl,gear_json,talents_json,professions_json,is_summary,extra_json)
                                VALUES(?,?,?,?,?,?,?,?,0,?)""",
-                            (cid, now, 'blizzard-api', summ['level'], summ.get('ilvl_equipped'), None, None,
-                             _j(summ['professions']), json.dumps(extra, sort_keys=True)))
+                            (cid, now, 'blizzard-api', pub['level'], pub['ilvl'], None, None,
+                             _j(pub['professions']), json.dumps(extra, sort_keys=True)))
             else:
                 extra = {k: summ[k] for k in ('id', 'experience', 'ilvl_avg', 'active_spec', 'last_login_ct', 'achievement_points',
                                               'achievements_completed', 'legacy_completed', 'recent_achievements',
@@ -986,15 +1034,14 @@ def main():
         except Exception as e:
             print(f'companion export skipped: {type(e).__name__}')
         con.commit()
-    if con: con.close()
     _write_json(os.path.join(outdir, 'summary.json'), report, 'raw output')
     print('summary:', os.path.relpath(os.path.join(outdir, 'summary.json'), BASE))
     # Non-zero exit when nothing usable came back, so a caller cannot mistake it for a quiet day.
     # 404s are expected (sub-10 characters); any other failure counts.
     # Failed entries carry 'why'; successful summaries do not.
-    statuses = [c['status'] if 'why' in c else 200 for c in report['characters'].values()]
-    errors = [x for x in statuses if x not in (200, 404)] + legacy_errors  # an unknown Legacy id fails the pull
-    if targets and not any(x in (200, 404) for x in statuses):
+    failed = [c['status'] for c in report['characters'].values() if 'why' in c and c['status'] != 404]
+    errors = failed + legacy_errors  # an unknown Legacy id fails the pull
+    if targets and len(failed) == len(report['characters']):
         sys.exit('no character could be pulled')
     if errors:
         sys.exit(f'{len(errors)} character pull(s) failed (not 404)'  # Legacy ids were already printed once above
