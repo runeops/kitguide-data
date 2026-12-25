@@ -1,5 +1,5 @@
 """Guildmate public-data gate (KGD-guildmate-public-gate-v1): every guildmate sink holds only its closed shape. Offline, synthetic names only (Goldfix + surname, owner fixture Arbrook Rosandale)."""
-import gc, importlib.util, json, os, re, shutil, sqlite3, sys, tempfile, unittest
+import datetime, gc, importlib.util, json, os, pathlib, re, shutil, sqlite3, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -10,7 +10,7 @@ from waypoint import guildmate_fields as gf  # noqa: E402
 
 setUpModule, tearDownModule = hyg.pin_fixture_roster, hyg.unpin_fixture_roster
 GM, GS, LST, OWNER_SLUG = 'goldfix-guildmate', 'Goldfix', 'goldfix-list', 'arbrook-rosandale'
-DATE, OLD, ANCIENT = '2026-12-21', '2026-12-10', '2026-10-01'
+DATE, OLD, ANCIENT = (str(datetime.date.today() - datetime.timedelta(days=n)) for n in (0, 11, 81))  # never ages past the 30-day rule
 JUNK_KEYS = ('gear', 'achievements', 'gold_copper', 'statistics', 'talents', 'stat_bonus')  # mutation inputs only
 JUNK = {k: {'nested': [1]} for k in JUNK_KEYS}
 ATT = {'chain': 'alliance', 'steps_done': 2, 'total': 16, 'last_step': {'id': 4183, 'name': 'Step', 'unverified': True, **JUNK}, **JUNK}
@@ -29,6 +29,9 @@ def load():
     m.LEGACY_TABLE = {'points': {61001: 1}, 'zero_point_ids': frozenset()}
     return m
 
+def walk(d):  # (relative posix path, full path) of every file under d
+    return [(os.path.relpath(os.path.join(b, n), d).replace(os.sep, '/'), os.path.join(b, n)) for b, _, ns in os.walk(d) for n in ns]
+
 def profile(extra=True):
     p = {'id': 9, 'name': GS, 'surname': 'Guildmate', 'level': 47, 'equipped_item_level': 40,
          'average_item_level': 41, 'last_login_timestamp': 1763884800000, 'character_class': {'name': 'Warrior', 'id': 1}}
@@ -37,7 +40,7 @@ def profile(extra=True):
         p.update({'race': {'name': 'R'}, 'faction': {'name': 'Alliance'}, 'experience': 5, 'guild': {'name': 'G'}, **JUNK})
     return p
 
-def api(gm_status=200, gm_body='profile'):
+def api(gm_status=200, gm_body='profile', quest_name='Q'):
     def g(path, ns, **params):
         if path.endswith('/roster'):
             return 200, {'members': [{'character': {'slug': GM, 'level': 47, 'id': 9}, 'rank': 0}]}, None
@@ -50,7 +53,7 @@ def api(gm_status=200, gm_body='profile'):
             if gm_status != 200: return gm_status, None, None
             return 200, (None if gm_body is None else profile()), None
         if path == pre + GM + '/professions': return 200, json.loads(json.dumps(RAW_PROFS)), None
-        if path == pre + GM + '/quests/completed': return 200, {'quests': [{'id': 4182, 'name': 'Q', 'talents': 1}, {'id': 99}]}, None
+        if path == pre + GM + '/quests/completed': return 200, {'quests': [{'id': 4182, 'name': quest_name, 'talents': 1}, {'id': 99}]}, None
         if path.startswith(pre + GM + '/'): raise AssertionError('guildmate pull requested ' + path)
         return 404, None, None
     return g
@@ -106,11 +109,8 @@ class Gate(unittest.TestCase):
         try: rows = con.execute(q, args).fetchall(); con.commit(); return rows
         finally: con.close()
     def run_main(self, get=None, connections=None):
-        real = self.m.guarded_fs.sqlite_connect
-        def spy(*a, **k):
-            c = real(*a, **k)
-            if connections is not None: connections.append(c)
-            return c
+        real, connections = self.m.guarded_fs.sqlite_connect, [] if connections is None else connections
+        def spy(*a, **k): connections.append(c := real(*a, **k)); return c
         with mock.patch.object(self.m, '_token'), mock.patch.object(self.m, 'get', side_effect=get or api()), \
              mock.patch.object(self.m.guarded_fs, 'sqlite_connect', side_effect=spy), mock.patch('builtins.print'), \
              mock.patch.object(sys, 'argv', ['blizzard_pull.py', '--date=' + DATE, OWNER_SLUG, GM]), \
@@ -137,7 +137,7 @@ class Gate(unittest.TestCase):
             d = self.rp(date, GM)
             self.wr(os.path.join(d, 'profile.json'), profile())
             self.wr(os.path.join(d, 'professions.json'), RAW_PROFS)
-            self.wr(os.path.join(d, 'attunement.json'), {'quests': [{'id': 4182, 'name': 'Q', **JUNK}], **JUNK})
+            self.wr(os.path.join(d, 'attunement.json'), {'quests': [{'id': 4182, 'name': 'Q', **JUNK}, {'id': 4183, 'name': {'en_US': 'S'}}], **JUNK})
             self.wr(os.path.join(d, 'equipment.json'), {'equipped_items': []})
         self.wr(os.path.join(self.rp(OLD, GM), 'profile.json'), '{broken')
         self.wr(self.rp(OLD, 'summary.json'), {'characters': {
@@ -156,37 +156,26 @@ class Gate(unittest.TestCase):
                 self.assertEqual((gold, gear, tal), (None, None, None), src)
                 gf.check(json.loads(extra) if extra else {}, 'stored extra')
             if profs is not None: self.assertEqual(gf.project(json.loads(profs), 'professions'), json.loads(profs), src)
-        cols = ('character_id', 'owner', 'name', 'surname', 'class', 'level', 'ilvl', 'gold_copper', 'professions_json',
-                'legacy_ids_json', 'legacy_count', 'first_seen', 'last_login_ct', 'last_level_up_at', 'last_snapshot_at',
-                'attunement_json')
+        cols = list(gf.SHAPES['journey row'])  # every journey_summaries column
         for row in self.sql('SELECT ' + ', '.join(cols) + ' FROM journey_summaries WHERE ' + GM_IDS):
             gf.check(dict(zip(cols, row)), 'journey row')
         con = sqlite3.connect(self.db); slugs = self.m.guildmate_slugs(con); con.close()
-        root = os.path.join(self.d, 'raw', 'blizzard-api')
-        for date in sorted(os.listdir(root)) if os.path.isdir(root) else []:
-            dd = os.path.join(root, date)
-            for slug in sorted(slugs):
-                gd = os.path.join(dd, slug)
-                for fn in sorted(os.listdir(gd)) if os.path.isdir(gd) else []:
-                    self.assertIn(fn, ('profile.json', 'professions.json', 'attunement.json'))
-                    gf.check(self.rd(os.path.join(gd, fn)), 'raw ' + fn[:-5])
-            sp = os.path.join(dd, 'summary.json')
-            for slug, e in (self.rd(sp).get('characters', {}) if os.path.isfile(sp) else {}).items():
-                if slug in slugs or (isinstance(e, dict) and e.get('owner') == 'guildmate'):
-                    self.assertIsInstance(e, dict, slug)
-                    gf.check(e, 'report failure' if 'why' in e else 'report entry')
-        jd = os.path.join(self.d, 'journey', 'summary')
-        for fn in sorted(os.listdir(jd)) if os.path.isdir(jd) else []:
-            doc = self.rd(os.path.join(jd, fn))
-            for rec in doc['characters'] if fn == 'index.json' else [doc]:
-                if rec.get('owner') == 'guildmate': gf.check(rec, 'journey file')
+        for rel, path in walk(self.d):
+            parts = rel.split('/')
+            if parts[:2] == ['raw', 'blizzard-api'] and len(parts) == 5 and parts[3] in slugs:
+                self.assertIn(parts[4], ('profile.json', 'professions.json', 'attunement.json'))
+                gf.check(self.rd(path), 'raw ' + parts[4][:-5])
+            elif parts[:2] == ['raw', 'blizzard-api'] and parts[3:] == ['summary.json']:
+                for slug, e in self.rd(path).get('characters', {}).items():
+                    if slug in slugs or (isinstance(e, dict) and e.get('owner') == 'guildmate'):
+                        self.assertIsInstance(e, dict, slug); gf.check(e, 'report failure' if 'why' in e else 'report entry')
+            elif parts[:2] == ['journey', 'summary']:
+                doc = self.rd(path)
+                for rec in doc['characters'] if parts[2] == 'index.json' else [doc]:
+                    if rec.get('owner') == 'guildmate': gf.check(rec, 'journey file')
 
     def state(self):
-        files = {}
-        for base, _, names in os.walk(self.d):
-            for n in names:
-                if n.endswith('.json'):
-                    files[os.path.relpath(os.path.join(base, n), self.d)] = self.rd(os.path.join(base, n))
+        files = {rel: self.rd(path) for rel, path in walk(self.d) if rel.endswith('.json')}
         snaps = self.sql('SELECT * FROM snapshots ORDER BY character_id, taken_at, source, id')
         return files, [r[1:] for r in snaps], self.sql('SELECT * FROM journey_summaries ORDER BY 1')
 
@@ -200,8 +189,7 @@ class Gate(unittest.TestCase):
         gf.check(self.rd(self.rp(DATE, 'summary.json'))['characters'][GM], 'report entry')
         row = self.sql("SELECT s.extra_json, c.race, c.faction FROM snapshots s JOIN characters c ON c.id=s.character_id "
                        "WHERE c.owner='guildmate' AND s.source='blizzard-api'")[0]
-        gf.check(json.loads(row[0]), 'snapshot extra')
-        self.assertEqual((row[1], row[2]), (None, None))  # D7
+        gf.check(json.loads(row[0]), 'snapshot extra'); self.assertEqual(row[1:], (None, None))  # D7
         self.scan()
 
     def test_g4_failed_guildmate_pulls(self):
@@ -210,18 +198,16 @@ class Gate(unittest.TestCase):
                 try: self.run_main(get=api(st, body))
                 except SystemExit: self.assertEqual(st, 500)
                 entry = self.rd(self.rp(DATE, 'summary.json'))['characters'][GM]
-                self.assertEqual(set(entry), {'status', 'owner', 'why'})
-                self.assertEqual(entry['status'], st)
+                self.assertEqual((set(entry), entry['status']), ({'status', 'owner', 'why'}, st))
                 self.assertFalse(os.path.exists(self.rp(DATE, GM)))
                 self.assertEqual(self.sql("SELECT COUNT(*) FROM snapshots WHERE source='blizzard-api' AND " + GM_IDS)[0][0], 0)
 
     def test_g5_g6_g7_g8_dirty_world_is_projected_and_idempotent(self):
         gid = self.dirty_world()
         self.run_main()
-        self.assertFalse(os.path.exists(os.path.join(self.rp(OLD, GM), 'profile.json')))  # unreadable: deleted
-        self.assertFalse(os.path.exists(os.path.join(self.rp(OLD, GM), 'equipment.json')))  # extra file: deleted
+        for fn in ('profile.json', 'equipment.json'): self.assertFalse(os.path.exists(os.path.join(self.rp(OLD, GM), fn)))  # unreadable, extra
         self.assertEqual(self.rd(os.path.join(self.rp(OLD, GM), 'professions.json')), RAW_PROFS_OK)
-        self.assertEqual(self.rd(os.path.join(self.rp(OLD, GM), 'attunement.json')), {'quests': [{'id': 4182, 'name': 'Q'}]})
+        self.assertEqual(self.rd(os.path.join(self.rp(OLD, GM), 'attunement.json')), {'quests': [{'id': 4182, 'name': 'Q'}, {'id': 4183}]})
         self.assertEqual(self.rd(os.path.join(self.rp(DATE, GM), 'profile.json')), profile(extra=False))
         old = self.rd(self.rp(OLD, 'summary.json'))['characters']
         self.assertNotIn(LST, old)  # non-object guildmate entry removed
@@ -239,14 +225,15 @@ class Gate(unittest.TestCase):
     def test_g9_no_unknown_sink_holds_the_guildmate(self):
         self.dirty_world(); self.run_main()
         con = sqlite3.connect(self.db); slugs = self.m.guildmate_slugs(con); con.close()
-        listed = re.compile(r'^(raw/blizzard-api/[^/]+/((_guild|_static)/[^/]+|summary\.json|(' + '|'.join(map(re.escape, sorted(slugs)))
-                            + r')/[^/]+)|journey/summary/[^/]+|companion/latest\.json|waypoint\.db.*)$')
-        for base, _, names in os.walk(self.d):
-            for n in names:
-                rel = os.path.relpath(os.path.join(base, n), self.d).replace(os.sep, '/')
-                if listed.match(rel): continue
-                with open(os.path.join(base, n), 'rb') as f: blob = f.read()
-                for s in slugs: self.assertNotIn(s.encode(), blob, rel)
+        gm = '|'.join(map(re.escape, sorted(slugs)))  # only the listed sink paths are exempt (Review 1 Low)
+        listed = re.compile(r'^(raw/blizzard-api/[^/]+/(_guild/(roster|guild)\.json|summary\.json|(' + gm + r')/(profile|professions|attunement)'
+                            r'\.json)|journey/summary/(index|' + gm + r')\.json|companion/latest\.json|waypoint\.db(-journal|-wal|-shm)?)$')
+        def leaks(): return sorted(r for r, p in walk(self.d) if not listed.match(r)
+                                   and any(s.encode() in pathlib.Path(p).read_bytes() for s in slugs))
+        self.assertEqual(leaks(), [])
+        strays = sorted(['journey/summary/stray.json'] + [f'raw/blizzard-api/{DATE}/{p}/stray.json' for p in ('_guild', '_static', GM)])
+        for rel in strays: self.wr(os.path.join(self.d, *rel.split('/')), {'slug': GM})
+        self.assertEqual(leaks(), strays)  # the detector itself catches an unlisted file in every exempted folder
 
     def test_g10_write_site_census(self):
         with open(os.path.join(ROOT, 'scripts', 'blizzard_pull.py'), encoding='utf-8') as f: src = f.read()
@@ -267,14 +254,27 @@ class Gate(unittest.TestCase):
         before = owner()
         self.dirty_world()
         con = sqlite3.connect(self.db); self.m.cleanup(con, keep_raw=DATE); con.commit(); con.close()
-        self.assertEqual(owner()[1:], before[1:])
-        self.assertEqual(owner()[0], before[0])
+        self.assertEqual(owner(), before)
 
-    def test_g2_raise_closes_the_db_connection(self):
-        opened, real_check = [], gf.check
-        def bad(obj, kind): return real_check({**obj, 'gear': 1} if kind == 'report entry' else obj, kind)
-        with mock.patch.object(gf, 'check', side_effect=bad):
-            with self.assertRaises(gf.GuildmateFieldError): self.run_main(connections=opened)
+    def test_g2_raise_closes_the_db_connection(self):  # every gf.check site, not only the report entry (Review 1 Low)
+        real_check = gf.check
+        for kind in ('report failure', 'report entry', 'snapshot extra', 'journey row', 'journey extra', 'journey file'):
+            opened, bad = [], (lambda obj, k, kind=kind: real_check({**obj, 'gear': 1} if k == kind else obj, k))
+            with self.subTest(kind=kind), mock.patch.object(gf, 'check', side_effect=bad):
+                with self.assertRaisesRegex(gf.GuildmateFieldError, kind):
+                    self.run_main(get=api(404) if kind == 'report failure' else None, connections=opened)
+                self.assertTrue(opened)
+                for c in opened: self.assertRaises(sqlite3.ProgrammingError, c.execute, 'SELECT 1')
+
+    def test_denial_closes_the_db_connection(self):  # Review 1 High: CredentialPathDenied after the DB opens; exit 2 kept
+        opened = []
+        with mock.patch.object(self.m, 'pull_char', side_effect=self.m.guarded_fs.CredentialPathDenied('x', 'rule')):
+            self.assertEqual(self.run_main(connections=opened), 2)  # exits_2_on_denial path
         self.assertTrue(opened)
-        for c in opened:
-            with self.assertRaises(sqlite3.ProgrammingError): c.execute('SELECT 1')
+        for c in opened: self.assertRaises(sqlite3.ProgrammingError, c.execute, 'SELECT 1')
+
+    def test_object_quest_name_is_projected_not_raised(self):  # Review 1 High: external API data never aborts the pull
+        self.run_main(get=api(quest_name={'en_US': 'Q'}))
+        self.assertEqual(self.rd(os.path.join(self.rp(DATE, GM), 'attunement.json')), {'quests': [{'id': 4182}]})
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM snapshots WHERE source='blizzard-api' AND " + GM_IDS)[0][0], 1)
+        self.scan()

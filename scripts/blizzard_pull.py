@@ -327,8 +327,7 @@ def pull_char(slug, outdir, subdocs=None, slim_attunement_quests=False):
         if s2 == 200 and body is not None:
             if slim_attunement_quests and d == 'quests/completed':
                 # Never write the full completed-quest list for a guildmate.
-                body = slim_completed_quests(body)
-                gf.check(body, 'raw attunement')
+                body = gf.project(slim_completed_quests(body), 'raw attunement')  # external: projected, never raised on
                 docs[d] = body
                 save(outdir, slug, 'attunement', body)
                 continue
@@ -674,10 +673,8 @@ def strip_guildmate_raw(con):
                     with guarded_fs.open(path, encoding='utf-8', what='guildmate raw') as f: body = json.load(f)
                 except guarded_fs.CredentialPathDenied: raise
                 except (OSError, ValueError): body = None
-                if not isinstance(body, dict):  # unreadable or non-object: deleted
-                    guarded_fs.unlink(path, what='guildmate raw'); continue
-                slim = gf.project(body, 'raw ' + fn[:-5])
-                if slim != body:
+                if not isinstance(body, dict): guarded_fs.unlink(path, what='guildmate raw'); continue  # unreadable or non-object
+                if (slim := gf.project(body, 'raw ' + fn[:-5])) != body:
                     with guarded_fs.open(path, 'w', what='guildmate raw') as f: json.dump(slim, f, indent=1)
         summary_path = os.path.join(date_dir, 'summary.json')
         if guarded_fs.isfile(summary_path, what='summary'):
@@ -762,22 +759,19 @@ def guildmate_public(summ, docs):
         'statuses': {k: statuses[k] for k in ('profile', 'professions', 'quests/completed') if k in statuses},
     }
 
-_OPEN_CONS = []
-
+_OPEN_CONS = []  # DB connections main() opened (main is not reentrant)
 def _stderr_held(fn):
     @functools.wraps(fn)
     def wrapped(*args, **kwargs):
         buf, prev = io.StringIO(), sys.stderr
-        start = len(_OPEN_CONS)
         sys.stderr = buf
         try: return fn(*args, **kwargs)
-        except guarded_fs.CredentialPathDenied:
-            buf = None; raise
-        except BaseException:  # any error or exit closes the DB connections main() opened
-            for c in _OPEN_CONS[start:]: c.close()
+        except BaseException as e:  # any error, exit or denial closes the DB connections main() opened
+            if isinstance(e, guarded_fs.CredentialPathDenied): buf = None
+            for c in _OPEN_CONS: c.close()
             raise
         finally:
-            del _OPEN_CONS[start:]
+            _OPEN_CONS.clear()
             sys.stderr = prev
             if buf is not None and (text := buf.getvalue()):
                 prev.write(text); prev.flush()
