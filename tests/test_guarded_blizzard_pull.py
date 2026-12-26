@@ -8,6 +8,7 @@ sys.path.insert(0, ROOT); sys.path.insert(0, HERE)
 import test_blizzard_pull as tbp  # noqa: E402  (load, fake_get)
 import test_tracked_characters_hygiene as hyg  # noqa: E402
 from waypoint import guarded_fs as gfs, legacy_points, path_deny, tracked_items  # noqa: E402
+import _symlinks  # noqa: E402  (can_symlink patched in the A6 no-symlink check)
 from _symlinks import require_symlinks  # noqa: E402
 setUpModule, tearDownModule = hyg.pin_fixture_roster, hyg.unpin_fixture_roster  # the fixture roster's owner
 SCRIPT = os.path.join(ROOT, "scripts", "blizzard_pull.py")
@@ -237,11 +238,20 @@ class GuardedBlizzardPull(unittest.TestCase):
                 mock.patch.object(self.m.os.path, "isfile", lambda p: (probed.append(p), real(p))[1]):
             self.assertDenied(self.m._export_companion, con)
         self.assertEqual(probed, []); con.close()
-    def test_a6_final_summary_write_into_denied_folder_refuses_with_base_allowed(self):
+    def test_a6_final_summary_write_into_denied_folder_refuses_without_symlinks(self):
         for d in (self.p(".codex"), self.p(".codex", "missing"), self.p("private-secret-folder", "missing")):
             self.assertDenied(self.m._write_json, os.path.join(d, "summary.json"), {"characters": {}}, "raw output")
             self.assertFalse(os.path.lexists(os.path.join(d, "summary.json")))
         self.assertEqual((os.listdir(self.p(".codex")), os.listdir(self.p("private-secret-folder"))), ([], []))
+    def test_a6_direct_checks_pass_without_symlinks_and_only_the_run_cases_skip(self):
+        with mock.patch.object(_symlinks, "can_symlink", return_value=False):
+            for name, skips in (("test_a6_final_summary_write_into_denied_folder_refuses_without_symlinks", []),
+                                ("test_a6_final_summary_write_into_denied_folder_refuses_with_base_allowed",
+                                 [_symlinks.SKIP_REASON])):
+                result = unittest.TestResult(); type(self)(name).run(result)
+                self.assertEqual((result.testsRun, [r for _, r in result.skipped], result.errors, result.failures),
+                                 (1, skips, [], []), name)
+    def test_a6_final_summary_write_into_denied_folder_refuses_with_base_allowed(self):
         require_symlinks(self)  # the run cases below all need a symlinked dated folder
         os.symlink(self.p("private-secret-folder"), self.p("plain-looking"), target_is_directory=True)
         outdir, ok = self.b("raw", "blizzard-api", "2026-11-23"), self.p("okdir")
