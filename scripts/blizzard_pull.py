@@ -22,6 +22,9 @@ Usage:
   python3 scripts/blizzard_pull.py arbrook-rosandale guildmate-d   # just these
   --no-db  skip DB writes   --date YYYY-MM-DD  raw folder name (default today)
   --tracked-characters PATH  the owner's roster (default config/tracked_characters.json)
+Guild roster auto-add (LED-41 S2): a default run also pulls guild roster members strictly above
+config/guildmates.json roster_level_above (env WAYPOINT_GUILDMATE_LEVEL_ABOVE overrides) as new
+guildmates, unless OWNER's or already a target; more than max_new_per_run new ones exits before any pull.
 Default targets (T-005): the owner's roster from config/tracked_characters.json (the
 same list the PC snapshot uses; names matched case-insensitively) plus every
 owner='guildmate' row. A characters row in neither (deleted Quillmere) is history
@@ -51,6 +54,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from onyxia_attunement import attunement_from_docs, label as attune_label, slim_completed_quests
 from waypoint import guarded_fs, legacy_points, path_deny, roster as roster_seed, tracked_items
 from waypoint import guildmate_fields as gf
+from waypoint import guildmate_select as gsel
 from waypoint.daily_snapshot import InputRefused, check_input_path
 
 CT = ZoneInfo('America/Chicago')
@@ -913,6 +917,12 @@ def main():
         _legacy_table()
     except legacy_points.LegacyPointsError as e:
         sys.exit(f'blizzard_pull: {e}')
+    try:
+        gcfg = gsel.load_guildmate_config()
+    except guarded_fs.CredentialPathDenied:
+        raise
+    except ValueError as e:
+        sys.exit(f'blizzard_pull: guildmate config: {e}')
     guild = guild_slug()
     _token()  # before creating the dated folder, so a failed login leaves no folder that looks like a pull
     outdir = os.path.join(BASE, 'raw', 'blizzard-api', date); guarded_fs.makedirs(outdir, exist_ok=True, what='raw output')
@@ -945,12 +955,13 @@ def main():
     st, g, _ = get(f'/data/wow/guild/{guild}', NS_PROFILE) if guild else (None, None, None)
     if st == 200: save(outdir, '_guild', 'guild', g)
     st2, roster, _ = get(f'/data/wow/guild/{guild}/roster', NS_PROFILE) if guild else (None, None, None)
+    members = gsel.roster_members(roster) if st2 == 200 else None  # None: no usable roster (selection reason below)
     if st2 == 200:
         save(outdir, '_guild', 'roster', roster)
         report['guild'] = {'status': st, 'member_count': (g or {}).get('member_count'),
                            'members': sorted([{'slug': m['character'].get('slug'), 'level': m['character'].get('level'),
                                                'rank': m.get('rank'), 'id': m['character'].get('id')}
-                                              for m in roster.get('members', [])], key=lambda r: -(r['level'] or 0))}
+                                              for m in members or []], key=lambda r: -(r['level'] if type(r['level']) is int else 0))}
     elif guild is None:
         report['guild'] = {'status': None, 'reason': 'not configured'}
         print('guild: not configured (WAYPOINT_GUILD_SLUG or config/guild.local.json); roster skipped')
@@ -968,6 +979,20 @@ def main():
     else:
         targets = default_targets(con, owner_roster) if con else []
     owners = owner_slugs(con) if con else set()
+    level_above, new = gcfg['roster_level_above'], []
+    if args:
+        reason = 'explicit slugs'
+    elif members is None:
+        reason = 'roster unavailable'
+    else:  # never OWNER's: a non-guildmate row, OWNER's roster or a current target (existing guildmates stay at any level)
+        reason = 'ok'
+        exclude = owners | {slug_of(n, s) for n, s in owner_roster or ()} | {t[1] for t in targets}
+        new = gsel.select_roster_guildmates(members, level_above, exclude)
+        if len(new) > gcfg['max_new_per_run']:
+            sys.exit(f"blizzard_pull: {len(new)} new guildmates above level {level_above} exceed max_new_per_run "
+                     f"{gcfg['max_new_per_run']}; nothing pulled (raise it in config/guildmates.json)")
+        targets += [(None, slug, 'guildmate') for slug in new]
+    report['guildmate_selection'] = {'level_above': level_above, 'added': len(new), 'reason': reason}
     for cid, slug, owner in targets:
         if owner == 'guildmate':
             st, pub = pull_guildmate(slug, outdir, legacy)
