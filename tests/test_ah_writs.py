@@ -66,11 +66,11 @@ class Retired(Base):
         with open(os.path.join(FIX, "full", "expected.json"), encoding="utf-8") as fh:
             self.assertEqual(json.load(fh)["ah_writs"], ah_writs.unavailable("No --prices file given."))
 
-    def edited(self, change):
+    def edited(self, name, key, value):
         with open(PRICES, encoding="utf-8") as fh:
             doc = json.load(fh)
-        change(doc)
-        path = os.path.join(self.tmp, "edited.json")
+        doc[key] = value
+        path = os.path.join(self.tmp, name)
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(doc, fh)
         return path
@@ -80,13 +80,22 @@ class Retired(Base):
         bad = os.path.join(self.tmp, "bad.json")
         with open(bad, "w", encoding="utf-8") as fh:
             fh.write("{not json")
+        edits = (("bad-as-of.json", "as_of", "2026-13-99T99:99:99Z"), ("house-key-2.json", "house_key", 2),
+                 ("future-as-of.json", "as_of", "2027-01-01T12:00:00Z"))
+        edited = {self.edited(*e): e[1:] for e in edits}
+        self.assertEqual(len(edited), 3)  # three distinct files, no edit shares a path
+        with open(PRICES, encoding="utf-8") as fh:
+            base = json.load(fh)
         paths = (os.path.join(self.tmp, "nope.json"), os.path.join(self.tmp, "no-dir", "p.json"), bad, WRONG,
-                 self.edited(lambda d: d.__setitem__("as_of", "2026-13-99T99:99:99Z")),
-                 self.edited(lambda d: d.__setitem__("house_key", 2)),
-                 self.edited(lambda d: d.__setitem__("as_of", "2027-01-01T12:00:00Z")),
-                 self.tmp)  # a folder, not a file
+                 *edited, self.tmp)  # the last is a folder, not a file
+        self.assertEqual(len(paths), 8)
         for path in paths:
             with self.subTest(path=os.path.basename(path)):
+                if path in edited:  # the file still holds its own edit, and only that, when its snapshot runs
+                    key, value = edited[path]
+                    self.assertNotEqual(base[key], value)
+                    with open(path, encoding="utf-8") as fh:
+                        self.assertEqual(json.load(fh), dict(base, **{key: value}))
                 self.assertRetired(self.snap("--prices", path))
 
     def test_prices_file_is_never_opened(self):
