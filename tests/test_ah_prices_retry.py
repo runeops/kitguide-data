@@ -1,9 +1,5 @@
-"""ah_prices._get retries HTTP 429 once and 502/503/504 with bounded backoff (at most 3 attempts).
-
-No network (fake openers) and no real sleeps (a recording sleep is injected).
-"""
+"""ah_prices._get retries 429 once and 502/503/504 with backoff; fake openers and a recording sleep only."""
 import email.message
-import inspect
 import io
 import json
 import math
@@ -64,15 +60,13 @@ class Base(unittest.TestCase):
 class Gateway(Base):
     def test_503_then_200(self):  # A1
         self.assertEqual(self.run_get(http_error(503), OK), OK)
-        self.assertEqual(len(self.calls), 2)
-        self.assertEqual(self.waits, [2])
+        self.assertEqual((len(self.calls), self.waits), (2, [2]))
         for req in self.calls:
             self.assertEqual(req.get_header("User-agent"), ah_prices.USER_AGENT)
 
     def test_502_504_200(self):  # A2
         self.assertEqual(self.run_get(http_error(502), http_error(504), OK), OK)
-        self.assertEqual(len(self.calls), 3)
-        self.assertEqual(self.waits, [2, 4])
+        self.assertEqual((len(self.calls), self.waits), (3, [2, 4]))
 
     def test_three_503_fail_after_three(self):  # A3
         self.assertFails(f"GET {URL}: HTTP 503", http_error(503), http_error(503), http_error(503))
@@ -100,18 +94,31 @@ class RateLimit(Base):  # A5
     def test_429_once_then_200(self):
         for value, wait in ((None, 5), ("", 5), ("12", 12), ("120", 30), ("0", 0)):
             self.assertEqual(self.run_get(http_error(429, value), OK), OK)
-            self.assertEqual(len(self.calls), 2)
-            self.assertEqual(self.waits, [wait], value)
+            self.assertEqual((len(self.calls), self.waits), (2, [wait]), value)
 
-    def test_429_bad_retry_after_uses_default_not_traceback(self):
-        for value in ("soon", "-3", "Wed, 21 Oct 2026 07:28:00 GMT"):
-            self.assertEqual(self.run_get(http_error(429, value), OK), OK)
-            self.assertEqual(self.waits, [5], value)
+    def test_429_bad_retry_after_raises_at_once_as_before(self):
+        for value in ("soon", "7.5", "Wed, 21 Oct 2026 07:28:00 GMT"):
+            with self.assertRaises(ValueError, msg=value) as cm:
+                self.run_get(http_error(429, value), OK)
+            self.assertNotIsInstance(cm.exception, ah_prices.PricesError)
+            self.assertEqual((len(self.calls), self.waits), (1, []), value)
+        with self.assertRaises(AttributeError):
+            self.run_get(http_error(429, no_headers=True), OK)
+        self.assertEqual((len(self.calls), self.waits), (1, []))
+        with self.assertRaises(ValueError):
+            self.run_get(http_error(503), http_error(429, "soon"), OK)
+        self.assertEqual((len(self.calls), self.waits), (2, [2]))
+
+    def test_429_negative_retry_after_passed_through_as_before(self):
+        self.assertEqual(self.run_get(http_error(429, "-3"), OK), OK)
+        self.assertEqual(self.waits, [-3])
+        opener, calls = scripted(http_error(429, "-3"), OK)
+        with self.assertRaises(ValueError):  # default sleep is time.sleep: sleep(-3) refuses at once, as before
+            ah_prices._get(URL, opener)
 
     def test_two_429_fail_after_two(self):
         self.assertFails(f"GET {URL}: HTTP 429", http_error(429), http_error(429), OK)
-        self.assertEqual(len(self.calls), 2)
-        self.assertEqual(self.waits, [5])
+        self.assertEqual((len(self.calls), self.waits), (2, [5]))
 
     def test_mixed_never_more_than_three(self):
         self.assertEqual(self.run_get(http_error(503), http_error(429), OK), OK)
@@ -128,8 +135,7 @@ class OtherCodes(Base):  # A6
     def test_fail_at_once(self):
         for code in (400, 403, 404, 500, 501):
             self.assertFails(f"GET {URL}: HTTP {code}", http_error(code, "1"), OK)
-            self.assertEqual(len(self.calls), 1)
-            self.assertEqual(self.waits, [])
+            self.assertEqual((len(self.calls), self.waits), (1, []))
 
 
 class NetworkErrors(Base):  # A7
@@ -139,19 +145,13 @@ class NetworkErrors(Base):  # A7
                 self.run_get(outcome, OK)
             self.assertTrue(str(cm.exception).startswith(f"GET {URL}: "))
             self.assertNotIn("HTTP", str(cm.exception))
-            self.assertEqual(len(self.calls), 1)
-            self.assertEqual(self.waits, [])
+            self.assertEqual((len(self.calls), self.waits), (1, []))
 
     def test_gateway_then_network_error_stops(self):
         with self.assertRaises(ah_prices.PricesError):
             self.run_get(http_error(503), urllib.error.URLError("down"), OK)
         self.assertEqual(len(self.calls), 2)
         self.assertEqual(self.waits, [2])
-
-
-class Signature(unittest.TestCase):
-    def test_default_sleep_is_time_sleep(self):
-        self.assertIs(inspect.signature(ah_prices._get).parameters["sleep"].default, ah_prices.time.sleep)
 
 
 class ThroughMain(unittest.TestCase):  # A3 (main) and A8

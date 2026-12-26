@@ -214,7 +214,8 @@ def append_db(doc: dict, db_path: str) -> tuple[int, int]:
 
 
 def _retry_wait(exc, default) -> int:
-    """Retry-After as whole seconds (an integer >= 0), capped at RETRY_CAP_S; missing or anything else -> default."""
+    """Gateway (502/503/504) wait: Retry-After as whole seconds (an integer >= 0), capped at RETRY_CAP_S;
+    missing or anything else -> default. Not used for 429, which keeps its original expression in _get."""
     value = (exc.headers or {}).get("Retry-After")
     try:
         seconds = int(value)
@@ -226,7 +227,7 @@ def _retry_wait(exc, default) -> int:
 
 
 def _get(url, opener=urllib.request.urlopen, sleep=time.sleep):
-    """GET url as JSON. At most MAX_ATTEMPTS attempts: one HTTP 429 retry (Retry-After, default 5 s) and
+    """GET url as JSON. At most MAX_ATTEMPTS attempts: one HTTP 429 retry (int(Retry-After or 5), as before) and
     HTTP 502/503/504 retries (Retry-After, else 2 s then 4 s), all capped at 30 s and waited with sleep.
     Any other HTTP code, a network error or bad JSON fails at once. Raises PricesError."""
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
@@ -239,7 +240,8 @@ def _get(url, opener=urllib.request.urlopen, sleep=time.sleep):
             last = attempt == MAX_ATTEMPTS
             if exc.code == 429 and not rate_limited and not last:
                 rate_limited = True
-                sleep(_retry_wait(exc, 5))
+                wait = min(int(exc.headers.get("Retry-After", "5") or 5), 30)  # unchanged from before the gateway retry
+                sleep(wait)
                 continue
             if exc.code in GATEWAY_CODES and not last:
                 sleep(_retry_wait(exc, GATEWAY_BACKOFF_S[attempt - 1]))
