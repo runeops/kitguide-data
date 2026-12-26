@@ -281,7 +281,8 @@ class Environment(Base):
         finally:
             del os.environ["WAYPOINT_AH_PRICES"]
         code, out, _ = run("--date", "2026-11-23", "--input", inp, "--stdout", env={"WAYPOINT_AH_PRICES": prices})
-        self.assertEqual(json.loads(out)["ah_writs"]["ah_status"], "ok")  # the variable itself still works
+        ah = json.loads(out)["ah_writs"]  # the variable itself still works; the ranking is retired, so it is not read
+        self.assertEqual((code, ah["ah_status"], ah["reason"], ah["ranked"]), (0, "unavailable", ds.RETIRED_REASON, []))
 
     def test_run_leaves_no_temp_folders(self):
         before = set(os.listdir(tempfile.gettempdir()))

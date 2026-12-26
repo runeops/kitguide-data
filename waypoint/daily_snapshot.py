@@ -22,8 +22,8 @@ without those files gives "no_data". Either way nothing is guessed.
 Malformed SavedVariables or a schema failure exit with status 2 and write
 nothing. --stdout prints the JSON and writes no file (for read-only runs).
 
-Sections: characters (item 1); ah_writs (item 2, offline from --prices, a
-cached us-111 prices file written by `python3 -m waypoint.ah_prices`);
+Sections: characters (item 1); ah_writs (item 2, the ranking is retired: always
+"unavailable"; --prices / WAYPOINT_AH_PRICES are accepted but not read);
 day_diff (item 3, against the newest earlier snapshot in --history, default
 --out). Live flow: the PC bundle prints the characters; save that and pass
 it as --pc-json so the box adds ah_writs and day_diff. The box compares the
@@ -223,21 +223,17 @@ def apply_blizzard(rows, blizzard_dir, warnings):
                 r["missing"][f"supply_factions.{k}"] = (r["missing"][f"supply_factions.{k}"].rstrip(".") + note)[:300]
 
 
+RETIRED_REASON = ("The ah_writs writ ranking is retired (OWNER approved 2026-12-25); "
+                  "the --prices file (or WAYPOINT_AH_PRICES) is accepted but not read.")
+
+
 def section_ah_writs(ctx):
-    """Item 2. Offline: reads a cached prices file (waypoint.ah_prices writes it).
-    No --prices -> "unavailable". A --prices file that is missing or malformed,
-    or for a house other than us-111, is an error (exit 2), never a guess."""
+    """Item 2, retired: always the schema-required "unavailable" stub. The prices file is never
+    opened, so a missing or bad one cannot fail the run (main() still refuses a credential path)."""
     from . import ah_writs
-    path = ctx.get("prices_path")
-    if not path:
+    if not ctx.get("prices_path"):
         return "unavailable", ah_writs.unavailable("No --prices file given.")
-    if not gfs.isfile(path, **_guard("--prices")):
-        raise ah_writs.PricesInvalid(f"--prices file not found: {os.path.basename(path)} "
-                                     "(fix the path, or leave --prices / WAYPOINT_AH_PRICES unset for 'unavailable')")
-    from .ah_prices import load_prices
-    doc, raw = load_prices(path)
-    section = ah_writs.build(doc, raw, ctx["date"], ctx["doc"].get("characters") or [])
-    return section["ah_status"], section
+    return "unavailable", ah_writs.unavailable(RETIRED_REASON)
 
 
 def section_day_diff(ctx):
@@ -476,7 +472,7 @@ def main(argv=None):
                     help="WTF/Account/<ACCOUNT> folder or a copy of one")
     ap.add_argument("--out", default=os.environ.get("WAYPOINT_SNAPSHOT_DIR", DEFAULT_OUT))
     ap.add_argument("--prices", default=os.environ.get("WAYPOINT_AH_PRICES"),
-                    help="cached us-111 prices JSON from `python3 -m waypoint.ah_prices` (offline read)")
+                    help="accepted but not read: the ah_writs ranking is retired")
     ap.add_argument("--history", default=None,
                     help="folder of earlier <date>.json snapshots for day_diff (default: --out, i.e. snapshots/); "
                          "must exist (missing -> exit 2)")

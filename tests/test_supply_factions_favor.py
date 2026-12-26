@@ -14,7 +14,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, HERE)
 
-from waypoint import ah_writs, daily_snapshot as ds, day_diff, inventory, schema_check, sv_characters as svc  # noqa: E402
+from waypoint import daily_snapshot as ds, day_diff, inventory, schema_check, sv_characters as svc  # noqa: E402
 from waypoint.addon_integrations import lines  # noqa: E402
 from _symlinks import require_symlinks  # noqa: E402
 
@@ -346,28 +346,6 @@ class DayDiff(Base):
 
 
 class Consumers(unittest.TestCase):
-    def test_ah_writs_plans_from_the_side_faction(self):
-        def rep(level, value, hi):
-            return {"faction_id": 0, "name": "x", "level_name": level, "value": value, "lo": 0, "hi": hi,
-                    "source": "Mastercraft", "scanned_at": None, "time_basis": "unknown"}
-        chars = [
-            {"slug": "a-ally", "faction": "Alliance", "supply_factions": {"2586": rep("Friendly", 4400, 9000),
-                                                                         "2587": rep("Neutral", 0, 3000)}},
-            {"slug": "b-horde", "faction": "Horde", "supply_factions": {"2586": rep("Neutral", 0, 3000),
-                                                                       "2587": rep("Neutral", 1200, 3000)}},
-            {"slug": "c-exalted", "faction": "Alliance", "supply_factions": {"2586": rep("Exalted", 42000, 42999),
-                                                                            "2587": None}},
-            {"slug": "d-unknown", "faction": None, "supply_factions": {"2586": rep("Neutral", 0, 3000), "2587": None}},
-            {"slug": "e-horde-null", "faction": "Horde", "supply_factions": {"2586": rep("Neutral", 0, 3000),
-                                                                            "2587": None}},
-        ]
-        path = os.path.join(SNAP_FIX, "prices", "us-111-2026-11-23.json")
-        with open(path, "rb") as fh:
-            raw = fh.read()
-        plans = ah_writs.build(json.loads(raw), raw, DATE, chars)["to_next_standing"]
-        self.assertEqual({p["slug"]: (p["standing"], p["to_next"]) for p in plans},
-                         {"a-ally": ("Friendly", 4600), "b-horde": ("Neutral", 1800)})
-
     def test_summarize_keeps_faction_id_and_raw(self):
         import importlib.util, types
         stub = types.ModuleType("requests")  # summarize is pure; bare python3.12 has no requests

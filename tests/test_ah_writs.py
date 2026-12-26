@@ -1,18 +1,18 @@
-"""Offline tests for T-002 item 2 (us-111 writs cost per rep). No network."""
-import csv, io, json, os, shutil, sys, tempfile, unittest
-from contextlib import redirect_stderr, redirect_stdout
+"""ah_writs after the ranking was retired (OWNER, 2026-12-25): the daily snapshot keeps the schema-required
+ah_writs stub as 'unavailable'; the shared writ-data and price helpers stay. Plus the ah_prices fetcher. No network."""
+import hashlib, io, json, os, shutil, sys, tempfile, unittest, zipfile
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, HERE)
 
-from waypoint import ah_prices, ah_writs, daily_snapshot as ds  # noqa: E402
+from waypoint import ah_prices, ah_writs, daily_snapshot as ds, guarded_fs as gfs, schema_check  # noqa: E402
 from test_daily_snapshot import FIX, fixture_copy, run, setUpModule, tearDownModule  # noqa: E402,F401
 
 PRICES = os.path.join(FIX, "prices", "us-111-2026-11-23.json")
 WRONG = os.path.join(FIX, "prices", "us-110-wrong-house.json")
-CSV = os.path.join(ROOT, "research", "writs-cost-per-rep-us111-2026-11-23.csv")
 
 
 class Base(unittest.TestCase):
@@ -23,75 +23,48 @@ class Base(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp)
 
-    def snap(self, prices=PRICES, date="2026-11-23"):
-        code, out, err = run("--date", date, "--input", self.inp, "--prices", prices, "--stdout")
-        return code, (json.loads(out) if code == 0 else None), err
+    def snap(self, *extra, env=None):
+        code, out, err = run("--date", "2026-11-23", "--input", self.inp, *extra, "--stdout", env=env)
+        self.assertEqual(code, 0, err)
+        return json.loads(out)
+
+    def assertRetired(self, doc):
+        ah = doc["ah_writs"]
+        self.assertEqual((doc["sections"]["ah_writs"], ah["ah_status"]), ("unavailable", "unavailable"))
+        self.assertEqual((ah["ranked"], ah["unpriced"], ah["to_next_standing"]), ([], [], []))
+        self.assertTrue("retired" in ah["reason"] and len(ah["reason"]) <= 300)
+        self.assertEqual(ah, ah_writs.unavailable(ds.RETIRED_REASON))
 
 
-class Ranking(Base):
-    def test_matches_expected(self):
+class Retired(Base):
+    def test_valid_us111_prices_give_the_retired_stub(self):
+        """A1: a good us-111 file is accepted and not ranked; nothing else in the snapshot changes."""
+        doc = self.snap("--prices", PRICES)
+        self.assertRetired(doc)
+        plain = self.snap()
+        plain["ah_writs"]["reason"] = ds.RETIRED_REASON
+        self.assertEqual(doc, plain)
+
+    def test_prices_run_matches_the_fixture(self):
+        """A1, byte level: regen.sh writes expected-full-us111.json with --prices."""
         code, out, err = run("--date", "2026-11-23", "--input", self.inp, "--prices", PRICES, "--stdout")
         self.assertEqual(code, 0, err)
         with open(os.path.join(FIX, "prices", "expected-full-us111.json"), encoding="utf-8") as fh:
             self.assertEqual(out, fh.read())
 
-    def test_net_matches_research_csv(self):
-        """Independent check: every ranked net equals the 9:25 AM CT research pass."""
-        ah = self.snap()[1]["ah_writs"]
-        with open(CSV, encoding="utf-8") as fh:
-            want = {int(r["writ_item"]): int(r["net_copper"]) for r in csv.DictReader(fh) if r["writ_copper"] and r["item_copper"]}
-        self.assertEqual({r["writ_id"]: r["net_copper"] for r in ah["ranked"]}, want)
-        self.assertEqual(len(ah["ranked"]), 144)
-        self.assertEqual(sorted(u["writ_id"] for u in ah["unpriced"]), [264127, 264128, 264130, 264132, 264137, 264157])
+    def test_env_prices_give_the_retired_stub(self):
+        """A2: WAYPOINT_AH_PRICES stays accepted and no longer ranks."""
+        self.assertRetired(self.snap(env={"WAYPOINT_AH_PRICES": PRICES}))
 
-    def test_research_totals(self):
-        ranked = self.snap()[1]["ah_writs"]["ranked"]
-        cheapest = ranked[:76]  # research section 2: 76 cheapest = 9,150 rep for about 19g 16s
-        self.assertEqual(sum(r["rep"] for r in cheapest), 9150)
-        self.assertEqual(sum(r["net_copper"] for r in cheapest), 191631)
-        self.assertEqual([r["rank"] for r in ranked], list(range(1, 145)))
-        per = [r["net_copper"] / r["rep"] for r in ranked]
-        self.assertEqual(per, sorted(per))
-
-    def test_flags_and_plan(self):
-        doc = self.snap()[1]
-        by = {r["writ_id"]: r for r in doc["ah_writs"]["ranked"]}
-        self.assertEqual(by[264012]["flags"], ["horde_only_unverified"])
-        self.assertEqual(by[264037]["flags"], ["multi_item_min_unit_estimate"])
-        self.assertEqual(by[264037]["item_copper"], 800)  # 200 x 4c
-        plan = doc["ah_writs"]["to_next_standing"]
-        self.assertEqual(len(plan), 1)  # only Rosandale has a Commerce Authority scan
-        p = plan[0]
-        self.assertEqual((p["slug"], p["to_next"], p["writs"], p["rep"], p["reachable_today"]),
-                         ("arbrook-rosandale", 350, 3, 375, True))
-        self.assertEqual(p["net_copper"], sum(r["net_copper"] for r in doc["ah_writs"]["ranked"][:3]))
-
-    def test_plan_skips_flagged(self):
-        loaded = ah_writs.load_writs()
-        with open(PRICES, "rb") as fh:
-            raw = fh.read()
-        prices = json.loads(raw)
-        prices["prices"]["264012"]["min_unit"] = 1  # make a Horde-only writ the cheapest
-        prices["prices"]["3383"]["min_unit"] = 1
-        chars = [{"slug": "x-y", "display_name": "X Y", "faction": "Alliance",
-                  "supply_factions": {"2586": {"level_name": "Neutral", "value": 0, "hi": 50}}}]
-        sec = ah_writs.build(prices, raw, "2026-11-23", chars, loaded)
-        self.assertEqual(sec["ranked"][0]["writ_id"], 264012)
-        self.assertEqual(sec["to_next_standing"][0]["writs"], 1)
-        self.assertNotEqual(sec["to_next_standing"][0]["net_copper"], sec["ranked"][0]["net_copper"])
-
-
-class Status(Base):
-    def test_no_prices_is_unavailable(self):
-        code, out, _ = run("--date", "2026-11-23", "--input", self.inp, "--stdout")
-        doc = json.loads(out)
-        self.assertEqual((doc["sections"]["ah_writs"], doc["ah_writs"]["ah_status"], doc["ah_writs"]["ranked"]),
-                         ("unavailable", "unavailable", []))
-
-    def test_missing_prices_file_fails(self):
-        """Review #10: an explicit --prices (or WAYPOINT_AH_PRICES) that is missing exits 2."""
-        code, doc, err = self.snap(prices=os.path.join(self.tmp, "nope.json"))
-        self.assertEqual((code, doc), (2, None)); self.assertIn("--prices file not found: nope.json", err)
+    def test_no_prices_path_is_unchanged(self):
+        """A3: no path (or an empty one) keeps the trunk reason, so every expected fixture stays byte-identical."""
+        for extra, env in (((), None), (("--prices", ""), None), ((), {"WAYPOINT_AH_PRICES": ""})):
+            with self.subTest(extra=extra, env=env):
+                doc = self.snap(*extra, env=env)
+                self.assertEqual(doc["sections"]["ah_writs"], "unavailable")
+                self.assertEqual(doc["ah_writs"], ah_writs.unavailable("No --prices file given."))
+        with open(os.path.join(FIX, "full", "expected.json"), encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["ah_writs"], ah_writs.unavailable("No --prices file given."))
 
     def edited(self, change):
         with open(PRICES, encoding="utf-8") as fh:
@@ -102,73 +75,86 @@ class Status(Base):
             json.dump(doc, fh)
         return path
 
-    def test_bad_as_of_fails_cleanly(self):
-        """Review #8: passes the schema pattern, is not a real time -> exit 2, not a traceback."""
-        code, _, err = self.snap(prices=self.edited(lambda d: d.__setitem__("as_of", "2026-13-99T99:99:99Z")))
-        self.assertEqual(code, 2); self.assertIn("not a real UTC time", err)
+    def test_bad_prices_files_no_longer_fail(self):
+        """A4: missing, malformed, us-110, bad as_of, wrong house_key, future as_of: exit 0, the same stub."""
+        bad = os.path.join(self.tmp, "bad.json")
+        with open(bad, "w", encoding="utf-8") as fh:
+            fh.write("{not json")
+        paths = (os.path.join(self.tmp, "nope.json"), os.path.join(self.tmp, "no-dir", "p.json"), bad, WRONG,
+                 self.edited(lambda d: d.__setitem__("as_of", "2026-13-99T99:99:99Z")),
+                 self.edited(lambda d: d.__setitem__("house_key", 2)),
+                 self.edited(lambda d: d.__setitem__("as_of", "2027-01-01T12:00:00Z")),
+                 self.tmp)  # a folder, not a file
+        for path in paths:
+            with self.subTest(path=os.path.basename(path)):
+                self.assertRetired(self.snap("--prices", path))
 
-    def test_staleness_uses_ct_days(self):
-        """Review #9: 2026-11-22T01:00Z is 21 Nov 7 PM CT -> 2 CT days before 23 Nov -> stale."""
-        code, doc, err = self.snap(prices=self.edited(lambda d: d.__setitem__("as_of", "2026-11-22T01:00:00Z")))
-        self.assertEqual(code, 0, err)
-        ah = doc["ah_writs"]
-        self.assertEqual((ah["ah_status"], ah["as_of_ct"]), ("stale", "2026-11-21 19:00 CT"))
-        code, doc, _ = self.snap(prices=self.edited(lambda d: d.__setitem__("as_of", "2026-11-22T07:00:00Z")))
-        self.assertEqual(doc["ah_writs"]["ah_status"], "ok")  # 22 Nov 1 AM CT: one day old
-
-    def test_future_prices_not_used(self):
-        code, doc, err = self.snap(prices=self.edited(lambda d: d.__setitem__("as_of", "2027-01-01T12:00:00Z")))
-        self.assertEqual(code, 0, err)
-        ah = doc["ah_writs"]
-        self.assertEqual((ah["ah_status"], ah["ranked"], doc["sections"]["ah_writs"]), ("unavailable", [], "unavailable"))
-        self.assertIn("after the report date", ah["reason"])
-
-    def test_house_key_must_match(self):
-        """Review #7: house_key is tied to us-111 (key 3)."""
-        code, _, err = self.snap(prices=self.edited(lambda d: d.__setitem__("house_key", 2)))
-        self.assertEqual(code, 2); self.assertIn("key 2", err)
-
-    def test_build_rejects_other_houses_directly(self):
-        """Review #6: ah_writs.build() itself refuses us-110, not only load_prices."""
-        with open(WRONG, "rb") as fh:
-            raw = fh.read()
-        with self.assertRaises(ah_writs.PricesInvalid):
-            ah_writs.build(json.loads(raw), raw, "2026-11-23", [])
-        doc = json.loads(raw); doc.update(house="us-111", house_id=111, house_key=2)
-        with self.assertRaises(ah_writs.PricesInvalid):
-            ah_writs.build(doc, raw, "2026-11-23", [])
-
-    def test_assumptions_are_machine_readable(self):
-        ah = self.snap()[1]["ah_writs"]
-        by = {a["id"]: a for a in ah["assumptions"]}
-        self.assertTrue(by["one_of_each_order_per_day"]["disputed"])
-        self.assertFalse(by["wowhead_coin_pouch_average"]["disputed"])
-        self.assertTrue(by["artisan_pouch_average_disputed"]["disputed"])
-        self.assertEqual(json.loads(run("--date", "2026-11-23", "--input", self.inp, "--stdout")[1])["ah_writs"]["assumptions"],
-                         ah["assumptions"])  # labelled even when unavailable
+    def test_prices_file_is_never_opened(self):
+        """A4: the section does not open, stat or load the prices file."""
+        with mock.patch.object(ah_prices, "load_prices", side_effect=AssertionError), \
+                mock.patch.object(gfs, "open", wraps=gfs.open) as o, mock.patch.object(gfs, "isfile", wraps=gfs.isfile) as f:
+            self.assertRetired(self.snap("--prices", PRICES))
+        touched = [c.args[0] for m in (o, f) for c in m.call_args_list if c.args]
+        self.assertTrue(touched)  # the spies did see the SavedVariables reads
+        self.assertNotIn(PRICES, touched)
 
     def test_path_guard_covers_every_path_flag(self):
         """Review #11: --prices / --pc-json / --history / --out get the credential-name guard too."""
         for flag in ("--prices", "--pc-json", "--history", "--out"):
             code, _, err = run("--date", "2026-11-23", "--input", self.inp, flag, "/x/.codex/auth.json", "--stdout")
             self.assertEqual(code, 2, flag); self.assertIn(f"refusing {flag}", err)
+        code, _, err = run("--date", "2026-11-23", "--input", self.inp, "--stdout",
+                           env={"WAYPOINT_AH_PRICES": "/x/.codex/auth.json"})
+        self.assertEqual(code, 2); self.assertIn("refusing --prices", err)
 
-    def test_old_prices_are_stale(self):
-        code, doc, _ = self.snap(date="2026-11-26")
-        self.assertEqual((doc["ah_writs"]["ah_status"], doc["sections"]["ah_writs"]), ("stale", "stale"))
-        self.assertEqual(len(doc["ah_writs"]["ranked"]), 144)
 
-    def test_wrong_house_rejected(self):
-        code, doc, err = self.snap(prices=WRONG)
-        self.assertEqual(code, 2)
-        self.assertIn("us-111", err); self.assertIn("us-110", err)
+class KeptHelpers(unittest.TestCase):
+    """A6: the ranking names are gone; the shared helpers behave as on trunk 06514db."""
 
-    def test_malformed_prices_fail(self):
-        bad = os.path.join(self.tmp, "bad.json")
-        for text in ("{not json", json.dumps({"house": "us-111", "house_id": 111})):
-            with open(bad, "w") as fh:
-                fh.write(text)
-            self.assertEqual(self.snap(prices=bad)[0], 2)
+    def test_ranking_names_are_gone(self):
+        for name in ("build", "check_house", "FLAGS", "SKIP_FOR_PLAN", "SIDE"):
+            self.assertFalse(hasattr(ah_writs, name), name)
+        self.assertNotIn("copper per rep", ah_writs.__doc__)
+        self.assertIn("retired", ah_writs.__doc__)
+
+    def test_load_writs_and_price_ids(self):
+        loaded = ah_writs.load_writs()
+        self.assertEqual(len(loaded[0]), 150)
+        ids = ah_writs.price_ids(loaded)
+        self.assertEqual(len(ids), 300)
+        self.assertEqual(hashlib.sha256(json.dumps(ids).encode()).hexdigest(),
+                         "88f3806eefc557afce394b5d27311d1445bab47074ea0697c869eb7d4c7e8893")
+        with self.assertRaises(ah_writs.WritsDataError):
+            ah_writs.load_writs(os.path.join(HERE, "no-such-writs.json"))
+
+    def test_errors_constants_and_stub(self):
+        self.assertTrue(issubclass(ah_writs.WritsDataDenied, ah_writs.WritsDataError))
+        self.assertTrue(issubclass(ah_writs.WritsDataDenied, gfs.CredentialPathDenied))
+        self.assertTrue(issubclass(ah_writs.WritsDataError, ValueError))
+        self.assertTrue(issubclass(ah_writs.PricesInvalid, ValueError))
+        self.assertEqual(ah_writs.STALE_AFTER_DAYS, 1)
+        self.assertEqual((ah_writs.HOUSE, ah_writs.HOUSE_ID, ah_writs.HOUSE_KEY), ("us-111", 111, 3))
+        stub = ah_writs.unavailable("r")
+        self.assertEqual(set(stub), set(schema_check.load_schema(ds.SCHEMA)["$defs"]["ah_writs"]["required"]))
+        self.assertEqual(hashlib.sha256(json.dumps(stub, sort_keys=True).encode()).hexdigest(),
+                         "0947f0c2f6fdd0e8b4947a8ca2175459783739b4589df56880831e5d303360e1")
+
+    def test_parse_as_of(self):
+        got = ah_writs.parse_as_of("2026-11-23T16:25:03Z")
+        self.assertEqual((got.isoformat(), got.utcoffset().total_seconds()), ("2026-11-23T16:25:03+00:00", 0))
+        for bad in ("2026-11-23T16:25:03.5Z", None, "2026-13-99T99:99:99Z", "", 5):
+            with self.subTest(bad=bad), self.assertRaises(ah_writs.PricesInvalid) as ctx:
+                ah_writs.parse_as_of(bad)
+            self.assertIn("is not a real UTC time", str(ctx.exception))
+
+    def test_zip_ships_the_retired_module(self):
+        """A7: the committed PC zip still ships ah_writs.py, the same bytes as the source."""
+        with zipfile.ZipFile(os.path.join(ROOT, "dist-pc", "waypoint-pc.zip")) as z:
+            shipped = z.read("waypoint/ah_writs.py")
+            self.assertIn("waypoint/daily_snapshot.py", z.namelist())
+        with open(os.path.join(ROOT, "waypoint", "ah_writs.py"), "rb") as fh:
+            self.assertEqual(shipped, fh.read())
+        self.assertNotIn(b"def build(", shipped)
 
 
 class Fetcher(unittest.TestCase):

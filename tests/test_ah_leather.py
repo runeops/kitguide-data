@@ -603,9 +603,10 @@ class FractionalAsOf(Base):
         ah_writs.parse_as_of(doc["as_of"])  # the bundled reader takes the returned doc unchanged
 
     def test_daily_snapshot_prices_with_fractional_cache(self):
-        import hashlib
+        """The ah_writs ranking is retired: a fractional-seconds cache is accepted and not read (no exit 2)."""
         sys.path.insert(0, HERE)
         from test_daily_snapshot import FIX as DS_FIX, fixture_copy, run as ds_run
+        from waypoint import daily_snapshot as ds
         inp = fixture_copy("full", self.tmp)
         plain = os.path.join(DS_FIX, "prices", "us-111-2026-11-23.json")
         with open(plain, encoding="utf-8") as fh:
@@ -617,12 +618,9 @@ class FractionalAsOf(Base):
             self.assertEqual(code, 0, err)
             results.append(json.loads(out)["ah_writs"])
         a, b = results
-        self.assertEqual(b["ah_status"], "ok")
-        self.assertEqual(b["as_of_ct"], a["as_of_ct"])
-        with open(frac, "rb") as fh:
-            self.assertEqual(b["prices_sha256"], hashlib.sha256(fh.read()).hexdigest())
-        self.assertEqual({k: v for k, v in b.items() if k != "prices_sha256"},
-                         {k: v for k, v in a.items() if k != "prices_sha256"})
+        self.assertEqual(b, a)
+        self.assertEqual(b, ah_writs.unavailable(ds.RETIRED_REASON))
+        self.assertEqual((b["as_of_ct"], b["prices_sha256"]), (None, None))
 
     def test_leather_with_fractional_prices(self):
         p = load_p(); p["as_of"] = "2026-11-23T20:08:03.825922Z"  # a doc passed straight in, not via load_prices
