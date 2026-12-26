@@ -8,6 +8,7 @@ Three layers:
      nowhere, checking page errors, CSP violations, console errors, and the net log.
 Fixtures are synthetic (tests/fixtures/companion_preview/).
 """
+import contextlib
 import datetime
 import html as htmllib
 import importlib.util
@@ -16,8 +17,10 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 from urllib.parse import urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -52,6 +55,23 @@ def fixture(name):
 
 def html_text():
     return read(PREVIEW)
+
+
+@contextlib.contextmanager
+def chrome_tmpdir():
+    """Short throwaway TMPDIR for headless Chrome on POSIX (None on Windows), removed on exit.
+    Chrome puts its AF_UNIX socket at $TMPDIR/com.google.Chrome.XXXXXX/SingletonSocket even with
+    --user-data-dir; Linux caps that path at 108 bytes. Use a kgc- dir under the default temp dir
+    when the socket path stays <= 100 bytes, else under /tmp when writable."""
+    if os.name == 'nt':
+        yield None
+        return
+    base = None
+    sock = os.path.join(tempfile.gettempdir(), 'kgc-12345678', 'com.google.Chrome.123456', 'SingletonSocket')
+    if len(os.fsencode(sock)) > 100 and os.path.isdir('/tmp') and os.access('/tmp', os.W_OK | os.X_OK):
+        base = '/tmp'
+    with tempfile.TemporaryDirectory(prefix='kgc-', dir=base) as d:
+        yield d
 
 
 def validate_v2(data):
@@ -1133,7 +1153,8 @@ FILE_SCENARIOS = """<script>
 @unittest.skipUnless(CHROME, 'google-chrome not installed')
 class HeadlessChromeOffline(unittest.TestCase):
     """file:// render with DNS mapped to nowhere. Chrome's own headless mode
-    uses a throwaway profile when no --user-data-dir is given."""
+    uses a throwaway profile when no --user-data-dir is given; on POSIX it gets
+    a short TMPDIR from chrome_tmpdir() so its SingletonSocket path fits."""
 
     def chrome(self, path, netlog):
         args = [CHROME, '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run',
@@ -1141,7 +1162,9 @@ class HeadlessChromeOffline(unittest.TestCase):
                 '--disable-default-apps', '--disable-extensions', '--host-resolver-rules=MAP * ~NOTFOUND',
                 '--enable-logging=stderr', '--v=0', f'--log-net-log={netlog}', '--virtual-time-budget=3000',
                 '--dump-dom', 'file://' + path]
-        proc = subprocess.run(args, capture_output=True, text=True, timeout=90)
+        with chrome_tmpdir() as tmp:
+            env = None if tmp is None else dict(os.environ, TMPDIR=tmp)
+            proc = subprocess.run(args, capture_output=True, text=True, timeout=90, env=env)
         self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
         return proc.stdout, proc.stderr
 
@@ -1226,6 +1249,79 @@ class HeadlessChromeOffline(unittest.TestCase):
         self.assertEqual(out['resources'], [])
         self.assertEqual(out['errors'], [])
         self.assert_offline(err, netlog)
+
+
+@unittest.skipIf(os.name == 'nt', 'the AF_UNIX socket path limit is POSIX-only')
+@unittest.skipUnless(os.path.isdir('/tmp') and os.access('/tmp', os.W_OK | os.X_OK), 'no writable /tmp')
+class ChromeTmpdir(unittest.TestCase):
+    """chrome_tmpdir() keeps Chrome's SingletonSocket path short under a long TMPDIR. No Chrome needed."""
+
+    def setUp(self):
+        for p in (mock.patch.dict(os.environ), mock.patch.object(tempfile, 'tempdir', None)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def use_tmpdir(self, prefix):
+        d = tempfile.mkdtemp(prefix=prefix, dir='/tmp')
+        self.addCleanup(shutil.rmtree, d, True)
+        os.environ['TMPDIR'] = d
+        tempfile.tempdir = None  # gettempdir() re-reads TMPDIR
+        self.assertEqual(tempfile.gettempdir(), d)
+        return d
+
+    def test_long_tmpdir_falls_back_to_short_tmp(self):
+        # 'é' * 25: under 100 characters for the socket path but over 100 bytes.
+        for prefix in ('kgc-long-' + 'x' * 90, 'é' * 25):
+            with self.subTest(prefix=prefix[:12]):
+                if not prefix.isascii() and sys.getfilesystemencoding().lower() not in ('utf-8', 'utf8'):
+                    self.skipTest('filesystem encoding is not UTF-8')
+                long_dir = self.use_tmpdir(prefix)
+                self.assertGreaterEqual(len(long_dir), 90 if prefix.isascii() else 30)
+                with chrome_tmpdir() as d:
+                    self.assertTrue(os.path.isdir(d))
+                    self.assertEqual(os.path.dirname(d), '/tmp')
+                    self.assertTrue(os.path.basename(d).startswith('kgc-'))
+                    for sock in (os.path.join(d, 'SingletonSocket'),
+                                 os.path.join(d, 'com.google.Chrome.123456', 'SingletonSocket')):
+                        self.assertLessEqual(len(os.fsencode(sock)), 100, sock)
+                self.assertFalse(os.path.exists(d))
+
+    def test_short_tmpdir_used_directly_and_cleaned_on_error(self):
+        short = self.use_tmpdir('kgc-s')
+        with self.assertRaises(RuntimeError), chrome_tmpdir() as d:
+            self.assertEqual(os.path.dirname(d), short)
+            raise RuntimeError('chrome failed')
+        self.assertFalse(os.path.exists(d))
+
+    def test_chrome_gets_short_tmpdir_and_cleans_up_on_timeout(self):
+        self.use_tmpdir('kgc-long-' + 'x' * 90)
+        before, seen = dict(os.environ), {}
+
+        def fake_run(args, **kw):
+            seen['tmp'] = kw['env']['TMPDIR']
+            seen['existed'] = os.path.isdir(seen['tmp'])
+            raise subprocess.TimeoutExpired(args, 90)
+        with mock.patch.object(subprocess, 'run', fake_run), self.assertRaises(subprocess.TimeoutExpired):
+            HeadlessChromeOffline('chrome').chrome(PREVIEW, 'net.json')
+        self.assertTrue(seen['existed'])
+        self.assertLessEqual(len(os.fsencode(os.path.join(seen['tmp'], 'SingletonSocket'))), 100)
+        self.assertFalse(os.path.exists(seen['tmp']))
+        self.assertEqual(dict(os.environ), before)
+
+
+class ChromeTmpdirWindows(unittest.TestCase):
+    def test_chrome_command_unchanged_on_windows(self):
+        seen = {}
+
+        def fake_run(args, **kw):
+            seen.update(args=args, env=kw.get('env'))
+            return subprocess.CompletedProcess(args, 0, '', '')
+        with mock.patch.object(os, 'name', 'nt'), mock.patch.object(subprocess, 'run', fake_run):
+            with chrome_tmpdir() as d:
+                self.assertIsNone(d)
+            HeadlessChromeOffline('chrome').chrome(PREVIEW, 'net.json')
+        self.assertIsNone(seen['env'])
+        self.assertFalse([a for a in seen['args'] if str(a).startswith('--user-data-dir')])
 
 
 if __name__ == '__main__':
