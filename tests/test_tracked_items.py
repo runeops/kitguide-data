@@ -1,5 +1,6 @@
 """T-003: tracked item counts (Rugged Leather 8170) per character. Synthetic fixtures only."""
-import json, os, shutil, sys, tempfile, unittest
+import builtins, json, os, shutil, sys, tempfile, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -627,6 +628,37 @@ class ConstantConfigErrors(unittest.TestCase):
             with self.subTest(case=case):
                 self.assertTrue(want.startswith("tracked characters config"))
                 self.fails(tracked_items.load_characters, path, want, "Alpha", "Beta", "Zzyzxfmt", "No such file")
+
+    def unreadable(self, path):
+        """Yield once per way to deny reading path: chmod 0 only where it really denies (not root, not Windows), and
+        always an open of exactly path raising PermissionError. Each is undone before the next."""
+        if os.name != "nt" and hasattr(os, "geteuid") and os.geteuid() != 0:
+            os.chmod(path, 0)
+            try:
+                try:
+                    open(path, "rb").close()
+                except PermissionError:
+                    yield "chmod"
+            finally:
+                os.chmod(path, 0o600)
+        real = builtins.open
+        def deny(file, *a, **kw):
+            if file == path:
+                raise PermissionError(13, "Permission denied", path)
+            return real(file, *a, **kw)
+        with mock.patch.object(builtins, "open", deny):  # guarded_fs.open looks builtins.open up at call time
+            yield "mock"
+
+    def test_unreadable_regular_file_and_non_utf8_characters(self):
+        self.fails(tracked_items.load_characters, self.write("Zzyzxutf.json", bytes([255, 254]) + b"{}"),
+                   "tracked characters config: invalid", "codec", "0xff", "utf")
+        for call, label, doc in ((tracked_items.load, "tracked items", self.items({"item_id": 61999, "name": "Alpha", "targets": []})),
+                                 (tracked_items.load_characters, "tracked characters", self.roster(("Alpha", "Beta")))):
+            path = self.write("Zzyzxlocked.json", doc)
+            call(path)  # readable and valid: the denied read below is the only cause
+            for how in self.unreadable(path):
+                with self.subTest(label=label, how=how):
+                    self.fails(call, path, f"{label} config: unreadable", "Permission", "Errno", "13", "Alpha", "Beta")
 
     def test_denied_path_passes_through_unchanged(self):
         for call in (tracked_items.load, tracked_items.load_characters):

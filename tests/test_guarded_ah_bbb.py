@@ -78,6 +78,16 @@ class GuardedAhBbb(unittest.TestCase):
         if os.name == "nt":  # Windows form file:///C:/..., as pathlib.Path.as_uri gave before
             self.assertTrue(uri.startswith("file:///") and "%23" in uri and "%25" in uri, uri)
 
+    def test_ah_prices_db_uri_opens_odd_parent_folder(self):  # hard acceptance case 3: the folder, not the file name
+        folder = self.p("a b#c%d"); os.makedirs(folder)
+        db = os.path.join(folder, "waypoint.db"); shutil.copy(self.p("ok", "waypoint.db"), db)
+        con = ah._open_db(db)
+        try: self.assertEqual(con.execute("SELECT count(*) FROM ah_prices").fetchone(), (0,))
+        finally: con.close()
+        uri = ah._db_uri(db)
+        self.assertTrue(uri.startswith("file:") and uri.endswith("?mode=rw") and "#" not in uri and " " not in uri, uri)
+        self.assertIn("a%20b%23c%25d/waypoint.db", uri)  # Windows too: file:///C:/.../a%20b%23c%25d/waypoint.db
+
     def test_bbb(self):
         os.makedirs(self.p(".codex", "bbb")); open(self.p(".codex", "bbb", "4245.html"), "w").close()
         for cache, use in ((self.p(".codex", "bbb"), True), (self.p("private-secret-folder", "bbb"), True), (self.p(".codex", "new"), False)):

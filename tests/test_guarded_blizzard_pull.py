@@ -237,6 +237,32 @@ class GuardedBlizzardPull(unittest.TestCase):
                 mock.patch.object(self.m.os.path, "isfile", lambda p: (probed.append(p), real(p))[1]):
             self.assertDenied(self.m._export_companion, con)
         self.assertEqual(probed, []); con.close()
+    def test_a6_final_summary_write_into_denied_folder_refuses_with_base_allowed(self):
+        for d in (self.p(".codex"), self.p(".codex", "missing"), self.p("private-secret-folder", "missing")):
+            self.assertDenied(self.m._write_json, os.path.join(d, "summary.json"), {"characters": {}}, "raw output")
+            self.assertFalse(os.path.lexists(os.path.join(d, "summary.json")))
+        self.assertEqual((os.listdir(self.p(".codex")), os.listdir(self.p("private-secret-folder"))), ([], []))
+        require_symlinks(self)  # the run cases below all need a symlinked dated folder
+        os.symlink(self.p("private-secret-folder"), self.p("plain-looking"), target_is_directory=True)
+        outdir, ok = self.b("raw", "blizzard-api", "2026-11-23"), self.p("okdir")
+        os.makedirs(ok)
+        for name, target in (("allowed", ok), ("existing", self.p(".codex")), ("missing", self.p(".codex", "missing")),
+                             ("symlinked", self.p("plain-looking"))):
+            def swap(out, target=target):  # after the dated folder is made, before the summary write
+                self.assertEqual(out, outdir); os.rmdir(out); os.symlink(target, out, target_is_directory=True)
+                return {}
+            with self.subTest(case=name), mock.patch.object(self.m, "legacy_ids", side_effect=swap) as hook, \
+                    mock.patch.object(self.m, "_write_json", wraps=self.m._write_json) as writes:
+                tracked_items._warned.clear()
+                code, out, err, _ = self.run_main(["--no-db", "--date", "2026-11-23"])
+                if name == "allowed":  # control: the same swap into an allowed folder completes the run
+                    self.assertEqual((code, err, os.listdir(ok)), (None, "", ["summary.json"]), out)
+                else:
+                    self.assertRefused(code, out, err)
+                hook.assert_called_once()
+                self.assertEqual(writes.call_args.args[0], os.path.join(outdir, "summary.json"))
+                self.assertEqual((os.listdir(self.p(".codex")), os.listdir(self.p("private-secret-folder"))), ([], []))
+                os.remove(outdir)  # the link only (a directory link too on Windows)
     def test_a7_prune_raw_checks_whole_tree_before_removal_and_never_follows_symlinked_date(self):
         raw = self.b("raw", "blizzard-api")
         self.write(os.path.join(raw, "2026-01-01", "keep.txt"))

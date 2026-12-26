@@ -152,8 +152,8 @@ class Discovery(Base):
         self.refused(denied)
 
 
-@unittest.skipUnless(can_symlink(), "symlinks cannot be created here")
-class Links(Base):
+class LinkCases:
+    """The link refusal cases, shared by Links and Junctions (each keeps its own class skip)."""
     def levels(self):
         return {"wtf_root": (), "Account": ("Account",), "acct": ("Account", "ACCT_A"),
                 "realm": ("Account", "ACCT_A", "1001"), "char": ("Account", "ACCT_A", "1001", "Alpha")}
@@ -186,8 +186,13 @@ class Links(Base):
         self.refused()
 
 
+@unittest.skipUnless(can_symlink(), "symlinks cannot be created here")
+class Links(LinkCases, Base):
+    pass
+
+
 @unittest.skipUnless(os.name == "nt", "junctions are Windows only")
-class Junctions(Links):
+class Junctions(LinkCases, Base):  # not Links: a Windows account that cannot make symlinks can still make junctions
     def link(self, parts, dangling):
         import _winapi
         if not hasattr(_winapi, "CreateJunction"):
@@ -214,6 +219,13 @@ class Source(unittest.TestCase):
                     "os.stat", ".write("):
             self.assertNotIn(raw, text)
         self.assertIn("guarded_fs", text)
+
+    def test_junctions_skip_does_not_inherit_links_symlink_skip(self):
+        self.assertFalse(issubclass(Junctions, Links))
+        self.assertEqual(bool(getattr(Links, "__unittest_skip__", False)), not can_symlink())
+        self.assertEqual(bool(getattr(Junctions, "__unittest_skip__", False)), os.name != "nt")
+        for cls in (Links, Junctions):
+            self.assertIn("test_symlink_at_every_level_is_refused", unittest.defaultTestLoader.getTestCaseNames(cls))
 
 
 if __name__ == "__main__":
