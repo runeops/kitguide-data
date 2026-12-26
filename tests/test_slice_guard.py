@@ -1597,14 +1597,15 @@ class KitguidePin(GuardTestCase):
         self.pin(f"- KITGUIDE: ../KITGUIDE.md sha256={sha256(self.B)}\n")
         self.assertOk(phase="write")  # no committed docs/KITGUIDE.md: old behavior
         self.commit_file("docs/KITGUIDE.md", self.A)
-        for path, text in (("../KITGUIDE.md", self.B), ("docs/../../KITGUIDE.md", self.B), (outside, self.B),
+        self.commit_file("docs/KIT..GUIDE.md", self.B)  # committed and matching, but has ".."
+        for path, text in (("docs/KIT..GUIDE.md", self.B), ("../KITGUIDE.md", self.B), ("docs/../../KITGUIDE.md", self.B), (outside, self.B),
                            (outside.replace("\\", "/"), self.B), ("C:/KITGUIDE.md", self.B), ("C:KITGUIDE.md", self.B),
                            ("..\\KITGUIDE.md", self.B), ("docs\\KITGUIDE.md", self.A), ("./docs/KITGUIDE.md", self.A),
                            ("docs//KITGUIDE.md", self.A), ("/docs/KITGUIDE.md", self.A)):
             with self.subTest(path=path):
                 self.pin(f"- KITGUIDE: {path} sha256={sha256(text)}\n")
                 with mock.patch.object(sg, "git", wraps=sg.git) as spy:
-                    self.assertMismatch(repr(path), "not a safe repo-relative path")
+                    self.assertMismatch(repr(path), "not a safe repo-relative path", "while docs/KITGUIDE.md is committed")
                 self.assertFalse([c for c in spy.call_args_list if any(path in str(a) for a in c.args)])
 
     def test_explicit_path_missing_or_not_a_blob(self):
@@ -1616,7 +1617,7 @@ class KitguidePin(GuardTestCase):
         for path in ("docs/other.md", "docs", "docs/sub", "docs/kitguide.md"):
             with self.subTest(path=path):
                 self.pin(f"- KITGUIDE: {path} sha256={sha256(self.A)}\n")
-                self.assertMismatch(path, "not a file committed")
+                self.assertMismatch(path, "not a file committed", "while docs/KITGUIDE.md is committed at HEAD")
 
     def test_gitlink_at_the_default_path_is_no_committed_kitguide(self):
         self.f.git("update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},docs/KITGUIDE.md")
@@ -1632,6 +1633,22 @@ class KitguidePin(GuardTestCase):
         self.assertMismatch("KITGUIDE.md", sha256(self.A)[:12], sha256(self.B)[:12])
         self.commit_file("docs/KITGUIDE.md", self.B)  # the given path wins over docs/KITGUIDE.md
         self.assertMismatch("KITGUIDE.md committed", sha256(self.A)[:12])
+
+    def test_kitguide_given_more_than_one_way(self):
+        good = f"- KITGUIDE: docs/KITGUIDE.md sha256={sha256(self.A)}\n"
+        for second in ("- KITGUIDE: v0.8\n", f"- KITGUIDE sha256: {sha256(self.B)}\n"):
+            with self.subTest(second=second):
+                self.pin(good + second)
+                self.assertOk(phase="write")  # no committed docs/KITGUIDE.md: old behavior
+        self.commit_file("docs/KITGUIDE.md", self.A)
+        self.pin(good + good)  # the same line twice is one value
+        self.assertOk(phase="write")
+        self.pin("- KITGUIDE: v0.8\n- KITGUIDE: v0.9\n")  # no sha256 at all: no pin
+        self.assertOk(phase="write")
+        for second in ("- KITGUIDE: v0.8\n", f"- KITGUIDE sha256: {sha256(self.B)}\n", f"- KITGUIDE sha256: {sha256(self.A)}\n"):
+            with self.subTest(second=second):
+                self.pin(good + second)
+                self.assertMismatch("more than one way", "while docs/KITGUIDE.md is committed")
 
     def test_no_packet_sha256_is_never_refused(self):
         self.commit_file("docs/KITGUIDE.md", self.A)

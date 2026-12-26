@@ -47,7 +47,8 @@ exit 3, everything else exit 2; GUARD_STATE_UNWRITABLE is exit 2 even with a pro
   PACKET_AMBIGUOUS         a required field or section given twice with different values, or a
                            Models / Test commands field disagreeing with its same-named section
   KITGUIDE_MISMATCH        the packet's KITGUIDE sha256 is not that of the blob committed at HEAD
-                           in --repo, or its path is unsafe or not committed (see kitguide_pin)
+                           in --repo, its path is unsafe or not committed, or it is given twice
+                           with different values (see kitguide_pin)
   DIAGNOSIS_UNREADABLE     diagnosis.md there but unreadable (every phase; missing is fine)
   FABLE_ASTRA_REQUIRED     3 Request changes and no non-empty Fable and Astra evidence
                            (write/fixup only)
@@ -562,10 +563,10 @@ def parse_packet(text: str) -> tuple[dict[str, list[str]], list[str], list[str]]
 
 
 def safe_repo_path(path: str) -> bool:
-    """A repo-relative path: no empty, `.` or `..` segment (so no leading `/`), no drive
-    letter, backslash or NUL."""
-    return not (re.match(r"[A-Za-z]:", path) or "\\" in path or "\0" in path
-                or any(seg in ("", ".", "..") for seg in path.split("/")))
+    """A repo-relative path: no `..` anywhere, no empty or `.` segment (so no leading `/`), no
+    drive letter, backslash or NUL."""
+    return not (re.match(r"[A-Za-z]:", path) or "\\" in path or "\0" in path or ".." in path
+                or any(seg in ("", ".") for seg in path.split("/")))
 
 
 def committed_sha256(repo: str, commit: str, path: str) -> str | None:
@@ -588,26 +589,30 @@ def kitguide_pin(st: State, values: list[str], repo: str) -> list[Refusal]:
     """KITGUIDE_MISMATCH when the packet's `KITGUIDE:` / `KITGUIDE sha256:` sha256 is not that
     of the blob committed at HEAD in --repo (the path given with it, else KITGUIDE_DEFAULT),
     or the given path is unsafe (never read) or not a committed blob while KITGUIDE_DEFAULT
-    is. No refusal without a packet sha256 or with neither committed (a draft outside the
-    repo is never a source of truth)."""
+    is, or the packet gives KITGUIDE more than one way with a sha256 while KITGUIDE_DEFAULT is
+    committed. No refusal without a packet sha256 or with neither committed (a draft outside
+    the repo is never a source of truth)."""
     sha = KITGUIDE_SHA.search(values[0]) if len(values) == 1 else None
     if sha:
         path = values[0].split()[0].strip("`*")
         st.kitguide_sha256 = sha[1].lower()
         st.kitguide_path = None if path.lower().startswith("sha256") or path.lower() == st.kitguide_sha256 else path
-    if not sha:
+    many = len(values) > 1 and any(map(KITGUIDE_SHA.search, values))  # values are distinct
+    if not (sha or many):
         return []
     path = st.kitguide_path or KITGUIDE_DEFAULT
     safe = safe_repo_path(path)
     actual = committed_sha256(repo, st.head_sha, path) if safe else None
-    if actual == st.kitguide_sha256 or actual is None and (
+    if sha and actual == st.kitguide_sha256 or actual is None and (
             path == KITGUIDE_DEFAULT or committed_sha256(repo, st.head_sha, KITGUIDE_DEFAULT) is None):
         return []
     at = f"at HEAD {st.head_sha[:12]}"
-    why = (f"packet KITGUIDE path {path!r} is not a safe repo-relative path (never read)" if not safe else
+    why = (f"packet gives KITGUIDE more than one way ({len(values)} different values)" if many else
+           f"packet KITGUIDE path {path!r} is not a safe repo-relative path (never read)" if not safe else
            f"packet KITGUIDE path {path} is not a file committed {at}" if actual is None else
            f"{path} committed {at} has sha256 {actual[:12]}..., the packet expects {st.kitguide_sha256[:12]}...")
-    return [Refusal("KITGUIDE_MISMATCH", why + ("" if actual else f", but {KITGUIDE_DEFAULT} is"))]
+    return [Refusal("KITGUIDE_MISMATCH", why + (f", while {KITGUIDE_DEFAULT} is committed {at}"
+                                                if many or actual is None else ""))]
 
 
 def packet_state(st: State, slice_dir: str, repo: str) -> list[Refusal]:
