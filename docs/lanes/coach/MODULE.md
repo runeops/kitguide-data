@@ -1,11 +1,11 @@
 # Coach/data lane: MODULE.md (planning copy; additive only)
 
-> Updated 2026-12-18 to track `docs/KITGUIDE.md` v0.9 (kitguide-data f4a7aa6; D-015 amended; Lead is manager). Additive: `KITGUIDE.md` wins every conflict. Daily ops, roster and report format stay in `WAYPOINT.md`. Lives in `runeops/kitguide-data` at `docs/lanes/coach/`, this lane's own tree (KITGUIDE §5, §10).
+> Updated 2026-12-26 to track `docs/KITGUIDE.md` v0.9 (kitguide-data d0d471d; D-015 amended; Lead is manager; Coach brain, D-030 and D-034 amended 2026-12-25). Additive: `KITGUIDE.md` wins every conflict. Daily ops, roster and report format stay in `WAYPOINT.md`. Lives in `runeops/kitguide-data` at `docs/lanes/coach/`, this lane's own tree (KITGUIDE §5, §10).
 
 ## 1. Scope and ownership (D-020)
 
 - **Owns:** the SavedVariables parser (single parser, D-008); the app↔data file contract; parsing; contract fixtures; and the TOC reader. The App lane owns rendering. The App may bundle this same pinned parser (D-023) and must never implement a second one.
-- **Paths (provisional):** `runeops/kitguide-data` — `waypoint/`, `scripts/`, `contract/`, `companion/schema/`, matching tests and fixtures, `team/`. `runeops/kitguide-app` — vendored `contract/waypoint-v1/`, the companion `latest.json` schema, and their fixtures.
+- **Paths (provisional):** `runeops/kitguide-data` — `waypoint/`, `scripts/`, `contract/`, `companion/schema/`, matching tests and fixtures, `team/`. `runeops/kitguide-app` — vendored `contract/waypoint-v1/`, the companion `latest.json` schema, and their fixtures; `tools/coach/` (the deterministic pack compiler and `prompts/`, Coach lane; Coach brain ruling 2026-12-25, KITGUIDE §4). `runeops/kitguide-data` stays unchanged and provider-neutral for Ring 1 v1.
 - **Does not own:** app UI, updater, Gate, installer; Worker and D1; KITGUIDE and ADRs (docs slice under D-021 and §3 rule 8; only merges to main and releases need the owner). A change outside these paths is paired and sequential (KITGUIDE §5).
 - **No live API** between the box and the app (D-001). Files still cross that boundary. D-023: the App also bundles the exact same pinned kitguide-data parser build and may compute locally; never a second implementation. **Today** may be computed in the App from that engine, or still read companion `latest.json` from the box.
 
@@ -32,7 +32,7 @@ Read-only in place (KITGUIDE §3 rules 2, 3): parse `.lua` files where they sit.
 - No secrets in any file, log or prompt. No `waypoint.db` and no Blizzard credentials passed to a CLI or model run.
 - Auction prices: house `us-111` only. Never `us-110` or `us-all`. `waypoint.db` is append-only, except the documented `reported_at` update.
 - Forever is not retail or Classic. Label guesses as guesses. Show `unknown` until a cited source exists.
-- Guild data may go to an AI (KITGUIDE §4, D-030). Real guild data stays out of committed fixtures and tests, which are synthetic only. No secrets, and no Blizzard-derived data where KITGUIDE prohibits it (D-034). Guildmates: public data only. API data is pruned within 30 days (KITGUIDE §3 rule 6).
+- Guild data may go to an AI (KITGUIDE §4, D-030). Ring 1 guild-aware Coach scope is the published guild core recipe plus the member's own drift only; no other guildmates' rows are sent to ChatGPT until explicit AI-provider consent wording is adopted (D-030, amended 2026-12-25). Real guild data stays out of committed fixtures and tests, which are synthetic only. No secrets. Blizzard API-derived facts are included for verified personal use once explicit character-to-account ownership binding is wired locally, applied uniformly so Copy-Prompt and In-App Chat stay in parity (D-034, amended 2026-12-25); never other members' Blizzard-derived data, never server-side, and the Hub sends nothing Blizzard-derived to any AI. Guildmates: public data only. API data is pruned within 30 days (KITGUIDE §3 rule 6).
 - The box may still compute source-health, pace and raid-readiness and write them into `latest.json`. Once D-023 lands, the App may also compute them locally from the bundled, pinned parser; it must not implement a second parser (D-008, D-023).
 
 ## 5. Tests and gates
