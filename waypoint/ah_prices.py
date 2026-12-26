@@ -59,6 +59,10 @@ REGION, HOUSE_ID = "us", 111
 HOUSE_KEY = 3              # forever-ah's key for us-111 (23 Nov 2026); a change fails loudly
 MAX_IDS = 100
 PAUSE_S = 1.1
+MAX_ATTEMPTS = 3           # per GET: one 429 retry, 502/503/504 retries, never more than this in total
+GATEWAY_CODES = (502, 503, 504)
+GATEWAY_BACKOFF_S = (2, 4)  # before attempt 2, before attempt 3 (unless Retry-After says otherwise)
+RETRY_CAP_S = 30
 USER_AGENT = "Waypoint/1 (personal WoW Forever tracker; ~1 req/s)"
 SCHEMA = "v1/ah-prices.schema.json"
 # T-004: verified on us-111 with the Forever AH connector, 23 Nov 2026 2:08 PM CT. Do not swap ids.
@@ -209,26 +213,46 @@ def append_db(doc: dict, db_path: str) -> tuple[int, int]:
     return added, skipped
 
 
-def _get(url, opener=urllib.request.urlopen):
+def _retry_wait(exc, default) -> int:
+    """Retry-After as whole seconds (an integer >= 0), capped at RETRY_CAP_S; missing or anything else -> default."""
+    value = (exc.headers or {}).get("Retry-After")
+    try:
+        seconds = int(value)
+    except (TypeError, ValueError):
+        return default
+    if seconds < 0:
+        return default
+    return min(seconds, RETRY_CAP_S)
+
+
+def _get(url, opener=urllib.request.urlopen, sleep=time.sleep):
+    """GET url as JSON. At most MAX_ATTEMPTS attempts: one HTTP 429 retry (Retry-After, default 5 s) and
+    HTTP 502/503/504 retries (Retry-After, else 2 s then 4 s), all capped at 30 s and waited with sleep.
+    Any other HTTP code, a network error or bad JSON fails at once. Raises PricesError."""
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
-    for attempt in (1, 2):
+    rate_limited = False
+    for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             with opener(req, timeout=30) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
-            if exc.code == 429 and attempt == 1:
-                wait = min(int(exc.headers.get("Retry-After", "5") or 5), 30)
-                time.sleep(wait)
+            last = attempt == MAX_ATTEMPTS
+            if exc.code == 429 and not rate_limited and not last:
+                rate_limited = True
+                sleep(_retry_wait(exc, 5))
+                continue
+            if exc.code in GATEWAY_CODES and not last:
+                sleep(_retry_wait(exc, GATEWAY_BACKOFF_S[attempt - 1]))
                 continue
             raise PricesError(f"GET {url}: HTTP {exc.code}") from exc
         except (urllib.error.URLError, TimeoutError, ValueError) as exc:
             raise PricesError(f"GET {url}: {exc}") from exc
-    raise PricesError(f"GET {url}: rate limited twice")
 
 
 def fetch(item_ids, opener=urllib.request.urlopen, sleep=time.sleep) -> dict:
-    """Build a prices document for item_ids from the live API. Raises PricesError."""
-    houses = _get(f"{API}/houses", opener)
+    """Build a prices document for item_ids from the live API. Raises PricesError.
+    sleep paces the market pages and waits out HTTP 429/502/503/504 retries."""
+    houses = _get(f"{API}/houses", opener, sleep)
     match = [h for h in houses if h.get("region") == REGION and h.get("house_id") == HOUSE_ID
              and h.get("house_type") == "real"]
     if len(match) != 1:
@@ -242,7 +266,7 @@ def fetch(item_ids, opener=urllib.request.urlopen, sleep=time.sleep) -> dict:
     for start in range(0, len(ids), MAX_IDS):
         chunk = ids[start:start + MAX_IDS]
         sleep(PAUSE_S)
-        page = _get(f"{API}/houses/{key}/market?ids={','.join(map(str, chunk))}&limit={MAX_IDS}", opener)
+        page = _get(f"{API}/houses/{key}/market?ids={','.join(map(str, chunk))}&limit={MAX_IDS}", opener, sleep)
         house = page.get("house") or {}
         if house.get("house_id") != HOUSE_ID or house.get("region") != REGION:
             raise PricesError(f"market answer is for house {house.get('region')}-{house.get('house_id')}, not {HOUSE}")
