@@ -148,6 +148,42 @@ def _first(pattern: str, html: str, flags=0) -> re.Match | None:
     return re.search(pattern, html, flags)
 
 
+def _count(raw: str | None) -> int | None:
+    """Parse '32' or '1,234' as an int; anything else is unreadable (None)."""
+    if raw is None:
+        return None
+    raw = raw.strip()
+    if not re.fullmatch(r"[0-9]+(?:,[0-9]{3})*", raw):
+        return None
+    return int(raw.replace(",", ""))
+
+
+def _listed_now(section: str) -> tuple[int | None, int | None]:
+    """Read (lowest buyout, auction count) from BBB's current price-section markup.
+
+    The visible "Listed now" number is units, not auctions. The auction count is
+    data-listings, or the "in N listing(s)" text only when that attribute is
+    absent. Anything unreadable is None (the caller raises ParseError).
+    """
+    lowest = None
+    bm = _first(r"<dt\b[^>]*>\s*Lowest buyout\s*</dt>\s*<dd\b[^>]*>(.*?)</dd>",
+                section, re.I | re.S)
+    if bm:
+        aria = _first(r'\baria-label="([^"]+)"', bm.group(1), re.I)
+        if aria:
+            lowest = parse_aria_copper(aria.group(1))
+    lm = _first(r"<dt\b[^>]*>\s*Listed now\s*</dt>\s*<dd\b([^>]*)>(.*?)</dd>",
+                section, re.I | re.S)
+    if lm is None:
+        return lowest, None
+    attr = _attr(lm.group(1), "data-listings")
+    if attr is not None:
+        return lowest, _count(attr)
+    text = re.sub(r"<[^>]+>", " ", lm.group(2)).replace("&nbsp;", " ")
+    tm = re.search(r"\bin\s+([0-9][0-9,]*)\s+listings?\b", text, re.I)
+    return lowest, _count(tm.group(1) if tm else None)
+
+
 def parse_item_page(html: str, item_id: int) -> dict:
     """Read US PvE Alliance prices from a BBB Forever item-page HTML document.
 
@@ -213,6 +249,9 @@ def parse_item_page(html: str, item_id: int) -> dict:
         if aria:
             lowest = parse_aria_copper(aria.group(1))
         listings = int(dl.group(2).replace(",", ""))
+    else:
+        # Current markup: data-slot wrappers, a price-note <dd>, <dt>Listed now</dt>.
+        lowest, listings = _listed_now(price_section)
 
     name = None
     h1 = _first(r"<h1\b[^>]*>(.*?)</h1>", html, re.I | re.S)

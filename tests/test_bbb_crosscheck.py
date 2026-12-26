@@ -104,6 +104,112 @@ class ParsePage(unittest.TestCase):
         self.assertEqual(got["bbb_lowest_buyout"], 2040)
 
 
+LN_DD = ('<dd data-listings="32"><span>154</span> <span>units</span> '
+         '<span data-slot="in-listings">in 32 listings</span></dd>')
+
+
+def listed_now(dd):
+    page = html("4245-listed-now.html")
+    assert LN_DD in page
+    return page.replace(LN_DD, dd)
+
+
+def units_dd(units, tail, attr=None):
+    open_tag = "<dd>" if attr is None else f'<dd data-listings="{attr}">'
+    return f'{open_tag}<span>{units}</span> <span>units</span>{tail}</dd>'
+
+
+def in_listings(text):
+    return f' <span data-slot="in-listings">{text}</span>'
+
+
+class ListedNowMarkup(unittest.TestCase):
+    """BBB's current item-page markup: <dt>Listed now</dt> shows units; bbb_listings is auctions."""
+
+    def count(self, dd):
+        return load().parse_item_page(listed_now(dd), 4245)["bbb_listings"]
+
+    def test_a1_auction_count_not_units(self):
+        m = load()
+        got = m.parse_item_page(html("4245-listed-now.html"), 4245)
+        self.assertEqual(got["bbb_listings"], 32)
+        self.assertNotEqual(got["bbb_listings"], 154)
+        # From the first <dd> aria-label, not the price-note <dd> (25 silver).
+        self.assertEqual(got["bbb_lowest_buyout"], 2040)
+        self.assertEqual(got["bbb_market_value"], 2100)
+        self.assertEqual(got["bbb_realm_id"], 438096)
+        self.assertEqual(got["bbb_house"], "alliance")
+        self.assertEqual(got["bbb_scanned_at"], "2026-12-25T15:52:00.000Z")
+        old = m.parse_item_page(html("4245-us-pve-alliance.html"), 4245)
+        self.assertEqual(set(got), set(old))
+
+    def test_a1_count_from_text_when_attribute_absent(self):
+        self.assertEqual(self.count(units_dd(154, in_listings("in 32 listings"))), 32)
+        self.assertEqual(self.count(units_dd(154, in_listings("in&nbsp;32&nbsp;listings"))), 32)
+
+    def test_a2_units_equal_listings(self):
+        self.assertEqual(self.count(units_dd(206, in_listings("in 206 listings"), "206")), 206)
+        self.assertEqual(self.count(units_dd(206, in_listings("in 206 listings"))), 206)
+
+    def test_a3_thousands_separators(self):
+        self.assertEqual(self.count(units_dd("4,312", in_listings("in 1,234 listings"), "1,234")), 1234)
+        self.assertEqual(self.count(units_dd("4,312", in_listings("in 1,234 listings"))), 1234)
+
+    def test_a4_one_listing(self):
+        self.assertEqual(self.count(units_dd(5, in_listings("in 1 listing"), "1")), 1)
+        self.assertEqual(self.count(units_dd(5, in_listings("in 1 listing"))), 1)
+
+    def test_a5_old_markup_unchanged(self):
+        m = load()
+        old_4245 = m.parse_item_page(html("4245-us-pve-alliance.html"), 4245)
+        old_4305 = m.parse_item_page(html("4305-us-pve-alliance.html"), 4305)
+        self.assertEqual((old_4245["bbb_listings"], old_4245["bbb_lowest_buyout"]), (487, 2040))
+        self.assertEqual((old_4305["bbb_listings"], old_4305["bbb_lowest_buyout"]), (104, 857))
+
+    def test_a6_market_section_ignored(self):
+        m = load()
+        page = html("4245-listed-now.html")
+        self.assertIn('<section id="market">', page)
+        self.assertEqual(m.parse_item_page(page, 4245)["bbb_listings"], 32)
+        # Price-section count gone, readable count only in the market section: refuse.
+        block = f'<div data-slot="listed-now"><dt>Listed now</dt>{LN_DD}</div>'
+        self.assertIn(block, page)
+        moved = page.replace(block, "").replace(
+            '<dd><span data-slot="skeleton"></span></dd>', LN_DD.replace('"32"', '"999"'))
+        self.assertEqual(moved.count("Listed now"), 1)
+        self.assertIn('data-listings="999"', moved)
+        with self.assertRaises(m.ParseError):
+            m.parse_item_page(moved, 4245)
+
+    def test_a7_unreadable_count_raises(self):
+        m = load()
+        cases = [
+            units_dd(154, ""),
+            units_dd(154, "", ""),
+            units_dd(154, in_listings("in 32 listings"), "many"),
+            units_dd(154, in_listings("in 1,23 listings")),
+            units_dd(154, in_listings("in some listings")),
+            '<dd><span data-slot="skeleton"></span></dd>',
+        ]
+        for dd in cases:
+            with self.subTest(dd=dd), self.assertRaises(m.ParseError) as ctx:
+                m.parse_item_page(listed_now(dd), 4245)
+            self.assertIn("listings=None", str(ctx.exception))
+        no_block = html("4245-listed-now.html").replace("Listed now", "Coming soon")
+        with self.assertRaises(m.ParseError):
+            m.parse_item_page(no_block, 4245)
+
+    def test_a8_wrong_house_new_markup(self):
+        m = load()
+        with self.assertRaises(m.HouseMismatch) as ctx:
+            m.parse_item_page(html("4245-listed-now-horde.html"), 4245)
+        self.assertIn("house horde", str(ctx.exception))
+        with self.assertRaises(m.HouseMismatch) as ctx:
+            m.parse_item_page(html("4245-listed-now-us-pvp.html"), 4245)
+        self.assertIn("440477", str(ctx.exception))
+        self.assertIn("US PvP", str(ctx.exception))
+
+
 class Gaps(unittest.TestCase):
     def test_flag_over_25_percent_buyout_only(self):
         m = load()
