@@ -46,6 +46,8 @@ exit 3, everything else exit 2; GUARD_STATE_UNWRITABLE is exit 2 even with a pro
                            table data row
   PACKET_AMBIGUOUS         a required field or section given twice with different values, or a
                            Models / Test commands field disagreeing with its same-named section
+  KITGUIDE_MISMATCH        the packet's KITGUIDE sha256 is not that of the blob committed at HEAD
+                           in --repo, or its path is unsafe or not committed (see kitguide_pin)
   DIAGNOSIS_UNREADABLE     diagnosis.md there but unreadable (every phase; missing is fine)
   FABLE_ASTRA_REQUIRED     3 Request changes and no non-empty Fable and Astra evidence
                            (write/fixup only)
@@ -92,7 +94,6 @@ exit 3, everything else exit 2; GUARD_STATE_UNWRITABLE is exit 2 even with a pro
                            exit 2 even if FABLE_ASTRA_REQUIRED or DIAGNOSE_REQUIRED is also due
                            (a state the guard could not record is never a process gate); never
                            raised by `state`
-Not a refusal yet: KITGUIDE_MISMATCH (see kitguide_pin; lands once KITGUIDE.md is committed).
 Deferred: older free-form invocations.txt dialects (`commit ...`, `pc gate ...`,
 `review N verdict: ...`) are still INVOCATIONS_UNPARSEABLE, like every unknown line.
 """
@@ -100,6 +101,7 @@ from __future__ import annotations
 
 import argparse
 import errno
+import hashlib
 import json
 import os
 import re
@@ -147,7 +149,8 @@ FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
 TABLE_SEPARATOR = re.compile(r"\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?")
 LIST_MARKER = re.compile(r"^[-*+](?:[ \t]+|$)")  # a leading list marker, or a line that is only one
 BASE_VALUE = re.compile(rf"[`*]*({H})(?![0-9A-Za-z])")  # the Base SHA value must start with the SHA
-KITGUIDE_FIELD = r"KITGUIDE(?: sha256)?"               # display only, see kitguide_pin
+KITGUIDE_FIELD = r"KITGUIDE(?: sha256)?"               # checked by kitguide_pin
+KITGUIDE_DEFAULT = "docs/KITGUIDE.md"
 KITGUIDE_SHA = re.compile(r"(?:sha256\W{0,3}|^[`*]*)([0-9a-fA-F]{64})(?![0-9a-fA-F])", re.I)
 REVIEWED_HEADER = re.compile(rf"reviewed: ({H})\.\.({H})")
 REVIEWED_ANY = re.compile(r"\s*reviewed\s*:.*", re.I)  # no second header, not even a copy
@@ -206,7 +209,7 @@ class State:
     commits_since_base: int | None = None
     packet_missing: list[str] = field(default_factory=list)
     packet_ambiguous: list[str] = field(default_factory=list)
-    kitguide_path: str | None = None     # from the packet, display only (no pin check yet)
+    kitguide_path: str | None = None     # from the packet; None checks KITGUIDE_DEFAULT
     kitguide_sha256: str | None = None
     review_scheme: str | None = None     # numbered | legacy | mixed, None without reviews
     last_verdict: str | None = None      # of the last review (by N; legacy: by candidate depth)
@@ -233,8 +236,9 @@ class GitError(Exception):
     """A git query the state depends on failed; becomes REPO_UNREADABLE."""
 
 
-def git(repo: str, verb: str, *args: str, answers: tuple[int, ...] = (0,)) -> tuple[int, str]:
-    """(exit code, stripped stdout) of one read-only git query. A verb outside
+def git(repo: str, verb: str, *args: str, answers: tuple[int, ...] = (0,),
+        raw: bool = False) -> tuple[int, str | bytes]:
+    """(exit code, stripped stdout; raw: its exact bytes) of one read-only git query. A verb outside
     READ_ONLY_GIT is a programming error (ValueError), never run. An exit code outside
     `answers` (or git not running at all) is a GitError, never a "no"."""
     if verb not in READ_ONLY_GIT:
@@ -247,6 +251,8 @@ def git(repo: str, verb: str, *args: str, answers: tuple[int, ...] = (0,)) -> tu
         raise GitError(f"git could not run: {exc}") from exc
     if proc.returncode not in answers:
         raise GitError(f"git {verb} {' '.join(args)} failed in {repo} (exit {proc.returncode})")
+    if raw:
+        return proc.returncode, proc.stdout
     # git prints paths as the file system's bytes: decode them like os.listdir does. POSIX:
     # the file system encoding with surrogateescape (never raises; os.fsencode gives the
     # bytes back, so a path that is not UTF-8 still names itself). Windows: UTF-8, which is
@@ -555,18 +561,53 @@ def parse_packet(text: str) -> tuple[dict[str, list[str]], list[str], list[str]]
     return fields, missing, ambiguous
 
 
-def kitguide_pin(st: State, values: list[str]) -> list[Refusal]:
-    """TODO(KITGUIDE pin, later slice): refuse KITGUIDE_MISMATCH when the committed
-    KITGUIDE.md in --repo does not hash to the packet's sha256. Deferred until KITGUIDE.md
-    is committed in this repo. Until then this stub only copies a packet `KITGUIDE:` /
-    `KITGUIDE sha256:` value into the state for display: it never refuses and never
-    reads any KITGUIDE file (a draft outside the repo is never a source of truth)."""
+def safe_repo_path(path: str) -> bool:
+    """A repo-relative path: no empty, `.` or `..` segment (so no leading `/`), no drive
+    letter, backslash or NUL."""
+    return not (re.match(r"[A-Za-z]:", path) or "\\" in path or "\0" in path
+                or any(seg in ("", ".", "..") for seg in path.split("/")))
+
+
+def committed_sha256(repo: str, commit: str, path: str) -> str | None:
+    """sha256 of the blob at <commit>:<path> (git cat-file's raw bytes, never the working tree
+    or index), None if the path is missing there or names a tree or gitlink. An object the
+    commit names but the repo lacks, other than a gitlink, is a GitError."""
+    rc, oid = git(repo, "rev-parse", "--verify", "--quiet", f"{commit}:{path}", answers=(0, 1))
+    if rc:
+        return None
+    if git(repo, "cat-file", "-e", oid, answers=(0, 1))[0]:
+        if f"160000 commit {oid}\t" not in git(repo, "cat-file", "-p", f"{commit}:{path.rpartition('/')[0]}")[1]:
+            raise GitError(f"{commit}:{path} names object {oid}, which {repo} lacks")
+        return None
+    if git(repo, "cat-file", "-t", oid)[1] != "blob":
+        return None
+    return hashlib.sha256(git(repo, "cat-file", "blob", oid, raw=True)[1]).hexdigest()
+
+
+def kitguide_pin(st: State, values: list[str], repo: str) -> list[Refusal]:
+    """KITGUIDE_MISMATCH when the packet's `KITGUIDE:` / `KITGUIDE sha256:` sha256 is not that
+    of the blob committed at HEAD in --repo (the path given with it, else KITGUIDE_DEFAULT),
+    or the given path is unsafe (never read) or not a committed blob while KITGUIDE_DEFAULT
+    is. No refusal without a packet sha256 or with neither committed (a draft outside the
+    repo is never a source of truth)."""
     sha = KITGUIDE_SHA.search(values[0]) if len(values) == 1 else None
     if sha:
         path = values[0].split()[0].strip("`*")
         st.kitguide_sha256 = sha[1].lower()
         st.kitguide_path = None if path.lower().startswith("sha256") or path.lower() == st.kitguide_sha256 else path
-    return []
+    if not sha:
+        return []
+    path = st.kitguide_path or KITGUIDE_DEFAULT
+    safe = safe_repo_path(path)
+    actual = committed_sha256(repo, st.head_sha, path) if safe else None
+    if actual == st.kitguide_sha256 or actual is None and (
+            path == KITGUIDE_DEFAULT or committed_sha256(repo, st.head_sha, KITGUIDE_DEFAULT) is None):
+        return []
+    at = f"at HEAD {st.head_sha[:12]}"
+    why = (f"packet KITGUIDE path {path!r} is not a safe repo-relative path (never read)" if not safe else
+           f"packet KITGUIDE path {path} is not a file committed {at}" if actual is None else
+           f"{path} committed {at} has sha256 {actual[:12]}..., the packet expects {st.kitguide_sha256[:12]}...")
+    return [Refusal("KITGUIDE_MISMATCH", why + ("" if actual else f", but {KITGUIDE_DEFAULT} is"))]
 
 
 def packet_state(st: State, slice_dir: str, repo: str) -> list[Refusal]:
@@ -583,7 +624,7 @@ def packet_state(st: State, slice_dir: str, repo: str) -> list[Refusal]:
         if st.packet_missing else []
     out += [Refusal("PACKET_AMBIGUOUS", "packet.md gives these twice with different values: "
                     + ", ".join(st.packet_ambiguous))] if st.packet_ambiguous else []
-    out += kitguide_pin(st, fields["KITGUIDE"])
+    out += kitguide_pin(st, fields["KITGUIDE"], repo)
     values = fields["Base SHA"]
     sha = BASE_VALUE.match(values[0]) if len(values) == 1 else None
     st.base_sha = resolve(repo, sha[1]) if sha else None
@@ -1113,7 +1154,7 @@ def render_text(st: State, refusals: list[Refusal], verdict: str, code: int) -> 
     git_line = (f"head {st.head_sha}  branch {st.branch or '(detached)'}  dirty {st.dirty}  base {st.base_sha}  "
                 f"ancestor {st.base_is_ancestor}  commits since base {st.commits_since_base}  "
                 f"last verdict {st.last_verdict}  approve on head {st.approve_on_head}  restarts {st.restarts}  "
-                f"kitguide {st.kitguide_path} sha256 {st.kitguide_sha256} (not pinned yet)")
+                f"kitguide {st.kitguide_path} sha256 {st.kitguide_sha256}")
     warn_lines = [f"warning {w['code']}: {w['detail']}" for w in st.warnings]
     return "\n".join([head, git_line] + warn_lines + [f"{r.code}: {r.detail}" for r in refusals])
 

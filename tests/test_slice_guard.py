@@ -12,6 +12,7 @@ hold_unreadable). Every test that creates a symlink is guarded by tests/_symlink
 (needs_symlinks / require_symlinks): skipped with the D-010 reason only where symlinks
 cannot be created (an unprivileged Windows account)."""
 import contextlib
+import hashlib
 import io
 import json
 import ntpath
@@ -1524,22 +1525,132 @@ class PacketCompleteness(GuardTestCase):
                                        "effort high\n## Goal\nDo the thing.\n")  # same values twice: one value
         self.assertOk(phase="write")
 
-    def test_kitguide_is_display_only(self):
+    def test_kitguide_without_a_committed_file_is_not_refused(self):
         sha = "ab" * 32
         for line, path in ((f"- KITGUIDE: KITGUIDE.md sha256={sha}\n", "KITGUIDE.md"),
                            (f"- KITGUIDE sha256: `{sha.upper()}`\n", None)):
             with self.subTest(line=line):
-                self.write_raw(line + self.packet())  # no such file anywhere: still no refusal
+                self.write_raw(line + self.packet())  # no KITGUIDE committed in --repo: no refusal
                 st = self.assertOk(phase="write")
                 self.assertEqual((st["kitguide_path"], st["kitguide_sha256"]), (path, sha))
         self.write_raw(self.packet())
         st = self.assertOk(phase="write")
         self.assertIsNone(st["kitguide_sha256"])
-        st = sg.State(slice="s", phase="write", now=NOW)
-        self.assertEqual(sg.kitguide_pin(st, [f"/nonexistent/KITGUIDE.md sha256={sha}"]), [])
-        self.assertIn("TODO(KITGUIDE pin", sg.kitguide_pin.__doc__)
+        st = sg.State(slice="s", phase="write", now=NOW, head_sha=self.f.cand)
+        self.assertEqual(sg.kitguide_pin(st, [f"/nonexistent/KITGUIDE.md sha256={sha}"], self.f.repo), [])
         with open(sg.__file__, encoding="utf-8") as fh:
-            self.assertNotIn('Refusal("KITGUIDE_MISMATCH"', fh.read())
+            self.assertNotIn("TODO(KITGUIDE pin", fh.read())
+
+
+def sha256(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+class KitguidePin(GuardTestCase):
+    """The packet's KITGUIDE sha256 is checked against the blob committed at HEAD in --repo."""
+    A, B = "# KITGUIDE \u00e9\n\nv1\n", "# KITGUIDE \u00e9\n\nv2\n"  # LF only: same blob under autocrlf
+
+    def put(self, name, text):  # working tree only
+        path = os.path.join(self.f.repo, *name.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+
+    def commit_file(self, name, text):
+        self.put(name, text)
+        self.f.git("add", "--", name)
+        self.f.git("commit", "-q", "-m", name)
+
+    def pin(self, line):
+        self.f.write("packet.md", line + PACKET.format(head=f"- Base SHA: {self.f.base}\n"))
+
+    def assertMismatch(self, *parts):
+        code, payload = self.f.run(phase="write")
+        self.assertEqual((code, codes(payload)), (2, ["KITGUIDE_MISMATCH"]), payload["refusals"])
+        for part in parts:
+            self.assertIn(part, payload["refusals"][0]["detail"])
+
+    def test_match_and_mismatch_against_committed_default(self):
+        self.commit_file("docs/KITGUIDE.md", self.A)
+        for line in (f"- KITGUIDE: docs/KITGUIDE.md sha256={sha256(self.A)}\n",
+                     f"- KITGUIDE sha256: `{sha256(self.A).upper()}`\n"):
+            with self.subTest(line=line):
+                self.pin(line)
+                self.assertOk(phase="write")
+        self.pin(f"- KITGUIDE sha256: {sha256(self.B)}\n")
+        self.assertMismatch("docs/KITGUIDE.md", sha256(self.A)[:12], sha256(self.B)[:12])
+
+    def test_head_not_working_tree_or_index(self):
+        self.commit_file("docs/KITGUIDE.md", self.A)
+        self.put("docs/KITGUIDE.md", self.B)
+        self.pin(f"- KITGUIDE sha256: {sha256(self.A)}\n")
+        self.assertOk(phase="write")
+        self.pin(f"- KITGUIDE sha256: {sha256(self.B)}\n")
+        self.assertMismatch(sha256(self.A)[:12])
+        self.f.git("add", "--", "docs/KITGUIDE.md")  # staged, not committed
+        self.assertMismatch(sha256(self.A)[:12])
+
+    def test_unsafe_path_is_never_read(self):
+        outside = os.path.join(self.tmp, "KITGUIDE.md")  # a real file outside --repo with the packet's hash
+        with open(outside, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(self.B)
+        self.pin(f"- KITGUIDE: ../KITGUIDE.md sha256={sha256(self.B)}\n")
+        self.assertOk(phase="write")  # no committed docs/KITGUIDE.md: old behavior
+        self.commit_file("docs/KITGUIDE.md", self.A)
+        for path, text in (("../KITGUIDE.md", self.B), ("docs/../../KITGUIDE.md", self.B), (outside, self.B),
+                           (outside.replace("\\", "/"), self.B), ("C:/KITGUIDE.md", self.B), ("C:KITGUIDE.md", self.B),
+                           ("..\\KITGUIDE.md", self.B), ("docs\\KITGUIDE.md", self.A), ("./docs/KITGUIDE.md", self.A),
+                           ("docs//KITGUIDE.md", self.A), ("/docs/KITGUIDE.md", self.A)):
+            with self.subTest(path=path):
+                self.pin(f"- KITGUIDE: {path} sha256={sha256(text)}\n")
+                with mock.patch.object(sg, "git", wraps=sg.git) as spy:
+                    self.assertMismatch(repr(path), "not a safe repo-relative path")
+                self.assertFalse([c for c in spy.call_args_list if any(path in str(a) for a in c.args)])
+
+    def test_explicit_path_missing_or_not_a_blob(self):
+        self.put("docs/other.md", self.A)  # untracked: in the working tree, not at HEAD
+        self.pin(f"- KITGUIDE: docs/other.md sha256={sha256(self.A)}\n")
+        self.assertOk(phase="write")  # nothing committed: old behavior
+        self.f.git("update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},docs/sub")  # a gitlink
+        self.commit_file("docs/KITGUIDE.md", self.A)
+        for path in ("docs/other.md", "docs", "docs/sub", "docs/kitguide.md"):
+            with self.subTest(path=path):
+                self.pin(f"- KITGUIDE: {path} sha256={sha256(self.A)}\n")
+                self.assertMismatch(path, "not a file committed")
+
+    def test_gitlink_at_the_default_path_is_no_committed_kitguide(self):
+        self.f.git("update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},docs/KITGUIDE.md")
+        self.f.git("commit", "-q", "-m", "gitlink")
+        self.pin(f"- KITGUIDE sha256: {sha256(self.A)}\n")
+        self.assertOk(phase="write")
+
+    def test_explicit_committed_path_is_checked(self):
+        self.commit_file("KITGUIDE.md", self.A)
+        self.pin(f"- KITGUIDE: `KITGUIDE.md` sha256={sha256(self.A)}\n")
+        self.assertEqual(self.assertOk(phase="write")["kitguide_path"], "KITGUIDE.md")
+        self.pin(f"- KITGUIDE: KITGUIDE.md sha256={sha256(self.B)}\n")
+        self.assertMismatch("KITGUIDE.md", sha256(self.A)[:12], sha256(self.B)[:12])
+        self.commit_file("docs/KITGUIDE.md", self.B)  # the given path wins over docs/KITGUIDE.md
+        self.assertMismatch("KITGUIDE.md committed", sha256(self.A)[:12])
+
+    def test_no_packet_sha256_is_never_refused(self):
+        self.commit_file("docs/KITGUIDE.md", self.A)
+        for line in ("", "- KITGUIDE: v0.8 (docs/KITGUIDE.md at 378b94a)\n", "- KITGUIDE: ../KITGUIDE.md\n",
+                     "- KITGUIDE: docs/KITGUIDE.md sha256=abc\n"):
+            with self.subTest(line=line):
+                self.pin(line)
+                self.assertOk(phase="write")
+
+    def test_missing_blob_object_is_repo_unreadable(self):
+        self.commit_file("docs/KITGUIDE.md", self.A)
+        oid = self.f.git("rev-parse", "HEAD:docs/KITGUIDE.md")
+        loose = os.path.join(self.f.repo, ".git", "objects", oid[:2], oid[2:])
+        os.chmod(loose, stat.S_IREAD | stat.S_IWRITE)
+        os.remove(loose)  # git status still passes: only the pin reads the blob
+        self.pin(f"- KITGUIDE sha256: {sha256(self.A)}\n")
+        code, payload = self.f.run(phase="write")
+        self.assertEqual((code, codes(payload)), (2, ["REPO_UNREADABLE"]))
+        self.assertIn(oid, payload["refusals"][0]["detail"])
 
 
 class LegacyReviews(GuardTestCase):
