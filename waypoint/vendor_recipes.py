@@ -7,7 +7,7 @@ the vendor catalog and each alt's known recipe ids.
 
 Honest unknowns (KITGUIDE section 3 rule 10): ``known_recipe_ids=None``, or no snapshot for the alt and a recipe's
 profession, never means "knows nothing". That profession emits no entries and is listed in ``unknown_characters``
-(profession None when the alt has no snapshot at all). ``frozenset()`` is a real snapshot: matching recipes are missing.
+by name, also when the alt has no snapshot at all. ``frozenset()`` is a real snapshot: matching recipes are missing.
 
 Status: ``zone_unknown`` when ``alt.zone`` is None or blank (nothing is returned, never the whole catalog); otherwise
 ``known_recipes_unavailable`` when nothing matched and ``unknown_characters`` is non-empty; otherwise ``ok``.
@@ -95,7 +95,8 @@ class VendorRecipe:
             if not isinstance(self.coords, (tuple, list)) or len(self.coords) != 2:
                 raise ValueError(f"coords must be None or two numbers, got {self.coords!r}")
             for c in self.coords:
-                if isinstance(c, bool) or not isinstance(c, (int, float)) or not math.isfinite(c) or not 0 <= c <= 100:
+                # range first: math.isfinite(10**400) raises OverflowError; NaN fails the range test anyway
+                if isinstance(c, bool) or not isinstance(c, (int, float)) or not 0 <= c <= 100 or not math.isfinite(c):
                     raise ValueError(f"coords must be finite numbers within 0..100, got {self.coords!r}")
             _set(self, "coords", tuple(float(c) + 0.0 for c in self.coords))  # + 0.0 turns -0.0 into 0.0
         if self.faction not in FACTIONS:
@@ -170,7 +171,7 @@ class MissingVendorRecipe:
 @dataclass(frozen=True)
 class UnknownKnownRecipes:
     character: str
-    profession: Optional[str]
+    profession: str
     reason: str = UNAVAILABLE
 
 
@@ -232,7 +233,6 @@ def missing_vendor_recipes(catalog: Iterable[VendorRecipe], known: Iterable[Char
 
     who, here = _norm(alt.character), _norm(alt.zone)
     nearby = {_norm(z) for z in alt.neighboring_zones} - {here}
-    has_any = any(c == who for c, _ in snapshots)
     entries, unknown, unmatched = set(), {}, 0
     for rec in catalog:
         if endgame_only and not rec.endgame_relevant or rec.faction not in (alt.faction, "Neutral"):
@@ -256,15 +256,12 @@ def missing_vendor_recipes(catalog: Iterable[VendorRecipe], known: Iterable[Char
             source, observed, _age(now, observed, "observed_at")))
 
     character = alt.character.strip()
-    if not has_any:
-        unknowns = (UnknownKnownRecipes(character, None),)
-    else:
-        unknowns = tuple(UnknownKnownRecipes(character, min(unknown[p])) for p in sorted(unknown))
+    unknowns = tuple(UnknownKnownRecipes(character, min(unknown[p])) for p in sorted(unknown))
     ordered = sorted(entries, key=_sort_key)
     total = len(ordered)
     status, note = "ok", None
     if unknowns:
-        which = ", ".join(u.profession or "any profession" for u in unknowns)
+        which = ", ".join(u.profession for u in unknowns)
         note = f"known recipes unavailable for {character} ({which}); those are not listed as missing"
         if total == 0:
             status = UNAVAILABLE

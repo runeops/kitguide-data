@@ -62,13 +62,17 @@ class Core(unittest.TestCase):
         self.assertEqual((r.missing, r.total_matches, r.status), ((), 0, UNK))
         self.assertTrue(r.note)
 
-    def test_no_records_at_all(self):
+    def test_no_records_at_all(self):  # each candidate profession is named, never a profession-less (None) entry
         for knowns in ([], [known(frozenset(), character="SynthCrafter")]):
-            r = self.run_([rec(1), rec(2, profession="Enchanting")], knowns)
+            r = self.run_([rec(1), rec(2, profession="Enchanting"), rec(3, profession="Alchemy", zone=C)], knowns)
             self.assertEqual(r.missing, ())
-            self.assertEqual(r.unknown_characters, (vr.UnknownKnownRecipes("SynthAlt", None, UNK),))
+            self.assertEqual(r.unknown_characters, (vr.UnknownKnownRecipes("SynthAlt", "Enchanting", UNK),
+                                                    vr.UnknownKnownRecipes("SynthAlt", "Tailoring", UNK)))
             self.assertEqual(r.status, UNK)
-        self.assertEqual(self.run_([], []).status, UNK)
+            self.assertIn("Enchanting, Tailoring", r.note)
+            self.assertTrue(all(isinstance(u.profession, str) for u in r.unknown_characters))
+        r = self.run_([], [])  # no candidate recipe: nothing could be missing, whatever the alt knows
+        self.assertEqual((r.missing, r.unknown_characters, r.status, r.note), ((), (), "ok", None))
 
     def test_unknown_only_for_candidate_professions(self):
         r = self.run_([rec(1), rec(2, profession="Enchanting", zone=C)], [known()])
@@ -221,7 +225,8 @@ class Core(unittest.TestCase):
         bad = dict(recipe_id=(0, -1, True, 1.0, "1", None), name=("", "  ", None, 5), profession=("", " ", None),
                    min_skill=(-1, True, 1.5, "1"), vendor_name=(None, 3), zone=(None, 1),
                    coords=((1,), (1, 2, 3), (-0.1, 5), (5, 100.01), (float("nan"), 1), (1, float("inf")),
-                           (True, 5), ("1", "2"), "12", {1: 2}, (None, 1)),
+                           (True, 5), ("1", "2"), "12", {1: 2}, (None, 1), (10**400, 5), (5, -10**400), (101, 5),
+                           (5, -1)),
                    faction=("alliance", "Both", "", None, "Neutral "), limited_supply=(0, 1, None, "yes"),
                    endgame_relevant=(1, None), source=("", " ", None),
                    observed_at=("", None, "2026-12-20", "2026-12-20T00:00:00", "2026-12-20T00:00:00-05:00",
