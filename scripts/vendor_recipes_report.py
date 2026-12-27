@@ -11,7 +11,7 @@ characters by blizzard_pull's slug rule, checked before the catalog or the pull 
 
 Exits (table E): 0 with the section (UTF-8, LF, at most 16,384 bytes) on stdout; otherwise 2 with exactly one stderr line
 "vendor_recipes_report: FAILED: <fixed text>" (never a traceback, path, slug, roster name or input text), also when the
-section cannot be written or flushed (stdout is then closed so the interpreter's exit flush cannot turn it into 120).
+section cannot be written in full or flushed (stdout is then closed so the exit flush cannot turn it into 120).
 """
 from __future__ import annotations
 
@@ -38,7 +38,6 @@ UNEXPECTED = "unexpected error"
 NOT_WRITTEN = "could not write the section"
 AFTER_NOW = " (age unknown: after --now)"
 VALUE = "value: not ranked (endgame and AH value come later)"
-CUT_ROOM = 64  # bytes kept free for the cut line
 DEFAULT_CATALOG = os.path.join(ROOT, "cache", "questiedb", questie_recipes.PIN, "recipe-sources.json")
 
 
@@ -107,7 +106,7 @@ def render(a, now, catalog, pull):
         tail += [f"- no vendor in the given zones; {res.unmatched_zone_count} catalog rows are elsewhere "
                  "(possible zone-name mismatch)"] * bool(res.unmatched_zone_count)
         tail += ["- none missing nearby"] * bool(known and not unavailable)
-    size, lines = sum(len(x.encode("utf-8")) + 1 for x in head + tail) + CUT_ROOM, []
+    size, lines = sum(len(x.encode("utf-8")) + 1 for x in head + tail) + 64, []  # 64: room for the cut line
     for e in res.missing:
         line = entry_line(e, catalog.shared)
         if size + len(line.encode("utf-8")) + 1 > CAP:
@@ -138,17 +137,18 @@ def roster_slugs(path):
 
 
 def emit(data):
-    """Write the section's bytes (no newline translation on Windows); False when stdout cannot take them."""
+    """Write the section's bytes (no newline translation on Windows); False when stdout cannot take them all."""
     out = sys.stdout
     try:
         buf = getattr(out, "buffer", None)
-        if buf is not None:
-            out.flush()
-            buf.write(data)
-            buf.flush()
-        else:
-            out.write(data.decode("utf-8"))
-            out.flush()
+        out.flush()
+        sink, rest = (out.write, data.decode("utf-8")) if buf is None else (buf.write, memoryview(data))
+        while rest:  # a write may take only part; a zero, None or impossible count is a failed write
+            n = sink(rest)
+            if type(n) is not int or not 0 < n <= len(rest):
+                raise OSError("short write")
+            rest = rest[n:]
+        (out if buf is None else buf).flush()
         return True
     except Exception:  # BrokenPipeError, a full device, a closed or absent stdout
         try:

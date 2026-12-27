@@ -369,17 +369,18 @@ class Errors(Case):
 
 
 class Fake:
-    def __init__(self, fail, buffered):
-        self.fail, self.closed, self.data = fail, False, []
+    def __init__(self, fail, buffered, take=lambda n: n):  # take: the count write() returns for n units offered
+        self.fail, self.closed, self.data, self.take = fail, False, [], take
         if buffered:
-            self.buffer = Fake(fail, False)
+            self.buffer = Fake(fail, False, take)
             self.fail = None
 
     def write(self, data):
         if self.fail == "write":
             raise BrokenPipeError(32, "Broken pipe")
-        self.data.append(data)
-        return len(data)
+        n = self.take(len(data))
+        self.data.append(data[:n or 0])
+        return n
 
     def flush(self):
         if self.fail == "flush":
@@ -390,16 +391,23 @@ class Fake:
 
 
 class Write(Case):
-    def test_b13_in_process_write_or_flush_raises(self):
-        for fail in ("write", "flush"):
+    def test_b13_in_process_write_or_flush_raises_or_write_takes_zero_none_or_too_many(self):
+        for fail, take in (("write", int), ("flush", int), ("zero", lambda n: 0), ("none", lambda n: None), ("over", lambda n: n + 1)):
             for buffered in (False, True):
                 with self.subTest(fail=fail, buffered=buffered):
-                    out, err = Fake(fail, buffered), io.StringIO()
+                    out, err = Fake(fail, buffered, take), io.StringIO()
                     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                         code = vrr.main(self.argv())
                     self.assertEqual(code, 2)
                     self.assertEqual(err.getvalue(), PREFIX + "could not write the section\n")
                     self.assertTrue(out.closed)
+
+    def test_partial_writes_are_retried_until_the_whole_section_is_written(self):
+        for buffered, want in ((False, self.ok()), (True, self.ok().encode("utf-8"))):
+            out = Fake(None, buffered, lambda n: min(n, 7))
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(vrr.main(self.argv()), 0)
+            self.assertEqual((b"" if buffered else "").join(out.buffer.data if buffered else out.data), want)
 
     def test_buffered_stdout_gets_utf8_bytes(self):
         out = Fake(None, True)
