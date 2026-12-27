@@ -164,14 +164,15 @@ class Listing(Case):
         self.catalog(base_recipes() + [recipe(105, "Synth Cape", "Enchanting")])  # other profession: not shared
         self.assertNotIn("Synth Cape", self.ok())
 
-    def test_vendor_row_without_faction_key_is_skipped_not_a_crash(self):
-        # Review 1 High: a vendor row with no "faction" key raised KeyError (a traceback with a path).
-        row = vendor(ZA)
-        del row["faction"]
-        self.catalog(base_recipes() + [recipe(106, "Synth Sash", "Tailoring", row)])
-        out = self.ok(faction="Horde")
-        self.assertNotIn("Synth Sash", out)  # no faction given is not null: not invented as Neutral
-        self.assertIn("- skipped 2 malformed catalog rows", out)  # this row + faction X
+    def test_c7_faction_unknown_label_rides_on_the_row_not_a_lookup(self):
+        # Review 2 High: a null row and a valid row for one recipe, vendor, zone and spot were both labelled.
+        for code, alt_faction in (("A", "Alliance"), ("AH", "Alliance"), ("H", "Horde")):
+            with self.subTest(code=code):
+                self.catalog(base_recipes() + [recipe(107, "Synth Belt", "Tailoring", vendor(ZA, code), vendor(ZA, None))])
+                rows = [r for r in self.entries(self.ok(faction=alt_faction)) if "Synth Belt" in r]
+                self.assertEqual(rows, ["- Synth Belt (Tailoring), Synthetic Vendor, SynthZone A (40.5, 60.0), current",
+                                        "- Synth Belt (Tailoring), Synthetic Vendor, SynthZone A (40.5, 60.0), current "
+                                        "[faction unknown]"])
 
     def test_c7_faction_mapping(self):
         out = self.ok(faction="Horde")
@@ -355,6 +356,17 @@ class Errors(Case):
         self.profs(BASE_PROFS)
         self.write(os.path.join(self.pull, "summary.json"), None, b"{oops")
         self.assert_failed()
+
+    def test_c9_vendor_row_without_faction_key(self):
+        # Review 1/2 High + Lead ruling: no "faction" key (the cache always writes null) exits 2, no traceback or path.
+        row = vendor(ZA)
+        del row["faction"]
+        self.catalog(base_recipes() + [recipe(106, "Synth Sash", "Tailoring", row)])
+        self.assert_failed(faction="Horde")
+        code, _, err = self.run_cli()
+        self.assertEqual(code, 2)
+        self.assertEqual(err, PREFIX + ": catalog unreadable or wrong format\n")
+        self.assertNotIn("Traceback", err)
 
     def test_c9_bad_roster(self):
         self.roster = self.write("roster.json", None, b'{"format": "x"}')

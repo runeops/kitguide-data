@@ -14,7 +14,7 @@ from waypoint import guarded_fs as gfs, questie_recipes as qr, tracked_items, ve
 
 PREFIX, BAD_CATALOG, CAP = "vendor_recipes_report: FAILED", "catalog unreadable or wrong format", 16384  # CAP: D-035
 PROFS, SLUG = ("Tailoring", "Enchanting"), re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-FACTION = {"A": "Alliance", "H": "Horde", "AH": "Neutral", None: "Neutral"}  # null: Neutral, labelled; other: dropped
+FACTION, UNK = {"A": "Alliance", "H": "Horde", "AH": "Neutral", None: "Neutral"}, " (vendor faction unknown)"  # other: dropped
 
 class Failed(Exception): """One fixed message, never a path or a name."""
 class Args(argparse.ArgumentParser):
@@ -32,7 +32,7 @@ def _read_json(path, what, fail):  # -> (document, the opened file's modificatio
         raise
     except (OSError, ValueError, OverflowError):  # their text can carry a path
         raise Failed(fail) from None
-def load_catalog(path):  # -> ([(VendorRecipe, faction_unknown)], skipped, source, observed_at, shared (profession, name) keys)
+def load_catalog(path):  # -> ([VendorRecipe], skipped, source, observed_at, shared (profession, name) keys)
     doc, observed = _read_json(path, "--catalog", BAD_CATALOG)
     if not (isinstance(doc, dict) and doc.get("format") == "questie-recipe-sources" and type(doc.get("schema_version")) is int
             and doc["schema_version"] == 1 and isinstance(doc.get("pin"), str) and re.fullmatch(r"[0-9a-f]{7,40}", doc["pin"])
@@ -43,12 +43,13 @@ def load_catalog(path):  # -> ([(VendorRecipe, faction_unknown)], skipped, sourc
         if isinstance(r, dict) and isinstance(r.get("recipe"), str) and isinstance(r.get("profession"), str):
             ids.setdefault((_norm(r["profession"]), _norm(r["recipe"])), set()).add(json.dumps(r.get("item_id")))
         for v in r["vendors"] if isinstance(r, dict) and isinstance(r.get("vendors"), list) else [None]:
-            try:  # no "faction" key is malformed (the cache writes null), never a KeyError
-                if (f := v.get("faction", "absent")) not in FACTION or r.get("profession") not in PROFS: raise ValueError("drop")
+            if isinstance(v, dict) and "faction" not in v: raise Failed(BAD_CATALOG)  # the cache always writes it (null)
+            try:
+                if (f := v.get("faction")) not in FACTION or r.get("profession") not in PROFS: raise ValueError("drop")
                 xy = (v.get("x"), v.get("y"))
                 xy = xy if all(type(c) in (int, float) and 0 <= c <= 100 for c in xy) else None
-                rows.append((vr.VendorRecipe(r.get("item_id"), r.get("recipe"), r["profession"], None, v.get("npc"), v.get("zone"),
-                                             xy, FACTION[f], False, True, source, observed), f is None))
+                rows.append(vr.VendorRecipe(r.get("item_id"), r.get("recipe"), r["profession"], None, v.get("npc"), v.get("zone"),
+                                            xy, FACTION[f], False, True, source + UNK * (f is None), observed))
             except (AttributeError, TypeError, ValueError):
                 skipped += 1
     return rows, skipped, source, observed, {k for k, s in ids.items() if len(s) > 1}
@@ -76,15 +77,14 @@ def pulled_at(pull):
         return None
 def render(a, now, rows, skipped, csrc, cobs, shared, found, observed, day):
     groups = {}  # shared: names on two or more catalog items (any, with or without vendor rows): never known, labelled
-    for r, _ in rows: groups.setdefault((_norm(r.profession), _norm(r.name)), set()).add(r.recipe_id)
+    for r in rows: groups.setdefault((_norm(r.profession), _norm(r.name)), set()).add(r.recipe_id)
     ksrc = f"Armory professions pull {_t(day, 40) or 'unknown day'}"
     known = [vr.CharacterKnownRecipes(a.alt, p, None if names is None else frozenset(
         i for (pn, nn), ids in groups.items() if pn == _norm(p) and nn in names and (pn, nn) not in shared for i in ids),
         ksrc, observed) for p, names in found.items()]
     alt = vr.AltContext(a.alt, a.faction, a.zone, tuple(z for z in a.nearby if z.strip()))
-    res = vr.missing_vendor_recipes([r for r, _ in rows if r.profession in found], known, alt, now=now,
+    res = vr.missing_vendor_recipes([r for r in rows if r.profession in found], known, alt, now=now,
                                     endgame_only=not a.all_recipes)
-    null_faction = {(r.recipe_id, r.vendor_name, r.zone, r.coords) for r, unknown in rows if unknown}
     age = lambda s: "" if s is None else f" ({(now - datetime.fromisoformat(s[:-1] + '+00:00')).total_seconds() / 3600:.1f} h old)"
     head = [f"**Missing vendor recipes: {a.alt}** ({a.faction}, zone {_t(a.zone) if a.zone and a.zone.strip() else 'unknown'})",
             f"Sources: catalog {csrc}, observed {cobs}{age(cobs)}; known recipes {ksrc}, observed {observed or 'unknown'}"
@@ -100,7 +100,7 @@ def render(a, now, rows, skipped, csrc, cobs, shared, found, observed, day):
         tail += ["- none missing nearby"] * bool(found and all(v is not None for v in found.values()))
     size, lines = sum(len(x.encode()) + 1 for x in head + tail) + 80, []  # 80: room for the cut line
     for e in res.missing:
-        labels = ["faction unknown"] * ((e.recipe_id, e.vendor_name, e.zone, e.coords) in null_faction)
+        labels = ["faction unknown"] * e.catalog_source.endswith(UNK)  # carried on the row itself, never looked up
         labels += ["name shared (uncertain)"] * ((_norm(e.profession), _norm(e.name)) in shared)
         where = f" ({e.coords[0]:.1f}, {e.coords[1]:.1f})" if e.coords else ""
         line = (f"- {_t(e.name)} ({e.profession}), {_t(e.vendor_name) or 'vendor unknown'}, {_t(e.zone)}{where}, {e.proximity}"
