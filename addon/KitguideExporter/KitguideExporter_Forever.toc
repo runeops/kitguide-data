@@ -1,0 +1,7 @@
+## Interface-Forever: 11508
+## Title: Kitguide Exporter
+## Version: 0.1.0
+## Notes: Read-only. Records loaded addon folder names and versions for Kitguide.
+## SavedVariables: KitguideExporterDB
+
+KitguideExporter.lua

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://waypoint.local/contract/v1/kitguide-exporter-sv.schema.json",
+  "title": "kitguide-exporter-sv",
+  "description": "The account-wide KitguideExporterDB SavedVariables table written by the narrow read-only addon addon/KitguideExporter (D-022), as parsed box-side by waypoint.lua_sv. Box-side, not vendored. Each export replaces the whole table: only these four keys, no player name, realm, GUID, account, file path or free text. loaded_addons maps addon folder names (1..GetNumAddOns) to {version, loaded}; a missing TOC Version is \"\". Folder-key rule (enforced by the reader and tests, not expressible in the stdlib validator): a non-empty string, not '.', no '..', no '/' or '\\', no control character or U+2028/U+2029, not whitespace-only, at most 128 characters.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "exported_at", "game_interface", "loaded_addons"],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "exported_at": { "type": "integer", "minimum": 1, "description": "time() at export: Unix epoch seconds." },
+    "game_interface": { "type": "integer", "minimum": 1, "description": "select(4, GetBuildInfo())." },
+    "loaded_addons": { "type": "object", "additionalProperties": { "$ref": "#/$defs/addon" } }
+  },
+  "$defs": {
+    "addon": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "loaded"],
+      "properties": {
+        "version": { "type": "string", "maxLength": 128 },
+        "loaded": { "type": "boolean" }
+      }
+    }
+  }
+}
