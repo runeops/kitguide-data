@@ -1,0 +1,216 @@
+"""D-022 slice 2: waypoint.core_confirm reads KitguideExporterDB through waypoint.lua_sv, validates it against the
+exporter schema, and emits the exact hub core.confirmation section; every bad input is one CoreConfirmError."""
+import ast
+import copy
+import json
+import os
+import random
+import re
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from waypoint import core_confirm as cc  # noqa: E402
+
+FIXTURES = os.path.join(ROOT, "tests", "fixtures", "core_confirmation")
+VALID = os.path.join(FIXTURES, "valid_core1.lua")
+EXPORTED_AT = 1795500600
+NOW = EXPORTED_AT + 60
+CORE = ["KitguideExporter", "!ExampleFirst"]
+FIELDS = {"kind", "section_version", "consent_group", "observed_at", "source", "confidence", "core_revision", "result"}
+
+
+def entry(folder, loaded=True):
+    return f'{{ ["folder"] = "{folder}", ["version"] = "1", ["loaded"] = {"true" if loaded else "false"} }}'
+
+
+def db(addons=None, extra="", schema_version=1):
+    addons = addons if addons is not None else entry("KitguideExporter")
+    return (f'KitguideExporterDB = {{ ["schema_version"] = {schema_version}, ["exported_at"] = {EXPORTED_AT}, '
+            f'["game_interface"] = 11508, {extra} ["loaded_addons"] = {{ {addons} }} }}\n')
+
+
+class CoreConfirmTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def write(self, text, name="KitguideExporter.lua", raw=None):
+        path = os.path.join(self.tmp.name, name)
+        with open(path, "wb") as fh:
+            fh.write(raw if raw is not None else text.encode("utf-8"))
+        return path
+
+    def refused(self, reason, fn, *args, **kw):
+        with self.assertRaises(cc.CoreConfirmError) as ctx:
+            fn(*args, **kw)
+        self.assertEqual(ctx.exception.reason, reason)
+        return str(ctx.exception)
+
+    def test_happy_path_exact_section(self):
+        out = cc.confirm_file(VALID, CORE, now=NOW)
+        self.assertEqual(out["section"], {
+            "kind": "core.confirmation", "section_version": 1, "consent_group": "core.confirmation",
+            "observed_at": "2026-11-24T06:10:00Z", "source": "saved_variables", "confidence": "verified",
+            "core_revision": 1, "result": "observed"})
+        self.assertEqual(out["confirmed"], ["!ExampleFirst", "KitguideExporter"])
+        self.assertEqual((out["unloaded"], out["missing"]), ([], []))
+        section = out["section"]
+        self.assertEqual(set(section), FIELDS)
+        self.assertRegex(section["observed_at"], r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
+        self.assertLessEqual(len(section["observed_at"]), 30)
+        text = json.dumps(section)
+        for folder in ("KitguideExporter", "Example", "11508", "0.1.0"):
+            self.assertNotIn(folder, text)
+        self.assertEqual(cc.confirm_file(VALID, CORE, now=NOW, core_revision=9999)["section"]["core_revision"], 9999)
+
+    def test_classification_unloaded_missing_mixed(self):
+        out = cc.confirm_file(VALID, ["KitguideExporter", "Example Bars.Core"], now=NOW)
+        self.assertEqual((out["section"]["result"], out["unloaded"]), ("pending", ["Example Bars.Core"]))
+        out = cc.confirm_file(VALID, ["KitguideExporter", "NotInstalled"], now=NOW)
+        self.assertEqual((out["section"]["result"], out["missing"]), ("pending", ["NotInstalled"]))
+        core = ["Zed", "Example_Disabled-2", "kitguideexporter", "!ExampleFirst", "Example Bars.Core", "KitguideExporter"]
+        out = cc.confirm_file(VALID, core, now=NOW)
+        self.assertEqual(out["confirmed"], ["!ExampleFirst", "KitguideExporter"])
+        self.assertEqual(out["unloaded"], ["Example Bars.Core", "Example_Disabled-2"])
+        self.assertEqual(out["missing"], ["Zed", "kitguideexporter"])  # exact, case-sensitive match
+        lists = [out[k] for k in ("confirmed", "unloaded", "missing")]
+        self.assertEqual(sorted(sum(lists, [])), sorted(core))
+        self.assertTrue(all(lst == sorted(lst) for lst in lists))
+        self.assertEqual(out["section"]["result"], "pending")
+
+    def test_freshness(self):
+        max_age = cc.DEFAULT_MAX_AGE_SECONDS
+        for now, result in ((EXPORTED_AT + max_age + 1, "pending"), (EXPORTED_AT + max_age, "observed"),
+                            (EXPORTED_AT, "observed"), (EXPORTED_AT - 1, "pending")):
+            with self.subTest(now=now):
+                self.assertEqual(cc.confirm_file(VALID, CORE, now=now)["section"]["result"], result)
+        self.assertEqual(cc.confirm_file(VALID, CORE, now=NOW, max_age_seconds=59)["section"]["result"], "pending")
+        self.assertEqual(cc.confirm_file(VALID, CORE, now=EXPORTED_AT, max_age_seconds=0)["section"]["result"],
+                         "observed")
+
+    def test_pii_fixture_refused(self):
+        msg = self.refused("schema", cc.read_export, os.path.join(FIXTURES, "invalid_extra_pii.lua"))
+        self.assertNotIn("Exampleplayer", msg)
+
+    def test_file_refusals(self):
+        ok = entry("KitguideExporter")
+        cases = [
+            ("missing file", "unreadable", None),
+            ("directory", "unreadable", "DIR"),
+            ("corrupt Lua", "parse_error", "KitguideExporterDB = { [\"schema_version\"] = os.exit() }"),
+            ("truncated table", "parse_error", db()[:-4]),
+            ("non-UTF-8", "parse_error", b"KitguideExporterDB = { [\"x\"] = \"\xff\" }"),
+            ("empty file", "missing_db", ""),
+            ("no DB", "missing_db", "OtherDB = { }"),
+            ("extra global", "extra_global", db() + "OtherDB = { }"),
+            ("DB not a table", "schema", "KitguideExporterDB = 5"),
+            ("empty DB", "schema", "KitguideExporterDB = { }"),
+            ("schema_version 2", "schema", db(schema_version=2)),
+            ("loaded_addons dict", "schema", db(addons=f"[2] = {ok}")),
+            ("empty loaded_addons", "schema", db(addons="")),
+            ("bad folder", "schema", db(addons=entry("../evil"))),
+            ("unicode folder", "schema", db(addons=entry("Ex\u00e4mple"))),
+            ("loaded not bool", "schema", db(addons=ok.replace("true", "1"))),
+            ("bool key", "schema", db(extra="[true] = 1,")),
+            ("dup agreeing", "duplicate_folder", db(addons=f"{ok}, {ok}")),
+            ("dup conflicting", "duplicate_folder", db(addons=f"{ok}, {entry('KitguideExporter', False)}")),
+        ] + [(f"PII {k}", "schema", db(extra=f'["{k}"] = "Exampleplayer-SecretValue",'))
+             for k in ("player_name", "guid", "realm", "path")]
+        for label, reason, content in cases:
+            with self.subTest(label):
+                if content is None:
+                    path = os.path.join(self.tmp.name, "absent.lua")
+                elif content == "DIR":
+                    path = os.path.join(self.tmp.name, "adir.lua")
+                    os.mkdir(path)
+                else:
+                    path = self.write(content if isinstance(content, str) else "", name=f"{len(label)}x.lua",
+                                      raw=content if isinstance(content, bytes) else None)
+                msg = self.refused(reason, cc.confirm_file, path, CORE, now=NOW)
+                for leak in (self.tmp.name, os.path.basename(path), "Exampleplayer", "SecretValue", "evil"):
+                    self.assertNotIn(leak, msg)
+
+    def test_bad_paths_unreadable(self):
+        for path in (None, 5, os.path.join(self.tmp.name, "Config.wtf"), os.path.join(self.tmp.name, "a\0b.lua")):
+            with self.subTest(path=repr(path)[-12:]):
+                self.refused("unreadable", cc.read_export, path)
+
+    def test_oversized_loaded_addons_refused(self):
+        export = cc.read_export(VALID)
+        big = copy.deepcopy(export)
+        big["loaded_addons"] = [{"folder": f"A{i}", "version": "", "loaded": True} for i in range(5001)]
+        self.refused("schema", cc.evaluate, big, CORE, now=NOW)
+
+    def test_argument_refusals(self):
+        export = cc.read_export(VALID)
+        cases = [("bad_core", {"core": c}) for c in (
+            [], (), "KitguideExporter", b"KitguideExporter", {"KitguideExporter"}, {"KitguideExporter": 1},
+            ["KitguideExporter", "KitguideExporter"], ["../evil"], ["a/b"], [" x"], ["x "], ["x\n"], [""], ["   "],
+            ["."], ["a..b"], ["a" * 129], [1], [None], ["Ex\u00e4mple"], [f"A{i}" for i in range(501)])]
+        cases += [("bad_revision", {"core_revision": r}) for r in (0, 10000, True, 1.0, "1", None, -1)]
+        cases += [("bad_time", {"now": n}) for n in (0, -1, True, 1.5, "1", None)]
+        cases += [("bad_time", {"max_age_seconds": m}) for m in (-1, True, 1.0, "1", None)]
+        for reason, override in cases:
+            kw = {"core": CORE, "now": NOW, **override}
+            core = kw.pop("core")
+            with self.subTest(override=repr(override)[:60]):
+                msg = self.refused(reason, cc.evaluate, export, core, **kw)
+                self.assertNotIn("evil", msg)
+        self.assertEqual(len(cc.evaluate(export, [f"A{i}" for i in range(500)], now=NOW)["missing"]), 500)
+        self.assertEqual(cc.evaluate(export, ["a" * 128], now=NOW)["missing"], ["a" * 128])
+
+    def test_huge_exported_at_refused(self):
+        export = copy.deepcopy(cc.read_export(VALID))
+        export["exported_at"] = 10 ** 12
+        self.refused("bad_time", cc.evaluate, export, CORE, now=10 ** 12)
+
+    def test_hand_built_export_revalidated(self):
+        export = cc.read_export(VALID)
+        for label, reason, mutate in (
+                ("extra key", "schema", lambda e: e.update(realm="X")),
+                ("not a dict", "schema", lambda e: e.clear()),
+                ("dup folder", "duplicate_folder", lambda e: e["loaded_addons"].append(dict(e["loaded_addons"][0]))),
+                ("bool exported_at", "schema", lambda e: e.update(exported_at=True))):
+            with self.subTest(label):
+                bad = copy.deepcopy(export)
+                mutate(bad)
+                self.refused(reason, cc.evaluate, bad, CORE, now=NOW)
+        self.refused("schema", cc.evaluate, [export], CORE, now=NOW)
+
+    def test_deterministic_pure_order_independent(self):
+        export = cc.read_export(VALID)
+        self.assertEqual(export, cc.read_export(VALID))
+        core = ["Example Bars.Core", "KitguideExporter", "NotInstalled", "!ExampleFirst"]
+        snap_export, snap_core = copy.deepcopy(export), list(core)
+        first = cc.evaluate(export, core, now=NOW)
+        self.assertEqual(first, cc.evaluate(export, core, now=NOW))
+        self.assertEqual((export, core), (snap_export, snap_core))
+        rng = random.Random(22)
+        for _ in range(5):
+            shuffled = copy.deepcopy(export)
+            rng.shuffle(shuffled["loaded_addons"])
+            self.assertEqual(cc.evaluate(shuffled, tuple(rng.sample(core, len(core))), now=NOW), first)
+        first["section"]["result"] = "tampered"
+        self.assertEqual(cc.evaluate(export, core, now=NOW)["section"]["result"], "pending")
+
+    def test_module_reads_only_through_lua_sv_and_no_clock(self):
+        with open(os.path.join(ROOT, "waypoint", "core_confirm.py"), encoding="utf-8") as fh:
+            tree = ast.parse(fh.read())
+        imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+        imported |= {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+        for banned in ("pathlib", "glob", "shutil", "tempfile", "io", "time", "random"):
+            self.assertNotIn(banned, imported)
+        names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+        attrs = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+        self.assertNotIn("open", names | attrs)
+        self.assertFalse({"now", "utcnow", "today", "time"} & attrs)
+        self.assertIn("parse_file", attrs)
+        self.assertTrue(re.search(r"schema_check\._check\b", ast.unparse(tree)))
+        self.assertIn("errors_for", attrs)
+
+
+if __name__ == "__main__":
+    unittest.main()
