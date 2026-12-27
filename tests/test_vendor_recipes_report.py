@@ -26,6 +26,10 @@ PREFIX = "vendor_recipes_report: FAILED"
 ZA, ZB = "SynthZone A", "SynthZone B"
 
 
+def lf_text(raw):  # real subprocess stderr is text mode: CRLF on Windows, LF elsewhere
+    return raw.decode("utf-8").replace("\r\n", "\n")
+
+
 def vendor(zone, faction="A", npc="Synthetic Vendor", x=40.5, y=60.0):
     return {"npc_id": 9001, "npc": npc, "level": [30, 30], "zone": zone, "x": x, "y": y, "faction": faction}
 
@@ -373,7 +377,12 @@ class Errors(Case):
                                self.cat, "--alt", "synth-crafter", "--faction", "Alliance", "--zone", ZA],
                               capture_output=True, timeout=60)
         self.assertEqual((proc.returncode, proc.stdout), (2, b""))
-        self.assertEqual(proc.stderr.decode("utf-8"), PREFIX + ": unexpected malformed input\n")
+        self.assertEqual(lf_text(proc.stderr), PREFIX + ": unexpected malformed input\n")
+
+    def test_real_stderr_check_accepts_windows_crlf(self):
+        # Windows text-mode stderr writes CRLF; the one-line check must hold there too (CI unittest-windows).
+        self.assertEqual(lf_text(b"vendor_recipes_report: FAILED: x\r\n"), "vendor_recipes_report: FAILED: x\n")
+        self.assertEqual(lf_text(b"a\nb\n").count("\n"), 2)
 
     def test_c12_guarded_denial_is_one_line(self):
         folder = os.path.join(self.tmp, "secret-cache")
