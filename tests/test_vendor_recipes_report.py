@@ -57,8 +57,7 @@ PROFS = {"primaries": [prof("Tailoring", tiers=[{"tier": {"name": "T"}, "known_r
 
 
 def summary(stamp="2026-12-27 01:00:00", **entry):
-    doc = {"statuses": {"profile": 200, "professions": 200}, "professions": [], "owner": "owner"}
-    doc.update(entry)
+    doc = {"statuses": {"profile": 200, "professions": 200}, "professions": [], "owner": "owner", **entry}
     return {"pulled_at_ct": stamp, "guild": None, "characters": {SLUG: doc}}
 
 
@@ -129,8 +128,7 @@ class Case(unittest.TestCase):
 class Listing(Case):
     def test_b2_unknown_recipes_of_the_alts_faction_current_first(self):
         out = self.ok("--nearby", ZB)
-        lines = out.splitlines()
-        self.assertEqual(lines[0], f"**Missing vendor recipes: {SLUG}** (Alliance, zone {ZA})")
+        self.assertEqual(out.splitlines()[0], f"**Missing vendor recipes: {SLUG}** (Alliance, zone {ZA})")
         self.assertEqual(self.entries(out), [
             "- Enchant Synth Bracer (Enchanting), Synthvendor, Synthzone A, current [faction unknown]",
             "- Synth Robe (Tailoring), Synthvendor, Synthzone A (40.5, 60.0), current",
@@ -202,8 +200,7 @@ class Unknown(Case):
                     self.unavailable(out, reason)
                     sources = out.splitlines()[1]
                     self.assertIn(f"known recipes Armory professions pull {DAY}, not confirmed by the pull summary{TAIL}", sources)
-                    self.assertNotIn("observed", sources)
-                    self.assertNotIn("h old", sources)
+                    self.assertNotRegex(sources, "observed|h old")
         self.assertTrue(os.path.isfile(os.path.join(self.pull, SLUG, "professions.json")))  # the older file remains
 
     def test_b4_other_unconfirmed_pulls(self):
@@ -221,9 +218,7 @@ class Unknown(Case):
         for zone in (ZA, ZC):
             out = self.ok(zone=zone)
             self.assertIn(f"- Tailoring: known recipes unavailable ({vri.NO_LIST}); not listed as missing", out)
-            self.assertNotIn("Enchanting: known", out)
-            self.assertNotIn("(Tailoring)", out)
-            self.assertNotIn("none missing", out)
+            self.assertNotRegex(out, r"Enchanting: known|\(Tailoring\)|none missing")
             self.assertIn("observed 2026-12-27T07:00:00Z (1.0 h old)", out)  # a confirmed pull keeps its time
 
     def test_b6_not_learned(self):
@@ -256,8 +251,7 @@ class Unknown(Case):
                 self.assertIn("(Alliance, zone unknown)", out.splitlines()[0])
                 self.assertIn(ZONE_NOTE, out)
                 self.assertEqual(self.entries(out), [])
-                self.assertNotIn("none missing", out)
-                self.assertNotIn("catalog rows are elsewhere", out)
+                self.assertNotRegex(out, "none missing|catalog rows are elsewhere")
 
     def test_blank_nearby_is_ignored(self):
         self.assertEqual(self.ok("--nearby", "  ", "--nearby", ZB), self.ok("--nearby", ZB))
@@ -370,10 +364,9 @@ class Errors(Case):
 
 class Fake:
     def __init__(self, fail, buffered, take=lambda n: n):  # take: the count write() returns for n units offered
-        self.fail, self.closed, self.data, self.take = fail, False, [], take
+        self.fail, self.closed, self.data, self.take = None if buffered else fail, False, [], take
         if buffered:
             self.buffer = Fake(fail, False, take)
-            self.fail = None
 
     def write(self, data):
         if self.fail == "write":
@@ -402,6 +395,17 @@ class Write(Case):
                     self.assertEqual(err.getvalue(), PREFIX + "could not write the section\n")
                     self.assertTrue(out.closed)
 
+    def test_closed_broken_or_absent_stderr_still_exits_2(self):
+        closed, codex = io.StringIO(), self.put(os.path.join(".codex", "recipe-sources.json"), {})
+        closed.close()
+        for err in (closed, Fake("write", False), Fake("flush", False), None):  # a refusal, an unwritable section, a denial
+            for out, extra in ((io.StringIO(), ("--alt", "Bad")), (Fake("write", False), ()),
+                               (io.StringIO(), ("--catalog", codex))):
+                with self.subTest(err=err, extra=extra), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    self.assertEqual(vrr.main(self.argv(*extra)), 2)
+                    self.assertIsNone(sys.stderr)  # dropped, so the interpreter's exit flush skips it (else exit 120)
+                    self.assertEqual(getattr(out, "getvalue", str)(), "")  # never falls back to stdout
+
     def test_partial_writes_are_retried_until_the_whole_section_is_written(self):
         for buffered, want in ((False, self.ok()), (True, self.ok().encode("utf-8"))):
             out = Fake(None, buffered, lambda n: min(n, 7))
@@ -416,11 +420,11 @@ class Write(Case):
         self.assertEqual(out.data, [])
         self.assertEqual(b"".join(out.buffer.data).decode("utf-8"), self.ok())
 
-    def spawn(self, stdout):
-        return subprocess.run([sys.executable, "-B", SCRIPT] + self.argv(), stdout=stdout, stderr=subprocess.PIPE, timeout=60)
+    def spawn(self, stdout, stderr=subprocess.PIPE, *extra):
+        return subprocess.run([sys.executable, "-B", SCRIPT] + self.argv(*extra), stdout=stdout, stderr=stderr, timeout=60)
 
     @unittest.skipIf(os.name != "posix", "POSIX pipe semantics")
-    def test_b13_subprocess_stdout_pipe_with_closed_reader(self):
+    def test_b13_subprocess_stdout_or_stderr_pipe_with_closed_reader(self):
         # small: the bytes sit in stdout's buffer and fail at flush (an unclosed stdout would then exit 120 at the
         # interpreter's exit flush); large: more than the buffer, so they fail in write
         for rows in (base(), [recipe(1000 + i, f"Synth Bolt {i:02d} " + "x" * 70, "Tailoring", vendor()) for i in range(60)]):
@@ -428,18 +432,17 @@ class Write(Case):
             r, w = os.pipe()
             os.close(r)  # closed before the child starts: its first write gets EPIPE
             try:
-                proc = self.spawn(w)
+                proc, both, refused = self.spawn(w), self.spawn(w, w), self.spawn(subprocess.PIPE, w, "--alt", "Bad")
             finally:
                 os.close(w)
-            with self.subTest(rows=len(rows)):
-                self.assertEqual(proc.returncode, 2)
+            with self.subTest(rows=len(rows)):  # both, refused: the failure line cannot be written, still exit 2
+                self.assertEqual([proc.returncode, both.returncode, refused.returncode, refused.stdout], [2, 2, 2, b""])
                 self.assertEqual(lf(proc.stderr), PREFIX + "could not write the section\n")
 
     def test_real_stdout_is_utf8_lf(self):
         self.catalog(base() + [recipe(400, "Synth Caf\u00e9 Robe", "Tailoring", vendor())])
         proc = self.spawn(subprocess.PIPE)
-        self.assertEqual((proc.returncode, proc.stderr), (0, b""))
-        self.assertNotIn(b"\r", proc.stdout)
+        self.assertEqual((proc.returncode, proc.stderr), (0, b""))  # equal to ok() below: so no CR either
         self.assertIn("Synth Caf\u00e9 Robe", proc.stdout.decode("utf-8"))
         self.assertEqual(proc.stdout.decode("utf-8"), self.ok())
 

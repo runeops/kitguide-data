@@ -4,14 +4,13 @@ stdout, advice only. Box only; writes no file.
 Usage: python3 scripts/vendor_recipes_report.py --pull-dir raw/blizzard-api/<day> --alt <slug> --faction Alliance|Horde
     [--zone Z] [--nearby Z ...] [--catalog <cache>/<pin>/recipe-sources.json] [--roster FILE] [--now ISO] [--all-recipes]
 
-Opens no file itself: the catalog and the pull come only from scripts/vendor_recipes_inputs.py (which reads through
-waypoint.guarded_fs and decides what is confirmed), the roster only from waypoint.tracked_items.load_characters. Checks
-run in this order: arguments, slug, --now, roster, catalog, pull, render, write. The alt must be one of the roster's
-characters by blizzard_pull's slug rule, checked before the catalog or the pull is read.
+Opens no file itself: the catalog and the pull come only from scripts/vendor_recipes_inputs.py (guarded reads; decides
+what is confirmed), the roster only from waypoint.tracked_items.load_characters. Checks run in order: arguments, slug,
+--now, roster (the alt must be a roster character by blizzard_pull's slug rule), catalog, pull, render, write.
 
 Exits (table E): 0 with the section (UTF-8, LF, at most 16,384 bytes) on stdout; otherwise 2 with exactly one stderr line
 "vendor_recipes_report: FAILED: <fixed text>" (never a traceback, path, slug, roster name or input text), also when the
-section cannot be written in full or flushed (stdout is then closed so the exit flush cannot turn it into 120).
+section cannot be written in full or flushed, or stderr fails; a failed stream is closed or dropped, so never exit 120.
 """
 from __future__ import annotations
 
@@ -22,9 +21,7 @@ from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-for _p in (ROOT, HERE):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
+sys.path[:0] = [p for p in (HERE, ROOT) if p not in sys.path]
 from waypoint import guarded_fs as gfs, questie_recipes, tracked_items, vendor_recipes as vr  # noqa: E402
 import vendor_recipes_inputs as vri  # noqa: E402
 
@@ -138,9 +135,8 @@ def roster_slugs(path):
 
 def emit(data):
     """Write the section's bytes (no newline translation on Windows); False when stdout cannot take them all."""
-    out = sys.stdout
+    out, buf = sys.stdout, getattr(sys.stdout, "buffer", None)
     try:
-        buf = getattr(out, "buffer", None)
         out.flush()
         sink, rest = (out.write, data.decode("utf-8")) if buf is None else (buf.write, memoryview(data))
         while rest:  # a write may take only part; a zero, None or impossible count is a failed write
@@ -182,8 +178,8 @@ def main(argv=None):
         catalog = vri.load_catalog(a.catalog)
         pull = vri.load_pull(a.pull_dir, a.alt)
         data = render(a, now, catalog, pull)
-    except gfs.CredentialPathDenied:
-        raise  # exits_2_on_denial prints the refusal, without the path
+    except gfs.CredentialPathDenied as exc:  # the decorator's text, via fail: a broken stderr exits 2
+        return fail(gfs.refusal(exc))
     except (Failed, vri.InputError) as exc:
         return fail(str(exc))
     except Exception:  # anything the checks missed: one fixed line, no traceback, path or name
@@ -192,7 +188,11 @@ def main(argv=None):
 
 
 def fail(message):
-    print(f"{PREFIX}: {message}", file=sys.stderr, flush=True)
+    try:  # not print: print(file=None) falls back to stdout
+        sys.stderr.write(f"{PREFIX}: {message}\n")
+        sys.stderr.flush()
+    except Exception:  # a closed, broken or absent stderr: dropped, so the exit flush cannot turn exit 2 into 120
+        sys.stderr = None
     return 2
 
 
