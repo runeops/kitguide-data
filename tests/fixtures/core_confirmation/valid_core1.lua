@@ -1,24 +1,27 @@
-
 KitguideExporterDB = {
 	["schema_version"] = 1,
 	["exported_at"] = 1795500600,
 	["game_interface"] = 11508,
 	["loaded_addons"] = {
-		["KitguideExporter"] = {
+		{
+			["folder"] = "KitguideExporter",
 			["version"] = "0.1.0",
 			["loaded"] = true,
-		},
-		["ExampleBars"] = {
+		}, -- [1]
+		{
+			["folder"] = "!ExampleFirst",
 			["version"] = "2.3.1",
 			["loaded"] = true,
-		},
-		["ExampleNoVersion"] = {
+		}, -- [2]
+		{
+			["folder"] = "Example Bars.Core",
 			["version"] = "",
 			["loaded"] = false,
-		},
-		["ExampleDisabled"] = {
+		}, -- [3]
+		{
+			["folder"] = "Example_Disabled-2",
 			["version"] = "1.0.0-beta",
 			["loaded"] = false,
-		},
+		}, -- [4]
 	},
 }
