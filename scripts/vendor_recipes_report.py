@@ -24,8 +24,7 @@ def _t(text, cap=80):
     return text if len(text) <= cap else text[:cap - 1] + "\u2026"
 def _norm(text): return text.strip().casefold()
 def _utc(dt): return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-def _read_json(path, what, fail):
-    """-> (document, the opened file's modification time as UTC "Z")."""
+def _read_json(path, what, fail):  # -> (document, the opened file's modification time as UTC "Z")
     try:
         with gfs.open(path, encoding="utf-8-sig", what=what) as fh:
             return json.load(fh), _utc(datetime.fromtimestamp(os.fstat(fh.fileno()).st_mtime, timezone.utc))
@@ -33,25 +32,26 @@ def _read_json(path, what, fail):
         raise
     except (OSError, ValueError, OverflowError):  # their text can carry a path
         raise Failed(fail) from None
-def load_catalog(path):
-    """-> ([(VendorRecipe, faction_unknown)], skipped, source, observed_at)."""
+def load_catalog(path):  # -> ([(VendorRecipe, faction_unknown)], skipped, source, observed_at, shared (profession, name) keys)
     doc, observed = _read_json(path, "--catalog", BAD_CATALOG)
     if not (isinstance(doc, dict) and doc.get("format") == "questie-recipe-sources" and type(doc.get("schema_version")) is int
             and doc["schema_version"] == 1 and isinstance(doc.get("pin"), str) and re.fullmatch(r"[0-9a-f]{7,40}", doc["pin"])
             and isinstance(doc.get("recipes"), list)):
         raise Failed(BAD_CATALOG)
-    source, rows, skipped = f"QuestieDB recipe-sources cache {doc['pin'][:7]}", [], 0
-    for r in doc["recipes"]:  # a row whose vendors are not a list counts as one malformed row (None below)
+    source, rows, skipped, ids = f"QuestieDB recipe-sources cache {doc['pin'][:7]}", [], 0, {}
+    for r in doc["recipes"]:  # ids: item ids per name over EVERY item, vendor rows or not; non-list vendors: one bad row
+        if isinstance(r, dict) and isinstance(r.get("recipe"), str) and isinstance(r.get("profession"), str):
+            ids.setdefault((_norm(r["profession"]), _norm(r["recipe"])), set()).add(json.dumps(r.get("item_id")))
         for v in r["vendors"] if isinstance(r, dict) and isinstance(r.get("vendors"), list) else [None]:
-            try:
-                if v.get("faction") not in FACTION or r.get("profession") not in PROFS: raise ValueError("dropped")
+            try:  # no "faction" key is malformed (the cache writes null), never a KeyError
+                if (f := v.get("faction", "absent")) not in FACTION or r.get("profession") not in PROFS: raise ValueError("drop")
                 xy = (v.get("x"), v.get("y"))
                 xy = xy if all(type(c) in (int, float) and 0 <= c <= 100 for c in xy) else None
                 rows.append((vr.VendorRecipe(r.get("item_id"), r.get("recipe"), r["profession"], None, v.get("npc"), v.get("zone"),
-                                             xy, FACTION[v["faction"]], False, True, source, observed), v["faction"] is None))
+                                             xy, FACTION[f], False, True, source, observed), f is None))
             except (AttributeError, TypeError, ValueError):
                 skipped += 1
-    return rows, skipped, source, observed
+    return rows, skipped, source, observed, {k for k, s in ids.items() if len(s) > 1}
 def load_known(pull, slug):
     """-> {profession: None (unknown) or set of normalized known names}; a profession not in it is not learned."""
     if not gfs.isfile(path := os.path.join(pull, slug, "professions.json"), what="--pull-dir"): return dict.fromkeys(PROFS)
@@ -74,14 +74,13 @@ def pulled_at(pull):
         return _utc(datetime.strptime(doc.get("pulled_at_ct"), "%Y-%m-%d %H:%M:%S").replace(tzinfo=ZoneInfo("America/Chicago")))
     except (AttributeError, TypeError, ValueError, KeyError):  # odd or absent stamp: observed time unknown
         return None
-def render(a, now, rows, skipped, csrc, cobs, found, observed, day):
-    groups = {}
+def render(a, now, rows, skipped, csrc, cobs, shared, found, observed, day):
+    groups = {}  # shared: names on two or more catalog items (any, with or without vendor rows): never known, labelled
     for r, _ in rows: groups.setdefault((_norm(r.profession), _norm(r.name)), set()).add(r.recipe_id)
-    shared = {k for k, ids in groups.items() if len(ids) > 1}  # never marked known, labelled
     ksrc = f"Armory professions pull {_t(day, 40) or 'unknown day'}"
     known = [vr.CharacterKnownRecipes(a.alt, p, None if names is None else frozenset(
-        i for (pn, nn), ids in groups.items() if pn == _norm(p) and nn in names and len(ids) == 1 for i in ids), ksrc, observed)
-        for p, names in found.items()]
+        i for (pn, nn), ids in groups.items() if pn == _norm(p) and nn in names and (pn, nn) not in shared for i in ids),
+        ksrc, observed) for p, names in found.items()]
     alt = vr.AltContext(a.alt, a.faction, a.zone, tuple(z for z in a.nearby if z.strip()))
     res = vr.missing_vendor_recipes([r for r, _ in rows if r.profession in found], known, alt, now=now,
                                     endgame_only=not a.all_recipes)
@@ -138,10 +137,11 @@ def main(argv=None):
         if a.alt not in roster: raise Failed("--alt is not one of the owner's alts on the roster")
         if not gfs.isdir(a.pull_dir, what="--pull-dir"): raise Failed("pull folder missing")
         catalog, found, observed = load_catalog(a.catalog), load_known(a.pull_dir, a.alt), pulled_at(a.pull_dir)
-    except Failed as exc:
-        print(f"{PREFIX}: {exc}", file=sys.stderr, flush=True)
+        text = render(a, now, *catalog, found, observed, os.path.basename(os.path.normpath(a.pull_dir)))
+    except Exception as exc:  # anything the checks missed is still one fixed line: no traceback, path or name
+        if isinstance(exc, gfs.CredentialPathDenied): raise  # exits_2_on_denial prints the refusal
+        print(f"{PREFIX}: {exc if isinstance(exc, Failed) else 'unexpected malformed input'}", file=sys.stderr, flush=True)
         return 2
-    text = render(a, now, *catalog, found, observed, os.path.basename(os.path.normpath(a.pull_dir)))
     if hasattr(sys.stdout, "reconfigure"): sys.stdout.reconfigure(encoding="utf-8", newline="\n")  # also on Windows
     sys.stdout.write(text)
     return 0

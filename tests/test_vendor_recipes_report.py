@@ -146,6 +146,29 @@ class Listing(Case):
         self.assertEqual(len(rows), 2)
         self.assertTrue(all(r.endswith("[name shared (uncertain)]") for r in rows))
 
+    def test_c6_shared_with_an_item_that_has_no_vendor_row(self):
+        # Review 1 High: the second item id has no vendor row (empty, absent or malformed vendors), so it is
+        # never a catalog row, yet the name stays ambiguous: Synth Cape must not be marked known and dropped.
+        for twin in (recipe(105, "  synth CAPE ", "Tailoring"), {"item_id": 105, "recipe": "Synth Cape", "profession": "Tailoring"},
+                     dict(recipe(105, "Synth Cape", "Tailoring"), vendors=None)):
+            with self.subTest(twin=twin):
+                self.catalog(base_recipes() + [twin])
+                out = self.ok()
+                self.assertIn("- Synth Cape (Tailoring), Synthetic Vendor, SynthZone A (40.5, 60.0), current "
+                              "[name shared (uncertain)]", out)
+                self.assertNotIn("none missing", out)
+        self.catalog(base_recipes() + [recipe(105, "Synth Cape", "Enchanting")])  # other profession: not shared
+        self.assertNotIn("Synth Cape", self.ok())
+
+    def test_vendor_row_without_faction_key_is_skipped_not_a_crash(self):
+        # Review 1 High: a vendor row with no "faction" key raised KeyError (a traceback with a path).
+        row = vendor(ZA)
+        del row["faction"]
+        self.catalog(base_recipes() + [recipe(106, "Synth Sash", "Tailoring", row)])
+        out = self.ok(faction="Horde")
+        self.assertNotIn("Synth Sash", out)  # no faction given is not null: not invented as Neutral
+        self.assertIn("- skipped 2 malformed catalog rows", out)  # this row + faction X
+
     def test_c7_faction_mapping(self):
         out = self.ok(faction="Horde")
         self.assertIn("Synth Hood", out)
@@ -332,6 +355,25 @@ class Errors(Case):
     def test_c9_bad_roster(self):
         self.roster = self.write("roster.json", None, b'{"format": "x"}')
         self.assert_failed()
+
+    def test_unexpected_error_is_one_fixed_line(self):
+        # Malformed input the checks miss still exits 2 with one fixed line: no traceback, no path, no name.
+        def boom(*_a, **_k):
+            raise KeyError(os.path.join(self.tmp, "synth-crafter", "professions.json"))
+        orig, vrr.render = vrr.render, boom
+        self.addCleanup(setattr, vrr, "render", orig)
+        self.assert_failed()
+
+    def test_lone_surrogate_in_catalog_exits_2_without_traceback(self):
+        raw = json.dumps(dict(format="questie-recipe-sources", schema_version=1, pin=PIN,
+                              recipes=base_recipes() + [recipe(107, "Synth \ud800 Wrap", "Tailoring", vendor(ZA))]))
+        self.cat = self.write("recipe-sources.json", None, raw.encode("ascii"))
+        self.assert_failed()
+        proc = subprocess.run([sys.executable, "-B", SCRIPT, "--pull-dir", self.pull, "--roster", self.roster, "--catalog",
+                               self.cat, "--alt", "synth-crafter", "--faction", "Alliance", "--zone", ZA],
+                              capture_output=True, timeout=60)
+        self.assertEqual((proc.returncode, proc.stdout), (2, b""))
+        self.assertEqual(proc.stderr.decode("utf-8"), PREFIX + ": unexpected malformed input\n")
 
     def test_c12_guarded_denial_is_one_line(self):
         folder = os.path.join(self.tmp, "secret-cache")
