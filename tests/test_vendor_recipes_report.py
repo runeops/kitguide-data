@@ -9,7 +9,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, ROOT, os.path.join(ROOT, "scripts")]
-from waypoint import guarded_fs, questie_recipes  # noqa: E402
+from waypoint import guarded_fs, questie_recipes, schema_check, tracked_items  # noqa: E402
 import vendor_recipes_inputs as vri  # noqa: E402
 try:
     import vendor_recipes_report as vrr  # noqa: E402
@@ -473,9 +473,12 @@ class Guards(Case):
         seen, real = [], guarded_fs.open
         with mock.patch.object(guarded_fs, "open", lambda p, *a, **k: seen.append(os.fspath(p)) or real(p, *a, **k)):
             self.ok()
-        schema = os.path.join(ROOT, "contract", "v1", "tracked-characters.schema.json")  # load_characters' own check
-        self.assertEqual(sorted(p for p in seen if p != schema), sorted([self.roster, self.cat, os.path.join(
-            self.pull, "summary.json"), os.path.join(self.pull, SLUG, "professions.json")]))
+        norm = lambda p: os.path.normcase(os.path.normpath(p))  # noqa: E731 - Windows joins "contract\v1/x.json"
+        schema = norm(os.path.join(schema_check.CONTRACT_DIR, tracked_items.CHARACTERS_SCHEMA))  # load_characters' check
+        seen = [norm(p) for p in seen]
+        self.assertEqual(seen.count(schema), 1)  # the filter below really matched the schema read
+        self.assertEqual(sorted(p for p in seen if p != schema), sorted(map(norm, [self.roster, self.cat, os.path.join(
+            self.pull, "summary.json"), os.path.join(self.pull, SLUG, "professions.json")])))
 
     def test_b15_credential_path_denial_is_one_line(self):
         self.cat = self.put(os.path.join(".codex", "recipe-sources.json"), {})
