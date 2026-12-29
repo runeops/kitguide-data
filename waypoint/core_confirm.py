@@ -1,7 +1,10 @@
 """D-022 core confirmation: read a KitguideExporter SavedVariables file and emit the hub core.confirmation section.
 
-The file is read only through waypoint.lua_sv.parse_file (D-008) and KitguideExporterDB is checked against
-contract/v1/kitguide-exporter-sv.schema.json (stdlib validator and errors_for). Every core folder is classed
+The file is read once with waypoint.lua_sv.read_capped and those bytes are parsed with lua_sv.parse_bytes (D-008).
+Before the schema check the same bytes are walked by _StrictParser (lua_sv's own tokenizer, grammar and key rules) so
+a nil value or a duplicate key, which lua_sv silently drops or overwrites, is refused instead of hiding a PII key.
+KitguideExporterDB is then checked against contract/v1/kitguide-exporter-sv.schema.json (stdlib validator and
+errors_for). Every core folder is classed
 confirmed (listed, loaded), unloaded (listed, not loaded) or missing (not listed); result is "observed" only when
 all are confirmed and the export is fresh, else "pending". Pure: `now` is a caller argument, no clock is read.
 Any bad input is one CoreConfirmError whose message is a fixed text: never a path or a value from the file.
@@ -26,6 +29,8 @@ MAX_REVISION = 9999
 _MESSAGES = {
     "unreadable": "exporter file cannot be read",
     "parse_error": "exporter file is not valid SavedVariables data",
+    "nil_value": "exporter file has a nil value",
+    "duplicate_key": "exporter file repeats a key in one table or a global",
     "missing_db": "exporter file has no KitguideExporterDB",
     "extra_global": "exporter file has a global other than KitguideExporterDB",
     "schema": "KitguideExporterDB does not match the exporter schema",
@@ -75,22 +80,77 @@ def _validated_db(db) -> dict:
     }
 
 
+class _StrictParser(lua_sv._Parser):
+    """Walks the tokens with lua_sv's own grammar and key normalization (["a"] == a, escapes decoded, [1] == [1.0] ==
+    [0x1] == first positional entry, BoolKey keeps [true]/[false] apart from [1]/[0]) and refuses what lua_sv would
+    silently drop or overwrite: any nil value and any key repeated in one table or one global assigned twice."""
+
+    @staticmethod
+    def _put(seen: set, key, value) -> None:
+        if value is None:
+            raise CoreConfirmError("nil_value")
+        if key in seen:
+            raise CoreConfirmError("duplicate_key")
+        seen.add(key)
+
+    def table(self, depth):
+        self.expect("p", "{")
+        seen, position = set(), 0
+        while not (self.cur[0] == "p" and self.cur[1] == "}"):
+            if self.cur[0] == "p" and self.cur[1] == "[":
+                self.advance()
+                key = self.value(depth)
+                if key is None or isinstance(key, (dict, list)):
+                    raise lua_sv.SavedVariablesError("bad table key")
+                self.expect("p", "]")
+                self.expect("p", "=")
+                self._put(seen, lua_sv.BoolKey(key) if isinstance(key, bool) else key, self.value(depth))
+            elif self.cur[0] == "name" and self.cur[1] not in ("true", "false", "nil"):
+                key = self.advance()[1]
+                self.expect("p", "=")
+                self._put(seen, key, self.value(depth))
+            else:
+                position += 1
+                self._put(seen, position, self.value(depth))
+            if self.cur[0] == "p" and self.cur[1] in (",", ";"):
+                self.advance()
+            elif not (self.cur[0] == "p" and self.cur[1] == "}"):
+                raise lua_sv.SavedVariablesError("expected ',' or '}'")
+        self.expect("p", "}")
+        return {}  # the evaluated document comes only from lua_sv.parse_bytes; this walk only refuses
+
+    def document(self):
+        seen: set = set()
+        while self.cur[0] != "eof":
+            name = self.expect("name")[1]
+            self.expect("p", "=")
+            self._put(seen, name, self.value(0))
+            if self.cur[0] == "p" and self.cur[1] == ";":
+                self.advance()
+        return {}
+
+
 def read_export(path) -> dict:
     """Read one KitguideExporter.lua through lua_sv and return the validated KitguideExporterDB as a fresh dict."""
     try:
-        name = os.path.basename(os.fspath(path)).lower()
+        path = os.fspath(path)
     except TypeError:
         raise CoreConfirmError("unreadable") from None
-    if name in lua_sv.FORBIDDEN_NAMES:  # credential/config names are refused as unreadable, never opened
-        raise CoreConfirmError("unreadable")
+    if not isinstance(path, str) or os.path.basename(path).lower() in lua_sv.FORBIDDEN_NAMES:
+        raise CoreConfirmError("unreadable")  # bytes paths and credential/config names are refused, never opened
     try:
-        doc = lua_sv.parse_file(path)
+        raw = lua_sv.read_capped(path)  # one read: the strict walk and the parse see exactly these bytes
+        doc = lua_sv.parse_bytes(raw, DB_GLOBAL)
     except lua_sv.SavedVariablesDenied:
         raise CoreConfirmError("unreadable") from None
     except lua_sv.SavedVariablesError as exc:  # an OSError cause is a read failure; anything else is the content
         raise CoreConfirmError("unreadable" if isinstance(exc.__cause__, OSError) else "parse_error") from None
     except (OSError, ValueError):  # e.g. a NUL in the path
         raise CoreConfirmError("unreadable") from None
+    try:  # bytes already decode and parse; this walk raises CoreConfirmError nil_value / duplicate_key
+        _StrictParser(raw.decode("utf-8").lstrip("\ufeff")).document()
+    except lua_sv.SavedVariablesError:
+        raise CoreConfirmError("parse_error") from None
     if not isinstance(doc, dict) or DB_GLOBAL not in doc:
         raise CoreConfirmError("missing_db")
     if len(doc) != 1:

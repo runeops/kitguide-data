@@ -133,8 +133,67 @@ class CoreConfirmTest(unittest.TestCase):
                 for leak in (self.tmp.name, os.path.basename(path), "Exampleplayer", "SecretValue", "evil"):
                     self.assertNotIn(leak, msg)
 
+    def test_nil_and_duplicate_key_refusals(self):
+        # lua_sv drops nil entries and keeps the last of a repeated key; core_confirm must refuse both before the
+        # schema check so an overwritten PII key can never yield a section (review 1 High).
+        ok, other = entry("KitguideExporter"), entry("!ExampleFirst")
+        pii = '["player_name"] = "Exampleplayer-SecretValue",'
+        cases = [
+            ("nil top-level", "nil_value", "KitguideExporterDB = nil\n"),
+            ("nil global then DB", "nil_value", "OtherDB = nil\n" + db()),
+            ("DB nil then DB", "nil_value", "KitguideExporterDB = nil\n" + db()),
+            ("nil keyed", "nil_value", db(extra='["player_name"] = nil,')),
+            ("nil bare name", "nil_value", db(extra="player_name = nil,")),
+            ("nil positional", "nil_value", db(addons=f"{ok}, nil")),
+            ("nil positional first", "nil_value", db(addons=f"nil, {ok}")),
+            ("nil in entry", "nil_value", db(addons=ok.replace('"1"', "nil"))),
+            ("reviewer PII then nil", "nil_value", db(extra=pii + ' ["player_name"] = nil,')),
+            ("nil then PII", "nil_value", db(extra='["player_name"] = nil, ' + pii)),
+            ('["a"] and a', "duplicate_key", db(extra="game_interface = 11508,")),
+            ("a and a", "duplicate_key", db(extra="player_name = 1, player_name = 2,")),
+            ("decimal escape", "duplicate_key", db(extra='["game_\\105nterface"] = 11508,')),
+            ("hex escape", "duplicate_key", db(extra='["\\x67ame_interface"] = 11508,')),
+            ("long-string key", "duplicate_key", db(extra="[ [[game_interface]] ] = 11508,")),
+            ("PII overwritten", "duplicate_key", db(extra=pii + ' ["player_name"] = "",')),
+            ("[1] and positional", "duplicate_key", db(addons=f"{ok}, [1] = {other}")),
+            ("[1] before positional", "duplicate_key", db(addons=f"[1] = {other}, {ok}")),
+            ("[1] and [1.0]", "duplicate_key", db(addons=f"[1] = {ok}, [1.0] = {ok}")),
+            ("[0x1] and [1]", "duplicate_key", db(addons=f"[0x1] = {ok}, [1] = {ok}")),
+            ("[2] and 2nd positional", "duplicate_key", db(addons=f"{ok}, {other}, [2] = {other}")),
+            ("[true] twice", "duplicate_key", db(extra="[true] = 1, [true] = 2,")),
+            ("dup in entry", "duplicate_key", db(addons=ok.replace("{ ", '{ ["folder"] = "x", ', 1))),
+            ("dup global", "duplicate_key", db() + db()),
+            ("PII DB then clean DB", "duplicate_key", db(extra=pii) + db()),
+        ]
+        for label, reason, content in cases:
+            with self.subTest(label):
+                path = self.write(content, name="KitguideExporter.lua")
+                msg = self.refused(reason, cc.confirm_file, path, CORE, now=NOW)
+                for leak in (self.tmp.name, "KitguideExporter.lua", "player_name", "Exampleplayer", "Secret"):
+                    self.assertNotIn(leak, msg)
+
+    def test_nil_and_duplicate_look_alikes_allowed(self):
+        ok = entry("KitguideExporter")
+        with open(VALID, encoding="utf-8") as fh:
+            valid = fh.read()
+        for label, content in (
+                ("same key in different tables", db(addons=f"{ok}, {entry('!ExampleFirst')}")),
+                ('"nil" in a string', db(addons=ok.replace('"1"', '"nil"'))),
+                ("-- nil comment", db().replace("{", "{ -- nil\n", 1)),
+                ("long comment nil", db().replace("{", "{ --[[ x = nil ]]", 1)),
+                ("BOM", "\ufeff" + db()),
+                ("valid fixture", valid)):
+            with self.subTest(label):
+                path = self.write(content)
+                self.assertEqual(cc.confirm_file(path, ["KitguideExporter"], now=NOW)["section"]["result"], "observed")
+        # BoolKey semantics: [true] != [1], [false] != [0]; these reach the schema (closed keys), not duplicate_key
+        for extra in ("[true] = 1, [1] = 2,", "[false] = 1, [0] = 2,", '["1"] = 1, [1] = 2,'):
+            with self.subTest(extra):
+                self.refused("schema", cc.confirm_file, self.write(db(extra=extra)), CORE, now=NOW)
+
     def test_bad_paths_unreadable(self):
-        for path in (None, 5, os.path.join(self.tmp.name, "Config.wtf"), os.path.join(self.tmp.name, "a\0b.lua")):
+        for path in (None, 5, os.path.join(self.tmp.name, "Config.wtf"), os.path.join(self.tmp.name, "a\0b.lua"),
+                     os.fsencode(VALID), os.fsencode(os.path.join(self.tmp.name, "Config.wtf"))):
             with self.subTest(path=repr(path)[-12:]):
                 self.refused("unreadable", cc.read_export, path)
 
@@ -207,7 +266,10 @@ class CoreConfirmTest(unittest.TestCase):
         attrs = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
         self.assertNotIn("open", names | attrs)
         self.assertFalse({"now", "utcnow", "today", "time"} & attrs)
-        self.assertIn("parse_file", attrs)
+        self.assertNotIn("parse_file", attrs)
+        self.assertTrue({"read_capped", "parse_bytes", "_Parser", "BoolKey"} <= attrs)
+        self.assertNotIn("compile", attrs)  # no independent Lua tokenizer
+        self.assertFalse(re.search(r"lua_sv\.\w+\s*=", ast.unparse(tree)))  # no monkeypatching of lua_sv
         self.assertTrue(re.search(r"schema_check\._check\b", ast.unparse(tree)))
         self.assertIn("errors_for", attrs)
 
