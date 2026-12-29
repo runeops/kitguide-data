@@ -4,9 +4,12 @@ The file is read once with waypoint.lua_sv.read_capped and those bytes are parse
 Before the schema check the same bytes are walked by _StrictParser (lua_sv's own tokenizer, grammar and key rules) so
 a nil value or a duplicate key, which lua_sv silently drops or overwrites, is refused instead of hiding a PII key.
 KitguideExporterDB is then checked against contract/v1/kitguide-exporter-sv.schema.json (stdlib validator and
-errors_for). Every core folder is classed
-confirmed (listed, loaded), unloaded (listed, not loaded) or missing (not listed); result is "observed" only when
-all are confirmed and the export is fresh, else "pending". Pure: `now` is a caller argument, no clock is read.
+errors_for). `core` is 1..500 {folder, version} dicts and every
+core folder is classed confirmed (listed, loaded, exported version == expected version exactly), mismatched (listed,
+loaded, any other version), unloaded (listed, not loaded) or missing (not listed). result is "observed" only when all
+are confirmed, the export is fresh and exported_at > core_installed_at <= now, else "pending" (zero false matches).
+Expected versions are capped at 124 UTF-8 bytes: the exporter clamps at 128 bytes on a UTF-8 boundary, so a clamped
+export (125..128 bytes) can never equal one. Pure: `now` is a caller argument, no clock is read.
 Any bad input is one CoreConfirmError whose message is a fixed text: never a path or a value from the file.
 The per-folder lists are local detail and never go inside the section.
 """
@@ -25,6 +28,7 @@ MAX_CORE = 500
 MAX_LOADED_ADDONS = 5000
 MAX_FOLDER_LEN = 128
 MAX_REVISION = 9999
+MAX_VERSION_BYTES = 124
 
 _MESSAGES = {
     "unreadable": "exporter file cannot be read",
@@ -35,9 +39,9 @@ _MESSAGES = {
     "extra_global": "exporter file has a global other than KitguideExporterDB",
     "schema": "KitguideExporterDB does not match the exporter schema",
     "duplicate_folder": "an addon folder is listed more than once",
-    "bad_core": "core must be a list or tuple of 1-500 unique valid folder names",
+    "bad_core": "core must be a list or tuple of 1-500 {folder, version} dicts with unique valid folders and versions",
     "bad_revision": "core_revision must be an integer from 1 to 9999",
-    "bad_time": "now, max_age_seconds or exported_at is out of range",
+    "bad_time": "now, max_age_seconds, core_installed_at or exported_at is out of range",
 }
 _EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
 
@@ -158,18 +162,34 @@ def read_export(path) -> dict:
     return _validated_db(doc[DB_GLOBAL])
 
 
-def _validated_core(core) -> list[str]:
+def _version_ok(version) -> bool:
+    """Non-empty, not whitespace-only str that encodes as UTF-8 in at most MAX_VERSION_BYTES bytes."""
+    if type(version) is not str or len(version) > MAX_VERSION_BYTES or not version.strip():
+        return False  # chars <= bytes, so the length check refuses a huge string before it is encoded
+    try:
+        return len(version.encode("utf-8")) <= MAX_VERSION_BYTES
+    except UnicodeEncodeError:  # lone surrogate
+        return False
+
+
+def _validated_core(core) -> list[tuple[str, str]]:
+    """Core rebuilt as fresh (folder, version) pairs; any bad shape, folder, version or duplicate folder is bad_core."""
     if not isinstance(core, (list, tuple)) or not 1 <= len(core) <= MAX_CORE:
         raise CoreConfirmError("bad_core")
     pattern = _schema()["$defs"]["addon"]["properties"]["folder"]["pattern"]
-    names = []
-    for name in core:
-        if type(name) is not str or not 1 <= len(name) <= MAX_FOLDER_LEN or not re.fullmatch(pattern, name):
+    pairs = []
+    for item in core:
+        if type(item) is not dict or len(item) != 2 or any(type(k) is not str for k in item):
             raise CoreConfirmError("bad_core")
-        names.append(name)
-    if len(set(names)) != len(names):
+        folder, version = item.get("folder"), item.get("version")
+        if type(folder) is not str or not 1 <= len(folder) <= MAX_FOLDER_LEN or not re.fullmatch(pattern, folder):
+            raise CoreConfirmError("bad_core")
+        if not _version_ok(version):
+            raise CoreConfirmError("bad_core")
+        pairs.append((folder, version))
+    if len({folder for folder, _ in pairs}) != len(pairs):
         raise CoreConfirmError("bad_core")
-    return names
+    return pairs
 
 
 def _utc(epoch: int) -> str:
@@ -180,21 +200,31 @@ def _utc(epoch: int) -> str:
     return stamp.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def evaluate(export, core, *, core_revision=1, now, max_age_seconds=DEFAULT_MAX_AGE_SECONDS) -> dict:
+def evaluate(export, core, *, core_revision, core_installed_at, now, max_age_seconds=DEFAULT_MAX_AGE_SECONDS) -> dict:
     """Classify `core` against a read_export() result (re-validated) and build the core.confirmation section."""
     if not _is_int(core_revision) or not 1 <= core_revision <= MAX_REVISION:
         raise CoreConfirmError("bad_revision")
     if not _is_int(now) or now < 1 or not _is_int(max_age_seconds) or max_age_seconds < 0:
         raise CoreConfirmError("bad_time")
+    if not _is_int(core_installed_at) or core_installed_at < 1:
+        raise CoreConfirmError("bad_time")
     db = _validated_db(export)
-    names = _validated_core(core)
+    pairs = _validated_core(core)
     observed_at = _utc(db["exported_at"])
-    loaded = {a["folder"]: a["loaded"] for a in db["loaded_addons"]}
-    confirmed = sorted(n for n in names if loaded.get(n) is True)
-    unloaded = sorted(n for n in names if loaded.get(n) is False)
-    missing = sorted(n for n in names if n not in loaded)
+    exported = {a["folder"]: (a["loaded"], a["version"]) for a in db["loaded_addons"]}
+    classes: dict[str, list[str]] = {"confirmed": [], "mismatched": [], "unloaded": [], "missing": []}
+    for folder, version in pairs:
+        if folder not in exported:
+            kind = "missing"
+        elif exported[folder][0] is not True:
+            kind = "unloaded"
+        else:  # exact str equality: case-sensitive, no trimming, no Unicode normalization
+            kind = "confirmed" if exported[folder][1] == version else "mismatched"
+        classes[kind].append(folder)
     age = now - db["exported_at"]
     fresh = 0 <= age <= max_age_seconds
+    installed_before = core_installed_at < db["exported_at"] and core_installed_at <= now
+    all_confirmed = len(classes["confirmed"]) == len(pairs)
     section = {
         "kind": "core.confirmation",
         "section_version": 1,
@@ -203,11 +233,12 @@ def evaluate(export, core, *, core_revision=1, now, max_age_seconds=DEFAULT_MAX_
         "source": "saved_variables",
         "confidence": "verified",
         "core_revision": int(core_revision),
-        "result": "observed" if fresh and not unloaded and not missing else "pending",
+        "result": "observed" if all_confirmed and fresh and installed_before else "pending",
     }
-    return {"section": section, "confirmed": confirmed, "unloaded": unloaded, "missing": missing}
+    return {"section": section, **{kind: sorted(names) for kind, names in classes.items()}}
 
 
-def confirm_file(path, core, *, core_revision=1, now, max_age_seconds=DEFAULT_MAX_AGE_SECONDS) -> dict:
+def confirm_file(path, core, *, core_revision, core_installed_at, now, max_age_seconds=DEFAULT_MAX_AGE_SECONDS) -> dict:
     """evaluate(read_export(path), ...)."""
-    return evaluate(read_export(path), core, core_revision=core_revision, now=now, max_age_seconds=max_age_seconds)
+    return evaluate(read_export(path), core, core_revision=core_revision, core_installed_at=core_installed_at, now=now,
+                    max_age_seconds=max_age_seconds)
